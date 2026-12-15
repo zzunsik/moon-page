@@ -1,0 +1,835 @@
+# 아키텍처, 데이터 모델, 보안 경계 설계
+
+- 작성일: 2026-12-16
+- 이슈: [#10 조사: 설계 — 아키텍처, 데이터 모델, 보안 경계](https://github.com/zzunsik/moon-page/issues/10)
+- 상태: **초안.** 기술적으로 답이 하나인 것은 근거와 함께 정했다("결정"). 취향·범위·비용이 걸린 다섯 가지는 정하지 않았다. 본문에는 "제안(소유자 결정 대기)"으로 적고, 후보 표와 추천은 [12장](#12-결정-항목소유자-결정-대기)에 모았다.
+- 입력: [요구사항](requirements.md)(#8), [기술 스택](tech-stack.md)(#2), [형식 조사](formats.md)(#7), [디자인 조사](design-references.md)(#6), 열린 PR #18(#3 뼈대)의 구조
+- 쓰는 곳: 뼈대 다음 세팅 이슈([11장](#11-세팅-이슈-초안)), `v0.1.0` 구현 이슈, 검증 세션의 "설계대로인가" 판단
+
+## 0. 읽는 방법
+
+- 표기
+  - **결정**: 이 문서에서 정했다. 고른 이유와 버린 후보를 함께 적는다.
+  - **제안(소유자 결정 대기)**: 소유자가 정할 것이다. 12장의 항목 id를 단다.
+  - **확인 필요**: 문서나 측정으로 확인하지 못했다. [13장](#13-확인하지-못한-것)에 모았다.
+- 요구사항 ID(예: READ-04, NF-SEC-05)는 [요구사항](requirements.md)의 ID다. 어느 절이 어느 ID를 다루는지는 [10장](#10-요구사항-id와-절-연결표)에 있다.
+- 크레이트와 플러그인의 버전·라이선스는 2026-12-16에 crates.io API로 확인했다.
+- 이름(크레이트, 모듈, 명령, 테이블)은 구현 이슈가 바꿀 수 있다. 바꾸면 이 문서도 함께 고친다.
+
+[요구사항]: requirements.md
+[READ-04]: requirements.md#33-읽기-read
+[9.6]: requirements.md#96-moved-file-resume--옮긴-파일을-열-때-이어-읽기
+[formats §7.3]: formats.md#73-읽는-방법
+[formats §10]: formats.md#10-파일-식별
+[formats §8.3]: formats.md#83-보안-스크립트와-외부-리소스-막기
+[tech-stack §2]: tech-stack.md#결과-chrome-헤드리스-9회
+[tech-stack §6]: tech-stack.md#6-저장소
+[Tauri 비동기 명령]: https://v2.tauri.app/develop/calling-rust/#async-commands
+[Tauri 채널]: https://v2.tauri.app/develop/calling-frontend/#channels
+[Tauri capabilities]: https://v2.tauri.app/security/capabilities/
+[Tauri CSP]: https://v2.tauri.app/security/csp/
+
+## 1. 요약
+
+| 주제 | 결정 또는 제안 | 절 |
+|---|---|---|
+| 크레이트 | 결정: 순수 텍스트 처리 `moon-text`, 데이터·흐름 `moon-library`, 얇은 Tauri 층 `src-tauri` 셋으로 나눈다 | [2.1](#21-크레이트) |
+| 작업 실행 | 결정: 파일·DB를 만지는 명령은 모두 `async`로 두고 블로킹 일은 작업 스레드로 보낸다. 무거운 일은 취소할 수 있는 뒤 작업이다 | [2.5](#25-스레드와-작업) |
+| 프론트엔드 | 결정: 라우터 없이 서재·읽기 두 화면. 상태는 Svelte 5 runes 클래스(`*.svelte.ts`). 원본 데이터의 주인은 Rust다 | [2.4](#24-프론트엔드-폴더와-상태) |
+| IPC 타입 | 결정: ts-rs 12로 Rust 타입에서 TS 타입을 만들고, 명령 래퍼는 손으로 쓴다. 생성 결과가 커밋본과 다르면 CI가 실패한다 | [3.2](#32-rust와-ts-타입-맞추기) |
+| 경로 | 결정: 파일 경로는 웹뷰에서 Rust로 넘어가지 않는다. 경로를 인자로 받는 명령이 없다 | [3.1](#31-원칙), [7.4](#74-파일-접근) |
+| 페이지 나누기 | 결정: 조각(장 단위) DOM + CSS 다단(columns). 스크롤 모드는 같은 조각을 세로로 잇는다 | [4.2](#42-페이지-나누기) |
+| 읽기 위치 | 결정: 저장은 원본 바이트 오프셋(READ-01). 화면은 (조각, 문단, 문단 안 글자) 논리 위치를 쓰고, 둘 사이 변환은 텍스트를 바꾼 Rust가 한다 | [4.4](#44-읽기-위치-표현과-변환) |
+| 해시 | 결정: BLAKE3. 전체 해시는 색인 읽기에 함께 태운다. 보조 해시는 앞 64KB | [5.1](#51-해시-구현) |
+| 옮긴 파일 흐름 | 결정: [9.6] 흐름을 그대로 구현한다. 처음 여는 책과 합치기는 제안(소유자 결정 대기) | [5.2](#52-열기-흐름), [12.1](#121-unopened-book-resume--아직-열지-않은-책의-이어-읽기), [12.2](#122-same-file-merge--다른-경로의-같은-파일-합치기) |
+| 저장 | 결정: `library.db`(사용자 데이터)와 `cache.db`(다시 만들 수 있는 장 색인)로 나눈다. 둘 다 SQLite, WAL | [6.1](#61-db-파일) |
+| 마이그레이션 | 결정: 번호 붙은 SQL, 머지된 파일은 고치지 않음, 적용 전 사본, 스키마 스냅숏 시험 | [6.4](#64-마이그레이션-규칙), [6.5](#65-ci에서-스키마-변경-잡기) |
+| 데이터 폴더 | 결정: `%LOCALAPPDATA%\io.github.zzunsik.moonpage` 하나 | [6.6](#66-데이터-폴더와-백업) |
+| capabilities | 결정: 앱 명령만 명령마다 허용한다. 웹뷰에 core·플러그인 권한을 주지 않는다. 플러그인은 Rust 쪽에서만 쓴다 | [7.2](#72-capabilities) |
+| CSP | 결정: #18 값을 유지한다. 원격 출처 없음. 사용자 글꼴은 IPC 바이트로 넘겨 CSP를 넓히지 않는다 | [7.3](#73-csp) |
+| 네트워크 | 결정: 업데이트 확인 한 곳(Rust, GitHub API). 정적 검사와 실제 앱 연결 기록으로 확인한다 | [7.5](#75-네트워크) |
+| 로그 | 결정: 경로·제목·본문을 남기지 않는다. 타입과 시험으로 막는다. 1MB × 4개 상한 | [7.6](#76-로그에서-가리기), [8](#8-오류-처리-로그-패닉) |
+| 패닉 | 결정: 릴리스 `panic = "abort"`를 `unwind`로 바꾼다. 뒤 작업의 패닉은 그 작업만 실패시킨다 | [8.3](#83-패닉) |
+| 성능 측정 | 결정: Rust 벤치(기준 PC), Playwright 측정(목 IPC), 실제 앱 계측 빌드. CI는 큰 회귀만 잡는다 | [9](#9-성능-측정-방법) |
+| 소유자 결정 | 제안 5개: 처음 여는 책, 합치기, 보조 해시 입력, 색인 전 진행률, DB 자동 백업 | [12](#12-결정-항목소유자-결정-대기) |
+
+## 2. 모듈 구조
+
+### 2.1 크레이트
+
+결정: Cargo 워크스페이스에 크레이트 셋을 둔다.
+
+```mermaid
+flowchart TB
+  subgraph webview["웹뷰 (Svelte 5)"]
+    UI["화면: 서재, 읽기, 설정, 패널"]
+    ST["상태: *.svelte.ts"]
+    IPCW["lib/ipc: 생성된 타입 + 명령 래퍼"]
+    UI --> ST --> IPCW
+  end
+  subgraph tauri["src-tauri (moon-page) — 얇은 층"]
+    CMD["commands: IPC 명령, 오류 변환"]
+    LIFE["수명 주기: 시작, 단일 인스턴스, 끌어다 놓기, 창 상태, 종료 시 저장"]
+    OS["OS 연동: 대화상자, 클립보드, 외부 링크, 업데이트 확인"]
+  end
+  subgraph lib["crates/moon-library"]
+    FLOW["open: 열기 흐름(READ-04), 세션, 위치 변환"]
+    JOBS["jobs: 뒤 작업(색인+해시, 검색, 폴더 추가)"]
+    STORE["store: SQLite, 마이그레이션, 백업"]
+  end
+  subgraph text["crates/moon-text — 순수 로직"]
+    ENC["encoding: 감지, 디코드"]
+    PARA["paragraph: 줄바꿈, 문단, 하드 랩"]
+    CHAP["chapter: 장 규칙, 글자 수 나누기"]
+    SEG["segment: 바이트 범위 → 문단 목록, 위치 대응표"]
+    SRCH["search: 흘려 읽기 검색"]
+    HASH["ident: 전체 해시, 보조 해시"]
+  end
+  IPCW -- "invoke / Channel" --> CMD
+  CMD --> FLOW & JOBS & STORE
+  LIFE --> FLOW
+  FLOW --> STORE
+  FLOW & JOBS --> ENC & PARA & CHAP & SEG & SRCH & HASH
+```
+
+| 크레이트 | 맡는 일 | 의존성 | 시험 |
+|---|---|---|---|
+| `crates/moon-text` | 인코딩 감지·디코드, 줄바꿈·문단 판정, 하드 랩 풀기, 장 감지, 조각 만들기, 검색, 해시. 입력은 `Read + Seek`이나 바이트 조각이고 파일 경로·DB·스레드를 모른다 | encoding_rs, chardetng, regex, memchr, blake3 | `cargo nextest run -p moon-text`. 웹뷰·Tauri·SQLite 없이 돈다 |
+| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`), rusqlite_migration, serde | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
+| `src-tauri` (`moon-page`) | IPC 명령, 오류 → 오류 코드 변환, 앱 수명 주기, OS 연동(대화상자, 클립보드, 외부 링크, 업데이트 확인) | tauri, moon-library, Tauri 플러그인([7.2](#72-capabilities)), ts-rs, ureq | 명령 단위 시험은 얇게. 흐름은 아래 크레이트에서 시험한다 |
+
+의존 방향 규칙
+- `moon-text` → (없음). `moon-library` → `moon-text`. `src-tauri` → `moon-library`(필요하면 `moon-text`의 타입).
+- 거꾸로 가는 의존은 없다. `moon-text`와 `moon-library`는 `tauri`를 의존하지 않는다. 그래서 대부분의 동작을 `cargo nextest run`만으로 시험할 수 있다(이슈 범위의 요구).
+- IPC로 나가는 타입(`#[derive(Serialize, TS)]`)은 `src-tauri/src/ipc/`에만 둔다. 아래 크레이트의 타입은 여기서 IPC 타입으로 바꾼다. 그러면 아래 크레이트가 ts-rs를 몰라도 되고, IPC 계약이 한 폴더에 모인다.
+
+버린 후보
+
+| 후보 | 버린 이유 |
+|---|---|
+| 모두 `src-tauri` 안에 | 시험마다 Tauri를 빌드한다. 텍스트 처리 시험이 느려지고, IPC와 로직의 경계가 흐려진다 |
+| 순수 크레이트 하나(`moon-core`)에 저장까지 | `rusqlite`의 `bundled`가 SQLite C 소스를 함께 빌드한다. 텍스트 규칙만 고쳐도 그 빌드에 묶인다. 저장 규칙과 텍스트 규칙이 한 모듈 트리에 섞인다 |
+| 기능마다 작은 크레이트(encoding, chapter, search, store …) | 지금 규모에서는 `Cargo.toml`과 공개 API 관리만 늘어난다. 모듈로 나눠도 같은 경계를 지킬 수 있다 |
+
+### 2.2 `moon-text` 모듈
+
+| 모듈 | 내용 | 근거 |
+|---|---|---|
+| `encoding` | BOM → UTF-16 휴리스틱 → UTF-8 엄격 검사 → chardetng(`kr`). 앞부분이 ASCII뿐이면 표본을 다시 뜬다. 품질 신호(U+FFFD 비율, 한글 비율)를 함께 낸다 | OPEN-06, OPEN-07, [formats §4](formats.md#41-감지-파이프라인-초안) |
+| `paragraph` | CRLF·CR → LF, 문단 형태 판정(앞 2,000줄), 하드 랩 풀기 | OPEN-08, [formats §5](formats.md#5-줄바꿈과-문단) |
+| `chapter` | 내장 규칙(look-around 없음), 걸러내기, 규칙 판 번호(`RULES_VERSION`), 장이 거의 없을 때 글자 수 나누기 | NAV-01, NAV-02, [formats §6](formats.md#61-규칙-초안) |
+| `segment` | 바이트 범위를 읽어 문단 목록과 위치 대응표(4.4절)를 만든다 | [4.1](#41-조각), [4.4](#44-읽기-위치-표현과-변환) |
+| `search` | 1MB 블록을 흘려 디코드하며 찾는다. 블록 경계를 넘는 일치도 찾는다 | SEARCH-01, SEARCH-02 |
+| `ident` | 흘려 넣는 전체 해시와 앞 64KB 보조 해시 | OPEN-10, [5.1](#51-해시-구현) |
+| `scan` | 색인 한 번 읽기: 1MB 블록마다 해시에 넣고 줄머리(UTF-16은 2바이트 단위)를 찾아 장 후보 줄만 디코드한다 | OPEN-09, [formats §7.1](formats.md#71-방법) |
+
+### 2.3 `src-tauri`는 얇게
+
+`src-tauri/src/`
+- `lib.rs`: `run()`. 플러그인 등록, 상태(`AppState`) 준비, 명령 등록
+- `commands/`: 화면별 명령 파일(`library.rs`, `reader.rs`, `settings.rs`, `app.rs`). 명령 하나는 "인자 검사 → `moon-library` 호출 → IPC 타입으로 바꿈" 세 줄 안팎이다. 판단 로직을 두지 않는다
+- `ipc/`: IPC 타입과 오류 코드(`#[derive(Serialize, TS)]`)
+- `lifecycle.rs`: 시작(DB 열기·마이그레이션), 단일 인스턴스로 넘어온 파일, 끌어다 놓기, 창 상태 저장·복원(APP-05), 닫을 때 위치 저장
+- `os.rs`: 대화상자, 클립보드, 외부 링크, 데이터 폴더 열기
+- `update.rs`: 업데이트 확인. 네트워크 코드는 이 파일에만 둔다(7.5절)
+- `logging.rs`: 로그 파일, 가리기, 패닉 훅
+
+### 2.4 프론트엔드 폴더와 상태
+
+결정: SvelteKit이나 라우터 라이브러리를 쓰지 않는다. #18처럼 Vite + Svelte 5 단일 페이지에서 "지금 화면" 상태 하나로 서재와 읽기를 바꾼다. 설정·목차·검색·북마크는 패널(겹침)이다.
+
+```
+src/
+  main.ts, App.svelte          화면 전환(서재 ↔ 읽기), 전역 키, 오류 띠
+  lib/
+    ipc/
+      types/                   ts-rs가 만든 타입(손대지 않음, 커밋함)
+      commands.ts              명령 래퍼. invoke는 이 파일에서만 부른다
+      channels.ts              Channel 만들기와 해제
+      mock/                    Vitest·Playwright용 mockIPC 응답(타입은 types/를 쓴다)
+    strings/ko.ts              화면 문구 전부(APP-01). 키 → 문구
+    state/                     *.svelte.ts: library, reader, settings, jobs, toasts
+    reader/                    읽기 엔진: 조각 DOM, 다단 쪽 계산, 위치 ↔ 화면 변환, 미리 불러오기
+    keys/                      키 지도(KEY-02)와 입력기 조합 처리(SEARCH-03)
+    components/                화면 조각(서재 카드, 도구 막대, 패널 …)
+    theme/                     테마 값, CSS 변수 적용, 대비 계산(THEME-05)
+```
+
+상태 규칙
+- 상태는 Svelte 5 runes(`$state`, `$derived`)를 쓰는 클래스로 `*.svelte.ts`에 둔다. Svelte 4의 `writable` 스토어는 쓰지 않는다(tech-stack 2장의 결정 근거와 같다).
+- 서재 목록, 위치, 북마크, 설정의 주인은 Rust(DB)다. 프론트엔드 상태는 화면용 사본이다. 바꿀 때는 명령을 부르고, 돌아온 값으로 사본을 바꾼다. 낙관적 갱신은 쪽 넘김 위치 저장 하나만 한다(응답을 기다리지 않음).
+- `invoke`는 `lib/ipc/commands.ts`에서만 부른다. ESLint `no-restricted-imports`로 다른 곳의 `@tauri-apps/api/core` 가져오기를 막는다. 그래야 목 시험과 실제 명령의 이름이 한 곳에서 맞는다.
+- 본문은 텍스트 노드로만 넣는다. `{@html}`은 ESLint(`svelte/no-at-html-tags`)로 막는다. 본문은 신뢰할 수 없는 입력이다(7.1절).
+- 읽기 엔진(`lib/reader/`)의 계산(쪽 번호, 위치 찾기)은 DOM 측정이 필요하다. jsdom은 배치를 계산하지 못하므로 이 부분은 Playwright로 시험한다. 순수 계산(쪽 수에서 쪽 번호, 미리 불러올 범위)은 함수로 떼어 Vitest로 시험한다.
+
+버린 후보
+- SvelteKit(SPA 모드): 화면이 둘뿐이라 파일 라우팅의 이득이 없다. #18 뼈대와도 다르다.
+- 전역 상태 라이브러리: runes 클래스로 충분하다. 의존성이 하나 늘 뿐이다.
+
+### 2.5 스레드와 작업
+
+Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 비동기 명령]). 메인 스레드가 막히면 창 전체가 멈춘다. 그래서 다음처럼 한다.
+
+결정
+- 파일이나 DB를 만지는 명령은 모두 `async fn`이고, 블로킹 일은 `tauri::async_runtime::spawn_blocking`으로 넘긴다.
+- 오래 걸리는 일은 `moon-library`의 `JobRunner`가 맡는다. `JobRunner`는 표준 스레드로 돌고 tokio를 모른다.
+
+| 종류 | 예 | 실행 | 취소 | 진행 보고 |
+|---|---|---|---|---|
+| 즉시 일 | 조각 읽기, 위치 저장, 북마크, 설정 | 명령 안에서 `spawn_blocking`. 뒤 작업 대기열에 줄 서지 않는다 | 없음(짧다) | 없음 |
+| 뒤 작업 | 색인 + 전체 해시(책 열 때), 본문 검색, 폴더 추가, 글꼴 검사 | `JobRunner` 작업 스레드 2개 | `Arc<AtomicBool>` 취소 표시를 블록(1MB)마다 본다. 새 검색은 이전 검색을 취소한다. 책을 닫으면 그 책의 작업을 취소한다 | `Channel`로 진행률·결과를 차례로 보낸다 |
+
+- 즉시 일과 뒤 작업은 같은 원본 파일을 따로 연다(파일 핸들을 나누지 않는다). 색인 작업이 1MB씩 읽는 동안에도 조각 읽기가 기다리지 않는다(NF-PERF-14).
+- DB 연결은 쓰기용 하나를 `Mutex`로 감싼다. 뒤 작업은 계산하는 동안 잠금을 잡지 않고, 결과를 쓸 때만 잠깐 잡는다. 1,000권 서재와 잦은 위치 저장에서 잠금 대기가 보이면 읽기 전용 연결을 하나 더 둔다(WAL이라 읽기와 쓰기가 서로 막지 않는다).
+- Windows에서 Rust 표준 라이브러리의 `File::open`은 읽기·쓰기·삭제 공유를 허용한다. 그래서 앱이 원본을 연 동안에도 다른 프로그램이 그 파일을 고치거나 지울 수 있다. 바뀐 파일은 5.4절대로 다룬다.
+
+## 3. IPC 계약
+
+### 3.1 원칙
+
+1. **경로는 웹뷰에서 Rust로 넘어가지 않는다.** 경로가 Rust에 들어오는 길은 Rust 쪽 대화상자, 끌어다 놓기 창 이벤트, 단일 인스턴스·명령줄 인자(연결 프로그램)뿐이다. 명령은 `BookId`, `SessionId` 같은 번호만 받는다. 웹뷰가 뚫려도 임의 파일을 읽게 할 명령이 없다(NF-SEC-05).
+2. **명령은 목록에 있는 것만 부른다.** `build.rs`의 `AppManifest::commands`와 capabilities가 명령마다 허용한다(7.2절).
+3. **오래 걸리는 결과는 `Channel`로 흘린다.** 이벤트(`emit`/`listen`)를 쓰지 않는다. 채널은 순서가 보장되고 명령 호출에 묶여 있어, 웹뷰에 이벤트 수신 권한을 줄 필요가 없다([Tauri 채널]).
+4. **오류는 코드로 돌려준다.** 오류 값에는 경로·본문을 넣지 않는다. 문구는 프론트엔드 `strings/ko.ts`가 코드로 고른다(3.5절).
+5. **바이트 오프셋은 TS `number`다.** JSON에서 `u64`는 숫자로 직렬화된다. ts-rs는 `u64`를 기본으로 `bigint`로 내보내므로, IPC 타입의 `u64` 필드에는 `#[ts(type = "number")]`를 붙인다. 2^53 바이트(약 9PB) 아래라 정밀도 문제가 없다.
+
+### 3.2 Rust와 TS 타입 맞추기
+
+결정: **ts-rs 12.0.1(MIT)** 으로 IPC 타입을 내보내고, 명령 래퍼(`lib/ipc/commands.ts`)는 손으로 쓴다.
+
+- 내보내기: `src-tauri/src/ipc/`의 타입에 `#[derive(TS)] #[ts(export)]`. `cargo nextest run`이 `src/lib/ipc/types/`에 `.ts`를 쓴다(ts-rs의 내보내기 시험 방식).
+- CI 검사: `npm run check`가 Rust 시험 뒤에 `git diff --exit-code src/lib/ipc/types/`를 돈다. Rust 타입을 바꾸고 생성 파일을 커밋하지 않으면 실패한다.
+- 명령 이름 맞추기: `src-tauri`의 Rust 시험 하나가 `build.rs`의 명령 목록과 `commands.ts`의 `invoke('…')` 이름 목록을 비교한다. 빠지거나 남는 이름이 있으면 실패한다.
+- 목 시험: `lib/ipc/mock/`의 응답은 생성 타입으로 타입 검사를 받는다(`svelte-check`). 목과 Rust 응답의 모양이 어긋나면 타입 오류가 난다. 값까지 어긋나는 것은 실제 앱 연기 시험(NF-TEST-01)이 잡는다.
+
+| 후보 | 버전·라이선스(2026-12-16) | 장점 | 단점 | 판단 |
+|---|---|---|---|---|
+| ts-rs | 12.0.1 / MIT | 안정판. 타입만 만든다. Tauri와 무관해 버전이 묶이지 않는다 | 명령 래퍼는 손으로 쓴다 | **고름** |
+| tauri-specta + specta | 2.0.0-rc.30 / 2.0.0-rc.29. Tauri 2용 안정판이 없다(안정판 1.0.2는 Tauri 1용) | 명령 래퍼까지 만든다 | 릴리스 후보 판이 길게 이어진다. Tauri 부 버전을 올릴 때 함께 막힐 수 있다 | 버림. 안정판이 나오면 다시 본다 |
+| 손으로 쓰기 | — | 의존성 없음 | 어긋남을 사람 눈으로만 잡는다 | 버림 |
+
+### 3.3 명령 표
+
+"→"는 반환값이다. 모든 명령은 실패하면 `AppError`(3.5절)를 돌려준다. 표의 "오류"에는 그 명령에 특히 걸리는 코드만 적었다.
+
+서재
+
+| 명령 | 입력 | 출력 | 오류 | ID |
+|---|---|---|---|---|
+| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | `BookId[]`(넣은 책) | `cancelled` | OPEN-03, LIB-04 |
+| `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable }` | `cancelled` | LIB-04, LIB-12, NF-PERF-14 |
+| `library_remove` | `book: BookId, delete_history: bool` | 없음 | — | LIB-07 |
+| `library_relocate` | `book: BookId`(Rust가 대화상자) | `LibraryItem` | `cancelled`, `file_*` | LIB-08 |
+| `library_update_meta` | `book: BookId, title: string, author: string \| null` | `LibraryItem` | `invalid_input` | LIB-06 |
+| `work_create` | `books: BookId[]` | `WorkId`. 처음 순서는 파일 이름 자연 정렬 | `invalid_input` | LIB-11 |
+| `work_reorder` | `work: WorkId, books: BookId[]` | 없음 | `invalid_input` | LIB-11 |
+| `work_dissolve` | `work: WorkId` | 없음 | — | LIB-11 |
+
+읽기
+
+| 명령 | 입력 | 출력 | 오류 | ID |
+|---|---|---|---|---|
+| `reader_open` | `book: BookId, events: Channel<BookEvent>` | `OpenResult`: `Ready { session, title, encoding, start: SegmentAt }` 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)) | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_choose` | `session, pick: BookId \| null`(null은 "새 책") | `Ready { … }` | — | READ-04 (3) |
+| `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
+| `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
+| `reader_save_position` | `session, at: ViewPos` | 없음. Rust는 메모리에 두고 1초 안에 DB에 쓴다 | — | DATA-02, READ-01 |
+| `reader_toc` | `session` | `Toc { kind: "chapters" \| "parts", items }` 또는 `Pending` | — | NAV-04, READ-03 |
+| `reader_encoding_preview` | `session` | `EncodingPreview[]`(후보마다 첫 몇 줄) | — | OPEN-07 |
+| `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
+| `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt` | — | OPEN-08, TYPO-08 |
+| `reader_close` | `session` | 없음(위치를 바로 쓴다) | — | DATA-02 |
+| `search_start` | `session, query: string, results: Channel<SearchEvent>` | `SearchId` | `invalid_input`(빈 검색어) | SEARCH-01, SEARCH-02 |
+| `search_cancel` | `search: SearchId` | 없음 | — | SEARCH-02 |
+| `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }` | — | MARK-01 |
+| `bookmark_list` | `book: BookId` | `Bookmark[]` | — | MARK-01 |
+| `bookmark_remove` | `bookmark: BookmarkId` | 없음 | — | MARK-01 |
+| `window_set_fullscreen` | `on: boolean` | 없음 | — | READ-09 |
+
+설정·앱
+
+| 명령 | 입력 | 출력 | 오류 | ID |
+|---|---|---|---|---|
+| `settings_get` | 없음 | `Settings`(전체, 기본값 채움) | — | TYPO-04~06, THEME-01~06, READ-05, READ-08 |
+| `settings_set` | `patch: SettingsPatch` | `Settings` | `invalid_input` | 같음 |
+| `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }` | `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
+| `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음 | — | TYPO-03 |
+| `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid` | TYPO-03, 7.3절 |
+| `app_info` | 없음 | `{ version, webview_version, notices_available }` | — | APP-04 |
+| `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
+| `app_update_check_now` | 없음 | `UpdateStatus` | `network_unavailable` | APP-02 |
+| `app_copy_problem_report` | 없음 | 없음. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다 | — | APP-03 |
+| `app_open_external` | `target: "releases" \| "new_issue" \| "repository"` | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | — | NF-SEC-09 |
+| `app_open_data_folder` | 없음 | 없음 | — | DATA-06 |
+| `app_report_ui_error` | `code: UiErrorCode` | 없음. 코드만 로그에 남긴다(문자열 메시지를 받지 않음) | — | APP-03, NF-SEC-07 |
+| `app_version` | 없음 | `string`(#18에 있음) | — | APP-04 |
+
+### 3.4 채널로 오는 것
+
+| 채널 | 보내는 것 | 언제 |
+|---|---|---|
+| `BookEvent` | `IndexProgress { done_bytes, total_bytes }` | 색인 중 1MB마다(최대 초당 10번) |
+| | `IndexReady { toc_kind }` | 색인 완료. 웹뷰는 `reader_toc`로 목차를 받는다 |
+| | `Identity { kind: "same" \| "new_edition" \| "merged" }` | 전체 해시 완료(5.2절). `new_edition`이면 알림을 띄운다(OPEN-11) |
+| | `EncodingSuspect { quality }` | 깨짐이 의심될 때(OPEN-07 배너) |
+| | `FileChanged` | 읽는 중 원본이 바뀌었을 때(5.4절) |
+| | `JobFailed { code }` | 색인 작업이 실패했을 때. 본문 읽기는 계속된다 |
+| `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
+| | `Progress { done_bytes, total_bytes }`, `Done { total }`, `Cancelled` | |
+| `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
+| `AppEvent` | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
+| | `UpdateAvailable { version }` | 업데이트 확인 결과 |
+| | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(8.3절) |
+
+### 3.5 오류 코드와 사용자 문구
+
+Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경로, 제목, 본문, 운영체제 오류 문자열을 담지 않는다. 문구는 `strings/ko.ts`의 `error.<code>.title`, `error.<code>.action`에서 고른다. 문구 원칙은 [요구사항 6장](requirements.md#6-화면에-보일-문구-원칙)을 따르고, 최종 문구는 #9 문구 규칙이 다듬는다.
+
+| 코드 | 생기는 때 | 문구(초안) | 할 일 | ID |
+|---|---|---|---|---|
+| `file_not_found` | 원본이 없다 | 파일을 찾을 수 없습니다. | 옮겼다면 "파일 다시 찾기"를 누르세요. | OPEN-12, LIB-08 |
+| `file_permission` | 읽기 권한이 없다 | 파일을 읽을 권한이 없습니다. | 파일 속성에서 권한을 확인하세요. | OPEN-12 |
+| `file_locked` | 다른 프로그램이 배타적으로 잠갔다 | 다른 프로그램이 파일을 쓰고 있습니다. | 그 프로그램을 닫고 다시 시도하세요. | OPEN-12 |
+| `empty_file` | 0바이트 | 빈 파일입니다. | 내용이 있는 파일을 여세요. | OPEN-12 |
+| `not_text` | 앞 64KB에 NUL이 있는데 UTF-16 휴리스틱도 맞지 않는다 | 텍스트 파일이 아닌 것 같습니다. | TXT 파일인지 확인하세요. | OPEN-12 |
+| `file_changed` | 읽는 중 크기나 수정 시각이 바뀌었다 | 읽는 동안 파일이 바뀌었습니다. | "다시 열기"를 누르세요. | 5.4절 |
+| `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하세요. 계속되면 문제 보고서를 보내 주세요. | APP-03 |
+| `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
+| `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
+| `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
+| `db_corrupt` | `quick_check` 실패 | 저장된 데이터가 손상되었습니다. | 데이터 폴더를 열어 백업에서 되돌릴 수 있습니다. | 6.6절 |
+| `index_pending` | 색인이 필요한 일을 색인 전에 했다 | (문구 없음. 해당 표시를 "준비 중"으로 둔다) | — | READ-03 |
+| `network_unavailable` | 업데이트 확인 실패 | 업데이트를 확인하지 못했습니다. | 나중에 다시 시도합니다. | APP-02 |
+| `cancelled` | 사용자가 대화상자를 닫거나 작업을 취소했다 | (문구 없음) | — | — |
+| `invalid_input` | 웹뷰가 잘못된 값을 보냈다(버그) | 요청을 처리하지 못했습니다. | 문제 보고서를 보내 주세요. | APP-03 |
+| `internal` | 예상하지 못한 오류, 작업 패닉 | 예상하지 못한 문제가 생겼습니다. | 문제 보고서를 보내 주세요. | APP-03 |
+
+## 4. 본문 표시
+
+### 4.1 조각
+
+**조각**은 원본의 바이트 범위 `[start, end)`와 그 범위를 디코드해 나눈 문단 목록이다. 웹뷰는 조각 단위로 받고 그린다.
+
+```ts
+type Segment = {
+  start: number;            // 원본 바이트, 줄머리
+  end: number;
+  chapter: number | null;   // 색인 전이면 null
+  paragraphs: { b: number; t: string; heading?: true }[]; // b = 문단 첫 글자의 원본 바이트
+};
+```
+
+결정
+- 색인이 있으면 조각은 장 하나다. 장이 크면 문단 경계에서 나눈다. 상한은 디코드한 글자 약 64K자(UTF-8로 약 190KB)다. 측정한 400문단 장(약 100KB)의 그리기 값([tech-stack §2])을 넘지 않는 선에서 시작하고, 실제 앱에서 재 보고 고친다.
+- 색인 전이면 조각은 요청한 바이트 근처의 고정 창(앞뒤 합쳐 약 128KB, 줄머리에 맞춤)이다. 저장된 위치에서 열 때는 그 위치를 포함한 창을 읽는다([formats §7.3]의 "위치 근처만 읽어 바로 보인다"). 색인이 끝나면 다음 조각부터 장 경계를 따른다. 지금 보는 조각은 다시 그리지 않는다(화면이 뛰지 않게).
+- 조각을 바이트 범위로 알아보므로, 장 번호가 없어도(색인 전) 다음·이전 조각을 부를 수 있다(`reader_segment(from: end, "next")`).
+
+### 4.2 페이지 나누기
+
+결정: **조각 DOM + CSS 다단(columns).**
+
+- 조각 하나를 `<article>`에 문단 `<p data-b="…">`로 넣는다. 페이지 모드에서는 이 컨테이너에 `column-width`(쪽 너비)와 `height`(창 높이)를 주고 `overflow: hidden`으로 둔 뒤, `transform: translateX(-쪽 번호 × 쪽 간격)`으로 넘긴다.
+- 2단(READ-08)은 한 화면에 열 두 개를 보이고 쪽 간격을 열 두 개 너비로 한다. 단 수, 최대 줄 길이, 여백은 CSS 변수로만 바꾼다.
+- 쪽 수는 `scrollWidth / 쪽 간격`으로 얻는다. 글꼴·창 크기·설정이 바뀌면 다시 재고, 4.4절대로 같은 글자가 있는 쪽으로 간다.
+- 장 경계(NF-PERF-06): 다음 조각을 미리 받아 보이지 않는 컨테이너(`visibility: hidden`, 같은 크기)에 배치까지 마쳐 둔다. 마지막 쪽에서 넘기면 컨테이너만 바꾼다. 목표는 장 경계에서도 장 안과 같은 100ms다.
+- DOM에는 조각을 최대 셋(이전, 지금, 다음) 둔다. 측정에서 장 하나의 렌더러 메모리가 32~38MB였으므로 셋이어도 NF-PERF-08의 150MB 안이다.
+- 화면 읽기 프로그램에는 DOM의 문단이 그대로 읽힌다(NF-A11Y-08). 다단은 보이는 위치만 바꾼다.
+
+| 후보 | 버린 이유 |
+|---|---|
+| Rust에서 미리 쪽 나누기 | 쪽 경계는 글꼴 측정, 사용자 글꼴, 화면 배율, 줄바꿈 규칙(한글 `word-break`)에 달려 있다. Rust는 웹뷰의 배치 결과를 모른다. 같은 결과를 내려면 배치 엔진을 다시 만들어야 한다 |
+| JS로 줄을 직접 재서 나누기(canvas `measureText`) | 브라우저 줄바꿈 규칙과 어긋나고, 문단마다 재는 비용이 크다. 화면 읽기 지원을 따로 만들어야 한다 |
+| 책 전체 가상 스크롤 | 문단 높이를 그리기 전에 모른다. 장 단위 그리기가 측정에서 충분히 빨랐으므로([tech-stack §2] `chapter`) 책 전체 가상화가 필요 없다 |
+| 책 전체 DOM + `content-visibility` | 측정에서 끝까지 스크롤하면 렌더러가 260~290MB로 올라갔다. NF-PERF-08(150MB)을 넘는다 |
+
+### 4.3 스크롤 모드
+
+- 같은 조각 DOM을 다단 없이 세로로 잇는다. 끝에서 화면 두 개 높이 안으로 오면 다음 조각을 붙이고, 처음 쪽에서도 같다. 조각이 넷이 되면 먼 쪽 조각을 뺀다.
+- 위에 조각을 붙이거나 뺄 때 화면이 뛰지 않게 CSS 스크롤 고정(`overflow-anchor`)을 쓰고, 안 되는 경우는 붙이기 전후 높이 차이만큼 `scrollTop`을 고친다.
+- 페이지 모드와 바꿀 때(READ-05)는 지금 위치(4.4절)를 구한 뒤 새 모드에서 같은 글자로 간다.
+
+### 4.4 읽기 위치 표현과 변환
+
+이슈는 (장 번호, 장 안의 문자 위치) 같은 논리 위치를 예로 들었다. 요구사항은 저장 위치를 **원본 바이트 오프셋**으로 이미 정했다(READ-01, [formats §7.3]). 이 문서는 두 가지를 층으로 나눈다.
+
+| 층 | 모양 | 누가 쓰나 | 이유 |
+|---|---|---|---|
+| 저장 위치 | `byte: u64`. 원본 파일에서 글자가 시작하는 바이트(UTF-16은 짝수) | DB(위치, 북마크, 검색 결과) | 인코딩·줄바꿈·하드 랩·글꼴·창 크기·장 감지 규칙이 바뀌어도 같은 곳이다 |
+| 화면 위치 | `ViewPos { seg: u64, para: u32, ch: u32 }`. 조각 시작 바이트, 조각 안 문단 번호, 문단 안 글자 위치(JS 문자열 인덱스, UTF-16 코드 단위) | 웹뷰 | DOM의 텍스트 노드와 바로 맞는다 |
+
+결정: **둘 사이 변환은 Rust가 한다.** 문단 안 글자 위치를 원본 바이트로 바꾸려면 인코딩, 줄바꿈 정규화, 하드 랩 풀기(줄을 이을 때 지운 바이트)를 알아야 한다. 이 변환을 한 곳이 Rust(`moon-text::segment`)이므로, 변환도 거기 둔다. 조각을 만들 때 문단마다 "출력 UTF-16 위치 → 원본 바이트" 대응을 함께 만들 수 있다. 세션은 최근 조각 몇 개의 대응표를 들고 있고, 없으면 그 문단만 다시 읽어 만든다(문단 하나라 짧다).
+
+화면에서 위치 구하기
+- 페이지 모드: 지금 쪽의 첫 줄 첫 글자. 쪽의 왼쪽 위 안쪽 점에서 `document.caretPositionFromPoint`(Chromium 128부터, 없으면 `caretRangeFromPoint`)로 텍스트 노드와 위치를 얻고, 그 문단의 `data-b`와 문단 안 위치로 `ViewPos`를 만든다.
+- 스크롤 모드: 화면 맨 위 줄의 첫 글자. 같은 방법이다.
+- 위치로 가기: 그 문단의 텍스트 노드에서 `Range`를 만들고 `getClientRects()[0]`의 x(페이지 모드) 또는 y(스크롤 모드)로 쪽 번호나 스크롤 값을 구한다.
+
+저장
+- 쪽을 넘기거나 스크롤이 멈추면(150ms) `reader_save_position`을 부른다. Rust는 마지막 값을 메모리에 두고 1초 안에 DB에 쓴다. 책을 닫거나 창을 닫을 때는 바로 쓴다. 갑자기 꺼져도 잃는 것은 마지막 1초 안의 넘김뿐이다(DATA-02).
+- 위치와 함께 그 자리부터 40자 정도의 **앵커 글**을 저장한다. 새 판(OPEN-11)에서 앞부분이 조금 바뀌어 바이트가 어긋났을 때, 저장된 바이트 앞뒤 64KB에서 앵커 글을 찾아 위치를 바로잡는 데 쓴다. 못 찾으면 저장된 바이트를 그대로 쓴다.
+
+### 4.5 대용량과 메모리 상한
+
+| 어디 | 상한 | 근거 |
+|---|---|---|
+| Rust: 열린 책 | 디코드한 본문 전체를 들지 않는다. 장 색인(장마다 오프셋 8바이트 + 제목), 최근 조각 대응표 몇 개, 읽기 버퍼 1MB × 작업 수 | 100MB에서 장 색인 약 130KB(formats 7.2). NF-PERF-08의 +50MB 안 |
+| Rust: 검색 | 1MB 블록을 흘려 디코드한다. 결과는 채널로 보내고 들고 있지 않는다(결과 상한 10,000개, 넘으면 "결과가 너무 많습니다"와 함께 멈춤) | NF-PERF-08, NF-PERF-10 |
+| 웹뷰 | DOM 조각 최대 셋(페이지 모드) 또는 넷(스크롤 모드). 검색 결과 목록은 화면에 보이는 줄만 그린다 | NF-PERF-08의 150MB |
+| 시험 범위 | 100MB까지. 더 큰 파일도 같은 방식으로 열리지만 목표는 보장하지 않는다 | NF-PERF-12 |
+
+## 5. 파일 식별과 열기 흐름
+
+### 5.1 해시 구현
+
+결정
+- 해시 함수는 **BLAKE3**(`blake3` 1.8.9, CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception)다. 출력 32바이트를 BLOB으로 저장한다.
+- **전체 해시(파일 ID)** 는 색인 작업(`scan`)이 1MB 블록을 읽을 때 함께 넣는다. 첫 화면용으로 읽은 앞 64KB는 메모리에 있는 것을 먼저 넣고, 나머지는 색인이 읽는 대로 넣는다. 추가 읽기가 없다([formats §10]).
+- **보조 해시** 는 파일 앞 64KB(파일이 더 작으면 전체)의 BLAKE3다. 열 때 인코딩 감지용으로 어차피 앞 64KB를 읽으므로 그 버퍼로 구한다. 해시 입력을 원본 바이트로 할지, 디코드·정규화한 본문으로 할지는 [12.3](#123-aux-hash-input--보조-해시의-입력) 결정 대기다. 결정 전 구현은 원본 바이트로 한다(지금 요구사항과 같다).
+- 캐시 키가 같으면 전체 해시를 다시 하지 않는다. 캐시된 장 색인이 있으면 색인도 다시 만들지 않는다(OPEN-10).
+
+측정(scratch, 커밋하지 않음). Apple M4 Pro, macOS, Rust 1.100.1 릴리스 빌드, 9회 중앙값. 지어낸 난수 바이트 파일을 1MB 버퍼로 흘려 읽었다(파일을 만든 직후라 캐시가 데워진 상태). 기준 PC(Ryzen 5 3600, NF-PERF-01)에서 잰 값이 아니다.
+
+| 크기 | BLAKE3 | SHA-256(`sha2` 0.11.3) |
+|---|---:|---:|
+| 1MB | 0.6~1.0ms | 0.5~0.9ms |
+| 20MB | 8.8~9.0ms | 8.0~8.1ms |
+| 100MB | 45ms | 41ms |
+| 100MB, 메모리 안(읽기 없음) | 40ms | 36ms |
+| 64KB(보조 해시) | 25µs | — |
+
+- 20MB 8.8ms로 NF-PERF-09(20MB 100ms 이하)를 크게 넘는다. 64KB 보조 해시는 25µs라 여는 흐름에서 무시할 만하다.
+- 이 기계(ARM, SHA 전용 명령 있음)에서는 두 함수가 비슷했다. 그래도 BLAKE3를 고른 이유는 다음과 같다.
+  - SHA-256은 CPU의 SHA 확장 명령이 있을 때만 빠르다. Ryzen(Zen)은 있지만, 2021년 이전 Intel 데스크톱 CPU 상당수에는 없다(확인 필요). 없으면 몇 배 느려진다.
+  - BLAKE3는 SSE4.1·AVX2 같은 흔한 SIMD로 빠르다. 사용자 PC마다 속도 차이가 덜하다.
+  - 파일 ID는 앱 안에서만 쓴다. 다른 프로그램과 해시 값을 맞출 일이 없어 SHA-256의 호환성 이점이 없다.
+- 기준 PC에서 1·20·100MB를 콜드·웜 캐시로 다시 잰다(formats 14장 항목, [9장](#9-성능-측정-방법)).
+
+### 5.2 열기 흐름
+
+[9.6]에서 소유자가 승인한 흐름을 그대로 구현한다. 어느 경우에도 **전체 해시**를 기다리지 않는다(READ-02). 보조 해시를 위한 앞 64KB 읽기만 첫 화면 앞에 온다.
+
+```mermaid
+flowchart TD
+  A["reader_open(book)"] --> B{"같은 경로의 캐시 키<br/>(경로, 크기, 수정 시각)가 그대로이고<br/>파일 ID가 있나?"}
+  B -- 예 --> R1["(1) 저장된 위치에서 바로 연다<br/>캐시된 장 색인이 있으면 쓴다"]
+  B -- 아니오 --> C["앞 64KB 읽기: 인코딩 감지 + 보조 해시"]
+  C --> D{"보조 해시가 같은 서재의 책<br/>(자기 자신 제외)"}
+  D -- 하나 --> R2["(2) 그 책의 위치에서 바로 연다"]
+  D -- 여럿 --> R3["(3) Choose: 어느 책인지 묻는다"]
+  D -- 없음 --> R4["(4) 새 책으로 처음부터 연다"]
+  R1 & R2 & R3 & R4 --> E["뒤 작업: 색인 + 전체 해시(필요할 때만)"]
+  E --> F{"전체 해시 결과"}
+  F -- "고른 책의 파일 ID와 같음" --> G["옮기기만 한 파일: 경로 갱신, 알림 없음"]
+  F -- "다름" --> H["새 판일 수 있음 알림(OPEN-11)<br/>책의 파일 ID를 새 값으로"]
+  F -- "다른 책의 파일 ID와 같음" --> M["합치기(LIB-12, 5.3절)"]
+  F -- "새 책이고 아무와도 다름" --> N["파일 ID 저장"]
+```
+
+- "(1)"에 "파일 ID가 있나?"를 넣은 것은 [12.1](#121-unopened-book-resume--아직-열지-않은-책의-이어-읽기)의 추천안이다. 지금 [READ-04] 문장은 파일 ID 조건이 없다. 소유자가 다른 안을 고르면 이 상자만 바뀐다.
+- 후보 찾기는 `book.aux_hash`에 색인을 걸어 한 번의 질의로 끝낸다.
+- 같은 경로인데 캐시 키가 바뀌었고 후보가 없으면(예: 같은 이름으로 다른 인코딩 판을 다시 받음) (4)대로 새 책이 된다. 이때 그 경로는 새 책으로 옮기고, 원래 책은 다른 경로가 없으면 "파일 없음"(LIB-08)이 된다. 이 경우를 줄이는 방법이 [12.3](#123-aux-hash-input--보조-해시의-입력)이다.
+- 작품(LIB-11)의 이어 읽기는 `work.last_book`의 책을 위 흐름으로 여는 것이다.
+
+### 5.3 다른 경로의 같은 파일 합치기
+
+폴더 추가는 해시를 하지 않으므로(LIB-04) 같은 파일이 다른 경로로 두 번 들어올 수 있다. 처음 열어 전체 해시가 서재의 다른 책과 같으면 합친다(LIB-12). 무엇을 남기고 화면을 어떻게 할지는 [12.2](#122-same-file-merge--다른-경로의-같은-파일-합치기) 결정 대기다. 데이터 모델(6.2절)은 추천안을 기준으로 그렸다. 경로를 `book_path` 표에 여러 개 둘 수 있으므로 다른 안을 골라도 표는 그대로 쓸 수 있다.
+
+### 5.4 읽는 중 파일이 바뀌었을 때
+
+- 조각을 읽기 전에 크기와 수정 시각을 본다(시스템 호출 하나). 바뀌었으면 읽지 않고 `file_changed`를 돌려주고, 채널로 `FileChanged`를 보낸다.
+- 웹뷰는 "읽는 동안 파일이 바뀌었습니다. [다시 열기]"를 보인다. 다시 열면 5.2절 흐름을 처음부터 탄다. 이어 쓰기 연재 파일이면 보조 해시가 같아 (2)로 이어진다.
+- 색인 작업 중에 바뀌면 작업을 버리고 해시·색인을 저장하지 않는다.
+
+## 6. 데이터 모델과 저장
+
+### 6.1 DB 파일
+
+결정: SQLite 파일을 둘로 나눈다. 둘 다 rusqlite(`bundled`), `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`.
+
+| 파일 | 담는 것 | 잃으면 | 마이그레이션 | 백업 |
+|---|---|---|---|---|
+| `library.db` | 서재, 경로, 작품, 위치, 북마크, 설정, 글꼴 목록 | 사용자 기록을 잃는다 | 6.4절 규칙 | 6.6절 |
+| `cache.db` | 장 색인 | 다음에 열 때 다시 만든다 | 없음. 스키마 판이 다르면 지우고 새로 만든다 | 하지 않는다 |
+
+나눈 이유
+- 장 색인은 책마다 수십~수백 KB가 될 수 있다(100MB 파일, 장 16,633개면 오프셋만 약 130KB에 제목이 더해진다). 사용자 데이터 백업과 마이그레이션 사본을 이 크기만큼 키울 이유가 없다.
+- 장 감지 규칙을 앱 업데이트로 고치면(NAV-01, formats 6.6) 색인을 다시 만들어야 한다. 캐시를 따로 두면 규칙 판 번호만 보고 버릴 수 있다.
+
+### 6.2 표
+
+`library.db`
+
+| 표 | 열 | 설명 | ID |
+|---|---|---|---|
+| `book` | `id` INTEGER PK, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
+| `book_path` | `id` PK, `book_id` FK, `path` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
+| `work` | `id` PK, `title` TEXT, `last_book_id` INTEGER NULL, `created_at` | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11 |
+| `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신 | READ-01, DATA-02 |
+| `bookmark` | `id` PK, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
+| `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
+| `font` | `id` PK, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
+| `app_state` | `key` TEXT PK, `value` TEXT | 마지막 업데이트 확인 시각, 첫 실행 안내 표시 여부, 비정상 종료 표시 | APP-02, READ-07, 8.3절 |
+
+`cache.db`
+
+| 표 | 열 | 설명 |
+|---|---|---|
+| `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
+| `meta` | `key`, `value` | 캐시 스키마 판 |
+
+- 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11).
+- 표지(LIB-09)는 이미지 파일을 만들지 않는다. 제목 글자로 웹뷰가 그린다.
+- 진행률은 `reading_position.byte / 파일 크기`다. 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인 전 표시는 [12.4](#124-progress-before-index--색인-전-진행률) 결정 대기다.
+- 책을 서재에서 뺄 때(LIB-07) "읽기 기록도 지우기"를 고르면 `book`과 딸린 줄(경로, 위치, 북마크)을 지운다. 고르지 않으면 `removed_at`만 적어 서재에서 숨긴다. 같은 파일을 다시 넣으면(같은 경로, 또는 처음 열어 파일 ID가 같음) 숨김을 풀고 기록을 그대로 쓴다.
+
+### 6.3 설정
+
+- 설정은 Rust `Settings` 구조체 하나가 정의한다. 필드마다 `#[serde(default)]`로 기본값을 둔다. `setting` 표에는 바꾼 값만 키별 JSON으로 저장한다.
+- 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다.
+- 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다).
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
+
+### 6.4 마이그레이션 규칙
+
+결정(`library.db`)
+1. 마이그레이션은 `crates/moon-library/migrations/NNNN_설명.sql`이다. `include_str!`로 넣고 rusqlite_migration이 `PRAGMA user_version`으로 판을 센다([tech-stack §6]).
+2. **머지된 마이그레이션 파일은 고치지 않는다.** 바꿀 것이 있으면 새 번호를 더한다.
+3. 되돌리는 마이그레이션(down)은 두지 않는다. 되돌리기는 사본으로 한다.
+4. 적용 전에 SQLite 온라인 백업 API(`rusqlite::backup`)로 `backups/library-before-v{N}-{날짜}.db`를 만든다. 적용은 트랜잭션 하나로 한다. 실패하면 사본으로 되돌리고 `db_migration_failed`를 알린다(DATA-03).
+5. DB의 `user_version`이 앱이 아는 것보다 크면(앱을 낮춘 경우) 열지 않고 `db_newer`를 알린다. 파일은 건드리지 않는다.
+6. 시작할 때 `PRAGMA quick_check`를 돈다. 실패하면 `db_corrupt`를 알리고 "데이터 폴더 열기"를 보인다. 자동으로 덮어쓰지 않는다.
+7. 마이그레이션 사본은 최근 3개만 남긴다.
+
+### 6.5 CI에서 스키마 변경 잡기
+
+`moon-library`의 Rust 시험 셋으로 잡는다. `npm run check`와 CI에서 모두 돈다.
+
+| 시험 | 하는 일 | 잡는 것 |
+|---|---|---|
+| `migrations_validate` | rusqlite_migration의 `validate()`로 빈 DB에 모든 마이그레이션을 적용한다 | SQL 문법 오류, 순서 오류 |
+| `schema_snapshot` | 적용 뒤 `sqlite_schema`를 정렬해 `migrations/schema.sql`과 비교한다. 다르면 실패하고 새 스냅숏을 출력한다 | 스키마가 바뀐 것을 PR diff에 드러낸다. 리뷰어는 `schema.sql` diff만 보면 된다 |
+| `migrations_frozen` | `migrations/LOCK`(파일 이름과 BLAKE3 해시 목록)과 실제 파일을 비교한다. 목록에 있는 파일의 해시가 다르면 실패한다. 새 파일은 목록에 더해야 통과한다 | 규칙 2(머지된 파일 고치기) |
+| `upgrade_from_released` | 릴리스한 판마다 그 판의 스키마로 만든 시험 DB(지어낸 책·위치·북마크 몇 줄)를 `tests/fixtures/db/`에 두고, 최신으로 올린 뒤 값이 남았는지 본다 | 데이터를 잃는 마이그레이션 |
+
+`cache.db`는 `meta`의 판 번호와 `RULES_VERSION`만 시험한다.
+
+### 6.6 데이터 폴더와 백업
+
+결정: 데이터 폴더는 Tauri `app_local_data_dir()`, 곧 `%LOCALAPPDATA%\io.github.zzunsik.moonpage\` 하나다(DATA-04: v1은 위치를 바꾸지 않는다).
+
+```
+%LOCALAPPDATA%\io.github.zzunsik.moonpage\
+  library.db (+ -wal, -shm)
+  cache.db
+  fonts\            사용자 글꼴 사본(TYPO-03)
+  logs\             moon-page.log, moon-page.1.log …(7.6절)
+  backups\          마이그레이션 사본(+ 자동 백업, 12.5)
+  EBWebView\        WebView2 사용자 데이터(Tauri 기본 위치)
+```
+
+- 로밍 폴더(`%APPDATA%`)가 아니라 로컬을 고른 이유: 도메인 환경의 로밍 프로필 동기화가 열려 있는 SQLite 파일을 복사하면 깨질 수 있다. 장 색인 캐시와 WebView2 데이터도 기기마다 다시 만들면 되는 것이다. 모두 한 폴더에 두면 "데이터 폴더 열기"(DATA-06) 하나로 사용자가 전부 볼 수 있다.
+- 창 상태(APP-05)는 `tauri-plugin-window-state`를 쓰지 않고 `setting`의 `window.state`에 직접 저장한다. 플러그인은 설정 폴더(`%APPDATA%`)에 따로 파일을 만든다(확인 필요). 데이터를 한 폴더에 모으려고 직접 한다. 저장한 위치가 지금 연결된 모니터 밖이면 주 모니터 가운데로 옮긴다.
+- 수동 백업: 사용자는 앱을 닫고 폴더를 복사하면 된다(DATA-06). 앱이 켜져 있어도 `library.db`만 복사하면 WAL 때문에 최근 기록이 빠질 수 있다. 설정 화면의 "데이터 폴더 열기" 옆에 "앱을 닫고 복사하세요"를 적는다.
+- 자동 백업(하루 한 번 사본)은 [12.5](#125-db-auto-backup--db-자동-백업) 결정 대기다.
+
+## 7. 보안과 개인정보
+
+### 7.1 경계
+
+| 영역 | 믿는 정도 | 들어오는 것 | 지키는 방법 | ID |
+|---|---|---|---|---|
+| 원본 TXT 내용 | 믿지 않음(남이 만든 파일) | 바이트 | Rust가 디코드한다. 웹뷰에는 문자열로만 넘기고 텍스트 노드로만 넣는다. `{@html}` 금지. 정규식은 `regex` 크레이트(선형 시간)만 쓴다 | NF-SEC-06 |
+| 웹뷰(Svelte) | 낮음. 뚫렸다고 가정하고 설계한다 | 사용자 입력, IPC 응답 | CSP(원격 출처 없음), 허용한 명령만, 경로 인자 없음, 외부 링크는 고정 목록 | NF-SEC-05·06·09 |
+| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자), 열거형은 serde가 거절 | NF-SEC-05 |
+| Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
+| 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
+| 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB. 웹뷰는 `FontFace`로 불러 실패를 잡는다 | TYPO-03, NF-SEC-08 |
+| 네트워크 | — | 업데이트 응답 | 한 곳만, Rust에서만, 응답은 버전 문자열만 쓴다 | NF-SEC-01·02 |
+| 로그·보고서 | 사용자 밖으로 나갈 수 있음 | — | 경로·제목·본문을 남기지 않는다 | NF-SEC-07, APP-03 |
+
+### 7.2 capabilities
+
+결정
+- `src-tauri/capabilities/default.json`은 `main` 창에 **앱 명령만** 명령마다 허용한다(`allow-<명령>`)([Tauri capabilities]). #18처럼 `core:default`를 포함한 core 권한과 플러그인 권한을 하나도 넣지 않는다.
+- 플러그인은 Rust 쪽 API로만 쓴다. 웹뷰가 플러그인 명령을 부를 수 없으니 capabilities에 플러그인 권한이 필요 없다.
+- `withGlobalTauri: false`, 에셋 프로토콜(`assetProtocol`) 끔.
+- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다.
+
+| 플러그인 | 버전·라이선스 | 쓰는 곳 | 웹뷰 권한 |
+|---|---|---|---|
+| `tauri-plugin-dialog` | 2.9.0 / Apache-2.0 OR MIT | 파일·폴더·글꼴 고르기(Rust 쪽) | 없음 |
+| `tauri-plugin-single-instance` | 2.5.5 / Apache-2.0 OR MIT | 앱이 떠 있을 때 연결 프로그램으로 연 파일을 넘김(OPEN-05) | 없음(웹뷰 API가 없는 플러그인) |
+| `tauri-plugin-opener` | 2.7.3 / Apache-2.0 OR MIT | 고정 주소를 시스템 브라우저로, 데이터 폴더를 탐색기로 | 없음 |
+| `tauri-plugin-clipboard-manager` | 2.5.0 / Apache-2.0 OR MIT | 문제 보고서 복사(APP-03) | 없음 |
+
+- 쓰지 않는 플러그인: `fs`(경로를 웹뷰에 열지 않으므로), `sql`(tech-stack 6장에서 버림), `store`, `http`(업데이트 확인은 Rust 클라이언트), `window-state`(6.6절), `log`(7.6절, 직접 쓴다), `updater`(APP-02: 설치는 이후).
+- 확인 필요: Tauri `Channel`이 core 권한 없이 동작하는지. 큰 응답은 채널이 내부 명령으로 가져가는데, 그 명령에 권한이 필요하면 해당 권한 하나만 더한다. 뼈대 다음 세팅 이슈에서 확인한다.
+
+### 7.3 CSP
+
+결정: #18의 값을 유지한다([Tauri CSP]). 원격 출처(`http:`, `https:`)를 하나도 허용하지 않는다(NF-SEC-06).
+
+| 지시어 | 배포 값(#18) | 이 설계에서 |
+|---|---|---|
+| `default-src` | `'self'` | 그대로 |
+| `script-src` | `'self'` | 그대로. 본문은 스크립트가 아니다 |
+| `style-src` | `'self'` | 그대로. 타이포 설정은 CSS 변수를 CSSOM(`style.setProperty`)으로 바꾼다. 확인 필요: Svelte 5의 `style:` 지시어와 `style` 속성이 이 CSP에서 막히지 않는지(13장) |
+| `img-src` | `'self' data:` | 그대로. 표지는 이미지가 아니다 |
+| `font-src` | `'self'` | 그대로. 마루 부리는 앱 자원(`'self'`). 사용자 글꼴은 `font_bytes`로 받은 `ArrayBuffer`를 `new FontFace(name, buffer)`로 넣는다. URL을 불러오지 않으므로 `blob:`·`data:`나 에셋 프로토콜을 열 필요가 없다(확인 필요: `ArrayBuffer` 원천이 `font-src` 검사를 받지 않는지) |
+| `connect-src` | `ipc: http://ipc.localhost` | 그대로. 업데이트 확인은 Rust가 하므로 웹뷰에 `https://api.github.com`을 열지 않는다 |
+| `object-src`, `base-uri`, `form-action`, `frame-ancestors` | `'none'` | 그대로 |
+
+- 화면 시험(Playwright)은 `vite preview`에 배포 CSP 헤더를 붙여 돌리고, `securitypolicyviolation` 이벤트가 하나라도 나면 실패하게 한다. 개발 서버의 `devCsp`는 `'unsafe-inline'`을 허용해 위반을 가리기 때문이다.
+- EPUB(이후, OPEN-14)을 넣을 때: 본문을 `sandbox` iframe에 넣고 스크립트를 막는 방법은 [formats §8.3]에 정리돼 있다. 그때 `frame-src`와 iframe용 CSP를 따로 정한다. v1에는 iframe이 없다.
+
+### 7.4 파일 접근
+
+NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 제한"을 권한 설정이 아니라 **명령의 모양**으로 지킨다.
+
+- 경로가 Rust에 들어오는 길은 넷뿐이다: Rust가 띄운 대화상자, 창 끌어다 놓기 이벤트, 명령줄 인자(첫 실행), 단일 인스턴스 콜백(이미 떠 있을 때). 모두 사용자가 직접 고른 파일·폴더다.
+- 그 경로는 `book_path`에 들어가고, 그 뒤로는 `BookId`로만 다룬다. 웹뷰는 경로를 보내지 못한다.
+- 폴더 추가는 고른 폴더 아래의 `.txt`만 본다. 바로 가기(심볼릭 링크, 정션)는 따라가지 않는다. 깊이 상한은 8단계, 파일 수 상한은 한 번에 10,000개다(넘으면 거기까지 넣고 알린다).
+- 원본은 `File::open`(읽기 전용)으로만 연다. 원본 경로에 쓰기·만들기·이름 바꾸기를 하는 코드가 없어야 한다. `moon-library`의 시험이 열기·색인·검색 흐름 뒤 시험 파일의 바이트와 수정 시각이 그대로인지 본다(NF-SEC-04, NF-TEST-01과 같은 검사).
+
+### 7.5 네트워크
+
+| 곳 | 주소 | 누가 | 언제 | 보내는 것 | 끄는 법 |
+|---|---|---|---|---|---|
+| 업데이트 확인 | `https://api.github.com/repos/zzunsik/moon-page/releases/latest` | Rust(`src-tauri/src/update.rs`, `ureq` 3.6.0, MIT OR Apache-2.0, rustls) | 시작 후 마지막 확인이 24시간 넘었을 때 한 번, 또는 "지금 확인" | `GET`, `User-Agent: moon-page/<버전>`(GitHub API가 요구), 그 밖의 식별 정보 없음. 제한 시간 10초. 실패해도 조용히 넘어가고 코드만 로그 | 설정의 업데이트 확인 끄기(첫 실행 때 묻고 기본은 켬) |
+| 시스템 브라우저로 여는 주소 | 릴리스 페이지, 새 이슈 쓰기 페이지, 저장소 | 사용자 브라우저 | 사용자가 누를 때 | 앱은 연결하지 않는다 | — |
+
+- 업데이트 확인이 꺼져 있으면 앱 프로세스는 네트워크를 쓰지 않는다(NF-SEC-02). 예외가 될 수 있는 것은 WebView2 런타임 자체의 통신이다. Tauri는 WebView2에 기본으로 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`을 넘긴다고 알려져 있다(확인 필요). 연결 기록 시험(아래)에서 남는 통신이 있으면 `additionalBrowserArgs`로 끈다.
+
+확인 방법(NF-SEC-02)
+
+| 층 | 검사 | 언제 |
+|---|---|---|
+| 정적: CSP | Node 스크립트가 `tauri.conf.json`의 `csp`·`devCsp`에 `http:`·`https:`·`ws:`(개발용 `ws://localhost:1420` 제외)가 없는지 본다 | `npm run check` |
+| 정적: capabilities | 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
+| 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`. 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`를 막는다 | `npm run check` |
+| 정적: 의존성 | `cargo tree -e normal -i ureq`의 역의존이 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper`, `ureq`)가 다른 경로로 들어오면 실패 | `npm run check` |
+| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 TCP 연결을 기록한다(Windows `Get-NetTCPConnection -OwningProcess` 반복 수집). 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만 | develop 머지 뒤 CI(#11이 도구를 정함) |
+
+### 7.6 로그에서 가리기
+
+결정: 로그에 **경로, 파일 이름, 책 제목·작가, 본문, 검색어** 를 남기지 않는다. 제목도 무엇을 읽는지 드러내므로 개인정보로 본다(NF-SEC-07).
+
+- 로그 줄에는 시각, 수준, 모듈, 오류 코드, `BookId`(DB 번호), 크기, 걸린 시간, 인코딩 이름만 쓴다.
+- 경로·제목·본문을 담는 타입(`BookPath`, `Title`, `Snippet` 등)은 `Display`와 `Debug`가 `‹가림›`을 출력하게 만든다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
+- 운영체제 오류(`io::Error`)는 `ErrorKind`만 남긴다. Windows 오류 문구에 경로가 들어갈 수 있기 때문이다.
+- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다.
+- 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절).
+
+## 8. 오류 처리, 로그, 패닉
+
+### 8.1 오류 처리
+
+- `moon-text`와 `moon-library`는 `thiserror`로 만든 자기 오류 타입을 돌려준다. `src-tauri`가 이것을 `AppError { code, retry }`로 바꾼다(3.5절). 변환 표는 한 파일(`src-tauri/src/ipc/error.rs`)에 둔다.
+- `unwrap()`·`expect()`는 시험과 "일어나면 버그"인 곳에만 쓴다. clippy `unwrap_used`를 `moon-text`·`moon-library`에서 경고로 켠다(`-D warnings`라 사실상 금지).
+- 웹뷰는 명령 래퍼에서 `AppError`를 받아 `strings/ko.ts`로 문구를 고른다. 화면을 막는 오류(책 열기 실패)는 대화상자로, 그렇지 않은 것(색인 실패, 업데이트 확인 실패)은 짧은 알림으로 보인다. 둘 다 "문제 보고서 복사"를 단다(APP-03).
+- 뒤 작업이 실패해도 본문 읽기는 계속된다. 예: 색인 실패 → 목차와 장 이름만 "준비 중"으로 남고 `JobFailed`로 알린다.
+
+### 8.2 로그
+
+결정: `log` 파사드 + `src-tauri/src/logging.rs`의 작은 파일 기록기. `tauri-plugin-log`는 쓰지 않는다(웹뷰 로그 명령이 딸려 오고, 가리기 규칙을 걸 자리가 기록기 쪽이어야 해서 직접 쓴다).
+
+- 파일: `logs/moon-page.log`. 1MB가 넘으면 `moon-page.1.log`로 밀고, 3개까지 남긴다. 합쳐서 최대 약 4MB다(APP-03 "크기 상한").
+- 수준: 릴리스는 `info` 이상, 개발 빌드는 `debug`. 쪽 넘김 같은 잦은 일은 로그를 남기지 않는다.
+- 웹뷰 오류는 `app_report_ui_error(code)`로 코드만 보낸다. 웹뷰의 예외 메시지는 본문을 담을 수 있어 받지 않는다.
+- 문제 보고서(APP-03): 앱 버전, Windows 빌드 번호, WebView2 버전, 로그 끝 200줄. Rust가 만들어 클립보드에 넣고, 새 이슈 쓰기 페이지를 연다. 사용자가 붙여 넣기 전에 내용을 볼 수 있다.
+
+### 8.3 패닉
+
+결정: 루트 `Cargo.toml`의 릴리스 프로필 `panic = "abort"`(#18)를 지우고 기본값 `unwind`로 둔다.
+
+- 이유: `abort`면 뒤 작업(색인, 검색, 폴더 추가) 하나의 패닉이 앱 전체를 끝낸다. 읽던 화면이 사라지고 마지막 1초의 위치를 잃을 수 있다. `unwind`면 작업 스레드의 패닉을 `JoinHandle`(또는 `catch_unwind`)에서 잡아 그 작업만 `internal` 오류로 끝내고 본문 읽기는 계속된다. 장 감지 같은 규칙 코드는 이상한 입력 파일에서 버그가 날 수 있는 곳이다.
+- 비용: 릴리스 바이너리가 풀기 정보만큼 조금 커진다. 크기는 세팅 이슈에서 재서 기록한다.
+- 패닉 훅: 가린 메시지(7.6절)와 위치를 로그에 쓰고 `app_state`에 비정상 종료 표시를 남긴다. 메인 스레드 패닉으로 앱이 끝나면 다음 실행 때 `RecoveredFromCrash`를 보내 "지난번에 앱이 예기치 않게 종료되었습니다. [문제 보고서 복사]"를 한 번 보인다.
+- Tauri 명령 안의 패닉: 모든 무거운 명령이 `spawn_blocking` 안에서 돌므로(2.5절) 그 작업의 `JoinError`를 `internal`로 바꿔 돌려준다.
+
+## 9. 성능 측정 방법
+
+결정: 세 층으로 잰다. CI는 큰 회귀만 잡고, NF-PERF 수치 판정은 기준 PC(NF-PERF-01)에서 한다. 공유 CI 러너는 시간이 흔들려 100ms 단위 판정에 쓸 수 없기 때문이다.
+
+| 층 | 도구 | 무엇을 | 어디서 |
+|---|---|---|---|
+| Rust 벤치 | `crates/*/benches/`(criterion, 개발 의존성). 시험 파일은 formats 13장의 지어낸 문장 생성기를 Rust 시험 도우미로 옮겨 실행 때 만든다(저장소에 큰 파일을 넣지 않음) | 감지·디코드, 첫 조각, 저장 위치 조각, 색인+해시, 검색, 1,000권 서재 질의 | 기준 PC에서 `npm run perf:rust`. CI에서는 `--quick`으로 돌려 기준값의 5배를 넘으면 실패 |
+| 화면 측정 | Playwright + 목 IPC(실제 크기의 조각 응답) + Chromium | 조각 그리기, 장 안·장 경계 쪽 넘김 시간 분포, 스크롤 프레임 간격, 렌더러 메모리 | 기준 PC에서 `npm run perf:web`. CI는 돌리지 않거나 참고값만 |
+| 실제 앱 계측 | 기능 플래그 `perf`로 빌드한 앱. Rust는 `Instant`, 웹뷰는 `performance.mark`로 구간 시각을 남기고, 끝나면 JSON 파일로 쓴다. 프로세스 메모리는 PowerShell `Get-Process`(앱 + WebView2 자식) | 파일 고름 → 첫 화면, 콜드 캐시, IPC 조각 전달 시간, 앱 시작 → 서재 | 기준 PC에서 손으로 또는 실제 앱 연기 시험 도구(#11)로 |
+
+- 결과는 `docs/perf/<날짜>.md`에 조건(기기, 빌드, 캐시 상태, 반복 수)과 함께 남긴다. 성능에 닿는 PR은 바뀐 항목의 전후 값을 PR 본문에 붙인다.
+- 콜드 캐시: Windows에서 파일 캐시를 비우는 확실한 방법은 재부팅이다. 측정 스크립트는 "재부팅 직후 첫 실행" 절차를 적고, 그 밖의 방법(큰 파일로 캐시 밀어내기)은 참고값으로만 쓴다.
+
+| ID | 잴 것 | 층 | 통과 기준 |
+|---|---|---|---|
+| NF-PERF-01 | 측정 조건 | 모든 측정 기록 머리에 적는다 | — |
+| NF-PERF-02 | 50MB UTF-8·CP949, 앞에서·저장 위치에서 열 때 첫 화면(웜) | 실제 앱 계측(+ Rust 벤치로 Rust 쪽 몫) | 1초 |
+| NF-PERF-03 | 같은 것, 콜드 캐시 | 실제 앱 계측, 재부팅 직후 | 2초 |
+| NF-PERF-04 | 10MB와 100MB의 첫 화면 차이 | Rust 벤치 + 실제 앱 계측 | 100ms 이하 |
+| NF-PERF-05 | 색인 완료 50·100MB, 그동안 쪽 넘김 | Rust 벤치(색인) + 실제 앱 계측(넘김) | 1.5초·3초 |
+| NF-PERF-06 | 키 입력 → 다음 쪽 그리기, 장 안·장 경계 | 화면 측정(목) + 실제 앱 계측(IPC 포함) | p95 100ms / 300ms |
+| NF-PERF-07 | 스크롤 프레임 간격, 수백 프레임 이상 | 화면 측정 + 실제 앱 계측 | p50 모니터 주기, 33ms 넘는 프레임 1% 이하 |
+| NF-PERF-08 | 100MB 읽는 동안 Rust 프로세스 증가, 렌더러 메모리 | 실제 앱 계측(`Get-Process`) | +50MB / 150MB |
+| NF-PERF-09 | 20MB 전체 해시(웜) | Rust 벤치 | 100ms. 5.1절 scratch 값은 M4 Pro 8.8ms |
+| NF-PERF-10 | 50MB 검색 첫 결과·끝 | Rust 벤치 + 실제 앱 계측 | 1초 / 3초 |
+| NF-PERF-11 | 실행 → 서재(1,000권) | 실제 앱 계측(지어낸 1,000권 DB) | 2초 |
+| NF-PERF-12 | 시험 범위 | 시험 파일 생성기가 100MB까지 만든다 | — |
+| NF-PERF-13 | 수치를 검증 기준으로 | 이 표 | 실제 앱 값이 크게 다르면 요구사항을 고친다 |
+| NF-PERF-14 | 무거운 일 중 넘김·스크롤 | 화면 측정 + 실제 앱 계측에서 색인·검색·폴더 추가를 돌리며 NF-PERF-06·07을 잰다 | NF-PERF-06·07과 같다 |
+
+## 10. 요구사항 ID와 절 연결표
+
+[요구사항 8장](requirements.md#8-설계-이슈와의-연결)이 #10에 맡긴 데이터·성능·보안 ID와, 설계에 걸리는 그 밖의 ID다.
+
+| ID | 다루는 절 |
+|---|---|
+| OPEN-09 | [4.1](#41-조각), [4.5](#45-대용량과-메모리-상한), [2.2](#22-moon-text-모듈) `scan` |
+| OPEN-10 | [5.1](#51-해시-구현), [6.2](#62-표) `book_path` |
+| OPEN-11 | [5.2](#52-열기-흐름), [3.4](#34-채널로-오는-것) `Identity`, [4.4](#44-읽기-위치-표현과-변환) 앵커 글 |
+| READ-01 | [4.4](#44-읽기-위치-표현과-변환) |
+| READ-02 | [5.2](#52-열기-흐름), [4.1](#41-조각) |
+| READ-03 | [3.3](#33-명령-표) `reader_toc`, [3.5](#35-오류-코드와-사용자-문구) `index_pending`, [12.4](#124-progress-before-index--색인-전-진행률) |
+| READ-04 | [5.2](#52-열기-흐름), [12.1](#121-unopened-book-resume--아직-열지-않은-책의-이어-읽기), [12.3](#123-aux-hash-input--보조-해시의-입력) |
+| DATA-01 | [6.1](#61-db-파일), [6.2](#62-표) |
+| DATA-02 | [4.4](#44-읽기-위치-표현과-변환) 저장, [2.3](#23-src-tauri는-얇게) 닫을 때 저장 |
+| DATA-03 | [6.4](#64-마이그레이션-규칙), [6.5](#65-ci에서-스키마-변경-잡기) |
+| DATA-04 | [6.6](#66-데이터-폴더와-백업)(v1은 한 위치) |
+| DATA-05 | 이후. [6.6](#66-데이터-폴더와-백업)의 수동 백업, [12.5](#125-db-auto-backup--db-자동-백업) |
+| DATA-06 | [6.6](#66-데이터-폴더와-백업), [3.3](#33-명령-표) `app_open_data_folder` |
+| NF-PERF-01~14 | [9](#9-성능-측정-방법)(ID별 표), [2.5](#25-스레드와-작업)(NF-PERF-14), [4.2](#42-페이지-나누기)(NF-PERF-06·08) |
+| NF-SEC-01 | [7.5](#75-네트워크) |
+| NF-SEC-02 | [7.5](#75-네트워크) 확인 방법 |
+| NF-SEC-03 | [8.2](#82-로그) 문제 보고서(텔레메트리 없음) |
+| NF-SEC-04 | [7.4](#74-파일-접근), [7.1](#71-경계) |
+| NF-SEC-05 | [3.1](#31-원칙), [7.2](#72-capabilities), [7.4](#74-파일-접근) |
+| NF-SEC-06 | [7.3](#73-csp) |
+| NF-SEC-07 | [7.6](#76-로그에서-가리기), [8.2](#82-로그) |
+| NF-SEC-08 | [7.1](#71-경계) 사용자 글꼴, [3.5](#35-오류-코드와-사용자-문구) `font_invalid` |
+| NF-SEC-09 | [3.3](#33-명령-표) `app_open_external`, [7.5](#75-네트워크) |
+| LIB-04, LIB-12 | [5.2](#52-열기-흐름), [5.3](#53-다른-경로의-같은-파일-합치기), [7.4](#74-파일-접근), [12.2](#122-same-file-merge--다른-경로의-같은-파일-합치기) |
+| LIB-07, LIB-08, LIB-11 | [6.2](#62-표), [3.3](#33-명령-표) |
+| OPEN-05, OPEN-04 | [7.4](#74-파일-접근), [3.4](#34-채널로-오는-것) `OpenRequested` |
+| OPEN-07, OPEN-08 | [4.4](#44-읽기-위치-표현과-변환), [6.2](#62-표) `encoding_override`·`unwrap_override` |
+| OPEN-12 | [3.5](#35-오류-코드와-사용자-문구) |
+| SEARCH-02 | [2.5](#25-스레드와-작업), [3.4](#34-채널로-오는-것) |
+| TYPO-03 | [7.1](#71-경계), [7.3](#73-csp) |
+| APP-02, APP-03 | [7.5](#75-네트워크), [8.2](#82-로그), [8.3](#83-패닉) |
+| APP-04 | [11](#11-세팅-이슈-초안) 라이선스 고지 |
+| APP-05 | [6.6](#66-데이터-폴더와-백업) 창 상태 |
+| NF-TEST-01 | [7.4](#74-파일-접근)(원본 불변 검사), [7.5](#75-네트워크)(연결 기록) |
+
+## 11. 세팅 이슈 초안
+
+이슈 완료 기준의 "의존성과 코드 구조 뼈대를 맞추는 세팅 이슈"에 넣을 내용이다. 이 PR은 이슈를 등록하지 않는다. 이 문서가 머지되고 12장이 정해진 뒤, #18(뼈대)이 머지된 상태에서 등록한다.
+
+- 워크스페이스: `crates/moon-text`, `crates/moon-library`를 더하고 `members`에 넣는다. `src-tauri`가 `moon-library`를 의존한다.
+- 릴리스 프로필: `panic = "abort"`를 지운다(8.3절). 바이너리 크기 전후를 기록한다.
+- 창: `minWidth`·`minHeight`를 800×600으로(NF-ENV-04). #18은 480×360이다.
+- 의존성(버전은 세팅 때 다시 확인): `encoding_rs`, `chardetng`, `regex`, `memchr`, `blake3`, `thiserror`, `serde`, `rusqlite`(`bundled`, `backup`), `rusqlite_migration`, `ts-rs`, `ureq`(rustls), `ttf-parser`, Tauri 플러그인 넷(7.2절), 개발 의존성 `criterion`, `tempfile`.
+- IPC: `src-tauri/src/ipc/`, `src/lib/ipc/`(types, commands, channels, mock), 생성 타입 diff 검사, 명령 이름 대조 시험(3.2절).
+- 검사 추가: `clippy.toml`(네트워크 금지, `unwrap_used`), ESLint(`invoke` 가져오기 제한, `{@html}` 금지, 네트워크 전역 금지), CSP·capabilities 검사 스크립트, 의존성 네트워크 검사(7.5절).
+- 저장: 마이그레이션 `0001_init.sql`, `schema.sql`, `LOCK`, 시험 셋(6.5절).
+- 로그·패닉: `logging.rs`, 가림 타입, 표지 문자열 시험(7.6절).
+- 확인할 것: 7.2절의 `Channel` 권한, 7.3절의 Svelte `style` 처리와 `FontFace(ArrayBuffer)`, 13장의 나머지 중 세팅에서 확인할 수 있는 것.
+- 라이선스 고지(APP-04): 릴리스 빌드 때 Rust(`cargo-about` 후보)와 웹 번들 의존성의 고지를 정적 파일로 만들어 앱 자원(`'self'`)으로 넣는다. 도구는 #12가 정하고, 앱 정보 화면은 그 파일을 보인다.
+
+## 12. 결정 항목(소유자 결정 대기)
+
+본문에서 "제안(소유자 결정 대기)"으로 적은 다섯 가지다. 이슈 #10에 PR #17에서 넘어온 확인 사항(옮긴 파일, 아직 열지 않은 책, LIB-12 합치기, 보조 해시 입력)이 앞의 셋이다. 나머지 둘은 이 설계에서 새로 생긴 선택이다. 항목마다 질문, 후보, 추천, 근거 절을 적는다.
+
+### 12.1 `unopened-book-resume` — 아직 열지 않은 책의 이어 읽기
+
+질문: 폴더로 넣고 한 번도 열지 않은 책(파일 ID 없음)을 처음 열 때, [READ-04] (1)(같은 경로, 캐시 키 그대로 → 바로 이어 읽기)을 그대로 적용할까?
+
+배경: 이 책은 저장된 위치가 없으므로 (1)을 타면 처음부터 열린다. 그런데 같은 파일을 다른 경로로 이미 읽고 있었다면, 보조 해시로 그 책을 찾아 이어 읽을 기회를 놓친다. 전체 해시가 끝나 합쳐진 뒤에야 같은 책인 줄 안다.
+
+| 후보 | 설명 | 장점 | 단점 |
+|---|---|---|---|
+| A. 지금 문장대로 | 파일 ID가 없어도 캐시 키가 그대로면 (1) | 바꿀 것이 없다 | 다른 경로 사본을 이어 읽지 못한다. 전체 해시 뒤 합치면 읽던 화면과 저장된 위치가 다르다(12.2의 화면 문제가 생긴다) |
+| B. (1)을 "파일 ID가 있는 책"으로 좁힘 | 처음 여는 책은 (2)로 보낸다. 보조 해시 후보에서 자기 자신을 뺀다. 후보가 없으면 (4)대로 처음부터 | 다른 경로 사본을 처음부터 이어 읽는다. 합칠 때 화면이 이미 그 책 위치에 있다 | 처음 여는 책마다 64KB 해시가 한 번 더 든다(약 25µs, 5.1절). 무시할 만하다 |
+
+추천: **B.** 비용이 사실상 없고, 9.6에서 소유자가 원한 "기다리지 않고 이어 읽기"를 폴더로 넣은 책에도 준다. 12.2의 화면 문제도 대부분 없어진다. 정하면 [READ-04] 문장을 고친다.
+
+근거 절: [5.2](#52-열기-흐름)
+
+### 12.2 `same-file-merge` — 다른 경로의 같은 파일 합치기
+
+질문: 처음 연 책의 전체 해시가 서재의 다른 책과 같을 때(LIB-12), 무엇을 남기고 화면은 어떻게 할까?
+
+| 후보 | 남기는 것 | 경로 | 화면 | 장점 | 단점 |
+|---|---|---|---|---|---|
+| A. 기존 책 기록 유지(요구사항의 제안) | 이미 있던 책의 읽기 위치, 북마크, 고친 제목, 작품 소속 | 방금 연 경로를 주 경로로. 예전 경로에 파일이 아직 있으면 대체 경로로 남기고, 없으면 지운다 | 지금 화면을 그대로 둔다. 12.1 B를 고르면 화면은 이미 그 책 위치다. 다른 곳이면(후보가 여럿이라 사용자가 다른 책을 골랐던 경우) "이 책의 읽던 곳으로" 알림 한 줄을 띄운다 | 오래 쌓인 기록을 잃지 않는다. 화면이 갑자기 뛰지 않는다 | 방금 연 쪽에서 만든 기록(몇 쪽 넘김)은 위치로만 남는다 |
+| B. 최근 것 유지 | 두 책 중 최근에 읽은 쪽 기록 | A와 같음 | 같음 | 최근 상태를 따른다 | 처음 연 책은 기록이 거의 없어 사실상 A와 같다. 규칙만 복잡해진다 |
+| C. 합치지 않고 묻기 | — | — | "같은 파일이 서재에 있습니다. 합칠까요?" | 사용자가 정한다 | 폴더 추가 뒤 처음 열 때마다 질문이 뜰 수 있다 |
+
+추천: **A.** 요구사항 LIB-12의 제안과 같고, 12.1 B와 함께 쓰면 화면 처리가 거의 필요 없다. 북마크는 두 책 것을 모두 남긴다(바이트가 같은 북마크는 하나로). 정하면 LIB-12의 "제안" 표기를 "협의"로 바꾼다.
+
+근거 절: [5.3](#53-다른-경로의-같은-파일-합치기), [6.2](#62-표) `book_path`
+
+### 12.3 `aux-hash-input` — 보조 해시의 입력
+
+질문: 보조 해시를 원본 앞 64KB 바이트로 구할까, 디코드·정규화한 본문 앞부분으로 구할까?
+
+배경: 같은 작품을 CP949로 받았다가 UTF-8로 다시 받으면 바이트가 달라 지금 방식으로는 후보를 찾지 못한다(5.2절의 "같은 이름으로 다른 인코딩 판"). 디코드한 본문으로 해시하면 찾을 수 있다. 그러나 **바이트 오프셋이 인코딩마다 다르다.** CP949에서 한글 한 글자는 2바이트, UTF-8에서는 3바이트다. 찾은 책의 저장 위치(바이트)를 그대로 쓰면 엉뚱한 곳이 열린다. [9.6]의 C가 "바이트 오프셋이 그대로 맞다"고 한 것은 인코딩이 같을 때만 맞다.
+
+| 후보 | 설명 | 장점 | 단점 |
+|---|---|---|---|
+| A. 원본 바이트(지금) | 앞 64KB 바이트의 BLAKE3 | 단순하다. 찾은 책의 바이트 위치가 그대로 맞다 | 인코딩을 바꿔 다시 받은 파일은 새 책이 된다 |
+| B. 디코드·정규화한 본문 | BOM을 빼고 디코드, 줄바꿈 LF, 앞 16,384자를 UTF-8로 해시 | 인코딩이 달라도 찾는다 | 위치를 옮기는 변환이 필요하다: 저장된 앵커 글(4.4절)을 새 파일에서 찾거나, 저장된 바이트를 옛 인코딩 기준 글자 수로 바꿔 새 파일에서 같은 글자 수 위치를 구한다(위치까지 디코드해야 해 큰 파일 뒤쪽 위치는 느리다). 감지가 틀린 파일은 해시도 틀린다 |
+| C. 둘 다 저장 | A로 먼저 찾고, 없으면 B로 찾는다. B로 찾으면 앵커 글로 위치를 옮기고, 못 찾으면 "읽던 곳을 찾지 못했습니다" 알림과 함께 처음부터 | 같은 인코딩은 A처럼 정확하고, 다른 인코딩도 대부분 이어 읽는다 | 열 두 개와 흐름 한 갈래가 는다. 앵커로 못 찾는 경우의 화면이 하나 는다 |
+
+추천: **A로 v1을 내고, C는 요청이 있을 때 넣는다.** 앵커 글은 A에서도 저장하므로(4.4절) 나중에 C로 가는 길이 열려 있다. 인코딩을 바꿔 다시 받는 경우가 얼마나 흔한지 근거가 없다(확인 필요). 그만큼 v1의 흐름과 시험을 키울 이유가 약하다.
+
+근거 절: [5.1](#51-해시-구현), [5.2](#52-열기-흐름), [4.4](#44-읽기-위치-표현과-변환)
+
+### 12.4 `progress-before-index` — 색인 전 진행률
+
+질문: 장 색인이 끝나기 전에 진행률(%)을 "준비 중"으로 둘까, 바로 보일까?
+
+배경: [READ-03](requirements.md#33-읽기-read)은 색인 전에 장 이름, 진행률, 목차를 "준비 중"으로 둔다. 이 설계는 진행률을 `위치 바이트 / 파일 크기`로 계산하므로(6.2절) 진행률은 색인이 필요 없다. 장 이름과 목차만 색인이 필요하다.
+
+| 후보 | 설명 | 장점 | 단점 |
+|---|---|---|---|
+| A. 요구사항대로 "준비 중" | 색인이 끝나면 % 표시 | 바꿀 것이 없다 | 계산할 수 있는 값을 잠깐 숨긴다. 서재 카드의 %와 읽기 화면의 %가 잠깐 다르게 보인다 |
+| B. 진행률은 바로 보임 | 장 이름·목차만 "준비 중" | 서재 카드와 같은 값을 바로 보인다 | READ-03 문장을 고쳐야 한다 |
+
+추천: **B.** 바이트 비율이라 색인 전후 값이 같고 화면이 덜 바뀐다. 진행 정보 줄(NAV-07)의 모양은 #9가 정한다. 정하면 READ-03을 고친다.
+
+근거 절: [6.2](#62-표), [3.3](#33-명령-표) `reader_toc`
+
+### 12.5 `db-auto-backup` — DB 자동 백업
+
+질문: 마이그레이션 전 사본(DATA-03) 말고, 평소에도 `library.db`를 자동으로 복사해 둘까?
+
+배경: DB가 깨지면(디스크 오류, 갑작스런 전원 차단 등) `quick_check`로 알아챌 수는 있지만 되돌릴 최근 사본이 없다. 내보내기·백업 기능(DATA-05)은 이후로 정했다.
+
+| 후보 | 설명 | 장점 | 단점 |
+|---|---|---|---|
+| A. 하지 않음 | 마이그레이션 사본과 수동 복사(DATA-06)만 | 가장 단순하다 | 깨지면 서재와 위치를 잃는다 |
+| B. 하루 한 번 사본 | 앱을 켠 날 처음 한 번, SQLite 백업 API로 `backups/library-daily-<날짜>.db`를 만들고 최근 3개만 남긴다. `cache.db`는 빼므로 작다 | 사용자가 할 일 없이 최근 사흘 안으로 되돌릴 수 있다. 백업 API라 앱이 켜져 있어도 일관된 사본이다 | 디스크를 조금 쓴다(1,000권 서재도 수 MB로 본다, 확인 필요). 되돌리기 화면은 v1에 두지 않고 "데이터 폴더 열기"로 안내한다 |
+| C. B + 앱 안 되돌리기 화면 | 설정에서 백업 날짜를 골라 되돌린다 | 가장 편하다 | 화면과 시험이 는다. DATA-05(이후)와 겹친다 |
+
+추천: **B.** 비용이 작고, 목적 2(이어 읽기)의 바탕인 위치 기록을 지킨다. 되돌리기 화면은 DATA-05와 함께 이후에 넣는다.
+
+근거 절: [6.4](#64-마이그레이션-규칙), [6.6](#66-데이터-폴더와-백업)
+
+## 13. 확인하지 못한 것
+
+- [ ] Tauri `Channel`이 core 권한 없이 동작하는지(7.2절). 세팅 이슈에서 확인.
+- [ ] 배포 CSP(`style-src 'self'`)에서 Svelte 5의 `style:` 지시어·`style` 속성·전환 효과가 막히지 않는지(7.3절). 세팅 이슈에서 Playwright + 배포 CSP로 확인.
+- [ ] `new FontFace(name, ArrayBuffer)`가 `font-src 'self'`에서 막히지 않는지(7.3절).
+- [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
+- [ ] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). 실제 앱 연결 기록 시험에서 확인.
+- [ ] 기준 PC(Ryzen 5 3600, Windows 11)에서 BLAKE3·SHA-256 해시 속도, 콜드 캐시(5.1절). scratch 측정은 Apple M4 Pro에서만 했다.
+- [ ] 2021년 이전 Intel 데스크톱 CPU의 SHA 확장 명령 지원 범위(5.1절의 BLAKE3 선택 근거 중 하나).
+- [ ] Tauri IPC로 조각(약 100~190KB 문자열)을 넘기는 시간과, 조각 상한 64K자가 장 경계 넘김 목표(NF-PERF-06)에 맞는지(4.1절). 실제 앱 없이 재지 못했다. 이 세션은 앱 창을 띄우지 않았다.
+- [ ] `caretPositionFromPoint`가 다단 컨테이너의 `transform` 안에서 맞는 위치를 주는지(4.4절). 화면 측정 단계에서 확인.
+- [ ] WebView2가 Windows 밝게·어둡게 설정 변화를 `prefers-color-scheme`으로 바로 알리는지(THEME-03). 안 되면 Rust의 창 테마 이벤트를 `AppEvent`로 넘긴다.
+- [ ] 1,000권 서재의 `library.db`와 하루 사본 크기(12.5).
+- [ ] 같은 작품을 다른 인코딩으로 다시 받는 일이 얼마나 흔한지(12.3).
+
+## 14. 바뀐 기록
+
+- 2026-12-16: 초안. 모듈 구조, IPC 계약, 본문 표시, 열기 흐름, 데이터 모델, 보안 경계, 오류·로그·패닉, 성능 측정, 요구사항 연결표, 세팅 이슈 초안, 결정 항목 5개.
+
