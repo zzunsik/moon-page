@@ -10,12 +10,12 @@
 | 주제 | 추천(소유자 결정 대기) | 근거 |
 |---|---|---|
 | v1 지원 형식 | TXT만. EPUB은 v1 다음 첫 확장 | TXT 품질(인코딩, 장, 대용량)이 핵심이고, EPUB은 렌더러와 보안 경계가 따로 필요하다(8장) |
-| 인코딩 감지 | BOM → UTF-16 휴리스틱 → UTF-8 엄격 검사 → chardetng(TLD `kr`) | 시험 17건 모두 맞음. 단일 라이브러리는 12~15건(4장) |
-| 감지가 틀렸을 때 | 읽기 화면에 현재 인코딩을 늘 보이고, 바꾸면 바로 다시 디코드. 깨짐이 의심될 때만 배너 | 4.6절 |
-| 장 감지 | 내장 규칙 + 줄 단위 수동 교정. 사용자 정규식은 고급 설정 | 시험에서 정밀도 100%, 재현율 86%(6장) |
-| 대용량 | 앞부분 먼저 표시, 장 색인은 백그라운드로 나눠 읽기 | 100MB에서 첫 화면 2ms(UTF-8), 메모리 +12MB(7장) |
-| EPUB 엔진(나중) | foliate-js(MIT) + CSP. Rust 쪽은 파일 읽기만 | 8장 |
-| 파일 식별 | 크기 + 앞 64KB + 뒤 64KB 해시. 경로·수정 시각은 빠른 캐시 키 | 100MB에서 1~2ms(10장) |
+| 인코딩 감지 | BOM → UTF-16 휴리스틱 → UTF-8 엄격 검사 → chardetng(TLD `kr`) | 시험 17건 모두 맞음. 단일 라이브러리는 앞 64KB만 받아 12~15건. 파이프라인은 이 시료를 보며 만든 것이라 표본 내 결과다(4장, Node 측정, Rust로 재확인) |
+| 감지가 틀렸을 때 | 깨짐이 의심될 때만 배너. 메뉴에서 언제든 인코딩을 바꾸고 미리보기 | 4.7절 |
+| 장 감지 | 내장 규칙(look-around 없는 정규식) + 줄 단위 수동 교정. 사용자 정규식은 고급 설정 | 규칙과 함께 만든 시료에서 정밀도 100%, 재현율 86%. 표본 내 수치라 별도 시료로 재확인 필요(6장, Node 측정, Rust로 재확인) |
+| 대용량 | 앞부분 먼저 표시, 장 색인은 백그라운드로 나눠 읽기 | 100MB에서 첫 화면 2ms(UTF-8), 메모리 +12MB(7장, Node 측정, Rust로 재확인) |
+| EPUB 엔진(나중) | foliate-js(MIT) + CSP로 렌더. 메타데이터·표지는 rbook(Rust). foliate-js의 PDF.js는 빼고 들여옴 | 8장 |
+| 파일 식별 | 크기 + 앞 64KB + 뒤 64KB 해시. 경로·수정 시각은 빠른 캐시 키 | 100MB에서 1~2ms(10장, Node 측정, Rust로 재확인) |
 | 메타데이터 | 앱 데이터 폴더에 저장. 원본과 그 옆에는 쓰지 않음 | 11장 |
 
 ## 2. 형식별 지원 제안
@@ -55,15 +55,15 @@
 
 참고: WHATWG 표준의 `EUC-KR`은 실제로 CP949(UHC) 전체를 디코드한다([Encoding Standard](https://encoding.spec.whatwg.org/#euc-kr)). 그래서 표에서는 CP949와 EUC-KR을 한 답으로 본다.
 
-### 4.2 감지 결과 표
+### 4.2 감지 결과 표(Node 측정, Rust로 재확인)
 
-시험 파일은 지어낸 문장이다(13장). 표본은 앞 64KB. "chardetng(com)"은 기본값, "(kr)"은 TLD를 `kr`로 준 것이다.
+시험 파일은 지어낸 문장이다(13장). 단일 감지기에는 앞 64KB만 넣었다. 제안 파이프라인은 파일 전체를 받아 필요하면 표본을 다시 뜬다(4.1절 2단계). 입력 조건이 다르다는 점에 주의한다. "chardetng(com)"은 기본값, "(kr)"은 TLD를 `kr`로 준 것이다.
 
 | 파일 | 바이트 | 정답 | chardetng(com) | chardetng(kr) | jschardet 4.1.0 (신뢰도) | 제안 파이프라인 |
 |---|---:|---|---|---|---|---|
 | utf8.txt | 9240 | UTF-8 | UTF-8 ✓ | UTF-8 ✓ | UTF-8 (0.99) ✓ | UTF-8 ✓ (UTF-8 검사) |
 | utf8-bom.txt | 9243 | UTF-8 | UTF-8 ✓ | UTF-8 ✓ | UTF-8 (1.00) ✓ | UTF-8 ✓ (BOM) |
-| utf16le-bom.txt | 7878 | UTF-16LE | windows-1252 ✗ | EUC-KR ✗ | UTF-16LE (1.00) ✓ | UTF-16LE ✓ (BOM) |
+| utf16le-bom.txt | 7878 | UTF-16LE | windows-1252 ✗ | EUC-KR ✗ | "UTF-16" (1.00) ✓¹ | UTF-16LE ✓ (BOM) |
 | utf16be-bom.txt | 7878 | UTF-16BE | windows-1252 ✗ | EUC-KR ✗ | "UTF-16" (1.00) ✓¹ | UTF-16BE ✓ (BOM) |
 | utf16le-nobom.txt | 7876 | UTF-16LE | windows-1252 ✗ | EUC-KR ✗ | UTF-16LE (0.95) ✓ | UTF-16LE ✓ (휴리스틱) |
 | utf16be-nobom.txt | 7876 | UTF-16BE | windows-1252 ✗ | EUC-KR ✗ | UTF-16BE (0.95) ✓ | UTF-16BE ✓ (휴리스틱) |
@@ -80,18 +80,20 @@
 | utf8-crlf.txt | 9325 | UTF-8 | UTF-8 ✓ | UTF-8 ✓ | UTF-8 (0.99) ✓ | UTF-8 ✓ |
 | utf8-cr.txt | 9240 | UTF-8 | UTF-8 ✓ | UTF-8 ✓ | UTF-8 (0.99) ✓ | UTF-8 ✓ |
 
-정답이 있는 17건 중 맞은 수: chardetng(com) 12, chardetng(kr) 12, jschardet 15, **제안 파이프라인 17**.
+정답이 있는 17건 중 맞은 수: chardetng(com) 12, chardetng(kr) 12, jschardet 15(각주 ¹ 규칙을 적용한 값. 그대로 세면 14), **제안 파이프라인 17**.
 
-¹ jschardet는 BOM이 있는 UTF-16에 "UTF-16"이라고 답한다. BOM을 따르면 되므로 맞은 것으로 셌다.
+파이프라인의 단계(표본 다시 뜨기, UTF-16 휴리스틱)는 이 시료를 보며 만들었다. 그래서 17/17은 표본 내 결과다. 별도 시료로 다시 확인해야 한다.
+
+¹ jschardet는 BOM이 있는 UTF-16(LE, BE 둘 다)에 "UTF-16"이라고 답한다. BOM을 따르면 되므로 맞은 것으로 셌다.
 
 정리
-- chardetng가 틀린 5건은 모두 UTF-16이다. 설계상 감지하지 않으므로 앞 단계(BOM, 휴리스틱)가 필요하다.
+- chardetng가 틀린 5건 중 4건은 UTF-16이다. chardetng는 설계상 UTF-16을 감지하지 않으므로 앞 단계(BOM, 휴리스틱)가 필요하다. 나머지 1건은 앞부분이 ASCII뿐인 파일이다(다음 줄).
 - ASCII가 앞에 길게 붙은 파일은 세 감지기 모두 UTF-8(ASCII)로 본다. 표본을 다시 뜨는 단계가 필요하다.
 - jschardet는 KS X 1001 밖의 음절(똠, 햏, 뷁)이 든 CP949를 Johab으로 잘못 봤다.
 
 ### 4.3 짧은 표본
 
-지어낸 문장 k개를 CP949로 인코딩해 200개씩 시험했다.
+지어낸 문장 k개를 CP949로 인코딩해 200개씩 시험했다(Node 측정, Rust로 재확인).
 
 | 문장 수 | 평균 바이트 | chardetng(kr) | chardetng(com) | jschardet | 파이프라인 |
 |---:|---:|---:|---:|---:|---:|
@@ -104,7 +106,7 @@
 
 ### 4.4 디코드 품질 신호
 
-한 파일을 여러 인코딩으로 디코드했을 때 U+FFFD(대체 문자) 비율과 한글 비율.
+한 파일을 여러 인코딩으로 디코드했을 때 U+FFFD(대체 문자) 비율과 한글 비율(Node `TextDecoder`).
 
 | 파일 | UTF-8로 | EUC-KR로 | Shift_JIS로 | GBK로 |
 |---|---|---|---|---|
@@ -115,7 +117,7 @@
 - EUC-KR 파일을 GBK로 읽어도 FFFD가 0%다. FFFD만으로는 EUC-KR과 GBK를 가를 수 없다. 한글 비율을 함께 봐야 한다.
 - 섞인 파일은 어느 인코딩으로도 FFFD가 많다. 배너를 띄울 근거로 쓸 수 있다.
 
-### 4.5 속도(WASM 포트 기준, 확인 필요)
+### 4.5 속도(Node·WASM 포트 측정, Rust로 재확인)
 
 | 작업 | 평균 |
 |---|---:|
@@ -149,11 +151,13 @@
 - 줄바꿈은 읽을 때 CRLF, CR, LF를 모두 LF로 맞춘다. 원본은 고치지 않는다.
 - 위치는 원본 바이트 오프셋으로 저장하므로 줄바꿈 정규화와 무관하다(7.3절).
 
-문단 형태 판정 초안(앞 2,000줄 기준)
-- 빈 줄 비율 ≥ 0.1 → 빈 줄이 문단 구분
-- 빈 줄이 드물고 줄머리 들여쓰기(공백 1~4개 또는 전각 공백) 비율 > 0.5 → 들여쓰기가 문단 시작
-- 줄의 절반 넘게 길이가 90분위 길이 근처(−3자 이내)이고, 절반 넘게 문장부호 없이 끝남 → 하드 랩. 이어 붙여 다시 흘린다
-- 그 밖 → 한 줄이 한 문단
+문단 형태 판정 초안(앞 2,000줄 기준). 위에서부터 차례로 보고 처음 맞는 것을 고른다.
+1. 줄의 절반 넘게 길이가 90분위 길이 근처(−3자 이내)이고, 절반 넘게 문장부호 없이 끝남 → 하드 랩. 줄을 이어 붙여 다시 흘린다. 이때 빈 줄과 줄머리 들여쓰기는 문단 경계로 함께 쓴다(하드 랩은 빈 줄·들여쓰기 판정과 겹칠 수 있다).
+2. 빈 줄 비율 ≥ 0.1 → 빈 줄이 문단 구분
+3. 줄머리 들여쓰기(공백 1~4개 또는 전각 공백) 비율 > 0.5 → 들여쓰기가 문단 시작
+4. 그 밖 → 한 줄이 한 문단
+
+아래 표는 Node 측정이다(Rust로 재확인).
 
 | 시료 | CRLF/CR/LF 수 | 판정 | 빈 줄 비율 | 들여쓰기 비율 | 상한 근처 비율 | 문장 중간 끊김 |
 |---|---|---|---:|---:|---:|---:|
@@ -174,29 +178,38 @@
 
 | id | 정규식(초안) | 잡는 예 |
 |---|---|---|
-| num-unit | `^(?:제\s*)?(\d{1,5})\s*(?:화\|장\|편\|회\|부\|권\|막)(?=$\|[\s.:·\-–—()\[\]】>》〉])` | `1화`, `제 1 화`, `제1장 바람의 끝`, `12화 - 첫눈`, `46화(2)` |
-| bracket | `^[\[【〈<《(]\s*(?:제\s*)?(\d{1,5})\s*(?:화\|장\|…)?\s*[\]】〉>》)]` | `[3화]`, `【제5화】` |
-| ep | `^(?:EP\|Ep\|ep\|Episode\|EPISODE)\s*\.?\s*(\d{1,5})(?=$\|[\s.:\-)\]])` | `EP.3`, `Episode 3` |
-| chapter | `^(?:Chapter\|CHAPTER\|chapter\|Ch\.\|CH\.)\s*(\d{1,5})(?=$\|[\s.:\-)\]])` | `Chapter 4` |
-| special | `^(?:프롤로그\|에필로그\|외전\|번외\|후기\|작가의\s?말\|서장\|종장\|막간\|Prologue\|Epilogue)(?=$\|[\s.:·\-\d(\[])` | `프롤로그`, `외전 1. 여름의 끝`, `작가의 말` |
+| num-unit | `^(?:제\s*)?([0-9]{1,5})\s*(?:화\|장\|편\|회\|부\|권\|막)(?:$\|[\s.:·\-–—()\[\]】>》〉])` | `1화`, `제 1 화`, `제1장 바람의 끝`, `12화 - 첫눈`, `46화(2)` |
+| bracket | `^[\[【〈<《(]\s*(?:제\s*)?([0-9]{1,5})\s*(?:화\|장\|…)?\s*[\]】〉>》)]` | `[3화]`, `【제5화】` |
+| ep | `^(?:EP\|Ep\|ep\|Episode\|EPISODE)\s*\.?\s*([0-9]{1,5})(?:$\|[\s.:\-)\]])` | `EP.3`, `Episode 3` |
+| chapter | `^(?:Chapter\|CHAPTER\|chapter\|Ch\.\|CH\.)\s*([0-9]{1,5})(?:$\|[\s.:\-)\]])` | `Chapter 4` |
+| special | `^(?:프롤로그\|에필로그\|외전\|번외\|후기\|작가의\s?말\|서장\|종장\|막간\|Prologue\|Epilogue)(?:$\|[\s.:·\-0-9(\[])` | `프롤로그`, `외전 1. 여름의 끝`, `작가의 말` |
 
 단위 바로 뒤에 한글이 붙으면 제목으로 보지 않는다. 그래서 "3화가", "제1장에서", "외전에"는 걸리지 않는다.
+
+Rust `regex` 크레이트와 맞추기
+- `regex` 크레이트는 look-around(`(?=…)`, `(?!…)`, `(?<=…)`)와 역참조를 지원하지 않는다. 그 대신 모든 검색이 최악에도 O(m × n)이다([regex 크레이트 문서](https://docs.rs/regex/latest/regex/)). 그래서 규칙에 look-around를 쓰지 않는다.
+- 단위 뒤 경계는 `(?:$|[…])`처럼 문자를 소비하는 그룹으로 쓴다. 규칙이 줄머리(`^`)에 고정되어 있고 매치 여부와 번호 캡처만 쓰므로, lookahead와 뜻이 같다. 시험 결과도 lookahead 판과 같았다(6.2절).
+- 숫자는 `\d` 대신 `[0-9]`로 쓴다. Rust의 `\d`는 유니코드 숫자 전체에 맞는다. 전각 숫자(３화)는 정규식 전에 NFKC 정규화로 바꾸는 방안을 구현 때 정한다.
+- 규칙은 한 줄씩 따로 검사하므로 `$`는 줄 끝이다.
+- 걸러내기(문장 끝, 목차, 번호 순서)는 정규식이 아니라 코드에서 검사한다.
 
 걸러내기
 1. 문장처럼 끝나는 줄(…다. …요. …까?)은 본문으로 본다.
 2. 2줄 안에 제목이 연달아 이어지면 목차로 보고 뺀다.
 3. 번호 순서: 앞 장 번호에서 +0~+2 밖으로 튀면 의심으로 보고 뺀다(1은 예외. 새 부가 시작될 수 있음).
 
-### 6.2 결과
+### 6.2 결과(Node 측정, Rust로 재확인)
 
-시험 파일: 지어낸 본문, 장 51개(8가지 제목 형식, 프롤로그·외전·에필로그·작가의 말 포함), 일부러 넣은 오탐 유도 줄 8개, 규칙에 없는 형식 7개.
+시험 파일: 지어낸 본문, 장 51개(8가지 제목 형식, 프롤로그·외전·에필로그·작가의 말 포함), 일부러 넣은 오탐 유도 줄 8개. 누락 시험용 줄은 7개다. 그중 6개는 규칙에 없는 형식이고, 1개(`46화(2)`)는 번호 순서 걸러내기를 시험하려고 넣었다.
+
+주의: 오탐 유도 줄과 걸러내기 3개를 같은 사람이 함께 만들었다. 아래 수치는 규칙과 함께 만든 시료의 표본 내 수치다. 일반화한 정확도로 읽으면 안 된다. 별도 시료로 다시 확인해야 한다.
 
 | 설정 | 잡은 수 | 맞음 | 정밀도 | 재현율 |
 |---|---:|---:|---:|---:|
 | 걸러내기 끔 | 52 | 45 | 86.5% | 88.2% |
 | 걸러내기 켬 | 44 | 44 | 100% | 86.3% |
 
-속도: 30MB, 26만 줄, 장 5,000개를 줄 단위로 훑는 데 70~130ms(JS).
+속도: 30MB, 26만 줄, 장 5,000개를 줄 단위로 훑는 데 70~130ms(JS). look-around를 뺀 규칙으로 다시 돌린 결과도 위 표와 같다.
 
 ### 6.3 오탐 예(걸러내기 끔일 때 잡힘)
 
@@ -232,7 +245,12 @@
 | B. 내장 + 줄 단위 수동 교정 | 장 목록에서 "이 줄은 장 아님", 본문에서 "여기서 장 나누기" | 정규식을 몰라도 된다. 파일별로 정확해진다 | 장이 수천 개면 손이 많이 간다 |
 | C. B + 사용자 정규식(고급) | 파일별 또는 전역 정규식 추가·끄기, 매치 미리보기 | 누락 패턴을 한 번에 고친다 | 화면과 검증이 필요하다 |
 
-추천(소유자 결정 대기): **v1은 B, 정규식(C)은 고급 설정으로 v1에 넣되 숨긴다.** Rust `regex` 크레이트는 선형 시간 보장이라 사용자 정규식이 앱을 멈추게 할 위험이 낮다([regex 문서](https://docs.rs/regex/latest/regex/#untrusted-input)).
+추천(소유자 결정 대기): **v1은 B, 정규식(C)은 고급 설정으로 v1에 넣되 숨긴다.**
+
+사용자 정규식의 문법
+- Rust `regex` 크레이트(RE2 계열)를 쓴다. 최악에도 O(m × n)이라 사용자 정규식이 앱을 멈추게 할 위험이 낮다([regex 문서: Untrusted input](https://docs.rs/regex/latest/regex/#untrusted-input)).
+- 대가로 look-around와 역참조가 없다. JS나 PCRE에 익숙한 사용자가 `(?=…)`를 쓰면 거부된다. 편집 화면에서 오류 위치와 "look-around는 지원하지 않습니다" 안내를 보여 준다.
+- [fancy-regex](https://github.com/fancy-regex/fancy-regex)는 look-around와 역참조를 지원한다. 하지만 이 기능을 쓰는 패턴은 백트래킹으로 돌아가므로 선형 시간 보장이 없어진다. 사용자 입력에는 쓰지 않는 것을 추천한다. 쓴다면 시간 제한(백트래킹 상한)을 함께 두어야 한다.
 
 ## 7. 대용량
 
@@ -245,21 +263,24 @@
 
 ### 7.2 결과
 
-| 파일 | 크기(MB) | 전략 | 첫 화면(ms) | 장 색인 완료(ms) | 최대 RSS(MB) |
-|---|---:|---|---:|---:|---:|
-| 10MB UTF-8 | 10.0 | 전체 | 42 | 42 | 87 |
-| 10MB UTF-8 | 10.0 | 나눠 | 2 | 55 | 71 |
-| 10MB CP949 | 7.1 | 전체 | 79 | 79 | 85 |
-| 10MB CP949 | 7.1 | 나눠 | 29 | 85 | 71 |
-| 50MB UTF-8 | 50.0 | 전체 | 190 | 190 | 196 |
-| 50MB UTF-8 | 50.0 | 나눠 | 2 | 206 | 72 |
-| 50MB CP949 | 35.7 | 전체 | 297 | 297 | 182 |
-| 50MB CP949 | 35.7 | 나눠 | 31 | 245 | 72 |
-| 100MB UTF-8 | 100.0 | 전체 | 340 | 340 | 337 |
-| 100MB UTF-8 | 100.0 | 나눠 | 2 | 371 | 72 |
-| 100MB CP949 | 71.4 | 전체 | 582 | 582 | 310 |
-| 100MB CP949 | 71.4 | 나눠 | 34 | 505 | 72 |
+(Node 측정, Rust로 재확인. 디스크 캐시가 데워진 상태)
 
+| 파일 | 크기(MB) | 전략 | 디코드 완료(ms) | 첫 화면(ms) | 장 색인 완료(ms) | 최대 RSS(MB) |
+|---|---:|---|---:|---:|---:|---:|
+| 10MB UTF-8 | 10.0 | 전체 | 13 | 42 | 42 | 87 |
+| 10MB UTF-8 | 10.0 | 나눠 | — | 2 | 55 | 71 |
+| 10MB CP949 | 7.1 | 전체 | 50 | 79 | 79 | 85 |
+| 10MB CP949 | 7.1 | 나눠 | — | 29 | 85 | 71 |
+| 50MB UTF-8 | 50.0 | 전체 | 66 | 190 | 190 | 196 |
+| 50MB UTF-8 | 50.0 | 나눠 | — | 2 | 206 | 72 |
+| 50MB CP949 | 35.7 | 전체 | 162 | 297 | 297 | 182 |
+| 50MB CP949 | 35.7 | 나눠 | — | 31 | 245 | 72 |
+| 100MB UTF-8 | 100.0 | 전체 | 120 | 340 | 340 | 337 |
+| 100MB UTF-8 | 100.0 | 나눠 | — | 2 | 371 | 72 |
+| 100MB CP949 | 71.4 | 전체 | 335 | 582 | 582 | 310 |
+| 100MB CP949 | 71.4 | 나눠 | — | 34 | 505 | 72 |
+
+- 전체 읽기의 "첫 화면"은 줄 나누기와 장 감지까지 끝난 시각이다. 디코드 직후 첫 화면을 그리고 색인을 뒤로 미루면 "디코드 완료" 열이 첫 화면 시간이 된다. 이렇게 봐도 100MB에서 0.12~0.34초라 나눠 읽기(2~34ms)가 앞선다. 나눠 읽기는 전체 디코드를 하지 않으므로 "—"로 적었다.
 - 장 수: 10MB 1,661개, 50MB 8,312개, 100MB 16,633개. 장 오프셋 색인은 100MB에서 약 130KB(8바이트 × 장 수).
 - CP949의 첫 화면 약 30ms는 거의 chardetng WASM 시간이다(4.5절).
 - 전체 읽기는 100MB에서 기본 대비 메모리가 약 280MB 늘었다. JS 문자열은 UTF-16이라 원본보다 커진다. Rust `String`(UTF-8)에서는 다를 것이다(확인 필요).
@@ -268,7 +289,7 @@
 
 | 후보 | 설명 | 장점 | 단점 |
 |---|---|---|---|
-| A. 전체 읽기 | Rust가 전체를 디코드해 들고, 웹뷰에는 보이는 범위만 보낸다 | 구현이 단순. 검색이 쉽다 | 100MB에서 첫 화면 0.3~0.6초, 메모리 수백 MB |
+| A. 전체 읽기 | Rust가 전체를 디코드해 들고, 웹뷰에는 보이는 범위만 보낸다 | 구현이 단순. 검색이 쉽다 | 100MB에서 디코드만 0.12~0.34초, 색인 포함 0.3~0.6초. 메모리 수백 MB |
 | B. 나눠 읽기 | 앞부분(또는 저장된 위치 근처)부터 표시, 장 색인은 백그라운드. 장을 열 때 그 장만 디코드 | 첫 화면이 파일 크기와 무관. 메모리가 거의 늘지 않음 | 전체 검색과 진행률 계산은 색인이 끝나야 정확 |
 | C. 메모리 매핑(mmap) | `memmap2`로 파일을 매핑하고 B처럼 색인 | 읽기 복사가 줄어듦 | 파일이 열린 동안 다른 프로그램이 바꾸면 위험. Windows에서 파일 잠금 영향 확인 필요 |
 
@@ -288,12 +309,19 @@
 
 | 후보 | 종류 | 라이선스 | MIT 앱에서 | 하는 일 | 장점 | 단점 |
 |---|---|---|---|---|---|---|
-| [foliate-js](https://github.com/johnfactotum/foliate-js) | JS, 파싱+렌더 | MIT ([LICENSE](https://github.com/johnfactotum/foliate-js/blob/main/LICENSE)). 포함 라이브러리 zip.js BSD-3-Clause, fflate MIT | 쓸 수 있음 | EPUB, MOBI/AZW3, FB2, CBZ, 실험적 PDF. 리플로우·고정 레이아웃 렌더러, CFI | 기능이 넓고 Foliate 앱에서 쓰임. 의존성 없음 | README가 "API가 안정적이지 않다"고 밝힘. 커밋을 고정해 들여와야 함 |
+| [foliate-js](https://github.com/johnfactotum/foliate-js) | JS, 파싱+렌더 | MIT ([LICENSE](https://github.com/johnfactotum/foliate-js/blob/main/LICENSE)). 포함 라이브러리(`vendor/`) zip.js BSD-3-Clause, fflate MIT, PDF.js Apache-2.0 | 쓸 수 있음(PDF.js는 빼고 들여오기를 추천, 8.2절 아래) | EPUB, MOBI/AZW3, FB2, CBZ, 실험적 PDF. 리플로우·고정 레이아웃 렌더러, CFI | 기능이 넓고 Foliate 앱에서 쓰임. 의존성 없음 | README가 "API가 안정적이지 않다"고 밝힘. 커밋을 고정해 들여와야 함 |
 | [epub.js](https://github.com/futurepress/epub.js) | JS, 파싱+렌더 | BSD-2-Clause ([license](https://github.com/futurepress/epub.js/blob/master/license)) | 쓸 수 있음(고지 포함) | EPUB 렌더, CFI. 세로쓰기·고정 레이아웃 지원 범위는 확인 필요 | 오래 쓰였고 자료가 많음 | 마지막 npm 배포 0.3.93(2022-02), GitHub 릴리스 v0.3.88(2020). 스크립트 허용 시 샌드박스가 무력해진다고 README에 적힘 |
 | [rbook](https://github.com/DevinSterling/rbook) 0.7.13 | Rust, 파싱만 | Apache-2.0 ([LICENSE](https://github.com/DevinSterling/rbook/blob/main/LICENSE)) | 쓸 수 있음(라이선스 고지 포함) | EPUB 2·3 메타데이터, 매니페스트, 스파인, 목차(NCX·nav·landmarks), 자원 지연 읽기 | Rust 쪽에서 메타데이터·표지를 빠르게 뽑음 | 렌더러가 없다. 페이지 나누기, CFI, 세로쓰기를 직접 만들어야 함 |
 | [epub](https://github.com/danigm/epub-rs) 2.1.6 | Rust, 파싱만 | GPL-3.0-or-later ([LICENSE.txt](https://github.com/danigm/epub-rs/blob/master/LICENSE.txt), Cargo.toml) | **쓰지 않음** | EPUB 파싱 | — | 앱 바이너리에 링크해 배포하면 그 바이너리 전체를 GPL-3.0 조건으로 배포해야 한다. 저장소가 MIT로 정해졌으므로 맞지 않음 |
 
 추천(소유자 결정 대기): **foliate-js로 렌더하고, 서재 화면의 메타데이터·표지 추출은 rbook(Rust)으로 한다.** 둘 다 MIT 앱에 넣을 수 있다. foliate-js는 특정 커밋을 고정해 넣고, 올릴 때 시험한다. 직접 렌더러(rbook만)는 일이 너무 크다.
+
+foliate-js를 들여올 때 PDF.js 빼기
+- foliate-js 저장소의 `vendor/`에는 `zip.js`, `fflate.js`, `pdfjs/`가 있다. `vendor/pdfjs/`에는 PDF.js(Apache-2.0)의 `pdf.mjs`, `pdf.worker.mjs`, `cmaps/`, `standard_fonts/`가 들어 있다([README License 절](https://github.com/johnfactotum/foliate-js#license), [vendor 폴더](https://github.com/johnfactotum/foliate-js/tree/main/vendor)).
+- PDF는 범위 밖이다(2장). 그래서 `pdf.js`(어댑터)와 `vendor/pdfjs/`를 빼고 들여오는 것을 추천한다. 그러면 PDF.js의 Apache-2.0 고지와 NOTICE가 필요 없다. `standard_fonts/` 안 글꼴의 개별 라이선스도 따질 필요가 없어진다.
+- 빼도 되는 근거: `view.js`는 PDF일 때만 `import('./pdf.js')`를 동적으로 부르고, `vendor/pdfjs`를 부르는 곳은 `pdf.js`다. EPUB만 쓰려면 `epub.js`의 `EPUB` 클래스를 직접 부르면 PDF 경로를 아예 타지 않는다. 번들러가 동적 import 대상을 찾지 못해 실패하지 않는지는 구현 때 확인한다.
+- 넣는다면: PDF.js의 Apache-2.0 전문과 NOTICE(있으면)를 배포물에 넣고, `standard_fonts/`의 글꼴 라이선스를 따로 확인해야 한다.
+- MOBI·FB2·CBZ 모듈도 쓰지 않으면 빼도 된다. 이 모듈들은 foliate-js 자체(MIT)라 고지에는 영향이 없다.
 
 ### 8.3 보안: 스크립트와 외부 리소스 막기
 
@@ -303,7 +331,7 @@ EPUB 안의 HTML은 신뢰할 수 없는 입력이다([EPUB 3.3 스크립트 콘
 - Tauri CSP를 켠다([Tauri CSP](https://v2.tauri.app/security/csp/)). 초안: `default-src 'self'; script-src 'self'; img-src 'self' blob: data: <앱 자원 스킴>; style-src 'self' 'unsafe-inline' blob:; font-src 'self' blob: data:; connect-src 'self' ipc:; frame-src 'self' blob:`. `http:`/`https:` 원격 주소는 넣지 않는다. 실제 값은 #10에서 확정.
 - 책 안의 외부 링크는 앱 안에서 열지 않고, 확인 후 시스템 브라우저로 연다.
 - ZIP 처리: 경로 이탈(`../`), 압축 폭탄(압축 해제 크기 상한), 항목 수 상한을 둔다.
-- 시험용 EPUB: foliate-js 저자가 만든 [epub-test](https://github.com/johnfactotum/epub-test)로 스크립트 차단을 확인한다(라이선스 확인 필요).
+- 시험용 EPUB: foliate-js 저자가 만든 [epub-test](https://github.com/johnfactotum/epub-test)로 스크립트 차단을 확인한다. 라이선스는 CC0-1.0이다([LICENSE](https://github.com/johnfactotum/epub-test/blob/master/LICENSE)).
 
 ## 9. 그 밖의 형식
 
@@ -316,7 +344,7 @@ EPUB 안의 HTML은 신뢰할 수 없는 입력이다([EPUB 3.3 스크립트 콘
 
 목표: 이름을 바꾸거나 옮겨도 읽던 위치를 이어 간다.
 
-| 후보 | 설명 | 장점 | 단점 | 측정(100MB) |
+| 후보 | 설명 | 장점 | 단점 | 측정(100MB, Node 측정, Rust로 재확인) |
 |---|---|---|---|---|
 | A. 경로 | 절대 경로 | 공짜 | 옮기거나 이름을 바꾸면 잃음 | — |
 | B. 크기 + 수정 시각 | 파일 메타데이터 | 공짜 | 복사하면 수정 시각이 바뀌기도 함. 크기만 같은 다른 파일과 헷갈림 | — |
@@ -347,6 +375,7 @@ EPUB 안의 HTML은 신뢰할 수 없는 입력이다([EPUB 3.3 스크립트 콘
 | [rbook](https://github.com/DevinSterling/rbook) | EPUB 파싱 | 0.7.13 | Apache-2.0 | [LICENSE](https://github.com/DevinSterling/rbook/blob/main/LICENSE) | 쓸 수 있음 |
 | [epub (epub-rs)](https://github.com/danigm/epub-rs) | EPUB 파싱 | 2.1.6 | GPL-3.0-or-later | [LICENSE.txt](https://github.com/danigm/epub-rs/blob/master/LICENSE.txt) | **쓰지 않음**(배포 바이너리가 GPL 조건을 따라야 함) |
 | [foliate-js](https://github.com/johnfactotum/foliate-js) | EPUB 렌더 | 버전 없음(커밋 고정) | MIT, 포함: zip.js BSD-3-Clause, fflate MIT | [LICENSE](https://github.com/johnfactotum/foliate-js/blob/main/LICENSE), README | 쓸 수 있음 |
+| [PDF.js](https://github.com/mozilla/pdf.js)(foliate-js `vendor/pdfjs/`에 포함) | PDF 렌더 | foliate-js에 든 판 | Apache-2.0 | foliate-js README License 절 | 쓸 수 있음(고지 필요). PDF가 범위 밖이므로 빼고 들여오기를 추천. 넣으면 `standard_fonts/` 글꼴 라이선스도 확인 필요 |
 | [epub.js](https://github.com/futurepress/epub.js) | EPUB 렌더 | npm 0.3.93 | BSD-2-Clause | [license](https://github.com/futurepress/epub.js/blob/master/license) | 쓸 수 있음 |
 | [zip](https://github.com/zip-rs/zip2) | ZIP | 9.9.0 | MIT | crates.io | 쓸 수 있음 |
 | [ammonia](https://github.com/rust-ammonia/ammonia) | HTML 정리(필요하면) | 4.2.6 | MIT OR Apache-2.0 | crates.io | 쓸 수 있음 |
