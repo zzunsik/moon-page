@@ -2,26 +2,26 @@
 
 - 작성일: 2026-12-15
 - 이슈: [#2 조사: 기술 스택 선택](https://github.com/zzunsik/moon-page/issues/2)
-- 상태: **추천안. 소유자 결정 대기.** 결정은 의견 수렴 페이지에서 받고 이 문서에 나중에 반영한다.
+- 상태: **결정 반영(2026-12-15).** 소유자가 의견 수렴 페이지에서 12개 항목을 정했다. 추천과 다르게 정한 항목은 Rust 테스트(cargo-nextest) 하나다. 각 절에는 결정과 함께 처음 추천과 그 근거를 남겼다.
 
-이 문서는 항목마다 후보, 추천, 근거, 버린 이유, 다시 볼 조건을 적는다. 버전은 2026-12-15에 공식 레지스트리(npm, crates.io)와 공식 문서에서 확인한 값이다. 확인하지 못한 것은 "확인 필요"로 표시했다.
+이 문서는 항목마다 후보, 결정(처음 추천), 근거, 버린 이유, 다시 볼 조건을 적는다. 버전은 2026-12-15에 공식 레지스트리(npm, crates.io)와 공식 문서에서 확인한 값이다. 확인하지 못한 것은 "확인 필요"로 표시했다.
 
 ## 요약
 
-| 항목 | 추천(소유자 결정 대기) |
-|---|---|
-| 지원 OS | Windows만 정식 지원. 코드는 OS에 묶이지 않게 쓴다 |
-| 프론트엔드 | Svelte 5 + TypeScript + Vite |
-| 패키지 매니저 | npm (`package-lock.json`, `npm ci`) |
-| Rust 도구 고정 | `rust-toolchain.toml`에 정확한 버전(1.100.1)과 rustfmt·clippy. `Cargo.toml`의 `rust-version`은 "1.100" |
-| 텍스트 처리 위치 | TXT는 Rust (인코딩 감지, 장 분할, 검색). 웹뷰는 받은 조각만 그린다. EPUB은 #7 추천대로 웹뷰(foliate-js) |
-| 저장소 | SQLite + rusqlite(`bundled`) + rusqlite_migration. Rust 쪽에서만 접근 |
-| Rust 테스트 | `cargo test`로 시작 |
-| 프론트엔드 테스트 | Vitest + @testing-library/svelte |
-| E2E·스크린샷 | Playwright + Vite 개발 서버 + `@tauri-apps/api/mocks`. 실제 앱 연기 시험은 #11에서 정한다 |
-| 접근성 검사 | axe-core(@axe-core/playwright) |
-| 린트·포맷 | rustfmt, clippy(`-D warnings`), ESLint + eslint-plugin-svelte, Prettier + prettier-plugin-svelte |
-| 검사 명령 묶기 | npm scripts (`npm run check` 하나) |
+| 항목 | 결정(2026-12-15) | 처음 추천과 비교 |
+|---|---|---|
+| 지원 OS | Windows만 정식 지원. 코드는 OS에 묶이지 않게 쓴다 | 추천대로 |
+| 프론트엔드 | Svelte 5 + TypeScript + Vite | 추천대로 |
+| 패키지 매니저 | npm (`package-lock.json`, `npm ci`) | 추천대로 |
+| Rust 도구 고정 | `rust-toolchain.toml`에 정확한 버전(1.100.1)과 rustfmt·clippy. `Cargo.toml`의 `rust-version`은 "1.100". 몇 달에 한 번 올린다 | 추천대로 |
+| 텍스트 처리 위치 | TXT는 Rust (인코딩 감지, 장 분할, 검색). 웹뷰는 받은 조각만 그린다. v1은 TXT만 다룬다(#7 결정) | 추천대로 |
+| 저장소 | SQLite + rusqlite(`bundled`) + rusqlite_migration. Rust 쪽에서만 접근 | 추천대로 |
+| Rust 테스트 | **cargo-nextest**(`cargo nextest run`, 자동 재시도 끔). doctest는 `cargo test --doc`으로 따로 돌린다 | **추천(`cargo test`)과 다름** |
+| 프론트엔드 테스트 | Vitest + @testing-library/svelte (jsdom) | 추천대로 |
+| E2E·스크린샷 | Playwright + Vite 개발 서버 + `@tauri-apps/api/mocks`. 실제 앱 연기 시험은 #11에서 정한다 | 추천대로 |
+| 접근성 검사 | axe-core(@axe-core/playwright) | 추천대로 |
+| 린트·포맷 | rustfmt, clippy(`-D warnings`), ESLint + eslint-plugin-svelte, Prettier + prettier-plugin-svelte | 추천대로 |
+| 검사 명령 묶기 | npm scripts (`npm run check` 하나) | 추천대로 |
 
 ## 이미 정한 것
 
@@ -48,13 +48,15 @@
 | 웹뷰 | WebView2. Chromium 기반, Evergreen으로 자동 갱신. Windows 10 1803 이상·11에 기본 포함 ([prerequisites](https://v2.tauri.app/start/prerequisites/)) | WKWebView. OS 업데이트로만 갱신된다 ([webview-versions](https://v2.tauri.app/reference/webview-versions/)). 최소 macOS는 문서마다 10.13·10.15로 다르다(확인 필요) | WebKitGTK(webkit2gtk-4.1). 버전이 배포판마다 다르다 ([prerequisites](https://v2.tauri.app/start/prerequisites/)) |
 | CI 러너 | `windows-latest` = Windows Server 2025 x64 | `macos-latest` = macOS 26 arm64 | `ubuntu-latest` = Ubuntu 26.04 x64 ([runner-images](https://github.com/actions/runner-images)) |
 | CI 비용 | 공개 저장소의 표준 러너는 무료다 ([GitHub 문서](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). 돈보다 시간이 문제다. OS 하나를 더하면 Rust 빌드 한 벌과 캐시 한 벌이 더 든다 | 〃 | 〃 |
-| 서명 | 필수는 아니다. 서명이 없으면 SmartScreen 경고가 뜨고 Smart App Control이 막을 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/windows/)). Azure Artifact Signing은 개인은 미국·캐나다만 가입할 수 있어 한국 개인은 못 쓴다 ([quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)). 가격은 확인 필요다([가격 페이지](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/)가 금액을 표시하지 않는다). OV 인증서 가격은 업체마다 달라 확인 필요. EV도 SmartScreen 평판을 바로 주지 않는다 ([MS Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)) | 배포하려면 Apple Developer Program 연 $99와 공증이 필요하다 ([Apple](https://developer.apple.com/kr/programs/), [Tauri](https://v2.tauri.app/distribute/sign/macos/)). 공증이 없으면 Gatekeeper가 막는다 ([Apple 보안 가이드](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)) | 필수 서명이 없다고 본다(공식 근거 확인 필요). AppImage는 gpg 서명을 붙일 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/linux/)) |
+| 서명 | 필수는 아니다. 서명이 없으면 SmartScreen 경고가 뜨고 Smart App Control이 막을 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/windows/)). Azure Artifact Signing은 개인은 미국·캐나다만 가입할 수 있어 한국 개인은 못 쓴다 ([quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)). 가격은 Basic 월 $9.99(서명 5,000건), Premium 월 $99.99(서명 100,000건)이고, 한도를 넘으면 서명당 $0.005다([가격 페이지](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/), 2026-12-15 확인. 금액은 스크립트가 채우므로 정적 HTML에는 보이지 않는다). OV 인증서 가격은 업체마다 달라 확인 필요. EV도 SmartScreen 평판을 바로 주지 않는다 ([MS Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)) | 배포하려면 Apple Developer Program 연 $99와 공증이 필요하다 ([Apple](https://developer.apple.com/kr/programs/), [Tauri](https://v2.tauri.app/distribute/sign/macos/)). 공증이 없으면 Gatekeeper가 막는다 ([Apple 보안 가이드](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)) | 필수 서명이 없다고 본다(공식 근거 확인 필요). AppImage는 gpg 서명을 붙일 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/linux/)) |
 | 웹뷰 차이 | 개발 브라우저(Chromium)와 엔진이 같아 차이가 가장 적다 | Safari 계열. CSS·폰트 렌더링·스크롤 동작이 다를 수 있다. Playwright WebKit은 Safari와 같지 않다 ([Playwright](https://playwright.dev/docs/browsers)). WKWebView와 같다고 볼 근거도 없다 | WebKit 계열이고 버전 편차가 크다. 한글 폰트는 배포판 설치 상태에 달려 있다 |
 | E2E 도구 | tauri-driver 지원 | tauri-driver 미지원: "macOS has no WKWebView driver tool available". 대신 WebdriverIO의 `@wdio/tauri-service`가 앱 안 WebDriver 서버로 macOS도 지원한다 ([Tauri WebDriver](https://v2.tauri.app/develop/tests/webdriver/)) | tauri-driver 지원(WebKitWebDriver 필요) |
 | 스크린샷 기준 이미지 | 한 벌 | OS별 기준 이미지가 따로 필요하다 | 〃 |
 | 설치 파일 | MSI(WiX, Windows에서만 빌드), NSIS ([Tauri](https://v2.tauri.app/distribute/)) | .app, DMG | deb, rpm, AppImage 등 |
 
-### 추천(소유자 결정 대기): Windows만
+### 결정(2026-12-15): Windows만
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - 소유자가 Windows를 쓴다. 직접 확인할 수 있는 OS만 정식 지원하는 것이 맞다.
 - 웹뷰가 하나면 화면 검증(#11) 기준 이미지가 한 벌이고, Chromium으로 돌린 Playwright 결과가 실제 앱과 가깝다.
@@ -187,12 +189,18 @@
 | Edge 159 창 띄움, 5~6회, 순서 섞음(창을 띄우지 않기로 해 도중에 멈춤) | 2,369 | 2,631 | 670 | 694 | 690 | 537 |
 | Edge 159 창 띄움, 5회, 고정 순서(첫 판 문서 값) | 2,729 | 3,450 | 846 | 929 | 991 | 666 |
 | PR 검증에서 다시 잰 값: Edge 159 창 띄움, 3회 | 2,765 | 2,772 | 741 | 740 | 357 | 690 |
+| Edge 159 창 띄움, `chapter`만 8회, 순서 섞음(예비 측정) | — | — | — | — | 730 | 752 |
 
-- `chapter`의 순위는 측정마다 뒤집혔다.
+- `chapter`의 순위는 측정마다 뒤집혔다. `chapter`만 잰 예비 측정의 짝 비교는 +36ms, Svelte가 느린 회차 4/8이었다.
 - Edge 창 띄움 측정은 "첫 그리기" 구간이 회차마다 크게 흔들렸다. `chapter`에서 113~864ms였다.
 - Chrome 헤드리스에서는 같은 구간이 71~154ms로 안정됐다.
 - 그래서 `chapter`의 첫 표시 차이는 틀이 아니라 측정 환경의 흔들림으로 본다.
 - 틀 때문에 생기는 차이는 "DOM 넣기" 구간이다. 이 구간은 모든 측정에서 일관되게 나왔다.
+- `cv`의 첫 표시 짝 비교(Svelte − Vanilla)도 조건에 따라 크기가 크게 달랐다.
+  - Chrome 159 헤드리스 9회(위 표): +372ms, Svelte 느림 8/9
+  - PR 재검증의 Chrome 159 헤드리스 9회: +216ms, Svelte 느림 8/9
+  - Edge 159 창 띄움 5회(순서 섞음): +22ms, Svelte 느림 3/5
+  - 방향(Svelte가 느림)은 Chrome 헤드리스 두 번 모두 같았다. 크기는 측정마다 달랐고, Edge 창 띄움에서는 차이가 거의 없었다. 그래서 +372ms를 일반적인 값으로 보지 않는다. 조건과 관계없이 일관된 틀 비용은 DOM 넣기 구간의 약 125~155ms다.
 
 #### 해석
 
@@ -215,19 +223,21 @@
   - DOM 넣기 구간에서 Svelte가 더 걸렸다.
     - `chapter`(400문단): 약 6ms
     - `full`·`cv`(4만 문단): 약 125~155ms
-  - `cv`에서는 첫 그리기도 Svelte가 약 110ms 길었다. 짝 비교에서 Svelte가 9번 중 8번 느렸고, 차이 중앙값은 372ms였다.
+  - `cv`에서는 이 측정에서 첫 그리기도 Svelte가 약 110ms 길었다. 짝 비교에서 Svelte가 9번 중 8번 느렸고, 차이 중앙값은 372ms였다. 다만 이 크기는 조건에 따라 +22~372ms로 달랐다(위 "다른 측정과의 비교").
   - `full`은 첫 그리기 편차(약 2초 범위)가 이 차이를 덮었다.
   - `chapter`에서는 짝 비교 차이 중앙값이 −5ms였다. Svelte가 느린 회차는 4/9였다. 차이가 없다고 본다.
 - **메모리**: Svelte가 렌더러 메모리를 `chapter`에서 약 5MB, `full`·`cv`에서 약 20MB 더 썼다. 런타임과 props로 넘긴 배열 때문으로 본다.
 - **결론**
   - 틀과 상관없이 **장 단위(또는 화면 근처만) 그리기**를 설계 전제로 둔다.
   - 이 전제(`chapter`)에서는 두 후보 모두 위 성능 기준을 넘는다. 둘의 차이는 DOM 넣기 약 6ms와 메모리 약 5MB다.
-  - 한 화면에 수만 문단을 한꺼번에 넣으면 Svelte가 수백 ms 느려질 수 있다.
+  - 한 화면에 수만 문단을 한꺼번에 넣으면 Svelte가 DOM 넣기에서 약 150ms 느리고, 조건에 따라 첫 표시가 수백 ms 느려질 수 있다.
 
-### 추천(소유자 결정 대기): Svelte 5 + TypeScript + Vite
+### 결정(2026-12-15): Svelte 5 + TypeScript + Vite
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - 렌더링 성능은 틀보다 그리는 방식이 좌우한다. 설계 전제인 장 단위(`chapter`)에서 Svelte의 추가 비용은 DOM 넣기 약 6ms, 메모리 약 5MB였다. 사람이 느낄 수 있는 차이가 아니다.
-- 반대로 수만 문단을 한 번에 넣으면 Svelte가 Vanilla보다 DOM 넣기에서 약 150ms 느리다. `cv`에서는 첫 표시 짝 비교 중앙값으로 약 370ms 느렸다. 그래서 장 단위 그리기는 Svelte를 고를 때 꼭 지켜야 하는 조건이다.
+- 반대로 수만 문단을 한 번에 넣으면 Svelte가 Vanilla보다 DOM 넣기에서 약 150ms 느리다. `cv`의 첫 표시 짝 비교는 Chrome 헤드리스에서 +216~372ms(두 측정 모두 8/9), Edge 창 띄움에서 +22ms(3/5)로 조건에 따라 달랐다. 그래서 장 단위 그리기는 Svelte를 고를 때 꼭 지켜야 하는 조건이다.
 - 뷰어는 본문 외에도 서재 목록, 설정, 북마크, 목차 같은 화면이 있다. 이 상태 관리를 Vanilla로 직접 짜면 코드가 커지고 에이전트마다 구조가 달라지기 쉽다. Svelte는 이 부분을 틀이 정해 준다.
 - 런타임이 약 15KB(gzip)로 작다(React 최소 앱 68KB). 데스크톱 앱이라 로컬에서 읽으므로 이 정도는 문제가 되지 않는다.
 - Tauri 공식 템플릿, Vitest, Testing Library, ESLint·Prettier 플러그인이 모두 있다.
@@ -260,7 +270,9 @@
 
 출처: [Node 배포 목록](https://nodejs.org/dist/index.json), [pnpm](https://www.npmjs.com/package/pnpm), [pnpm git](https://pnpm.io/git), [bun 설치](https://bun.com/docs/installation), [bun lockfile](https://bun.com/docs/pm/lockfile), [setup-node](https://github.com/actions/setup-node/blob/main/action.yml). Corepack은 Node 25부터 Node에 들어 있지 않다([corepack](https://github.com/nodejs/corepack#readme)).
 
-### 추천(소유자 결정 대기): npm
+### 결정(2026-12-15): npm
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Node와 같이 깔린다. 소유자와 CI 모두 따로 설치할 것이 없다. Corepack이 빠져서 pnpm을 쓰려면 별도 설치 단계가 생긴다.
 - 의존성이 적은 앱이라 pnpm의 속도·디스크 이점이 작다.
@@ -285,18 +297,20 @@
 | 후보 | 내용 |
 |---|---|
 | `channel = "stable"` | 항상 최신 stable. 로컬과 CI가 어긋날 수 있다 |
-| 정확한 버전 고정 `channel = "1.100.1"` | 로컬·CI가 같다. 올릴 때 PR이 필요하다 |
+| 정확한 버전 고정 `channel = "1.100.1"` | 로컬·CI가 같다. 가끔(몇 달에 한 번) 올리는 PR이 필요하다. 너무 오래 미루면 라이브러리의 최소 Rust 버전 때문에 Dependabot 업데이트가 막힌다 |
 | MSRV 별도 관리 | `rust-version`을 낮게 두고 CI에서 MSRV 빌드를 따로 돌린다 |
 
 ### 사실
 
 - 최신 stable은 1.100.1(2026-11-27)이다 ([Rust 릴리스](https://blog.rust-lang.org/releases/)).
 - `rust-toolchain.toml`의 `[toolchain]`에 `channel`, `components`, `targets`, `profile`을 적는다 ([rustup](https://rust-lang.github.io/rustup/overrides.html)).
-- `tauri` 2.13.1의 `rust-version`은 1.92다 ([crates.io API](https://crates.io/api/v1/crates/tauri)). 플러그인 문서(sql·store)는 1.94 이상을 요구한다.
+- `tauri` 2.13.1의 `rust-version`은 1.92다 ([crates.io API](https://crates.io/api/v1/crates/tauri)). Tauri 플러그인 문서 페이지([sql](https://v2.tauri.app/plugin/sql/), [store](https://v2.tauri.app/plugin/store/))는 둘 다 "Rust 1.94 이상"이라고 적는다. crates.io 메타데이터의 `rust-version`은 `tauri-plugin-sql` 2.7.0이 1.94, `tauri-plugin-store` 2.5.1이 1.90이다(2026-12-15 확인). 어느 쪽이든 1.100.1 고정과 충돌하지 않는다.
 - Cargo resolver v3(edition 2024 기본)는 `rust-version`에 맞는 의존성 버전을 먼저 고른다 ([Cargo](https://doc.rust-lang.org/cargo/reference/resolver.html)).
 - `profile = "minimal"`이면 clippy가 빠지므로 `components`에 적어야 한다 ([clippy](https://doc.rust-lang.org/clippy/installation.html)).
 
-### 추천(소유자 결정 대기): 정확한 버전 고정
+### 결정(2026-12-15): 정확한 버전 고정
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 ```toml
 # rust-toolchain.toml
@@ -308,7 +322,8 @@ profile = "minimal"
 
 - `Cargo.toml`의 `rust-version`도 `"1.100"`으로 같게 둔다. 라이브러리가 아니라 앱이라 낮은 MSRV를 지킬 이유가 없다.
 - `Cargo.lock`을 커밋한다. CI는 `--locked`로 빌드한다.
-- 툴체인은 Rust 새 판이 나오면(6주마다) PR 하나로 올린다.
+- 툴체인은 가끔(몇 달에 한 번) PR 하나로 올린다. Rust 새 판(6주마다)을 매번 따라갈 필요는 없다.
+- 단점: 너무 오래 미루면 의존성의 새 판이 요구하는 최소 Rust 버전(`rust-version`)을 못 맞춰 Dependabot 업데이트가 막힌다. 그런 PR이 실패하면 툴체인부터 올린다.
 
 ### 버린 이유
 
@@ -323,7 +338,7 @@ profile = "minimal"
 
 ## 5. 텍스트 처리 위치
 
-이 절은 TXT 기준이다. EPUB 렌더는 #7(파일 형식 조사)의 추천대로 웹뷰에서 foliate-js로 한다.
+이 절은 TXT 기준이다. v1은 TXT만 다룬다. EPUB은 다음 버전으로 미뤘다(#7 소유자 결정). foliate-js는 EPUB을 넣을 때 쓸 후보로만 남는다.
 
 ### 후보
 
@@ -339,10 +354,12 @@ profile = "minimal"
 - JS: `TextDecoder('euc-kr')`로 디코딩은 되지만, 인코딩을 추정하는 표준 API는 없다.
 - 측정에서 10MB를 받아 JS로 디코딩·분할하는 데 약 260ms가 걸렸다. 받기까지 약 175ms이고 디코딩·분할이 약 80ms다. 결과 표의 "받기 끝 / 분할 끝" 열을 보면 된다.
 
-### 추천(소유자 결정 대기): Rust
+### 결정(2026-12-15): Rust
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - 인코딩 추정은 Rust에 검증된 crate가 있고 JS에는 없다.
-- 장 분할·검색을 Rust에 두면 `cargo test`로 웹뷰 없이 빠르게 시험할 수 있다.
+- 장 분할·검색을 Rust에 두면 Rust 테스트(cargo-nextest)로 웹뷰 없이 빠르게 시험할 수 있다.
 - 웹뷰에는 지금 읽는 장만 보내면 된다. 측정에서 전체를 그리는 `full`은 첫 표시가 수 초 걸렸고, 장 단위 `chapter`는 짧았다.
 
 ### 버린 이유
@@ -378,10 +395,12 @@ profile = "minimal"
 
 JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고, 서재 목록은 정렬·검색이 필요하고, 형식이 바뀔 때 옮기는 절차가 필요하다.
 
-### 추천(소유자 결정 대기): SQLite + rusqlite(`bundled`) + rusqlite_migration
+### 결정(2026-12-15): SQLite + rusqlite(`bundled`) + rusqlite_migration
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - 부분 갱신, 정렬, 검색, 트랜잭션을 SQL로 해결한다. 파일 전체를 다시 쓰지 않는다.
-- 마이그레이션을 번호 붙은 SQL로 관리하고 `cargo test`에서 빈 DB에 적용해 시험할 수 있다.
+- 마이그레이션을 번호 붙은 SQL로 관리하고 Rust 테스트에서 빈 DB에 적용해 시험할 수 있다.
 - DB 접근을 Rust 명령 뒤에 둔다. 웹뷰가 임의 SQL을 실행할 수 없다.
 - 동기 API라 단순하다. 데스크톱 단일 사용자에서 비동기 풀은 필요 없다.
 
@@ -407,19 +426,31 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | `cargo test` | 기본 도구. 설치 없음. doctest 포함 |
 | cargo-nextest | 0.9.154 / Apache-2.0 OR MIT. 테스트마다 프로세스를 나눠 병렬 실행, 재시도, JUnit XML 출력. doctest는 안 돌린다 ([nextest](https://nexte.st/docs/running/), [JUnit](https://nexte.st/docs/machine-readable/junit/)) |
 
-### 추천(소유자 결정 대기): `cargo test`로 시작
+### 결정(2026-12-15): cargo-nextest
 
-- 설치가 필요 없어 소유자와 에이전트가 바로 돌린다.
-- 처음에는 테스트가 적어 속도 차이가 작다.
-- 결과 보고서는 CI 로그로 충분하다.
+**처음 추천(`cargo test`로 시작)과 다르다.** 소유자가 nextest를 골랐다.
+
+- 근거
+  - 테스트마다 별도 프로세스로 격리한다. 한 테스트가 남긴 전역 상태가 다른 테스트에 번져 생기는 거짓 통과·거짓 실패를 막는다.
+  - 시간 제한을 걸 수 있다(`slow-timeout`의 `terminate-after`). 멈춘 테스트가 CI를 붙잡지 않는다 ([slow tests](https://nexte.st/docs/features/slow-tests/)).
+  - 테스트가 늘면 CI를 여러 작업으로 나눌 수 있다(`--partition`) ([partitioning](https://nexte.st/docs/ci-features/partitioning/)).
+  - JUnit XML을 낸다(`[profile.ci.junit]`) ([JUnit](https://nexte.st/docs/machine-readable/junit/)).
+- 정한 사용법
+  - 테스트는 `cargo nextest run`으로 돌린다.
+  - **자동 재시도는 끈다.** 재시도는 불안정한 테스트를 가린다. `.config/nextest.toml`에 `retries = 0`을 명시하고 CI에서도 `--retries`를 주지 않는다 ([retries](https://nexte.st/docs/features/retries/)).
+  - nextest는 doctest를 돌리지 않는다. doctest는 `cargo test --doc`으로 따로 돌린다.
+  - 설치: CI는 `taiki-e/install-action`으로 nextest를 설치한다(버전 지정 가능). 로컬은 `cargo install cargo-nextest --locked` ([설치](https://nexte.st/docs/installation/pre-built-binaries/)).
+  - `npm run check`와 CI는 `cargo nextest run`과 `cargo test --doc`을 둘 다 부른다(12절).
+- 처음 추천 때의 근거(기록): 설치가 필요 없고, 처음에는 테스트가 적어 속도 차이가 작고, 결과 보고서는 CI 로그로 충분하다고 봤다.
 
 ### 버린 이유
 
-- cargo-nextest: 좋은 도구지만 지금은 별도 설치와 doctest 따로 돌리기가 더해진다.
+- `cargo test`만 쓰기: 설치가 없다는 장점이 있지만, 테스트가 한 프로세스 안에서 스레드로 돌아 서로 영향을 줄 수 있고 테스트별 시간 제한이 없다. doctest에만 쓴다.
 
 ### 다시 볼 조건
 
-- Rust 테스트가 CI에서 1분을 넘을 때, 불안정한 테스트 재시도가 필요할 때, PR에 JUnit 보고서를 붙이고 싶을 때 → nextest. CI에서는 `taiki-e/install-action@nextest`로 설치하고 `cargo test --doc`을 따로 돌린다.
+- nextest 설치나 버전 문제로 소유자·에이전트의 로컬 실행이 자주 막힐 때.
+- 불안정한 테스트가 생겨도 재시도로 덮지 않는다. 원인을 고치거나 그 테스트를 격리한다.
 
 ---
 
@@ -433,7 +464,9 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | Testing Library | dom 10.4.2, svelte 5.4.2 / MIT | 사용자 관점으로 요소를 찾는다 |
 | Jest | (조사 안 함) | Vite와 설정이 따로 논다 |
 
-### 추천(소유자 결정 대기): Vitest + @testing-library/svelte, 환경은 jsdom
+### 결정(2026-12-15): Vitest + @testing-library/svelte, 환경은 jsdom
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Tauri의 mocking 문서가 Vitest + jsdom 예제를 쓴다 ([Tauri](https://v2.tauri.app/develop/tests/mocking/)). `mockIPC`로 Rust 명령을 흉내 낸다.
 - Vite 플러그인(Svelte)을 그대로 쓰므로 설정이 하나다.
@@ -459,7 +492,9 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | `@wdio/tauri-service` | Windows, macOS, Linux | 앱 안에 WebDriver 서버를 넣는 방식. 1.5.1 / MIT. Tauri 문서가 권장한다 ([Tauri](https://v2.tauri.app/develop/tests/webdriver/)) |
 | Playwright + Vite 개발 서버 + `@tauri-apps/api/mocks` | 어디서나 | 웹 화면만 브라우저로 띄우고 IPC는 `mockIPC`, `mockWindows`, `mockConvertFileSrc`, `clearMocks`로 흉내 낸다 ([mocks](https://v2.tauri.app/reference/javascript/api/namespacemocks/)). Playwright 1.66.0 / Apache-2.0, `toHaveScreenshot` 지원 ([Playwright](https://playwright.dev/docs/test-snapshots)) |
 
-### 추천(소유자 결정 대기): 화면 검증은 Playwright + Vite + mocks
+### 결정(2026-12-15): 화면 검증은 Playwright + Vite + mocks
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Windows만 지원하면 실제 웹뷰가 Chromium 계열이라 Playwright Chromium 결과와 가깝다.
 - Rust 빌드 없이 돌아 빠르다. 기준 이미지가 안정적이다(IPC 응답이 고정).
@@ -485,11 +520,14 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | axe-core + @axe-core/playwright | 4.14.1 / MPL-2.0 ([npm](https://www.npmjs.com/package/axe-core), [npm](https://www.npmjs.com/package/@axe-core/playwright)) |
 | eslint-plugin-svelte의 a11y 규칙, Svelte 컴파일러 경고 | 코드 단계 검사. 실행 화면은 못 본다 |
 
-### 추천(소유자 결정 대기): axe-core를 Playwright 시험 안에서 돌린다
+### 결정(2026-12-15): axe-core를 Playwright 시험 안에서 돌린다
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - 이슈가 정한 후보이고, 실행된 화면을 기준으로 검사한다.
-- MPL-2.0은 파일 단위 약한 copyleft다. 개발 의존성으로만 쓰고 앱에 넣어 배포하지 않으므로 문제가 없다.
 - Svelte 컴파일러의 접근성 경고는 따로 설정 없이 함께 받는다.
+
+참고(단점 아님): axe-core의 라이선스는 MPL-2.0(파일 단위 약한 copyleft)이다. 테스트에만 쓰는 개발 의존성이고 배포물에 들어가지 않으므로 영향이 없다.
 
 ### 버린 이유
 
@@ -512,7 +550,9 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | Prettier + prettier-plugin-svelte | 3.10.3 / 4.2.0, MIT | 포맷 |
 | Biome | 2.6.11 / MIT OR Apache-2.0 | 린트와 포맷을 한 도구로, 빠르다. Svelte 파일 지원은 아직 실험적이다 ([Biome](https://biomejs.dev/internals/language-support/)) |
 
-### 추천(소유자 결정 대기)
+### 결정(2026-12-15)
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Rust: rustfmt + clippy(`-D warnings`). 툴체인에 같이 고정한다.
 - 웹: ESLint(typescript-eslint, eslint-plugin-svelte) + Prettier(prettier-plugin-svelte). 타입 검사는 `svelte-check` 4.8.1.
@@ -539,10 +579,13 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 | just | 1.59.0 / CC0-1.0. Windows에서는 셸을 정해야 한다(`set shell := ["powershell.exe", "-c"]` 등). 별도 설치 필요 ([just](https://github.com/casey/just)) |
 | cargo xtask | Rust로 작업 스크립트를 짠다 ([cargo-xtask](https://github.com/matklad/cargo-xtask)) |
 
-### 추천(소유자 결정 대기): npm scripts
+### 결정(2026-12-15): npm scripts
+
+처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Node가 어차피 필요하다. 새 도구가 없다.
-- 로컬과 CI가 같은 `npm run check` 하나를 부른다. 그 안에서 `cargo fmt --check`, `cargo clippy`, `cargo test`, `eslint`, `prettier --check`, `svelte-check`, `vitest run`을 순서대로 돌린다.
+- 로컬과 CI가 같은 `npm run check` 하나를 부른다. 그 안에서 `cargo fmt --check`, `cargo clippy`, `cargo nextest run`, `cargo test --doc`, `eslint`, `prettier --check`, `svelte-check`, `vitest run`을 순서대로 돌린다. CI도 같은 순서다.
+- `cargo nextest run`을 쓰므로 cargo-nextest는 따로 설치해야 한다(7절). npm scripts 자체에는 추가 설치가 없다.
 - 셸 문법 차이를 피하려고 명령은 `&&`로만 잇고, 복잡해지면 Node 스크립트(`scripts/*.mjs`)로 뺀다.
 
 ### 버린 이유
@@ -563,6 +606,7 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 |---|---|
 | Rust 툴체인 | `rust-toolchain.toml`에 `channel = "1.100.1"`, `components = ["rustfmt", "clippy"]` |
 | Rust 의존성 | `Cargo.lock` 커밋, CI는 `--locked` |
+| cargo-nextest | CI 설치 단계에서 버전을 지정한다. 로컬은 `cargo install cargo-nextest --locked` |
 | Node | `.nvmrc`에 Node 26 LTS, CI는 `setup-node`의 `node-version-file` |
 | JS 의존성 | `package-lock.json` 커밋, CI는 `npm ci` |
 | Tauri | `tauri`와 `@tauri-apps/*`의 부 버전(2.13)을 맞춘다 |
@@ -577,7 +621,7 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 - Rust 쪽 인코딩 감지·장 분할 속도는 재지 못했다(같은 이유).
 - SolidJS, React, Leptos·Dioxus는 측정하지 않았다. 문헌과 구조로만 판단했다.
 - macOS 최소 지원 버전: Tauri 문서끼리 10.13·10.15로 다르다.
-- Windows OV 인증서 가격, Azure Artifact Signing Basic 정확한 금액(가격 페이지에 금액이 표시되지 않음).
+- Windows OV 인증서 가격(업체마다 다름).
 - Linux 배포에 필수 서명이 없다는 공식 근거.
 - `tauri-plugin-store` 파일 형식이 JSON이라는 명시.
 - @solidjs/testing-library의 solid-js 2.x 지원.
