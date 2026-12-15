@@ -1,0 +1,46 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node
+node_modules/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# Tauri 생성물
+# 모바일 프로젝트(android/apple)와 schemas는 만들 때마다 다시 생긴다.
+# 커밋할 것이 생기면 #3에서 이 규칙을 고친다.
+src-tauri/gen/
+src-tauri/WixTools/
+
+# 빌드·테스트 부산물
+coverage/
+*.log
+*.tmp
+
+# 로컬 설정과 비밀 정보
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+.claude/settings.local.json
+
+# 에디터
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
