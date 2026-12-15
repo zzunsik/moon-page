@@ -495,13 +495,21 @@ R12는 2장 관찰로 직접 확인한 근거가 약하다. 한국어 TXT에 CP9
 
 - 공식 문서로 기본 글꼴이 확인된 상용 서비스는 리디(리디바탕)뿐이다. 확인된 사례는 명조 계열이다. 출처: [리디 고객센터](https://ridihelp.ridibooks.com/support/solutions/articles/154000209440)
 - 네이버 시리즈 노블 뷰어에 마루 부리를 적용했다는 기사가 있다. 2차 출처다: [HEYPOP 기사](https://heypop.kr/n/15628/)
-- 라이선스: 리디바탕, 마루 부리, 나눔명조, 본명조, 고운 바탕은 앱에 넣어 배포할 수 있다. KoPub은 재배포 조항이 분명하지 않아 뺐다.
-  - 마루 부리: [산돌구름에 게재된 네이버 글꼴 안내](https://www.sandollcloud.com/free-font/205/NanumMyeongjoOTF)
+- 라이선스: 리디바탕, 마루 부리, 나눔명조, 본명조, 고운 바탕은 앱에 넣어 배포할 수 있다. KoPub은 뺐다. 재배포 조항이 분명하지 않고, 사전 승인 없이 수정할 수 없으며, 프로그램에 임베딩하려면 별도 승인이 필요하기 때문이다.
+  - 리디바탕: [리디 고객센터](https://ridihelp.ridibooks.com/support/solutions/articles/154000209440). 저작권 안내와 라이선스 전문을 포함하면 번들·재배포·판매가 가능하다고 적혀 있다.
+  - 마루 부리(원 배포처): [네이버 한글한글 아름답게](https://hangeul.naver.com/font), [네이버 글꼴 라이선스 전문](https://help.naver.com/support/contents/contents.help?serviceNo=1074&categoryNo=3497)
+  - 마루 부리(2차 게재처, 참고용): [산돌구름 나눔명조 페이지](https://www.sandollcloud.com/free-font/205/NanumMyeongjoOTF). 나눔명조 페이지지만 라이선스 단락에 마루 부리도 같은 오픈 라이선스라는 문장이 있다.
   - 나눔 글꼴의 OFL 전환: [네이버 보도자료](https://navercorp.com/media/pressReleasesDetail?seq=27958)
-  - KoPub: [한국출판인회의 안내](https://www.kopus.org/biz-electronic-font2/)
+  - KoPub: [한국출판인회의 안내](https://www.kopus.org/biz-electronic-font2/). 라이선스 PDF는 열지 않았다.
+
+원 배포처에서 확인한 마루 부리 라이선스는 다음과 같다.
+
+- 라이선스는 SIL Open Font License 1.1이다.
+- 저작권 안내와 라이선스 전문을 포함하면 다른 소프트웨어와 번들하거나 재배포할 수 있다.
+- 예약 글꼴 이름(Reserved Font Name)은 "MaruBuri"와 "마루 부리"다. 서브셋처럼 수정한 글꼴에는 이 이름을 쓸 수 없다. 이름을 바꿔야 한다.
+- 원 배포처의 내려받기 파일(maruburi.zip)에는 OFL.txt가 없다. [#11](https://github.com/zzunsik/moon-page/issues/11)에서는 네이버 라이선스 전문 페이지의 저작권 줄과 OFL 1.1 원문으로 라이선스 파일을 만들어 함께 넣는다.
 
 남은 확인 사항은 다음과 같다.
 
-- 리디바탕과 마루 부리의 원 배포처 페이지는 직접 열어 보지 못했다. 위 근거는 리디 고객센터 글, 산돌구름에 게재된 안내, 기사로 확인한 것이다(확인 필요).
-- 마루 부리를 앱에 넣을 때 원 배포처에서 OFL 전문과 예약 글꼴 이름을 다시 확인하고, 전문을 함께 넣는다. 이 확인은 [#11](https://github.com/zzunsik/moon-page/issues/11)의 완료 기준이다.
-- 서브셋을 만들면 예약 글꼴 이름 문제는 5장 공통 사항처럼 확인 필요다.
+- 리디바탕 원 배포처인 ridicorp.com 페이지는 열지 못했다(403). 리디 고객센터 글은 리디가 운영하는 페이지로 확인했다(확인 필요: ridicorp.com 원문).
+- KoPub 라이선스 PDF의 재배포 조항은 확인하지 않았다(확인 필요).
