@@ -83,7 +83,7 @@
 | 도구 막대 | 서재로, 정보, 북마크, 설정, 탐색, 전체 화면 버튼이 있다. 읽는 동안 숨는지는 확인 필요. |
 | 넘김 | 스크롤과 페이지 배치를 고른다. 화살표로 쪽, Ctrl+PgUp/PgDn으로 장을 넘긴다. 아래쪽 스크롤 막대로도 이동한다. |
 | 타이포 | 글자 크기 슬라이더, 글꼴(난독증용 Readable, Sans, Monospace 등), 정렬(자동·양쪽), 1단·2단, 여백, 단어·글자·문단·줄 간격. |
-| 테마 | 문서에 따라 Neutral·Sepia·Night 3가지로 적혀 있다. 새 안내서에는 Light·Dark·Automatic으로도 나온다. 판마다 다르다. |
+| 테마 | 두 가지를 따로 둔다. 읽기 화면 설정의 Theme은 본문 색으로 Neutral·Sepia·Night 중 고른다. 서재 설정의 Appearance 탭은 앱 전체 테마로 Light·Dark·Automatic 중 고른다(DAISY 안내서). |
 | 목차·진행 | 탐색 패널에 목차와 랜드마크. 남은 시간 표시는 확인 필요. |
 | 북마크·검색 | 북마크 추가, 이름 바꾸기, 삭제. 주석·하이라이트가 있다. Ctrl+F 검색. |
 | 단축키 | Ctrl+W 닫기, Ctrl+B 북마크, Ctrl+I 정보, Ctrl+F11 전체 화면, Ctrl+N 탐색 패널, Ctrl+S 설정 패널로 포커스. 단축키를 설정에서 바꿀 수 있다. |
@@ -91,7 +91,8 @@
 | 접근성 | 키보드만으로 쓸 수 있다(Tab 이동). JAWS, NVDA, Narrator, VoiceOver 지원. 설정의 "Enhance Screen Reader Experience"를 켜라고 권한다. 모션 줄이기는 확인 필요. |
 
 - 좋았던 점: 접근성을 처음부터 목표로 삼았다. 단축키를 바꿀 수 있어 화면 읽기 프로그램 키와 충돌을 피한다. 간격 설정이 세밀하다.
-- 불편한 점: 판마다 테마 이름과 메뉴가 달라 안내 문서끼리 어긋난다. 웹소설처럼 긴 TXT는 대상이 아니다.
+- 좋았던 점(테마): 본문 색 테마와 앱 UI 테마를 따로 둔다. 서재는 어둡게 쓰면서 본문은 세피아로 읽을 수 있다.
+- 불편한 점: 웹소설처럼 긴 TXT는 대상이 아니다.
 
 ### 2.4 Koodo Reader
 
@@ -124,19 +125,19 @@
 |---|---|
 | 플랫폼·형식 | Next.js와 Tauri v2로 만든 Foliate 재작성판. Windows, macOS, Linux, Android, iOS, 웹. TXT, EPUB, PDF, MD 등. 라이선스 AGPL-3.0. |
 | 첫 화면 | 서재(정렬, 정리). 마지막 책 바로 열기는 확인 필요. |
-| 도구 막대 | Enter로 도구 막대를 켜고 끈다. S로 사이드바, N으로 노트북. 마우스로 부르는 방식은 확인 필요. 아래쪽 진행 막대를 위로 옮기게 해 달라는 요청이 있었다([#2781](https://github.com/readest/readest/issues/2781)). |
+| 도구 막대 | Enter로 도구 막대를 켜고 끈다. S로 사이드바, N으로 노트북. 데스크톱에서는 마우스를 치우면 아래쪽 도구 막대가 저절로 숨는다(유지보수자 답, [#2781](https://github.com/readest/readest/issues/2781)). 같은 이슈에서 사용자는 아래 진행 막대를 잘못 눌러 엉뚱한 곳으로 가는 불편을 들어 막대를 위로 옮기자고 했다. 유지보수자는 링크나 진행 막대로 이동한 뒤 "Go Back"으로 이전 위치로 돌아갈 수 있다고 답했다. |
 | 넘김 | 스크롤과 페이지 모드. Shift+J로 바꾼다. ← → h l Space로 넘기고, Alt+←/→로 장 이동, d/u로 반 쪽 스크롤, Home/End로 책 처음·끝. 자동 스크롤(Shift+A), 빠른 읽기(Shift+V). |
 | 타이포·테마 | 글꼴, 배치, 테마 모드, 테마 색을 바꾼다. 글꼴 파일을 가져온다는 사용자 후기가 있다(공식 사이트). 세부 항목은 확인 필요. |
 | 목차·진행 | "24% read · section 3 of 11" 같은 진행 표시(공식 사이트 예시). 진행률을 기기 간 동기화한다. |
 | 북마크·검색 | Ctrl+B 북마크, 하이라이트, 메모. Ctrl+F 책 안 검색, `/` 쪽 안 찾기, n/N 다음·이전 결과. 서재 전체 검색도 있다. |
 | 창 크기 | F11 전체 화면. 1단·2단 자동 전환은 확인 필요. |
-| 단축키 | Shift+? 로 단축키 목록, Ctrl+Shift+P 명령 팔레트, Ctrl+, 설정. 사용자 단축키 지원 흔적이 코드에 있다. |
-| TXT 장 나누기 | 자동 감지만 한다. 코드의 장 제목 규칙은 중국어(第N章 등)와 영어(Chapter, Part 등)만 따로 있다. 한국어 전용 규칙("제1장", "1화")은 코드에서 찾지 못했다. 사용자 정규식 요청([#4458](https://github.com/readest/readest/issues/4458), [#1585](https://github.com/readest/readest/issues/1585))에 대해 유지보수자는 설정을 늘리기보다 감지를 고치겠다고 답했다. 장 제목을 못 찾으면 100문단마다 끊는 대체 규칙이 있다. |
+| 단축키 | Shift+? 로 단축키 목록, Ctrl+Shift+P 명령 팔레트, Ctrl+, 설정, Ctrl+W 창 닫기, Ctrl+Q 종료. 사용자 단축키 지원 흔적이 코드에 있다. |
+| TXT 장 나누기 | 자동 감지만 한다. 코드의 장 제목 규칙은 중국어(第N章 등)와 영어(Chapter, Part 등)만 따로 있다. 한국어 전용 규칙("제1장", "1화")은 코드에서 찾지 못했다. 사용자 규칙 요청에 대한 유지보수자 답은 두 갈래다. [#4458](https://github.com/readest/readest/issues/4458)(사용자 정규식)에는 런타임 설정을 더하지 않고, 파일을 보내 주면 감지 로직을 고치겠다고 답했다. [#1585](https://github.com/readest/readest/issues/1585)(사용자 분할 규칙)에는 서재를 EPUB/PDF로 바꾸라고 권하고, 앞으로 TXT 지원이 없어질(deprecated) 수도 있다고 답했다. 변환 도구로는 calibre 등을 들었다. 장 제목을 못 찾으면 100문단마다 끊는 대체 규칙이 있다. |
 | 대용량 표시 | 8MB가 넘는 TXT는 파일 전체를 한 번에 읽지 않고 구간별로 읽는다(코드의 `LARGE_TXT_THRESHOLD_BYTES`). Windows에서 큰 TXT를 가져오다 "No chapters detected"로 실패한 이슈가 있었다([#3495](https://github.com/readest/readest/issues/3495), 닫힘). 로딩 진행 표시는 확인 필요. |
 | 접근성 | 키보드 전체 탐색, VoiceOver·TalkBack·NVDA·Orca 지원(README). |
 
 - 좋았던 점: 우리와 같은 Tauri 2 기반이다. 단축키를 한 파일에 모아 목록 화면(Shift+?)과 명령 팔레트로 보여 준다. 큰 TXT를 나눠 읽는다.
-- 불편한 점: TXT 장 감지가 중국어·영어 중심이고 사용자 규칙을 받지 않는다. 한국어 웹소설 장 제목은 감지 품질이 확인 필요. 큰 파일 가져오기 실패가 사용자에게 "장 없음"이라는 엉뚱한 메시지로 보인 적이 있다.
+- 불편한 점: TXT 장 감지가 중국어·영어 중심이고, 감지가 틀려도 사용자가 고칠 방법이 없다. 유지보수자는 감지 개선을 약속하면서도 TXT 지원 중단 가능성을 내비쳤다. TXT는 Readest의 중심 형식이 아니다. 한국어 웹소설 장 제목은 감지 품질이 확인 필요. 큰 파일 가져오기 실패가 사용자에게 "장 없음"이라는 엉뚱한 메시지로 보인 적이 있다.
 
 ### 2.6 Kindle for PC
 
@@ -255,7 +256,7 @@ PC 뷰어의 현재 화면을 설명한 공식 문서를 찾지 못했다. 2013�
 책을 다시 열면 마지막 위치로 간다. 앱을 열었을 때 마지막 책으로 한 번에 돌아갈 길이 있어야 한다.
 
 - 근거: 2.1 Calibre(읽던 위치 복원), 2.3 Thorium(마지막 책이 서재 맨 위), 2.7 Apple Books(홈의 계속 구역), 2.9 교보(읽던 쪽부터), 2.10 텍스북(마지막 위치 열기).
-- 긴 이동(목차, 검색, 위치 이동) 뒤에는 "원래 자리로" 돌아가는 길을 준다. 근거: 2.2 Foliate(이동 기록), 2.7 Apple Books(뒤로·출발한 쪽으로).
+- 긴 이동(목차, 검색, 위치 이동) 뒤에는 "원래 자리로" 돌아가는 길을 준다. 근거: 2.2 Foliate(이동 기록), 2.5 Readest(Go Back, Shift+H), 2.7 Apple Books(뒤로·출발한 쪽으로).
 
 ### 원칙 3. 페이지와 스크롤을 둘 다 주고, 바꾸기 쉽게 한다
 
@@ -281,13 +282,13 @@ PC 뷰어의 현재 화면을 설명한 공식 문서를 찾지 못했다. 2013�
 
 기본 테마 3가지는 본문 글자 대비 4.5:1 이상을 지킨다. 사용자는 바탕색과 글자색을 고치고, 언제든 기본값으로 되돌린다.
 
-- 근거: 2.3 Thorium(Neutral·Sepia·Night), 2.6 Kindle(흰색·세피아·검정), 2.7 Apple Books(테마 고치기와 되돌리기), 2.4 Koodo(배경색·글자색), 2.1 Calibre(사용자 색과 CSS).
+- 근거: 2.3 Thorium(본문 색 Neutral·Sepia·Night와 앱 테마 Light·Dark·Automatic을 따로 둠), 2.6 Kindle(흰색·세피아·검정), 2.7 Apple Books(테마 고치기와 되돌리기), 2.4 Koodo(배경색·글자색), 2.1 Calibre(사용자 색과 CSS).
 
 ### 원칙 7. TXT 장 나누기는 자동 감지와 사용자 규칙을 함께 둔다
 
 한국어 장 제목("제1장", "1화", "프롤로그", "외전" 등)을 기본 규칙에 넣는다. 감지가 틀리면 사용자가 규칙(정규식 등)을 고치고 책별로 저장한다. 장 제목을 못 찾으면 일정 분량으로 나누고 그 사실을 알린다.
 
-- 근거: 2.1 Calibre(영어 중심 휴리스틱, XPath 사용자 규칙), 2.5 Readest(중국어·영어 규칙만, 사용자 규칙 거부, 관련 요청 다수, 100문단 대체 분할), 2.4 Koodo(TXT parser 옵션), 2.11 Moon+(빈 줄·들여쓰기 정리).
+- 근거: 2.1 Calibre(영어 중심 휴리스틱, XPath 사용자 규칙), 2.5 Readest(중국어·영어 규칙만, 100문단 대체 분할, 사용자 규칙 요청이 여러 번 있었으나 설정 대신 감지 개선(#4458) 또는 EPUB 변환 권고와 TXT 지원 중단 가능성(#1585)으로 답함), 2.4 Koodo(TXT parser 옵션), 2.11 Moon+(빈 줄·들여쓰기 정리).
 
 ### 원칙 8. 큰 파일도 바로 열고, 기다림은 보여 준다
 
@@ -357,10 +358,10 @@ R12는 2장 관찰로 직접 확인한 근거가 약하다. 한국어 TXT에 CP9
 - 대비는 WCAG 2.x 대비 공식으로 계산했다. 본문 글자색과 바탕색, 강조색과 바탕색을 함께 적는다. 강조색은 본문이 아니라 링크·선택·진행 막대에 쓰므로 3:1 이상이면 되지만, 모두 4.5:1 이상으로 맞췄다.
 - 글꼴 라이선스는 아래 출처로 확인했다.
   - Google Fonts 저장소의 `ofl/` 폴더(OFL.txt 포함): [Gowun Batang](https://github.com/google/fonts/tree/main/ofl/gowunbatang), [Gowun Dodum](https://github.com/google/fonts/tree/main/ofl/gowundodum), [Nanum Myeongjo](https://github.com/google/fonts/tree/main/ofl/nanummyeongjo), [Nanum Gothic](https://github.com/google/fonts/tree/main/ofl/nanumgothic), [Noto Serif KR](https://github.com/google/fonts/tree/main/ofl/notoserifkr), [Noto Sans KR](https://github.com/google/fonts/tree/main/ofl/notosanskr), [Hahmlet](https://github.com/google/fonts/tree/main/ofl/hahmlet), [IBM Plex Sans KR](https://github.com/google/fonts/tree/main/ofl/ibmplexsanskr)
-  - [Pretendard LICENSE](https://github.com/orioncactus/pretendard/blob/main/LICENSE): SIL OFL 1.1, 예약 글꼴 이름 'Pretendard'
-  - [SUIT LICENSE](https://github.com/sun-typeface/SUIT/blob/main/LICENSE): SIL OFL 1.1
+  - [Pretendard LICENSE](https://github.com/orioncactus/pretendard/blob/main/LICENSE): SIL OFL 1.1, 예약 글꼴 이름 'Pretendard'와 함께 원본 글꼴의 예약 이름 'Source', 'Inter', 'M PLUS 1'
+  - [SUIT LICENSE](https://github.com/sun-typeface/SUIT/blob/main/LICENSE): SIL OFL 1.1, 예약 글꼴 이름 'SUIT'
 - OFL 1.1은 소프트웨어에 글꼴을 함께 넣어 배포하는 것을 허락한다. 글꼴 파일만 따로 파는 것은 금지다. 라이선스 전문을 함께 넣어야 한다.
-- 서브셋(쓰는 글자만 남기기)은 OFL에서 "수정본"으로 볼 수 있다. 예약 글꼴 이름이 있는 글꼴(Pretendard 등)은 서브셋 후 같은 이름을 써도 되는지 확인 필요.
+- 서브셋(쓰는 글자만 남기기)은 OFL에서 "수정본"으로 볼 수 있다. 예약 글꼴 이름이 있는 글꼴(Pretendard, SUIT)은 서브셋 후 같은 이름을 써도 되는지 확인 필요.
 - 파일 크기는 Google Fonts 저장소 기준이다. 한글 글꼴은 굵기 하나에 2~24MB라 설치 파일이 커진다. 번들 개수는 #9에서 정한다.
 - 맑은 고딕 같은 OS 글꼴은 번들하지 않고 대체 글꼴로만 쓴다.
 - 리디바탕과 마루 부리도 OFL로 소개된다. 다만 확인한 곳이 제3자 페이지([산돌구름: 리디바탕](https://www.sandollcloud.com/free-font/857/RIDIBatang), [산돌구름: 마루 부리](https://www.sandollcloud.com/free-font/16193/Maru-Buri))뿐이다. 공식 배포처와 라이선스 전문은 확인 필요라 후보에서 뺐다.
