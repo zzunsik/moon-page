@@ -13,8 +13,8 @@
 | 지원 OS | Windows만 정식 지원. 코드는 OS에 묶이지 않게 쓴다 |
 | 프론트엔드 | Svelte 5 + TypeScript + Vite |
 | 패키지 매니저 | npm (`package-lock.json`, `npm ci`) |
-| Rust 도구 고정 | `rust-toolchain.toml`에 정확한 버전(1.100.1)과 rustfmt·clippy. `rust-version`도 같은 값 |
-| 텍스트 처리 위치 | Rust (인코딩 감지, 장 분할, 검색). 웹뷰는 받은 조각만 그린다 |
+| Rust 도구 고정 | `rust-toolchain.toml`에 정확한 버전(1.100.1)과 rustfmt·clippy. `Cargo.toml`의 `rust-version`은 "1.100" |
+| 텍스트 처리 위치 | TXT는 Rust (인코딩 감지, 장 분할, 검색). 웹뷰는 받은 조각만 그린다. EPUB은 #7 추천대로 웹뷰(foliate-js) |
 | 저장소 | SQLite + rusqlite(`bundled`) + rusqlite_migration. Rust 쪽에서만 접근 |
 | Rust 테스트 | `cargo test`로 시작 |
 | 프론트엔드 테스트 | Vitest + @testing-library/svelte |
@@ -48,8 +48,8 @@
 | 웹뷰 | WebView2. Chromium 기반, Evergreen으로 자동 갱신. Windows 10 1803 이상·11에 기본 포함 ([prerequisites](https://v2.tauri.app/start/prerequisites/)) | WKWebView. OS 업데이트로만 갱신된다 ([webview-versions](https://v2.tauri.app/reference/webview-versions/)). 최소 macOS는 문서마다 10.13·10.15로 다르다(확인 필요) | WebKitGTK(webkit2gtk-4.1). 버전이 배포판마다 다르다 ([prerequisites](https://v2.tauri.app/start/prerequisites/)) |
 | CI 러너 | `windows-latest` = Windows Server 2025 x64 | `macos-latest` = macOS 26 arm64 | `ubuntu-latest` = Ubuntu 26.04 x64 ([runner-images](https://github.com/actions/runner-images)) |
 | CI 비용 | 공개 저장소의 표준 러너는 무료다 ([GitHub 문서](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). 돈보다 시간이 문제다. OS 하나를 더하면 Rust 빌드 한 벌과 캐시 한 벌이 더 든다 | 〃 | 〃 |
-| 서명 | 필수는 아니다. 서명이 없으면 SmartScreen 경고가 뜨고 Smart App Control이 막을 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/windows/)). Azure Artifact Signing은 월 $9.99부터지만 개인은 미국·캐나다만 가입할 수 있어 한국 개인은 못 쓴다 ([quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)). OV 인증서 가격은 업체마다 달라 확인 필요. EV도 SmartScreen 평판을 바로 주지 않는다 ([MS Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)) | 배포하려면 Apple Developer Program 연 $99와 공증이 필요하다 ([Apple](https://developer.apple.com/kr/programs/), [Tauri](https://v2.tauri.app/distribute/sign/macos/)). 공증이 없으면 Gatekeeper가 막는다 ([Apple 보안 가이드](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)) | 필수 서명이 없다고 본다(공식 근거 확인 필요). AppImage는 gpg 서명을 붙일 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/linux/)) |
-| 웹뷰 차이 | 개발 브라우저(Chromium)와 엔진이 같아 차이가 가장 적다 | Safari 계열. CSS·폰트 렌더링·스크롤 동작이 다를 수 있다. Playwright WebKit은 WKWebView와 같지 않다 ([Playwright](https://playwright.dev/docs/browsers)) | WebKit 계열이고 버전 편차가 크다. 한글 폰트는 배포판 설치 상태에 달려 있다 |
+| 서명 | 필수는 아니다. 서명이 없으면 SmartScreen 경고가 뜨고 Smart App Control이 막을 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/windows/)). Azure Artifact Signing은 개인은 미국·캐나다만 가입할 수 있어 한국 개인은 못 쓴다 ([quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)). 가격은 확인 필요다([가격 페이지](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/)가 금액을 표시하지 않는다). OV 인증서 가격은 업체마다 달라 확인 필요. EV도 SmartScreen 평판을 바로 주지 않는다 ([MS Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)) | 배포하려면 Apple Developer Program 연 $99와 공증이 필요하다 ([Apple](https://developer.apple.com/kr/programs/), [Tauri](https://v2.tauri.app/distribute/sign/macos/)). 공증이 없으면 Gatekeeper가 막는다 ([Apple 보안 가이드](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)) | 필수 서명이 없다고 본다(공식 근거 확인 필요). AppImage는 gpg 서명을 붙일 수 있다 ([Tauri](https://v2.tauri.app/distribute/sign/linux/)) |
+| 웹뷰 차이 | 개발 브라우저(Chromium)와 엔진이 같아 차이가 가장 적다 | Safari 계열. CSS·폰트 렌더링·스크롤 동작이 다를 수 있다. Playwright WebKit은 Safari와 같지 않다 ([Playwright](https://playwright.dev/docs/browsers)). WKWebView와 같다고 볼 근거도 없다 | WebKit 계열이고 버전 편차가 크다. 한글 폰트는 배포판 설치 상태에 달려 있다 |
 | E2E 도구 | tauri-driver 지원 | tauri-driver 미지원: "macOS has no WKWebView driver tool available". 대신 WebdriverIO의 `@wdio/tauri-service`가 앱 안 WebDriver 서버로 macOS도 지원한다 ([Tauri WebDriver](https://v2.tauri.app/develop/tests/webdriver/)) | tauri-driver 지원(WebKitWebDriver 필요) |
 | 스크린샷 기준 이미지 | 한 벌 | OS별 기준 이미지가 따로 필요하다 | 〃 |
 | 설치 파일 | MSI(WiX, Windows에서만 빌드), NSIS ([Tauri](https://v2.tauri.app/distribute/)) | .app, DMG | deb, rpm, AppImage 등 |
@@ -92,12 +92,12 @@
 | 기준 | Vanilla TS | Svelte 5 | SolidJS | React | Leptos·Dioxus |
 |---|---|---|---|---|---|
 | 긴 본문 렌더링 | 측정함(아래) | 측정함(아래) | 측정 안 함. 가상 DOM 없음, Svelte와 비슷할 것으로 본다 | 측정 안 함. 가상 DOM 비교 비용이 더 든다 | 측정 안 함. JS↔WASM 경계를 DOM 조작마다 건넌다 |
-| 번들 크기(시험 앱, gzip) | 약 1.4KB | 약 15.5KB | 확인 안 함 | 확인 안 함 | WASM 파일이 붙는다 |
+| 번들 크기(시험 앱, gzip) | 약 1.5KB | 약 15.5KB | 확인 안 함 | 최소 앱 68.29KB | WASM 파일이 붙는다 |
 | 테스트 도구 | @testing-library/dom 10.4.2 | @testing-library/svelte 5.4.2 | @solidjs/testing-library 0.8.10. solid-js 2.x 지원은 확인 필요 | @testing-library/react 16.3.3 | wasm-bindgen-test 등. Vitest 쪽 도구와 따로 논다 |
 | 코딩 에이전트가 다루기 | 쉬움. 다만 화면이 커지면 구조를 매번 새로 짠다 | 보통. 옛 Svelte 4 문법을 섞을 위험이 있다. 공식 [llms.txt](https://svelte.dev/llms.txt)로 줄일 수 있다 | 보통. 2.x가 새로 나와 자료가 1.x 위주다 | 가장 쉬움 | 어려움. 버전 변화가 크고 자료가 적다 |
 | 생태계 | 없음(필요 없음) | 충분. Tauri 공식 템플릿 | 작은 편 | 가장 큼 | 작음 |
 
-번들 크기 출처: 아래 측정의 `vite build` 결과. Svelte 수치는 런타임 포함 JS 14.32KB에 공통 코드 1.15KB를 더한 값이다.
+번들 크기 출처: 아래 측정의 `vite build` 결과. 수치는 진입 코드에 공통 시험 코드 1.20KB를 더한 값이다. Svelte 진입 코드에는 런타임이 들어 있다. React는 `createRoot`로 `<p>` 하나를 그리는 최소 앱을 같은 Vite로 빌드한 값이다.
 
 ### 측정
 
@@ -105,8 +105,18 @@
 
 #### 조건
 
-- 기계: Windows 11 Pro, AMD Ryzen 5 3600, 메모리 16GB, NVIDIA RTX 2060, 144Hz 모니터.
-- 브라우저: Microsoft Edge 159.0.4402.55(Chromium). 화면을 띄운 상태(headed)로 Playwright(`playwright-core` 1.66.0)가 조작했다. 이 PC의 WebView2 런타임은 158.0.4370.61로 한 판 낮다. **Tauri 앱 안의 WebView2에서 잰 값이 아니다.** IPC로 텍스트를 넘기는 비용도 들어 있지 않다.
+- 기계: Windows 11 Pro, AMD Ryzen 5 3600(6코어), 메모리 16GB, NVIDIA RTX 2060, 144Hz 모니터.
+- 브라우저: **Google Chrome 159.0.8154.58, 헤드리스**(Playwright `playwright-core` 1.66.0, `channel: 'chrome'`, `headless: true`). Chrome은 WebView2와 같은 Chromium 엔진이다. 이 PC의 WebView2 런타임은 158.0.4370.61로 한 판 낮다. **Tauri 앱 안의 WebView2에서 잰 값이 아니다.** IPC로 텍스트를 넘기는 비용도 들어 있지 않다.
+- 헤드리스의 영향
+  - GPU 가속은 켜져 있었다. 페이지 안 WebGL 렌더러가 `ANGLE (NVIDIA GeForce RTX 2060, Direct3D11)`로 나왔다.
+  - 프레임 주기: 측정 전 빈 프레임 30개의 간격 중앙값이 6.9~7.0ms였다. 화면 창과 같은 144Hz 수준이다.
+  - 다만 헤드리스는 그린 결과를 실제 모니터에 내보내지 않는다. 화면 합성·표시 비용은 빠져 있다. 그래서 첫 표시와 스크롤 값은 실제 창보다 조금 낙관적일 수 있다.
+- 측정 PC 부하
+  - 측정과 관계없는 Java 프로세스가 CPU를 계속 쓰고 있었다. 이 프로세스는 이 작업이 띄운 것이 아니라서 멈추지 않았다.
+  - 매 회차 직전 2초 동안 잰 CPU 사용률은 중앙값 51%, 범위 19~99%였다.
+  - 부하의 영향을 줄이려고 두 가지를 했다.
+    - 9회를 반복했고, 회차마다 6개 조합의 순서를 무작위로 섞었다.
+    - 같은 회차 안에서 Vanilla와 Svelte를 짝지어 비교했다.
 - 창 크기 1280×900, 본문 폭 42em, 글꼴 맑은 고딕 18px, 줄 간격 1.8.
 - 시험 텍스트: 지어낸 한국어 문장 16개를 섞어 만든 UTF-8 10,485,778바이트(4,389,956자), 문단 40,818개, 장 제목 103개. 실제 소설이 아니다.
 - 빌드: `vite build`(Vite 8.4.4, Svelte 5.61.1) 결과를 `vite preview`로 띄웠다. 텍스트는 같은 서버에서 `fetch`로 받는다(디스크 캐시 영향 있음).
@@ -115,48 +125,119 @@
   - `cv`: 64문단씩 `<section>`으로 묶고 CSS `content-visibility: auto`를 건다. 화면 밖 묶음은 배치·그리기를 미룬다.
   - `chapter`: 첫 장(제목 포함 400문단)만 그린다. 실제 뷰어가 장 단위로 그리는 경우를 흉내 낸다. 단, 10MB 전체를 받아 JS로 디코딩·분할하는 시간은 그대로 들어 있다.
 - 지표
-  - 첫 표시: 페이지 이동 시작부터, 텍스트를 받아 디코딩·분할하고 DOM에 넣은 뒤 `requestAnimationFrame` 두 번이 지날 때까지. 즉 첫 화면이 그려진 시점이다.
-  - 스크롤 끊김: 매 프레임 2,400px씩 끝까지 내리면서 프레임 간격을 잰다. 144Hz라 정상 간격은 약 6.9ms다. 33ms 초과 프레임 수와 Long Task 수를 센다. 이어서 맨 위→맨 끝 점프 시간을 잰다.
-  - 메모리: 강제 GC 뒤 렌더러 프로세스의 private bytes(Windows `Get-Process`). JS 힙(CDP `Performance.getMetrics`)은 참고값이다.
-- 각 조합을 브라우저를 새로 띄워 5번씩 돌렸다. 표는 중앙값이다.
+  - 첫 표시: 페이지 이동 시작부터 다음 단계를 모두 지나 `requestAnimationFrame` 두 번이 지날 때까지다. 즉 첫 화면이 그려진 시점이다.
+    1. 텍스트 받기
+    2. 디코딩
+    3. 문단 분할
+    4. DOM에 넣기
+  - 구간 시각
+    - 받기 끝: Resource Timing의 `responseEnd`
+    - 디코딩 끝: `TextDecoder` 직후
+    - 분할 끝: `split`·`filter` 직후
+    - DOM 넣기: 분할 끝부터 DOM 삽입 완료까지. Svelte는 `mount`와 `tick`까지다
+    - 첫 그리기: DOM 넣기 끝부터 rAF 두 번까지. 스타일 계산, 배치, 그리기가 들어간다
+  - 스크롤 끊김
+    - 매 프레임 2,400px씩 끝까지 내리면서 프레임 간격을 잰다. 정상 간격은 약 6.9ms다.
+    - 33ms를 넘는 프레임 수와 Long Task 수를 센다.
+    - 이어서 맨 위에서 맨 끝으로 점프하는 시간을 잰다.
+  - 메모리
+    - 기준값: 강제 GC 뒤 렌더러 프로세스의 private bytes(Windows `Get-Process`).
+    - JS 힙(CDP `Performance.getMetrics`)은 참고값이다. 문자열 보관 방식 때문에 실제보다 작게 나오는 것으로 보인다.
+- 이 시험에서 쓴 성능 기준(소유자가 정한 값이 아니라 이 측정을 위해 둔 값):
+  - 첫 표시 1초 이내
+  - 스크롤 프레임 중앙값이 화면 주기(6.9ms)를 지킨다
+  - 33ms 초과 프레임이 거의 없다
 
-#### 결과
+#### 결과: Chrome 헤드리스, 9회
 
-5회 중앙값. 괄호는 5회 범위. "33ms 초과"는 중앙값(5회 중 최댓값) / 전체 프레임 수. Long Task와 최대 프레임은 5회 중 최댓값.
+- 중앙값이다. 괄호는 9회 범위다.
+- "33ms 초과"는 9회 중앙값(괄호는 최댓값) / 전체 프레임 수다.
+- 최대 프레임과 Long Task는 9회 중 최댓값이다.
 
-| 틀 | 방식 | 첫 표시 ms | 디코딩·분할 끝 ms | DOM 노드 | 프레임 p50 / p95 / 최대 ms | 33ms 초과 프레임 | Long Task | 끝으로 점프 ms | 렌더러 메모리 MB (로드 후 → 끝까지 스크롤 후) | JS 힙 MB |
+| 틀 | 방식 | 첫 표시 ms | 받기 끝 / 분할 끝 ms | DOM 넣기 ms | 첫 그리기 ms | 프레임 p50 / p95 / 최대 ms | 33ms 초과 프레임 | Long Task | 끝으로 점프 ms | 렌더러 메모리 MB (로드 후 → 끝까지 스크롤 후) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Vanilla | full | 2,729 (1,734–3,503) | 337 | 81,654 | 20.8 / 21.2 / 201.4 | 12 (67) / 1,637 | 9 | 22 | 251 → 253 | 1.5 |
-| Vanilla | cv | 846 (778–1,182) | 654 | 82,292 | 6.9 / 7.1 / 76.6 | 2 (4) / 1,510 | 1 | 14 | 50 → 245 | 1.6 |
-| Vanilla | chapter | 991 (656–1,768) | 911 | 818 | 6.9 / 9.0 / 14.8 | 0 (0) / 17 | 0 | 14 | 28 → 29 | 1.2 |
-| Svelte 5 | full | 3,450 (2,005–4,856) | 496 | 81,664 | 20.7 / 20.9 / 465.3 | 5 (61) / 1,637 | 14 | 21 | 267 → 269 | 4.2 |
-| Svelte 5 | cv | 929 (773–1,035) | 597 | 82,943 | 6.9 / 7.1 / 333.4 | 1 (75) / 1,510 | 11 | 14 | 69 → 270 | 4.3 |
-| Svelte 5 | chapter | 666 (372–885) | 311 | 828 | 6.9 / 7.0 / 7.2 | 0 (0) / 17 | 0 | 14 | 39 → 39 | 1.4 |
+| Vanilla | full | 2,860 (2,161–5,585) | 186 / 264 | 77 (55–258) | 2,537 (1,535–3,643) | 13.9 / 20.9 / 493.0 | 3 (20) / 1,637 | 0 | 21 | 268 → 271 |
+| Svelte 5 | full | 3,278 (2,416–4,208) | 176 / 248 | 202 (193–335) | 2,616 (2,002–2,837) | 14.0 / 20.9 / 312.5 | 3 (23) / 1,637 | 2 | 21 | 290 → 294 |
+| Vanilla | cv | 406 (379–770) | 188 / 262 | 65 (55–106) | 87 (66–268) | 6.9 / 7.0 / 48.6 | 0 (1) / 1,510 | 0 | 14 | 64 → 262 |
+| Svelte 5 | cv | 777 (460–1,073) | 191 / 269 | 219 (145–275) | 196 (61–317) | 6.9 / 7.0 / 90.3 | 0 (3) / 1,510 | 0 | 14 | 85 → 287 |
+| Vanilla | chapter | 382 (365–1,735) | 175 / 256 | 2 (1–3) | 119 (71–154) | 6.9 / 7.1 / 41.6 | 0 (2) / 17 | 0 | 14 | 32 → 32 |
+| Svelte 5 | chapter | 396 (355–523) | 175 / 261 | 8 (7–10) | 127 (77–151) | 6.9 / 7.0 / 7.2 | 0 (0) / 17 | 0 | 14 | 37 → 38 |
 
-번들 크기(`vite build`, gzip): Vanilla 진입 코드 0.27KB, Svelte 진입 코드(런타임 포함) 14.32KB, 두 틀 공통 시험 코드 1.15KB.
+같은 회차 안에서 짝지은 첫 표시 차이(Svelte − Vanilla, 9쌍):
+
+| 방식 | 차이 중앙값 | 범위 | Svelte가 느린 회차 |
+|---|---|---|---|
+| full | −114ms | −1,378 ~ +1,117ms | 4/9 |
+| cv | +372ms | −152 ~ +564ms | 8/9 |
+| chapter | −5ms | −1,290 ~ +153ms | 4/9 |
+
+번들 크기(`vite build`, gzip)
+- Vanilla 진입 코드: 0.27KB
+- Svelte 진입 코드(런타임 포함): 14.32KB
+- 두 틀 공통 시험 코드: 1.20KB
+- 참고로 React 19.3.1의 최소 앱(`createRoot`로 `<p>` 하나)은 68.29KB였다.
+
+#### 다른 측정과의 비교
+
+같은 시험 코드를 다른 조건에서도 쟀다. 결과가 조건에 따라 크게 달라서 함께 남긴다. 모두 첫 표시 중앙값(ms)이다.
+
+| 조건 | Vanilla full | Svelte full | Vanilla cv | Svelte cv | Vanilla chapter | Svelte chapter |
+|---|---|---|---|---|---|---|
+| Chrome 159 헤드리스, 9회, 순서 섞음(위 표) | 2,860 | 3,278 | 406 | 777 | 382 | 396 |
+| Edge 159 창 띄움, 5~6회, 순서 섞음(창을 띄우지 않기로 해 도중에 멈춤) | 2,369 | 2,631 | 670 | 694 | 690 | 537 |
+| Edge 159 창 띄움, 5회, 고정 순서(첫 판 문서 값) | 2,729 | 3,450 | 846 | 929 | 991 | 666 |
+| PR 검증에서 다시 잰 값: Edge 159 창 띄움, 3회 | 2,765 | 2,772 | 741 | 740 | 357 | 690 |
+
+- `chapter`의 순위는 측정마다 뒤집혔다.
+- Edge 창 띄움 측정은 "첫 그리기" 구간이 회차마다 크게 흔들렸다. `chapter`에서 113~864ms였다.
+- Chrome 헤드리스에서는 같은 구간이 71~154ms로 안정됐다.
+- 그래서 `chapter`의 첫 표시 차이는 틀이 아니라 측정 환경의 흔들림으로 본다.
+- 틀 때문에 생기는 차이는 "DOM 넣기" 구간이다. 이 구간은 모든 측정에서 일관되게 나왔다.
 
 #### 해석
 
-- **그리는 방식이 틀보다 훨씬 크게 작용한다.** 전체를 그리는 `full`은 두 틀 모두 첫 표시가 2.7~3.5초 걸렸다. 스크롤 프레임 중앙값이 약 21ms로 144Hz(6.9ms)를 못 따라갔고, 렌더러 메모리가 250~270MB였다.
-- `cv`(content-visibility)는 첫 표시가 1초 안쪽이고 스크롤도 대부분 144Hz를 지켰다. 하지만 끝까지 스크롤하면 메모리가 `full`과 같은 수준(245~270MB)으로 올라갔다. 한 번 그린 묶음을 브라우저가 계속 들고 있기 때문으로 본다.
-- `chapter`(장 하나만 그리기)는 끊김이 없고 메모리가 28~39MB로 가장 낮았다. 첫 표시 시간 대부분은 10MB를 받아 JS로 디코딩·분할하는 시간이다. 이 일을 Rust로 옮기면 더 줄어들 것으로 본다(재지 않음).
-- **같은 방식 안에서 Vanilla와 Svelte의 차이는 작다.** 첫 표시 차이는 반복 간 편차(범위) 안에 든다. Svelte는 렌더러 메모리가 10~20MB, JS 힙이 약 3MB 더 컸다(런타임과 props로 넘긴 문단 배열).
-- 최대 프레임 200~465ms 같은 튀는 값은 두 틀 모두 일부 회차에서만 나왔다. 측정 PC에서 다른 작업이 함께 돌아 편차가 컸으므로, 최댓값보다 중앙값을 기준으로 읽는다.
-- 결론: 틀과 상관없이 **장 단위(또는 화면 근처만) 그리기**를 설계 전제로 둔다. 이 전제에서는 두 후보 모두 성능 요구를 넘는다.
+- **그리는 방식이 틀보다 크게 작용한다.**
+  - `full`
+    - 첫 표시: 두 틀 모두 2.9~3.3초
+    - 스크롤 프레임 중앙값: 약 14ms(약 72fps)로 144Hz를 못 따라갔다
+    - 렌더러 메모리: 270~290MB
+    - 위 성능 기준을 못 넘는다.
+  - `cv`
+    - 첫 표시: 1초 안쪽
+    - 스크롤: 144Hz를 지켰다
+    - 메모리: 끝까지 스크롤하면 `full`과 비슷한 수준(260~290MB)으로 올라간다. 한 번 그린 묶음을 브라우저가 계속 들고 있기 때문으로 본다.
+  - `chapter`
+    - 첫 표시: 약 0.4초
+    - 스크롤: 끊김이 없다
+    - 메모리: 32~38MB로 가장 낮다
+    - 첫 표시의 약 3분의 2(약 260ms)는 10MB를 받아 디코딩·분할하는 데 쓰였다. 받기까지만 약 175ms다. 이 일을 Rust로 옮기면 웹뷰 쪽 시간은 줄 것으로 본다. IPC 비용은 재지 않았다.
+- **Vanilla와 Svelte의 차이는 그리는 문단 수에 비례한다.**
+  - DOM 넣기 구간에서 Svelte가 더 걸렸다.
+    - `chapter`(400문단): 약 6ms
+    - `full`·`cv`(4만 문단): 약 125~155ms
+  - `cv`에서는 첫 그리기도 Svelte가 약 110ms 길었다. 짝 비교에서 Svelte가 9번 중 8번 느렸고, 차이 중앙값은 372ms였다.
+  - `full`은 첫 그리기 편차(약 2초 범위)가 이 차이를 덮었다.
+  - `chapter`에서는 짝 비교 차이 중앙값이 −5ms였다. Svelte가 느린 회차는 4/9였다. 차이가 없다고 본다.
+- **메모리**: Svelte가 렌더러 메모리를 `chapter`에서 약 5MB, `full`·`cv`에서 약 20MB 더 썼다. 런타임과 props로 넘긴 배열 때문으로 본다.
+- **결론**
+  - 틀과 상관없이 **장 단위(또는 화면 근처만) 그리기**를 설계 전제로 둔다.
+  - 이 전제(`chapter`)에서는 두 후보 모두 위 성능 기준을 넘는다. 둘의 차이는 DOM 넣기 약 6ms와 메모리 약 5MB다.
+  - 한 화면에 수만 문단을 한꺼번에 넣으면 Svelte가 수백 ms 느려질 수 있다.
 
 ### 추천(소유자 결정 대기): Svelte 5 + TypeScript + Vite
 
-- 렌더링 성능은 틀보다 그리는 방식이 좌우한다. 측정에서 Vanilla와 Svelte의 차이는 작았고, `full`과 `cv`·`chapter`의 차이는 컸다.
+- 렌더링 성능은 틀보다 그리는 방식이 좌우한다. 설계 전제인 장 단위(`chapter`)에서 Svelte의 추가 비용은 DOM 넣기 약 6ms, 메모리 약 5MB였다. 사람이 느낄 수 있는 차이가 아니다.
+- 반대로 수만 문단을 한 번에 넣으면 Svelte가 Vanilla보다 DOM 넣기에서 약 150ms 느리다. `cv`에서는 첫 표시 짝 비교 중앙값으로 약 370ms 느렸다. 그래서 장 단위 그리기는 Svelte를 고를 때 꼭 지켜야 하는 조건이다.
 - 뷰어는 본문 외에도 서재 목록, 설정, 북마크, 목차 같은 화면이 있다. 이 상태 관리를 Vanilla로 직접 짜면 코드가 커지고 에이전트마다 구조가 달라지기 쉽다. Svelte는 이 부분을 틀이 정해 준다.
-- 런타임이 약 15KB(gzip)로 작다. 데스크톱 앱이라 로컬에서 읽으므로 이 정도는 문제가 되지 않는다.
+- 런타임이 약 15KB(gzip)로 작다(React 최소 앱 68KB). 데스크톱 앱이라 로컬에서 읽으므로 이 정도는 문제가 되지 않는다.
 - Tauri 공식 템플릿, Vitest, Testing Library, ESLint·Prettier 플러그인이 모두 있다.
 - 에이전트가 Svelte 4 문법을 섞는 위험은 `svelte-check`와 ESLint로 잡고, 작업 규칙에 Svelte 5 runes만 쓴다고 적는다.
 
 ### 버린 이유
 
-- Vanilla TS: 측정 성능은 Svelte와 비슷하고 메모리가 10~20MB 적다. 하지만 화면이 늘면 상태 관리와 갱신 코드를 직접 만들어야 한다. 화면이 본문 하나뿐이라면 가장 좋은 선택이다.
+- Vanilla TS: 장 단위에서는 Svelte와 성능이 같다. 수만 문단을 한 번에 넣을 때는 더 빠르고, 메모리가 5~20MB 적다. 하지만 화면이 늘면 상태 관리와 갱신 코드를 직접 만들어야 한다. 화면이 본문 하나뿐이라면 가장 좋은 선택이다.
 - SolidJS: 성능 성격은 Svelte와 비슷하다. 2.x로 막 바뀌어 테스트 도구와 자료가 따라오는지 불확실하다.
-- React: 에이전트에게 가장 쉽다. 하지만 런타임이 크고, 긴 목록에서 가상 DOM 비교 비용을 피하려면 메모이제이션을 신경 써야 한다.
+- React: 에이전트에게 가장 쉽다. 하지만 런타임이 크고(최소 앱 68KB, Svelte 시험 앱의 약 4.5배), 긴 목록에서 가상 DOM 비교 비용을 피하려면 메모이제이션을 신경 써야 한다.
 - Leptos·Dioxus: 0.x라 깨지는 변경이 잦다. 테스트·스크린샷 도구가 JS 쪽과 따로 논다. Dioxus 데스크톱은 Tauri가 아니라 wry/tao 위에서 직접 돈다([README](https://github.com/DioxusLabs/dioxus/blob/main/packages/desktop/README.md)).
 
 ### 다시 볼 조건
@@ -188,7 +269,7 @@
 ### 버린 이유
 
 - pnpm: 엄격한 의존성 구조는 장점이지만, 이 규모에서는 설치 단계 하나를 더할 만큼 이득이 크지 않다.
-- bun: Windows 지원은 되지만 `setup-node` 캐시를 못 쓰고, Tauri CLI와 Vite가 Node 기준으로 검증된다.
+- bun: Windows 지원은 되지만 `setup-node` 캐시를 못 쓴다. 또 Tauri CLI와 Vite를 bun으로 돌렸을 때의 호환성은 이번에 확인하지 않았다. 확인된 Node 경로를 두고 바꿀 이유가 없다고 판단했다.
 
 ### 다시 볼 조건
 
@@ -242,6 +323,8 @@ profile = "minimal"
 
 ## 5. 텍스트 처리 위치
 
+이 절은 TXT 기준이다. EPUB 렌더는 #7(파일 형식 조사)의 추천대로 웹뷰에서 foliate-js로 한다.
+
 ### 후보
 
 | 후보 | 내용 |
@@ -254,7 +337,7 @@ profile = "minimal"
 - 한국어 TXT는 UTF-8 말고 EUC-KR(CP949)이 흔하다. 형식 조사는 #7에서 한다.
 - Rust: `encoding_rs` 0.8.44가 EUC-KR과 UTF-16 디코딩을 지원한다 ([docs.rs](https://docs.rs/encoding_rs/latest/encoding_rs/)). `chardetng` 1.0.0이 EUC-KR 등 레거시 인코딩을 추정한다. UTF-16은 감지하지 않으니 BOM으로 따로 본다 ([chardetng](https://github.com/hsivonen/chardetng)). 검색은 `memchr` 2.8.4, `regex` 1.13.2.
 - JS: `TextDecoder('euc-kr')`로 디코딩은 되지만, 인코딩을 추정하는 표준 API는 없다.
-- 측정에서 10MB를 받아 JS로 디코딩·분할하는 데 걸린 시간은 결과 표의 "디코딩·분할 끝" 열에 있다.
+- 측정에서 10MB를 받아 JS로 디코딩·분할하는 데 약 260ms가 걸렸다. 받기까지 약 175ms이고 디코딩·분할이 약 80ms다. 결과 표의 "받기 끝 / 분할 끝" 열을 보면 된다.
 
 ### 추천(소유자 결정 대기): Rust
 
@@ -281,8 +364,8 @@ profile = "minimal"
 |---|---|---|
 | rusqlite | 0.44.0 / MIT | 동기 SQLite 바인딩. `bundled`로 SQLite를 같이 빌드 ([crates.io](https://crates.io/crates/rusqlite)) |
 | sqlx | 0.9.1 / MIT OR Apache-2.0 | 비동기. 컴파일 시간 쿼리 검사는 `DATABASE_URL`이나 `cargo sqlx prepare`로 만든 `.sqlx` 커밋이 필요 ([docs.rs](https://docs.rs/sqlx/latest/sqlx/macro.query.html)) |
-| tauri-plugin-sql | 2.7.0 | sqlx 기반. 프론트엔드 JS에서 SQL을 직접 실행. 마이그레이션 지원 ([Tauri](https://v2.tauri.app/plugin/sql/)) |
-| tauri-plugin-store | 2.5.1 | 키-값을 파일에 저장. JS·Rust 양쪽에서 쓴다 ([Tauri](https://v2.tauri.app/plugin/store/)) |
+| tauri-plugin-sql | 2.7.0 / Apache-2.0 OR MIT | sqlx 기반. 프론트엔드 JS에서 SQL을 직접 실행. 마이그레이션 지원 ([Tauri](https://v2.tauri.app/plugin/sql/)) |
+| tauri-plugin-store | 2.5.1 / Apache-2.0 OR MIT | 키-값을 파일에 저장. JS·Rust 양쪽에서 쓴다 ([Tauri](https://v2.tauri.app/plugin/store/)) |
 
 마이그레이션 도구: `rusqlite_migration` 2.9.0(Apache-2.0), `refinery` 0.10.0(MIT) ([crates.io](https://crates.io/crates/rusqlite_migration), [crates.io](https://crates.io/crates/refinery)).
 
@@ -486,7 +569,10 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 
 ## 확인하지 못한 것
 
-- Tauri 앱 안의 WebView2에서 잰 값이 아니다. 이 PC에 Rust 툴체인(`rustc`, `cargo`)이 없어 Tauri 앱을 빌드하지 못했다. 같은 Chromium 계열인 Edge 159로 쟀다. WebView2 런타임(158)과 한 판 차이가 있다.
+- Tauri 앱 안의 WebView2에서 잰 값이 아니다. 이 PC에 Rust 툴체인(`rustc`, `cargo`)이 없어 Tauri 앱을 빌드하지 못했다. 같은 Chromium 엔진인 Chrome 159를 헤드리스로 띄워 쟀다. WebView2 런타임(158)과 한 판 차이가 있다.
+- 헤드리스는 화면 합성·표시 비용을 포함하지 않는다. 실제 창에서의 첫 표시·스크롤 값과의 차이는 재지 못했다.
+- 측정 중 관계없는 프로세스가 CPU를 쓰고 있었다(회차 직전 CPU 사용률 중앙값 51%). 조용한 PC에서 다시 잰 값은 없다.
+- `cv`에서 Svelte의 "첫 그리기" 구간이 Vanilla보다 약 110ms 긴 원인은 확인 필요다. DOM 구조(주석 앵커 노드)나 GC 시점 차이일 수 있다.
 - Tauri IPC로 10MB 또는 장 단위 텍스트를 넘기는 시간은 재지 못했다. #3 뼈대 이후에 잰다.
 - Rust 쪽 인코딩 감지·장 분할 속도는 재지 못했다(같은 이유).
 - SolidJS, React, Leptos·Dioxus는 측정하지 않았다. 문헌과 구조로만 판단했다.
