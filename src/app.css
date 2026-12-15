@@ -1,0 +1,23 @@
+:root {
+  --bg: #fbfaf7;
+  --fg: #1f1f1f;
+  --muted: #5c5c5c;
+
+  color-scheme: light dark;
+  font-family: system-ui, 'Malgun Gothic', sans-serif;
+  line-height: 1.5;
+  color: var(--fg);
+  background-color: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1d;
+    --fg: #e8e6e3;
+    --muted: #a8a6a3;
+  }
+}
+
+body {
+  margin: 0;
+}

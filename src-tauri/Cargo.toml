@@ -1,0 +1,20 @@
+[package]
+name = "moon-page"
+description = "Desktop novel viewer"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# 바이너리 이름과 겹치지 않게 `_lib`를 붙인다(Windows에서 생기는 문제).
+# https://github.com/rust-lang/cargo/issues/8519
+name = "moon_page_lib"
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = [] }

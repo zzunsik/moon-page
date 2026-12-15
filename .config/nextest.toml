@@ -1,0 +1,17 @@
+# cargo-nextest 설정. 근거: docs/tech-stack.md 7절
+# 자동 재시도는 끈다. 재시도는 불안정한 테스트를 가린다.
+# 테스트별 overrides로 retries를 다시 켜지 않는다.
+# npm 스크립트는 --retries 0을 넘겨 NEXTEST_RETRIES와 overrides도 무시한다.
+
+[profile.default]
+retries = 0
+
+# CI용(#4에서 `--profile ci`로 부른다).
+[profile.ci]
+retries = 0
+fail-fast = false
+# 60초마다 느린 테스트로 알리고, 5번(5분) 넘기면 끝낸다.
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[profile.ci.junit]
+path = "junit.xml"

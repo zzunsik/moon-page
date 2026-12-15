@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- 임시 아이콘(#3). 이 저장소에서 직접 만든 도형이다. 라이선스는 저장소와 같다(MIT). -->
+  <rect width="1024" height="1024" rx="224" fill="#23304f"/>
+  <circle cx="512" cy="512" r="300" fill="#f4e7c3"/>
+  <circle cx="632" cy="420" r="260" fill="#23304f"/>
+</svg>

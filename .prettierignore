@@ -1,0 +1,13 @@
+# 생성물과 잠금 파일
+dist/
+node_modules/
+target/
+coverage/
+src-tauri/gen/
+src-tauri/icons/
+package-lock.json
+Cargo.lock
+
+# 기존 문서와 템플릿은 손으로 정리한 것이라 포맷 검사에서 뺀다.
+docs/
+.github/
