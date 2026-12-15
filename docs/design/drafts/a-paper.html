@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시안 A 종이 한 장 — moon-page</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+:root {
+  /* 본문: 마루 부리. 설치돼 있지 않으면 나눔명조 → AppleMyungjo → 바탕 → serif 순으로 대체된다. */
+  --body-font: "MaruBuri", "마루 부리", "Maru Buri", "Nanum Myeongjo", "나눔명조", "AppleMyungjo", "Batang", "바탕", serif;
+  --ui-font: "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
+  --fs: 19px;
+  --lh: 1.85;
+  --measure: 38em;
+}
+[data-theme="light"] {
+  --bg: #FBF8F1; --fg: #2B2620; --accent: #9A4A2E; --muted: #6E6457;
+  --ui: #F3EEE3; --panel: #FFFDF8; --line: #E3DACA; --hover: #EFE8DA; --scrim: rgba(43, 38, 32, .22);
+  --accent-fg: #FFFDF8; --shadow: 0 12px 40px rgba(60, 45, 30, .14);
+}
+[data-theme="dark"] {
+  --bg: #1E1B17; --fg: #DDD4C4; --accent: #D9925F; --muted: #A69B88;
+  --ui: #27231F; --panel: #2A2621; --line: #3E372F; --hover: #342E28; --scrim: rgba(0, 0, 0, .45);
+  --accent-fg: #1E1B17; --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  --cv-l: 27%; --cv-s: 16%; --cv-fl: 86%;
+}
+[data-theme="sepia"] {
+  --bg: #F1E7D0; --fg: #3B2F22; --accent: #8A4B22; --muted: #6B5A44;
+  --ui: #E9DDC2; --panel: #F7EFDD; --line: #D9C9A8; --hover: #E5D7B8; --scrim: rgba(59, 47, 34, .22);
+  --accent-fg: #F7EFDD; --shadow: 0 12px 40px rgba(80, 60, 30, .16);
+  --cv-l: 80%; --cv-s: 26%;
+}
+
+/* ---------- 읽기 ---------- */
+.page { position: absolute; inset: 0; display: flex; justify-content: center; transition: none; }
+.page.shift-r { right: 380px; }
+.page.shift-l { left: 360px; }
+.narrow .page.shift-r, .narrow .page.shift-l { right: 0; left: 0; }
+.text {
+  --w: min(var(--measure), calc(100vw - 96px));
+  margin-top: 72px; height: calc(100% - 72px - 76px); width: var(--w);
+  font-family: var(--body-font); font-size: var(--fs); line-height: var(--lh); color: var(--fg);
+  column-width: var(--w); column-gap: 6em; column-fill: auto; overflow: hidden;
+  text-align: justify; word-break: normal; line-break: strict;
+}
+.wide .text { --w: calc(34em * 2 + 5em); column-width: 34em; column-gap: 5em; column-count: 2; }
+.text p { text-indent: 1em; }
+.text .ch { text-indent: 0; text-align: center; margin: 1.2em 0 1.8em; font-size: 1.3em; font-weight: 600; letter-spacing: .02em; }
+.text .ch small { display: block; font-size: .62em; font-weight: 400; color: var(--muted); letter-spacing: .12em; margin-bottom: .2em; }
+.progress {
+  position: absolute; left: 0; right: 0; bottom: 30px; text-align: center;
+  font-size: 12px; letter-spacing: .03em; color: var(--muted);
+}
+.progress span { padding: 0 2px; }
+
+/* 도구 막대(위에서 내려온 상태) */
+.bar {
+  position: absolute; top: 0; left: 0; right: 0; height: 52px; z-index: 5;
+  display: flex; align-items: center; gap: 4px; padding: 0 14px;
+  background: var(--ui); border-bottom: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.06);
+}
+.bar .btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 13px; }
+.bar .btn.on { background: var(--hover); color: var(--accent); }
+.bar .ttl { flex: 1; text-align: center; font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .ttl em { font-style: normal; color: var(--muted); }
+.bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+.tip {
+  position: absolute; z-index: 9; padding: 6px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap;
+  background: var(--fg); color: var(--bg); display: flex; gap: 8px; align-items: center;
+}
+.tip kbd { background: transparent; color: var(--bg); border-color: rgba(127,127,127,.6); }
+
+/* 패널 공통 */
+.sheet {
+  position: absolute; top: 52px; bottom: 0; z-index: 4; background: var(--panel);
+  box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
+}
+.sheet.r { right: 0; width: 380px; border-left: 1px solid var(--line); }
+.sheet.l { left: 0; width: 360px; border-right: 1px solid var(--line); }
+.sheet header { display: flex; align-items: center; padding: 18px 20px 10px; gap: 8px; }
+.sheet header h3 { font-size: 15px; font-weight: 600; }
+.sheet header .x { margin-left: auto; border: 0; background: none; color: var(--muted); }
+.sheet .note { padding: 0 20px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.sheet .body { flex: 1; overflow: hidden; padding: 6px 20px 16px; }
+.sec { padding: 12px 0 4px; }
+.sec + .sec { border-top: 1px solid var(--line); }
+.sec h4 { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .04em; margin-bottom: 8px; }
+.row { display: flex; align-items: center; min-height: 34px; gap: 10px; font-size: 13px; }
+.row > label { width: 92px; flex: none; color: var(--fg); }
+.row .val { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 5px 12px; font-size: 12px; }
+.seg span + span { border-left: 1px solid var(--line); }
+.seg .on { background: var(--accent); color: var(--accent-fg); }
+.slider { flex: 1; height: 4px; border-radius: 2px; background: var(--line); position: relative; }
+.slider i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); }
+.slider b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); }
+.step { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; }
+.step span { width: 30px; text-align: center; padding: 4px 0; }
+.step .n { width: 44px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.fonts { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.fonts .f { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; border: 1px solid transparent; }
+.fonts .f.on { border-color: var(--accent); background: var(--hover); }
+.fonts .f .sample { font-family: var(--body-font); font-size: 15px; }
+.fonts .f.goth .sample { font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; }
+.fonts .f small { margin-left: auto; color: var(--muted); font-size: 11px; }
+.fonts .f.add { color: var(--accent); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; text-align: center; font-size: 11px; color: var(--fg); }
+.tile .sw { height: 40px; border-radius: 5px; display: grid; place-items: center; font-family: var(--body-font); font-size: 17px; margin-bottom: 6px; border: 1px solid rgba(127,127,127,.25); }
+.tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.switch { width: 34px; height: 20px; border-radius: 10px; background: var(--line); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch.on { background: var(--accent); }
+.switch.on::after { left: 17px; }
+.select { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px 4px 10px; font-size: 12px; background: var(--bg); }
+.link { color: var(--accent); font-size: 13px; border: 0; background: none; }
+.sheet footer { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; align-items: center; font-size: 12px; color: var(--muted); }
+.sheet footer .link { margin-left: auto; }
+.os-sub { margin: 4px 0 6px 0; padding: 8px 12px; border-radius: 6px; background: var(--hover); }
+.os-sub .row > label { width: 80px; }
+
+/* 목차 */
+.tabs { display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.tabs span { padding: 10px 12px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs .on { color: var(--fg); border-color: var(--accent); font-weight: 600; }
+.toc { list-style: none; padding: 8px 8px; }
+.toc li { display: flex; align-items: center; padding: 9px 12px; border-radius: 6px; font-size: 14px; font-family: var(--body-font); }
+.toc li.done { color: var(--muted); }
+.toc li.cur { background: var(--hover); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.toc li small { margin-left: auto; font-family: var(--ui-font); font-size: 11px; font-weight: 400; color: var(--muted); }
+
+/* 서재 */
+.lib { position: absolute; inset: 0; overflow: hidden; padding: 0 64px; }
+.lib-head { display: flex; align-items: center; gap: 10px; padding: 34px 0 26px; }
+.lib-head h1 { font-family: var(--body-font); font-size: 28px; font-weight: 600; }
+.lib-head .count { color: var(--muted); font-size: 13px; margin-left: 4px; margin-top: 8px; }
+.lib-head .sp { flex: 1; }
+.b { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-size: 13px; }
+.b.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.b.ghost { background: transparent; border-color: transparent; }
+.cont { display: flex; align-items: center; gap: 28px; padding: 22px 28px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.cont .cover { width: 92px; --cv-p: 10px 9px; }
+.cont .cover .cv-title { font-size: 12px; }
+.cont .info { flex: 1; }
+.cont .lbl { font-size: 12px; color: var(--accent); font-weight: 600; letter-spacing: .04em; }
+.cont h2 { font-family: var(--body-font); font-size: 24px; font-weight: 600; margin: 6px 0 4px; }
+.cont .meta { font-size: 13px; color: var(--muted); }
+.pbar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 14px; max-width: 520px; position: relative; }
+.pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); }
+.cont .act { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: 12px; color: var(--muted); }
+.lib h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 34px 0 16px; letter-spacing: .03em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, 148px); gap: 30px 34px; }
+.item .cover { width: 148px; }
+.item .t { font-family: var(--body-font); font-size: 14px; font-weight: 600; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .m { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.item .mini { height: 2px; background: var(--line); margin-top: 8px; position: relative; }
+.item .mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+.item.missing .cover { opacity: .38; filter: grayscale(.6); }
+.item.missing .m.warn { color: var(--accent); }
+.item.work .stack { position: relative; }
+.item.work .stack::before, .item.work .stack::after { content: ""; position: absolute; inset: 0; border-radius: 3px; background: hsl(var(--h) var(--cv-s, 22%) calc(var(--cv-l, 86%) - 8%)); border: 1px solid var(--line); }
+.item.work .stack::before { transform: translate(8px, -8px); }
+.item.work .stack::after { transform: translate(4px, -4px); }
+.item.work .cover { z-index: 1; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--fg); margin-right: 4px; }
+.focus { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 4px; }
+.lib.with-panel { right: 400px; padding-right: 40px; }
+
+/* 대화 상자·알림 */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 6; }
+.dlg {
+  position: absolute; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); color: var(--fg);
+}
+.dlg header { display: flex; align-items: center; gap: 10px; padding: 22px 24px 8px; }
+.dlg header h3 { font-size: 17px; font-weight: 600; }
+.dlg header .x { margin-left: auto; color: var(--muted); }
+.dlg .desc { padding: 0 24px 6px; font-size: 14px; color: var(--muted); line-height: 1.6; }
+.dlg footer { display: flex; justify-content: flex-end; gap: 8px; padding: 18px 24px 22px; }
+.toast {
+  position: absolute; z-index: 8; left: 50%; transform: translateX(-50%); bottom: 64px;
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; border-radius: 10px;
+  background: var(--fg); color: var(--bg); font-size: 13px; box-shadow: var(--shadow); white-space: nowrap;
+}
+.toast .tb { border: 0; background: transparent; color: var(--bg); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.toast .x { opacity: .75; }
+.coach {
+  position: absolute; z-index: 8; top: 22px; left: 50%; transform: translateX(-50%); width: 420px;
+  padding: 18px 20px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--shadow);
+  font-size: 14px; line-height: 1.65;
+}
+.coach::before { content: ""; position: absolute; top: -7px; left: 50%; margin-left: -6px; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--accent); border-top: 1px solid var(--accent); transform: rotate(45deg); }
+.coach .foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.coach .foot .b { margin-left: auto; height: 30px; }
+.edge { position: absolute; top: 0; left: 0; right: 0; height: 6px; background: linear-gradient(var(--accent), transparent); opacity: .35; z-index: 3; }
+.keys { width: 800px; }
+.keys .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 36px; padding: 8px 24px 4px; }
+.keys h4 { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .04em; margin: 12px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.keys .kr { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; font-size: 13px; }
+.keys .kr .ks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
+.keys .kr .ks > span { white-space: nowrap; }
+.endmark { text-align: center; color: var(--muted); letter-spacing: .6em; margin: 1.2em 0 1em; text-indent: 0 !important; }
+.nextcard {
+  border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; background: var(--panel);
+  font-family: var(--ui-font); font-size: 13px; line-height: 1.5; text-indent: 0; text-align: left; break-inside: avoid;
+}
+.nextcard .lbl { color: var(--muted); font-size: 12px; }
+.nextcard .nm { font-family: var(--body-font); font-size: 18px; font-weight: 600; margin: 4px 0 12px; }
+.nextcard .act { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.panel-r { position: absolute; top: 0; right: 0; bottom: 0; width: 400px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); z-index: 4; display: flex; flex-direction: column; }
+.panel-r header { display: flex; align-items: flex-start; gap: 14px; padding: 24px 24px 18px; border-bottom: 1px solid var(--line); }
+.panel-r header .cover { width: 64px; --cv-p: 8px 6px; }
+.panel-r header .cover .cv-title { font-size: 10px; }
+.panel-r header h3 { font-family: var(--body-font); font-size: 19px; font-weight: 600; }
+.panel-r header .m { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.panel-r .x { margin-left: auto; color: var(--muted); }
+.files { list-style: none; padding: 6px 16px; }
+.files li { display: flex; align-items: center; gap: 10px; padding: 12px 10px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; background: var(--panel); }
+.files li + li { border-top-color: var(--line); border-radius: 0; }
+.files li .no { width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.files li .nm { flex: 1; }
+.files li .nm small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.files li .g { color: var(--muted); }
+.files li.drag { border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); transform: translate(10px, 6px) rotate(-.6deg); }
+.files li.gap { height: 10px; padding: 0; border: 1px dashed var(--accent); border-radius: 6px; margin: 2px 10px; opacity: .6; }
+.panel-r .hint { padding: 4px 26px 12px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.panel-r .acts { display: flex; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); margin-top: auto; }
+.empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.empty .moon { width: 88px; height: 88px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; color: var(--accent); margin-bottom: 6px; }
+.empty h2 { font-family: var(--body-font); font-size: 22px; font-weight: 600; }
+.empty p { font-size: 14px; color: var(--muted); }
+.drop { margin-top: 22px; width: 520px; padding: 26px; border: 1.5px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 14px; }
+.banner { display: flex; align-items: center; gap: 12px; padding: 9px 64px; font-size: 13px; background: var(--hover); border-bottom: 1px solid var(--line); color: var(--fg); }
+.banner .b { height: 28px; padding: 0 10px; font-size: 12px; }
+.banner .sp { flex: 1; }
+.cands { list-style: none; padding: 10px 24px 0; display: flex; flex-direction: column; gap: 8px; }
+.cands li { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.cands li.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cands .cover { width: 40px; --cv-p: 4px; }
+.cands .cover .cv-title { font-size: 8px; } .cands .cover .cv-author { display: none; }
+.cands .nm { flex: 1; }
+.cands .nm b { font-family: var(--body-font); font-size: 15px; font-weight: 600; display: block; }
+.cands .nm small { color: var(--muted); font-size: 12px; }
+.radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
+.on .radio { border: 5px solid var(--accent); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const M = window.MP, I = M.icon;
+  window.DEFAULT_THEME = 'light';
+
+  function readingText(opts) {
+    opts = opts || {};
+    const head = '<h2 class="ch"><small>제12화</small>마지막 버스</h2>';
+    return '<div class="page ' + (opts.shift || '') + '"><div class="text" data-c="본문">' + head + M.paras() + '</div></div>' +
+      '<div class="progress" data-c="진행 정보"><span>' + M.BOOK.chapter + '</span> · <span>' + M.BOOK.percent + '%</span></div>';
+  }
+  function bar(active) {
+    const b = function (k, ic, label, withText) {
+      return '<button class="btn' + (active === k ? ' on' : '') + '" title="' + label + '">' + I(ic) + (withText ? '<span>' + label + '</span>' : '') + '</button>';
+    };
+    return '<div class="bar">' + b('lib', 'back', '서재', true) + '<span class="sep"></span>' +
+      '<div class="ttl" data-c="도구 막대 글자">' + M.BOOK.title + ' <em>· ' + M.BOOK.chapter + '</em></div>' +
+      b('toc', 'toc', '목차') + b('search', 'search', '검색') + b('mark', 'bookmark', '북마크') + b('set', 'settings', '설정') +
+      '<span class="sep"></span>' + b('full', 'full', '전체 화면') + '</div>';
+  }
+  function frame(inner, title) {
+    return M.titlebar(title || (M.BOOK.title + ' — moon-page')) + '<div class="stage">' + inner + '</div>';
+  }
+
+  function themeTiles(sel) {
+    const t = [
+      ['light', '밝게', '#FBF8F1', '#2B2620'], ['dark', '어둡게', '#1E1B17', '#DDD4C4'],
+      ['sepia', '세피아', '#F1E7D0', '#3B2F22'], ['custom', '사용자 색', '#E8EEE9', '#22302A'],
+    ];
+    return '<div class="tiles">' + t.map(function (x) {
+      return '<div class="tile' + (x[0] === sel ? ' on' : '') + '"><div class="sw" style="background:' + x[2] + ';color:' + x[3] + '">가</div>' + x[1] + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function settingsSheet(os) {
+    const theme = document.documentElement.getAttribute('data-theme');
+    return '<aside class="sheet r"><header><h3>보기 설정</h3><span class="x">' + I('close', 18) + '</span></header>' +
+      '<div class="note" data-c="패널 보조 글자">모든 책에 똑같이 적용됩니다.</div><div class="body">' +
+      (os ? '' :
+      '<div class="sec"><h4>글꼴</h4><div class="fonts">' +
+        '<div class="f on"><span class="sample" data-c="패널 글자">마루 부리</span><small>기본</small></div>' +
+        '<div class="f goth"><span class="sample">맑은 고딕</span><small>Windows 글꼴</small></div>' +
+        '<div class="f add">' + I('plus', 16) + '<span>글꼴 파일 불러오기(ttf, otf)</span></div></div></div>' +
+      '<div class="sec"><h4>크기와 간격</h4>' +
+        '<div class="row"><label>글자 크기</label><span class="step"><span>−</span><span class="n">19</span><span>+</span></span><span class="val">Ctrl + / −</span></div>' +
+        '<div class="row"><label>줄 간격</label><div class="slider"><i style="width:55%"></i><b style="left:55%"></b></div><span class="val">1.85</span></div>' +
+      '</div>') +
+      '<div class="sec"><h4>테마</h4>' + themeTiles(os ? 'light' : theme) +
+        '<div class="row" style="margin-top:10px"><label>OS 따르기</label><span class="val"></span><span class="switch' + (os ? ' on' : '') + '"></span></div>' +
+        (os ? '<div class="os-sub"><div class="row"><label>밝을 때</label><span class="select">밝게 ' + I('chevdown', 14) + '</span></div>' +
+          '<div class="row"><label>어두울 때</label><span class="select">어둡게 ' + I('chevdown', 14) + '</span></div></div>' +
+          '<div class="row"><label>사용자 색</label><span class="val">바탕 #E8EEE9 · 글자 #22302A · 대비 11.7:1</span></div>' : '') +
+      '</div>' +
+      (os ? '' :
+      '<div class="sec"><h4>고급 설정</h4>' +
+        '<div class="row"><label>읽기 방식</label><span class="seg"><span class="on">페이지</span><span>스크롤</span></span><span class="val">Ctrl+M</span></div>' +
+        '<div class="row"><label>단</label><span class="seg"><span class="on">자동</span><span>1단</span><span>2단</span></span></div>' +
+        '<div class="row"><label>최대 줄 길이</label><div class="slider"><i style="width:48%"></i><b style="left:48%"></b></div><span class="val">38자</span></div>' +
+        '<div class="row"><label>여백</label><div class="slider"><i style="width:40%"></i><b style="left:40%"></b></div><span class="val">보통</span></div>' +
+        '<div class="row"><label>문단 간격</label><div class="slider"><i style="width:0%"></i><b style="left:0%"></b></div><span class="val">없음</span></div>' +
+        '<div class="row"><label>정렬</label><span class="seg"><span>왼쪽</span><span class="on">양쪽</span></span></div>' +
+        '<div class="row"><label>첫 줄 들여쓰기</label><span class="val"></span><span class="switch on"></span></div>' +
+      '</div>') +
+      '</div><footer><span>바꾸면 본문에 바로 보입니다.</span><button class="link">기본값으로 되돌리기</button></footer></aside>';
+  }
+
+  function tocSheet() {
+    return '<aside class="sheet l"><header><h3>' + M.BOOK.title + '</h3><span class="x">' + I('close', 18) + '</span></header>' +
+      '<div class="tabs"><span class="on">목차</span><span>북마크 3</span></div><div class="body" style="padding:0 4px"><ul class="toc">' +
+      M.CHAPTERS.map(function (c, i) {
+        const cls = i < M.CURRENT_CH ? 'done' : (i === M.CURRENT_CH ? 'cur' : '');
+        return '<li class="' + cls + '"' + (i === M.CURRENT_CH ? ' data-c="목차 현재 장"' : (i === M.CURRENT_CH + 1 ? ' data-c="목차 글자"' : '')) + '>' + c +
+          (i === M.CURRENT_CH ? '<small>읽는 중</small>' : '') + '</li>';
+      }).join('') + '</ul></div><footer><span>장 20개 · 자동으로 찾음</span></footer></aside>';
+  }
+
+  function libItem(b, extra) {
+    const cls = 'item' + (b.missing ? ' missing' : '') + (b.work ? ' work' : '') + (extra ? ' ' + extra : '');
+    const cv = b.work ? '<div class="stack">' + M.cover(b) + '</div>' : M.cover(b);
+    let meta;
+    if (b.missing) meta = '<div class="m warn">파일을 찾을 수 없음</div><div class="m"><span class="link" style="font-size:12px">다시 찾기</span></div>';
+    else if (b.work) meta = '<div class="m"><span class="badge">' + I('layers', 12) + '작품</span>' + b.work + ' · ' + b.pct + '%</div>';
+    else meta = '<div class="m">' + (b.pct === 100 ? '다 읽음' : b.pct === 0 ? '새 책' : b.pct + '% · ' + b.when) + '</div>';
+    return '<div class="' + cls + '">' + cv + (b.pct > 0 && b.pct < 100 && !b.missing ? '<div class="mini"><i style="width:' + b.pct + '%"></i></div>' : '') +
+      '<div class="t">' + b.title + '</div>' + meta + '</div>';
+  }
+
+  function library(opts) {
+    opts = opts || {};
+    const books = opts.fresh ? M.BOOKS.map(function (b) { return Object.assign({}, b, { pct: 0, when: '새 책', missing: false, work: null }); }) : M.BOOKS;
+    const first = M.BOOKS[0];
+    const head = '<div class="lib-head"><h1>서재</h1><span class="count">' + books.length + '권</span><span class="sp"></span>' +
+      '<span class="select">최근 읽은 순 ' + I('chevdown', 14) + '</span>' +
+      '<button class="b">' + I('file', 16) + '파일 열기</button><button class="b">' + I('folder', 16) + '폴더 추가</button>' +
+      '<button class="b ghost" title="설정">' + I('settings', 18) + '</button></div>';
+    const cont = opts.fresh ? '' :
+      '<div class="cont">' + M.cover(first) + '<div class="info"><div class="lbl">이어 읽기</div><h2 data-c="서재 제목">' + first.title + '</h2>' +
+      '<div class="meta" data-c="서재 보조 글자">' + first.author + ' · ' + first.ch + '</div><div class="pbar"><i style="width:' + first.pct + '%"></i></div>' +
+      '<div class="meta" style="margin-top:8px">' + first.pct + '% · 어제 밤 11:42에 읽음</div></div>' +
+      '<div class="act"><button class="b pri">이어 읽기</button><span>' + M.kbd(['Enter']) + '</span></div></div>';
+    const list = (opts.fresh ? books : books.slice(1));
+    const grid = '<h3>' + (opts.fresh ? '방금 넣은 책' : '모든 책') + '</h3><div class="grid">' +
+      list.map(function (b) { return libItem(b, opts.focusWork && b.work ? 'focus' : ''); }).join('') + '</div>';
+    return (opts.banner ? '<div class="banner" data-c="알림 띠 글자">' + I('download', 16) + '<span>새 버전 0.2.0이 있습니다.</span><span class="sp"></span>' +
+      '<button class="b">내려받기 페이지 열기</button><button class="b ghost">닫기</button></div>' : '') +
+      '<div class="lib' + (opts.panel ? ' with-panel' : '') + '"' + (opts.banner ? ' style="top:47px"' : '') + '>' + head + cont + grid + '</div>';
+  }
+
+  function libFrame(inner) { return M.titlebar('moon-page') + '<div class="stage">' + inner + '</div>'; }
+
+  function keysDialog() {
+    const groups = M.KEYS.map(function (g) {
+      return '<div><h4>' + g.group + '</h4>' + g.rows.map(function (r) {
+        return '<div class="kr"><span>' + r[0] + '</span><span class="ks">' + r.slice(1).map(function (k) { return '<span>' + M.kbd(k) + '</span>'; }).join('') + '</span></div>';
+      }).join('') + '</div>';
+    });
+    return '<div class="scrim"></div><div class="dlg keys"><header><h3>단축키</h3><span style="margin-left:8px">' + M.kbd(['F1']) + '</span><span class="x">' + I('close', 18) + '</span></header>' +
+      '<div class="cols"><div>' + groups[0] + groups[2] + '</div><div>' + groups[1] + groups[3] + '</div></div>' +
+      '<footer style="justify-content:space-between"><span style="font-size:12px;color:var(--muted)" data-c="대화 상자 보조 글자">한 글자 단축키는 쓰지 않습니다.</span><button class="b">닫기</button></footer></div>';
+  }
+
+  window.SCREENS = {
+    reading: { label: '읽기(도구 막대 숨김)', render: function () { return frame(readingText()); } },
+    'reading-bar': { label: '읽기(도구 막대 내려옴)', render: function () {
+      return frame(bar() + readingText() + '<div class="tip" style="top:58px;right:186px">목차 ' + M.kbd(['Ctrl', 'T']) + '</div>');
+    } },
+    library: { label: '서재', render: function () { return libFrame(library()); } },
+    settings: { label: '설정 패널', render: function () { return frame(bar('set') + readingText({ shift: 'shift-r' }) + settingsSheet()); } },
+    toc: { label: '목차', render: function () { return frame(bar('toc') + readingText({ shift: 'shift-l' }) + tocSheet()); } },
+    // ---- requirements.md 9장 결정 항목 시안(방향 A) ----
+    'd91-coach': { label: '9.1 첫 실행 안내', render: function () {
+      return frame('<div class="edge"></div>' + readingText() + '<div class="coach" data-c="안내 글자">위쪽으로 포인터를 옮기거나 ' + M.kbd(['Enter']) +
+        '를 누르면 도구가 나옵니다. 오른쪽 클릭도 됩니다.<div class="foot"><span>이 안내는 한 번만 보입니다.</span><button class="b pri">알겠습니다</button></div></div>');
+    } },
+    'd92-keys': { label: '9.2 단축키 목록', render: function () { return frame(readingText() + keysDialog()); } },
+    'd93-work': { label: '9.3 작품 카드', render: function () { return libFrame(library({ focusWork: true })); } },
+    'd93-detail': { label: '9.3 작품 상세(파일 순서)', render: function () {
+      const w = M.BOOKS[1];
+      return libFrame(library({ panel: true }) + '<aside class="panel-r"><header>' + M.cover(w) + '<div><h3>' + w.title + '</h3><div class="m">' + w.author + ' · 파일 3개 · ' + w.work + ' · ' + w.pct + '%</div></div><span class="x">' + I('close', 18) + '</span></header>' +
+        '<div class="sec" style="padding:16px 26px 4px"><h4>파일 순서</h4></div><ul class="files">' +
+        '<li><span class="g">' + I('grip', 18) + '</span><span class="no">1</span><span class="nm" data-c="패널 글자">' + M.WORK_FILES[0].name + '<small>' + M.WORK_FILES[0].size + ' · ' + M.WORK_FILES[0].state + '</small></span></li>' +
+        '<li class="gap"></li>' +
+        '<li class="drag"><span class="g">' + I('grip', 18) + '</span><span class="no">2</span><span class="nm">' + M.WORK_FILES[2].name + '<small>' + M.WORK_FILES[2].size + ' · ' + M.WORK_FILES[2].state + '</small></span></li>' +
+        '<li><span class="g">' + I('grip', 18) + '</span><span class="no">3</span><span class="nm">' + M.WORK_FILES[1].name + '<small>' + M.WORK_FILES[1].size + ' · ' + M.WORK_FILES[1].state + '</small></span></li>' +
+        '</ul><div class="hint" data-c="패널 보조 글자">처음 순서는 파일 이름 순입니다. 손잡이를 끌거나 Alt+↑↓로 순서를 바꿉니다. 이어 읽기는 작품 단위로 기억합니다.</div>' +
+        '<div class="acts"><button class="b">' + I('plus', 16) + '파일 더하기</button><button class="b ghost">묶음 풀기</button></div></aside>');
+    } },
+    'd93-next': { label: '9.3 다음 파일 이어 읽기', render: function () {
+      const tail = M.PARAS.slice(-6);
+      return M.titlebar('소금바람 연대기 — moon-page') + '<div class="stage"><div class="page"><div class="text" data-c="본문">' + M.paras(tail) +
+        '<p class="endmark">· · ·</p><div class="nextcard"><div class="lbl" data-c="카드 보조 글자">1-100화 파일을 다 읽었습니다.</div><div class="nm">다음 파일: 101-200화</div>' +
+        '<div class="act"><button class="b pri">이어 읽기</button>' + M.kbd(['Enter']) + '<span style="margin-left:4px">또는 다음 쪽 키</span></div></div></div></div>' +
+        '<div class="progress" data-c="진행 정보">100화 등대 아래 · 1/3 파일 끝</div></div>';
+    } },
+    'd94-theme': { label: '9.4 테마 구역(OS 따르기)', render: function () { return frame(bar('set') + readingText({ shift: 'shift-r' }) + settingsSheet(true)); } },
+    'd95-empty': { label: '9.5 빈 서재', render: function () {
+      return libFrame('<div class="lib"><div class="lib-head"><h1>서재</h1><span class="sp"></span><button class="b ghost">' + I('settings', 18) + '</button></div></div>' +
+        '<div class="empty"><div class="moon">' + I('moon', 36) + '</div><h2 data-c="빈 상태 제목">아직 서재에 책이 없습니다</h2><p data-c="빈 상태 보조 글자">TXT 파일을 열면 서재에 들어가고, 다음에 열 때 읽던 곳에서 이어집니다.</p>' +
+        '<div style="display:flex;gap:8px;margin-top:8px"><button class="b pri">' + I('file', 16) + '파일 열기</button><button class="b">' + I('folder', 16) + '폴더 추가</button></div>' +
+        '<div class="drop">TXT 파일을 여기로 끌어다 놓으세요</div></div>');
+    } },
+    'd95-added': { label: '9.5 폴더 추가 직후', render: function () {
+      return libFrame(library({ fresh: true }) + '<div class="toast" data-c="알림 글자">' + I('check', 18) + '<span>12권을 넣었습니다. 3권은 이미 있어 뺐습니다.</span><span class="x">' + I('close', 16) + '</span></div>');
+    } },
+    'd96-edition': { label: '9.6 새 판 알림', render: function () {
+      return frame(readingText() + '<div class="toast" data-c="알림 글자"><span>내용이 바뀐 새 판일 수 있습니다. 읽던 곳에서 이어 읽습니다.</span><button class="tb">처음부터</button><span class="x">' + I('close', 16) + '</span></div>');
+    } },
+    'd96-cands': { label: '9.6 후보가 여럿일 때', render: function () {
+      const b = M.BOOKS[0];
+      const row = function (on, name, meta) {
+        return '<li class="' + (on ? 'on' : '') + '"><span class="radio"></span>' + M.cover(b) + '<span class="nm"><b>' + name + '</b><small>' + meta + '</small></span></li>';
+      };
+      return frame(readingText() + '<div class="scrim"></div><div class="dlg" style="width:560px"><header><h3>어느 책에서 이어 읽을까요?</h3></header>' +
+        '<div class="desc" data-c="대화 상자 보조 글자">방금 연 파일과 앞부분이 같은 책이 서재에 둘 있습니다. 고른 책의 읽던 곳에서 이어 읽습니다.</div>' +
+        '<ul class="cands">' + row(true, '달빛 정류장', '42% · 어제 · 달빛 정류장.txt') + row(false, '달빛 정류장(개정판)', '15% · 11월 2일 · 달빛 정류장_개정.txt') +
+        '<li><span class="radio"></span><span class="nm"><b style="font-family:var(--ui-font);font-size:14px">새 책으로 넣기</b><small>처음부터 읽습니다</small></span></li></ul>' +
+        '<footer><button class="b">취소</button><button class="b pri">이어 읽기</button></footer></div>');
+    } },
+    'd98-update': { label: '9.8 업데이트 알림 띠', render: function () { return libFrame(library({ banner: true })); } },
+    'd99-error': { label: '9.9 오류 대화 상자', render: function () {
+      return libFrame(library() + '<div class="scrim"></div><div class="dlg" style="width:460px"><header><span style="color:var(--accent)">' + I('alert', 22) + '</span><h3 data-c="대화 상자 제목">책을 열지 못했습니다.</h3></header>' +
+        '<div class="desc" data-c="대화 상자 보조 글자">파일이 다른 프로그램에서 잠겨 있을 수 있습니다. 그 프로그램을 닫고 다시 시도해 주세요.</div>' +
+        '<footer><button class="b">' + I('copy', 16) + '문제 보고서 복사</button><button class="b pri">' + I('refresh', 16) + '다시 시도</button></footer></div>');
+    } },
+  };
+})();
+</script>
+</body>
+</html>
