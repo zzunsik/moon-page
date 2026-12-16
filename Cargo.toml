@@ -1,0 +1,19 @@
+# Cargo 워크스페이스. 순수 로직 크레이트(예: crates/core)를 둘지는 #10에서 정한다.
+[workspace]
+resolver = "3"
+members = ["src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/zzunsik/moon-page"
+
+# 릴리스 빌드 크기 줄이기: https://v2.tauri.app/concept/size/
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
