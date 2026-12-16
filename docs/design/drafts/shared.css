@@ -1,0 +1,56 @@
+/* moon-page 디자인 시안 공용 스타일. 방향마다 다른 값은 각 HTML 안에서 변수로 준다. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: var(--ui-font);
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+}
+button, select, input { font: inherit; color: inherit; }
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+.stage { position: relative; flex: 1; overflow: hidden; }
+.ic { flex: none; display: block; }
+
+/* 창 제목줄 */
+.titlebar {
+  height: 32px; flex: none; display: flex; align-items: center;
+  font-size: 12px; padding-left: 14px;
+  background: var(--title-bg, var(--bg)); color: var(--title-fg, var(--muted));
+}
+.titlebar .tb-ctl { margin-left: auto; display: flex; height: 100%; }
+.titlebar .tb-ctl span { width: 46px; display: grid; place-items: center; }
+
+/* 키캡 */
+kbd {
+  display: inline-block; min-width: 1.9em; padding: 2px 6px; text-align: center;
+  font-family: var(--ui-font); font-size: 12px; line-height: 16px;
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  background: var(--kbd-bg, var(--panel)); color: var(--fg);
+}
+.kplus { margin: 0 3px; color: var(--muted); font-size: 11px; }
+
+/* 제목 글자로 만든 표지 */
+.cover {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between;
+  aspect-ratio: 5 / 7; padding: var(--cv-p, 18px 14px);
+  background: hsl(var(--h) var(--cv-s, 22%) var(--cv-l, 86%));
+  color: hsl(var(--h) 30% var(--cv-fl, 18%));
+  border-radius: var(--cv-r, 3px);
+  box-shadow: var(--cv-shadow, inset 3px 0 0 rgba(0,0,0,.06));
+  overflow: hidden; flex: none;
+}
+.cover .cv-title { font-family: var(--body-font); font-size: 15px; line-height: 1.35; font-weight: 600; word-break: keep-all; }
+.cover .cv-author { font-size: 11px; opacity: .8; }
+
+/* 시안 고르기 막대(캡처에서는 숨김) */
+#switcher {
+  position: fixed; right: 12px; bottom: 12px; z-index: 99; display: flex; gap: 4px; align-items: center;
+  padding: 6px; border-radius: 8px; background: #111; color: #eee; font: 12px/1 system-ui, sans-serif;
+  box-shadow: 0 4px 16px rgba(0,0,0,.3); opacity: .92;
+}
+#switcher select, #switcher button, #switcher a {
+  background: #222; color: #eee; border: 1px solid #444; border-radius: 5px; padding: 5px 8px; text-decoration: none; cursor: pointer;
+}
+#switcher button[aria-pressed="true"] { background: #eee; color: #111; }

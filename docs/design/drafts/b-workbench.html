@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시안 B 정돈된 작업대 — moon-page</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+:root {
+  /* 본문: 고딕. 결정(6.2)대로 Windows에서는 맑은 고딕. 없으면 Apple SD Gothic Neo → sans-serif. */
+  --body-font: "Malgun Gothic", "맑은 고딕", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+  --ui-font: "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
+}
+[data-theme="light"] {
+  --bg: #FFFFFF; --fg: #1F2328; --accent: #2F6FDB; --muted: #59636E;
+  --chrome: #F6F7F9; --panel: #FFFFFF; --line: #E1E4E8; --hover: #EAF1FC; --scrim: rgba(31, 35, 40, .3); --accent-fg: #FFFFFF;
+  --title-bg: #F6F7F9; --title-fg: #59636E; --cv-l: 88%; --cv-s: 30%;
+  --accent-text: #245BB8; /* 옅은 강조 바탕 위 글자. #2F6FDB는 #EAF1FC 위에서 4.18:1이라 AA 미달 */
+}
+[data-theme="dark"] {
+  --bg: #16181C; --fg: #D6D9DE; --accent: #6EA2FF; --muted: #9AA3AE;
+  --chrome: #1E2126; --panel: #1E2126; --line: #30353C; --hover: #232D3D; --scrim: rgba(0, 0, 0, .5); --accent-fg: #0E1420;
+  --title-bg: #1E2126; --title-fg: #9AA3AE; --cv-l: 28%; --cv-s: 18%; --cv-fl: 86%;
+}
+[data-theme="sepia"] {
+  --bg: #F4ECDD; --fg: #2E2A24; --accent: #2F6A8F; --muted: #5F574A;
+  --chrome: #EBE1CE; --panel: #F8F2E7; --line: #D7CAB2; --hover: #ECE5D6; --scrim: rgba(46, 42, 36, .3); --accent-fg: #FFFFFF;
+  --title-bg: #EBE1CE; --title-fg: #5F574A; --cv-l: 82%; --cv-s: 26%;
+}
+.tool {
+  height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 10px;
+  background: var(--chrome); border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.tool .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 6px; border: 0; background: none; color: var(--fg); font-size: 13px; }
+.tool .btn.on { background: var(--hover); color: var(--accent); }
+.tool .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+.tool .ttl { font-weight: 600; margin: 0 8px; }
+.tool .sub { color: var(--muted); }
+.tool .sp { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.seg span { padding: 4px 10px; font-size: 12px; }
+.seg span + span { border-left: 1px solid var(--line); }
+.seg .on { background: var(--accent); color: var(--accent-fg); }
+.main { flex: 1; display: flex; min-height: 0; }
+.side { width: 288px; flex: none; background: var(--chrome); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.side .hd { display: flex; align-items: center; padding: 12px 14px 8px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .03em; }
+.side .hd .sp { flex: 1; }
+.side .filter { margin: 0 12px 8px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 12px; }
+.side .filter.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--hover); color: var(--fg); }
+.side ul { list-style: none; padding: 0 8px; overflow: hidden; flex: 1; }
+.side li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; }
+.side li .no { width: 26px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+.side li.cur { background: var(--hover); color: var(--accent-text, var(--accent)); font-weight: 600; }
+.side li small { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; }
+.side li.hit mark { background: transparent; color: var(--accent); font-weight: 700; }
+.side .tabs { display: flex; border-bottom: 1px solid var(--line); margin: 0 12px 8px; }
+.side .tabs span { padding: 8px 10px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.side .tabs .on { color: var(--fg); border-color: var(--accent); font-weight: 600; }
+.read { flex: 1; position: relative; overflow: hidden; }
+.text {
+  position: absolute; top: 40px; bottom: 40px; left: 56px; right: 56px;
+  font-family: var(--body-font); font-size: 17px; line-height: 1.75; color: var(--fg);
+  column-count: 2; column-gap: 64px; column-rule: 1px solid var(--line); column-fill: auto; overflow: hidden;
+}
+.text p { margin-bottom: .7em; }
+.text .ch { font-size: 1.3em; font-weight: 700; margin-bottom: 1em; }
+.text .ch small { display: block; font-size: .65em; font-weight: 400; color: var(--muted); margin-bottom: .2em; }
+.status {
+  height: 30px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px;
+  background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
+}
+.status .prog { width: 180px; height: 4px; border-radius: 2px; background: var(--line); position: relative; }
+.status .prog i { position: absolute; inset: 0 auto 0 0; width: 42%; border-radius: 2px; background: var(--accent); }
+.status .sp { flex: 1; }
+.focusmode .text { left: 140px; right: 140px; top: 64px; bottom: 64px; }
+.focuspill { position: absolute; right: 16px; bottom: 12px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+/* 설정 대화 상자 */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 5; }
+.dlg { position: absolute; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 820px; height: 600px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: hidden; }
+.dlg header { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+.dlg header .x { margin-left: auto; color: var(--muted); }
+.dlg .in { flex: 1; display: flex; min-height: 0; }
+.dlg nav { width: 190px; padding: 10px; border-right: 1px solid var(--line); background: var(--chrome); }
+.dlg nav div { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+.dlg nav .on { background: var(--hover); color: var(--accent); font-weight: 600; }
+.dlg .pane { flex: 1; padding: 18px 24px; overflow: hidden; }
+.dlg h4 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; letter-spacing: .03em; }
+.fr { display: grid; grid-template-columns: 150px 1fr 70px; align-items: center; min-height: 40px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.fr .v { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.input { display: inline-flex; align-items: center; justify-content: space-between; width: 240px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 13px; }
+.slider { height: 4px; border-radius: 2px; background: var(--line); position: relative; margin-right: 16px; }
+.slider i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); }
+.slider b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); }
+.preview { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: var(--body-font); font-size: 15px; line-height: 1.75; }
+.dlg footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.b { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-size: 13px; }
+.b.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.swatches { display: flex; gap: 8px; }
+.swatches span { width: 56px; height: 34px; border-radius: 6px; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; }
+.swatches .on { box-shadow: 0 0 0 2px var(--accent); }
+/* 서재(표) */
+.libwrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.strip { display: flex; align-items: center; gap: 14px; margin: 16px 20px 6px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome); font-size: 13px; }
+.strip .cover { width: 36px; --cv-p: 4px; } .strip .cover .cv-title { font-size: 7px; } .strip .cover .cv-author { display: none; }
+.strip b { font-size: 14px; }
+.strip .m { color: var(--muted); }
+.strip .sp { flex: 1; }
+table { border-collapse: collapse; width: calc(100% - 40px); margin: 10px 20px; font-size: 13px; }
+th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--chrome); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td .tt { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+td .cover { width: 26px; --cv-r: 2px; padding: 0; } td .cover span { display: none; }
+td .pb { display: inline-block; width: 90px; height: 4px; border-radius: 2px; background: var(--line); position: relative; margin-right: 8px; vertical-align: middle; }
+td .pb i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); }
+td.mut { color: var(--muted); }
+tr.sel td { background: var(--hover); }
+tr.missing td { color: var(--muted); }
+.warn { color: var(--accent); font-weight: 600; }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); font-weight: 400; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const M = window.MP, I = M.icon;
+  window.DEFAULT_THEME = 'light';
+  function tool(active) {
+    const b = function (k, ic, label) { return '<button class="btn' + (active === k ? ' on' : '') + '">' + I(ic, 18) + '<span>' + label + '</span></button>'; };
+    return '<div class="tool">' + b('lib', 'back', '서재') + '<span class="sep"></span><span class="ttl" data-c="도구 막대 글자">' + M.BOOK.title + '</span><span class="sub">' + M.BOOK.author + '</span><span class="sp"></span>' +
+      b('toc', 'toc', '목차') + b('search', 'search', '검색') + b('mark', 'bookmark', '북마크') + '<span class="sep"></span>' +
+      '<span class="seg"><span class="on">페이지</span><span>스크롤</span></span><span class="sep"></span>' +
+      b('set', 'settings', '설정') + b('focus', 'focus', '집중 모드') + '</div>';
+  }
+  function side(filter) {
+    return '<aside class="side"><div class="tabs"><span class="on">목차</span><span>북마크 3</span><span>검색</span></div>' +
+      '<div class="filter' + (filter ? ' on' : '') + '">' + I('search', 14) + (filter ? '<span>버스</span>' : '<span>장 이름으로 찾기</span>') + '</div>' +
+      '<ul>' + M.CHAPTERS.map(function (c, i) {
+        if (filter && !/버스|승객|노선/.test(c)) return '';
+        const hit = filter ? c.replace(/(버스)/, '<mark>$1</mark>') : c;
+        return '<li class="' + (i === M.CURRENT_CH ? 'cur' : '') + (filter ? ' hit' : '') + '"' + (i === M.CURRENT_CH ? ' data-c="목차 현재 장"' : (i === M.CURRENT_CH + 1 ? ' data-c="목차 글자"' : '')) + '><span class="no">' + (i === 0 ? '—' : i) + '</span>' + hit +
+          (i === M.CURRENT_CH ? '<small>42%</small>' : '') + '</li>';
+      }).join('') + '</ul>' +
+      (filter ? '<div class="hd" style="font-weight:400">장 20개 중 3개</div>' : '<div class="hd" style="font-weight:400">장 20개 · 자동으로 찾음</div>') + '</aside>';
+  }
+  function text() {
+    return '<div class="text" data-c="본문"><h2 class="ch"><small>제12화</small>마지막 버스</h2>' + M.paras() + '</div>';
+  }
+  function status() {
+    return '<div class="status" data-c="상태줄 글자"><span>' + M.BOOK.chapter + '</span><span>132 / 318쪽</span><span class="prog"><i></i></span><span>42%</span><span class="sp"></span><span>이 장 남은 시간 약 6분</span><span>책 남은 시간 약 3시간 10분</span></div>';
+  }
+  function reading(active, filter, extra) {
+    return M.titlebar(M.BOOK.title + ' — moon-page') + tool(active) + '<div class="main">' + side(filter) + '<div class="read">' + text() + '</div></div>' + status() + (extra || '');
+  }
+  function settingsDlg() {
+    return '<div class="scrim"></div><div class="dlg"><header>설정<span class="x">' + I('close', 18) + '</span></header><div class="in"><nav>' +
+      [['보기', 'eye', 1], ['글꼴과 크기', 'type'], ['테마', 'sun'], ['단축키', 'keyboard'], ['데이터', 'folder'], ['정보', 'info']].map(function (n) {
+        return '<div class="' + (n[2] ? 'on' : '') + '">' + I(n[1], 16) + n[0] + '</div>';
+      }).join('') + '</nav><div class="pane">' +
+      '<h4>본문</h4>' +
+      '<div class="fr"><span data-c="설정 글자">글꼴</span><span class="input">마루 부리 ' + I('chevdown', 14) + '</span><span class="v"></span></div>' +
+      '<div class="fr"><span>글자 크기</span><span class="slider"><i style="width:45%"></i><b style="left:45%"></b></span><span class="v">17px</span></div>' +
+      '<div class="fr"><span>줄 간격</span><span class="slider"><i style="width:50%"></i><b style="left:50%"></b></span><span class="v">1.75</span></div>' +
+      '<div class="fr"><span>문단 간격</span><span class="slider"><i style="width:35%"></i><b style="left:35%"></b></span><span class="v">0.7줄</span></div>' +
+      '<div class="fr"><span>정렬</span><span><span class="seg"><span class="on">왼쪽</span><span>양쪽</span></span></span><span class="v"></span></div>' +
+      '<h4 style="margin-top:16px">쪽 배치</h4>' +
+      '<div class="fr"><span>읽기 방식</span><span><span class="seg"><span class="on">페이지</span><span>스크롤</span></span></span><span class="v">Ctrl+M</span></div>' +
+      '<div class="fr"><span>단</span><span><span class="seg"><span class="on">자동</span><span>1단</span><span>2단</span></span></span><span class="v"></span></div>' +
+      '<div class="fr"><span>최대 줄 길이</span><span class="slider"><i style="width:40%"></i><b style="left:40%"></b></span><span class="v">32자</span></div>' +
+      '<div class="fr"><span>테마</span><span class="swatches"><span class="on" style="background:#FFFFFF;color:#1F2328">밝게</span><span style="background:#16181C;color:#D6D9DE">어둡게</span><span style="background:#F4ECDD;color:#2E2A24">세피아</span><span style="background:var(--bg)">' + I('plus', 14) + '</span></span><span class="v"></span></div>' +
+      '<div class="preview">미리 보기 — 정류장 표지판은 비에 젖어 글자가 반쯤 지워져 있었다.</div>' +
+      '</div></div><footer><span data-c="설정 보조 글자">모든 책에 적용됩니다. 바꾸면 바로 보입니다.</span><span style="display:flex;gap:8px"><button class="b">기본값으로</button><button class="b pri">닫기</button></span></footer></div>';
+  }
+  function library() {
+    const f = M.BOOKS[0];
+    const rows = M.BOOKS.map(function (b, i) {
+      const prog = b.missing ? '<span class="warn">파일 없음</span> · 다시 찾기' :
+        b.pct === 100 ? '다 읽음' : b.pct === 0 ? '새 책' : '<span class="pb"><i style="width:' + b.pct + '%"></i></span>' + b.pct + '%';
+      return '<tr class="' + (i === 0 ? 'sel' : '') + (b.missing ? ' missing' : '') + '"><td><span class="tt">' + M.cover(b) + '<span' + (i === 1 ? ' data-c="표 글자"' : '') + '>' + b.title + '</span>' + (b.work ? '<span class="tag">작품 · ' + b.work + '</span>' : '') + '</span></td>' +
+        '<td class="mut"' + (i === 1 ? ' data-c="표 보조 글자"' : '') + '>' + b.author + '</td><td>' + prog + '</td><td class="mut">' + b.ch + '</td><td class="mut">' + b.when + '</td></tr>';
+    }).join('');
+    return M.titlebar('moon-page') + '<div class="tool"><span class="ttl" style="margin-left:6px">서재</span><span class="sub">12권</span><span class="sp"></span>' +
+      '<button class="btn">' + I('file', 18) + '<span>파일 열기</span></button><button class="btn">' + I('folder', 18) + '<span>폴더 추가</span></button><span class="sep"></span>' +
+      '<span class="seg"><span class="on">목록</span><span>표지</span></span><span class="sep"></span><button class="btn">' + I('settings', 18) + '<span>설정</span></button></div>' +
+      '<div class="libwrap"><div class="strip">' + M.cover(f) + '<span><b>이어 읽기 · ' + f.title + '</b><div class="m">' + f.ch + ' · 42% · 어제 밤 11:42</div></span><span class="sp"></span><button class="b pri">이어 읽기</button>' + M.kbd(['Enter']) + '</div>' +
+      '<table><thead><tr><th style="width:36%">제목 ↓ 최근 읽은 순</th><th>작가</th><th style="width:16%">진행</th><th>읽던 곳</th><th>마지막으로 읽음</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="status"><span>12권 · 작품 1개</span><span class="sp"></span><span>정렬: 최근 읽은 순</span></div>';
+  }
+  window.SCREENS = {
+    reading: { label: '읽기(막대·목차 고정)', render: function () { return reading(); } },
+    'reading-alt': { label: '읽기(집중 모드)', render: function () {
+      return M.titlebar(M.BOOK.title + ' — moon-page') + '<div class="main focusmode"><div class="read">' + text() + '</div></div><div class="focuspill">집중 모드 · 나가기 ' + M.kbd(['Esc']) + '</div>';
+    } },
+    library: { label: '서재', render: library },
+    settings: { label: '설정', render: function () { return reading('set', false, settingsDlg()); } },
+    toc: { label: '목차(장 찾기)', render: function () { return reading('toc', true); } },
+  };
+})();
+</script>
+</body>
+</html>

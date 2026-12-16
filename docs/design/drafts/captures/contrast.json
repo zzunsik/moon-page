@@ -1,0 +1,1498 @@
+{
+ "a-reading-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ],
+ "a-reading-dark": [
+  {
+   "role": "본문",
+   "fg": "#DDD4C4",
+   "bg": "#1E1B17",
+   "ratio": 11.67
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#A69B88",
+   "bg": "#1E1B17",
+   "ratio": 6.26
+  }
+ ],
+ "a-reading-sepia": [
+  {
+   "role": "본문",
+   "fg": "#3B2F22",
+   "bg": "#F1E7D0",
+   "ratio": 10.57
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6B5A44",
+   "bg": "#F1E7D0",
+   "ratio": 5.39
+  }
+ ],
+ "a-library-light": [
+  {
+   "role": "서재 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-library-dark": [
+  {
+   "role": "서재 제목",
+   "fg": "#DDD4C4",
+   "bg": "#2A2621",
+   "ratio": 10.22
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#A69B88",
+   "bg": "#2A2621",
+   "ratio": 5.48
+  }
+ ],
+ "a-library-sepia": [
+  {
+   "role": "서재 제목",
+   "fg": "#3B2F22",
+   "bg": "#F7EFDD",
+   "ratio": 11.35
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6B5A44",
+   "bg": "#F7EFDD",
+   "ratio": 5.79
+  }
+ ],
+ "a-settings-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2B2620",
+   "bg": "#F3EEE3",
+   "ratio": 12.96
+  },
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  },
+  {
+   "role": "패널 글자",
+   "fg": "#2B2620",
+   "bg": "#EFE8DA",
+   "ratio": 12.3
+  }
+ ],
+ "a-settings-dark": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#DDD4C4",
+   "bg": "#27231F",
+   "ratio": 10.61
+  },
+  {
+   "role": "본문",
+   "fg": "#DDD4C4",
+   "bg": "#1E1B17",
+   "ratio": 11.67
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#A69B88",
+   "bg": "#1E1B17",
+   "ratio": 6.26
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#A69B88",
+   "bg": "#2A2621",
+   "ratio": 5.48
+  },
+  {
+   "role": "패널 글자",
+   "fg": "#DDD4C4",
+   "bg": "#342E28",
+   "ratio": 9.12
+  }
+ ],
+ "a-settings-sepia": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#3B2F22",
+   "bg": "#E9DDC2",
+   "ratio": 9.65
+  },
+  {
+   "role": "본문",
+   "fg": "#3B2F22",
+   "bg": "#F1E7D0",
+   "ratio": 10.57
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6B5A44",
+   "bg": "#F1E7D0",
+   "ratio": 5.39
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#6B5A44",
+   "bg": "#F7EFDD",
+   "ratio": 5.79
+  },
+  {
+   "role": "패널 글자",
+   "fg": "#3B2F22",
+   "bg": "#E5D7B8",
+   "ratio": 9.13
+  }
+ ],
+ "a-toc-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2B2620",
+   "bg": "#F3EEE3",
+   "ratio": 12.96
+  },
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#9A4A2E",
+   "bg": "#EFE8DA",
+   "ratio": 5.08
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  }
+ ],
+ "a-toc-dark": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#DDD4C4",
+   "bg": "#27231F",
+   "ratio": 10.61
+  },
+  {
+   "role": "본문",
+   "fg": "#DDD4C4",
+   "bg": "#1E1B17",
+   "ratio": 11.67
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#A69B88",
+   "bg": "#1E1B17",
+   "ratio": 6.26
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#D9925F",
+   "bg": "#342E28",
+   "ratio": 5.25
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#DDD4C4",
+   "bg": "#2A2621",
+   "ratio": 10.22
+  }
+ ],
+ "a-toc-sepia": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#3B2F22",
+   "bg": "#E9DDC2",
+   "ratio": 9.65
+  },
+  {
+   "role": "본문",
+   "fg": "#3B2F22",
+   "bg": "#F1E7D0",
+   "ratio": 10.57
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6B5A44",
+   "bg": "#F1E7D0",
+   "ratio": 5.39
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#8A4B22",
+   "bg": "#E5D7B8",
+   "ratio": 4.74
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#3B2F22",
+   "bg": "#F7EFDD",
+   "ratio": 11.35
+  }
+ ],
+ "a-reading-bar-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2B2620",
+   "bg": "#F3EEE3",
+   "ratio": 12.96
+  },
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ],
+ "b-reading-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#1F2328",
+   "bg": "#F6F7F9",
+   "ratio": 14.74
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#245BB8",
+   "bg": "#EAF1FC",
+   "ratio": 5.66
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#1F2328",
+   "bg": "#F6F7F9",
+   "ratio": 14.74
+  },
+  {
+   "role": "본문",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#59636E",
+   "bg": "#F6F7F9",
+   "ratio": 5.7
+  }
+ ],
+ "b-reading-dark": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#6EA2FF",
+   "bg": "#232D3D",
+   "ratio": 5.47
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "본문",
+   "fg": "#D6D9DE",
+   "bg": "#16181C",
+   "ratio": 12.56
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#9AA3AE",
+   "bg": "#1E2126",
+   "ratio": 6.32
+  }
+ ],
+ "b-reading-sepia": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2E2A24",
+   "bg": "#EBE1CE",
+   "ratio": 11
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#2F6A8F",
+   "bg": "#ECE5D6",
+   "ratio": 4.68
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#2E2A24",
+   "bg": "#EBE1CE",
+   "ratio": 11
+  },
+  {
+   "role": "본문",
+   "fg": "#2E2A24",
+   "bg": "#F4ECDD",
+   "ratio": 12.15
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#5F574A",
+   "bg": "#EBE1CE",
+   "ratio": 5.49
+  }
+ ],
+ "b-library-light": [
+  {
+   "role": "표 글자",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  },
+  {
+   "role": "표 보조 글자",
+   "fg": "#59636E",
+   "bg": "#FFFFFF",
+   "ratio": 6.11
+  }
+ ],
+ "b-library-dark": [
+  {
+   "role": "표 글자",
+   "fg": "#D6D9DE",
+   "bg": "#16181C",
+   "ratio": 12.56
+  },
+  {
+   "role": "표 보조 글자",
+   "fg": "#9AA3AE",
+   "bg": "#16181C",
+   "ratio": 6.96
+  }
+ ],
+ "b-library-sepia": [
+  {
+   "role": "표 글자",
+   "fg": "#2E2A24",
+   "bg": "#F4ECDD",
+   "ratio": 12.15
+  },
+  {
+   "role": "표 보조 글자",
+   "fg": "#5F574A",
+   "bg": "#F4ECDD",
+   "ratio": 6.07
+  }
+ ],
+ "b-settings-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#1F2328",
+   "bg": "#F6F7F9",
+   "ratio": 14.74
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#245BB8",
+   "bg": "#EAF1FC",
+   "ratio": 5.66
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#1F2328",
+   "bg": "#F6F7F9",
+   "ratio": 14.74
+  },
+  {
+   "role": "본문",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#59636E",
+   "bg": "#F6F7F9",
+   "ratio": 5.7
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#59636E",
+   "bg": "#FFFFFF",
+   "ratio": 6.11
+  }
+ ],
+ "b-settings-dark": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#6EA2FF",
+   "bg": "#232D3D",
+   "ratio": 5.47
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "본문",
+   "fg": "#D6D9DE",
+   "bg": "#16181C",
+   "ratio": 12.56
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#9AA3AE",
+   "bg": "#1E2126",
+   "ratio": 6.32
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#9AA3AE",
+   "bg": "#1E2126",
+   "ratio": 6.32
+  }
+ ],
+ "b-settings-sepia": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2E2A24",
+   "bg": "#EBE1CE",
+   "ratio": 11
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#2F6A8F",
+   "bg": "#ECE5D6",
+   "ratio": 4.68
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#2E2A24",
+   "bg": "#EBE1CE",
+   "ratio": 11
+  },
+  {
+   "role": "본문",
+   "fg": "#2E2A24",
+   "bg": "#F4ECDD",
+   "ratio": 12.15
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#5F574A",
+   "bg": "#EBE1CE",
+   "ratio": 5.49
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#2E2A24",
+   "bg": "#F8F2E7",
+   "ratio": 12.8
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#5F574A",
+   "bg": "#F8F2E7",
+   "ratio": 6.39
+  }
+ ],
+ "b-toc-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#1F2328",
+   "bg": "#F6F7F9",
+   "ratio": 14.74
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#245BB8",
+   "bg": "#EAF1FC",
+   "ratio": 5.66
+  },
+  {
+   "role": "본문",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#59636E",
+   "bg": "#F6F7F9",
+   "ratio": 5.7
+  }
+ ],
+ "b-toc-dark": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#D6D9DE",
+   "bg": "#1E2126",
+   "ratio": 11.41
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#6EA2FF",
+   "bg": "#232D3D",
+   "ratio": 5.47
+  },
+  {
+   "role": "본문",
+   "fg": "#D6D9DE",
+   "bg": "#16181C",
+   "ratio": 12.56
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#9AA3AE",
+   "bg": "#1E2126",
+   "ratio": 6.32
+  }
+ ],
+ "b-toc-sepia": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2E2A24",
+   "bg": "#EBE1CE",
+   "ratio": 11
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#2F6A8F",
+   "bg": "#ECE5D6",
+   "ratio": 4.68
+  },
+  {
+   "role": "본문",
+   "fg": "#2E2A24",
+   "bg": "#F4ECDD",
+   "ratio": 12.15
+  },
+  {
+   "role": "상태줄 글자",
+   "fg": "#5F574A",
+   "bg": "#EBE1CE",
+   "ratio": 5.49
+  }
+ ],
+ "b-reading-alt-light": [
+  {
+   "role": "본문",
+   "fg": "#1F2328",
+   "bg": "#FFFFFF",
+   "ratio": 15.8
+  }
+ ],
+ "c-reading-light": [
+  {
+   "role": "본문",
+   "fg": "#23262E",
+   "bg": "#F5F6F8",
+   "ratio": 13.99
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#23262E",
+   "bg": "#FFFFFF",
+   "ratio": 15.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#5D6270",
+   "bg": "#FFFFFF",
+   "ratio": 6.09
+  }
+ ],
+ "c-reading-dark": [
+  {
+   "role": "본문",
+   "fg": "#C9CEDA",
+   "bg": "#10131C",
+   "ratio": 11.77
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#C9CEDA",
+   "bg": "#1A1F2C",
+   "ratio": 10.44
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#8F97A8",
+   "bg": "#1A1F2C",
+   "ratio": 5.61
+  }
+ ],
+ "c-reading-sepia": [
+  {
+   "role": "본문",
+   "fg": "#352C20",
+   "bg": "#EADFC8",
+   "ratio": 10.37
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#352C20",
+   "bg": "#F3EBD9",
+   "ratio": 11.55
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#66563F",
+   "bg": "#F3EBD9",
+   "ratio": 5.96
+  }
+ ],
+ "c-library-light": [
+  {
+   "role": "서재 제목",
+   "fg": "#23262E",
+   "bg": "#F5F6F8",
+   "ratio": 13.99
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#5D6270",
+   "bg": "#F5F6F8",
+   "ratio": 5.63
+  }
+ ],
+ "c-library-dark": [
+  {
+   "role": "서재 제목",
+   "fg": "#C9CEDA",
+   "bg": "#10131C",
+   "ratio": 11.77
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#8F97A8",
+   "bg": "#10131C",
+   "ratio": 6.33
+  }
+ ],
+ "c-library-sepia": [
+  {
+   "role": "서재 제목",
+   "fg": "#352C20",
+   "bg": "#EADFC8",
+   "ratio": 10.37
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#66563F",
+   "bg": "#EADFC8",
+   "ratio": 5.35
+  }
+ ],
+ "c-settings-light": [
+  {
+   "role": "본문",
+   "fg": "#23262E",
+   "bg": "#F5F6F8",
+   "ratio": 13.99
+  },
+  {
+   "role": "카드 보조 글자",
+   "fg": "#5D6270",
+   "bg": "#FFFFFF",
+   "ratio": 6.09
+  },
+  {
+   "role": "카드 글자",
+   "fg": "#23262E",
+   "bg": "#FFFFFF",
+   "ratio": 15.13
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#23262E",
+   "bg": "#FFFFFF",
+   "ratio": 15.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#5D6270",
+   "bg": "#FFFFFF",
+   "ratio": 6.09
+  }
+ ],
+ "c-settings-dark": [
+  {
+   "role": "본문",
+   "fg": "#C9CEDA",
+   "bg": "#10131C",
+   "ratio": 11.77
+  },
+  {
+   "role": "카드 보조 글자",
+   "fg": "#8F97A8",
+   "bg": "#1A1F2C",
+   "ratio": 5.61
+  },
+  {
+   "role": "카드 글자",
+   "fg": "#C9CEDA",
+   "bg": "#1A1F2C",
+   "ratio": 10.44
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#C9CEDA",
+   "bg": "#1A1F2C",
+   "ratio": 10.44
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#8F97A8",
+   "bg": "#1A1F2C",
+   "ratio": 5.61
+  }
+ ],
+ "c-settings-sepia": [
+  {
+   "role": "본문",
+   "fg": "#352C20",
+   "bg": "#EADFC8",
+   "ratio": 10.37
+  },
+  {
+   "role": "카드 보조 글자",
+   "fg": "#66563F",
+   "bg": "#F3EBD9",
+   "ratio": 5.96
+  },
+  {
+   "role": "카드 글자",
+   "fg": "#352C20",
+   "bg": "#F3EBD9",
+   "ratio": 11.55
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#352C20",
+   "bg": "#F3EBD9",
+   "ratio": 11.55
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#66563F",
+   "bg": "#F3EBD9",
+   "ratio": 5.96
+  }
+ ],
+ "c-toc-light": [
+  {
+   "role": "본문",
+   "fg": "#23262E",
+   "bg": "#F5F6F8",
+   "ratio": 13.99
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#5B5FC7",
+   "bg": "#ECEDF8",
+   "ratio": 4.62
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#23262E",
+   "bg": "#FFFFFF",
+   "ratio": 15.13
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#23262E",
+   "bg": "#FFFFFF",
+   "ratio": 15.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#5D6270",
+   "bg": "#FFFFFF",
+   "ratio": 6.09
+  }
+ ],
+ "c-toc-dark": [
+  {
+   "role": "본문",
+   "fg": "#C9CEDA",
+   "bg": "#10131C",
+   "ratio": 11.77
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#E2C27A",
+   "bg": "#242B3B",
+   "ratio": 8.24
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#C9CEDA",
+   "bg": "#1A1F2C",
+   "ratio": 10.44
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#C9CEDA",
+   "bg": "#1A1F2C",
+   "ratio": 10.44
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#8F97A8",
+   "bg": "#1A1F2C",
+   "ratio": 5.61
+  }
+ ],
+ "c-toc-sepia": [
+  {
+   "role": "본문",
+   "fg": "#352C20",
+   "bg": "#EADFC8",
+   "ratio": 10.37
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#7A5A1E",
+   "bg": "#E9DEC4",
+   "ratio": 4.75
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#352C20",
+   "bg": "#F3EBD9",
+   "ratio": 11.55
+  },
+  {
+   "role": "알약 막대 글자",
+   "fg": "#352C20",
+   "bg": "#F3EBD9",
+   "ratio": 11.55
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#66563F",
+   "bg": "#F3EBD9",
+   "ratio": 5.96
+  }
+ ],
+ "c-reading-alt-dark": [
+  {
+   "role": "본문",
+   "fg": "#C9CEDA",
+   "bg": "#10131C",
+   "ratio": 11.77
+  }
+ ],
+ "d-reading-light": [
+  {
+   "role": "본문",
+   "fg": "#222222",
+   "bg": "#FAFAFA",
+   "ratio": 15.24
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  }
+ ],
+ "d-reading-dark": [
+  {
+   "role": "본문",
+   "fg": "#E3E3E3",
+   "bg": "#121212",
+   "ratio": 14.6
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  }
+ ],
+ "d-reading-sepia": [
+  {
+   "role": "본문",
+   "fg": "#33291C",
+   "bg": "#F3EAD8",
+   "ratio": 11.92
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  }
+ ],
+ "d-library-light": [
+  {
+   "role": "서재 보조 글자",
+   "fg": "#5E5E5E",
+   "bg": "#FFFFFF",
+   "ratio": 6.48
+  },
+  {
+   "role": "서재 제목",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  }
+ ],
+ "d-library-dark": [
+  {
+   "role": "서재 보조 글자",
+   "fg": "#A0A0A0",
+   "bg": "#1C1C1C",
+   "ratio": 6.52
+  },
+  {
+   "role": "서재 제목",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  }
+ ],
+ "d-library-sepia": [
+  {
+   "role": "서재 보조 글자",
+   "fg": "#66594A",
+   "bg": "#F8F1E3",
+   "ratio": 6.04
+  },
+  {
+   "role": "서재 제목",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  }
+ ],
+ "d-settings-light": [
+  {
+   "role": "본문",
+   "fg": "#222222",
+   "bg": "#FAFAFA",
+   "ratio": 15.24
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#5E5E5E",
+   "bg": "#FFFFFF",
+   "ratio": 6.48
+  }
+ ],
+ "d-settings-dark": [
+  {
+   "role": "본문",
+   "fg": "#E3E3E3",
+   "bg": "#121212",
+   "ratio": 14.6
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#A0A0A0",
+   "bg": "#1C1C1C",
+   "ratio": 6.52
+  }
+ ],
+ "d-settings-sepia": [
+  {
+   "role": "본문",
+   "fg": "#33291C",
+   "bg": "#F3EAD8",
+   "ratio": 11.92
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  },
+  {
+   "role": "설정 글자",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  },
+  {
+   "role": "설정 보조 글자",
+   "fg": "#66594A",
+   "bg": "#F8F1E3",
+   "ratio": 6.04
+  }
+ ],
+ "d-toc-light": [
+  {
+   "role": "본문",
+   "fg": "#222222",
+   "bg": "#FAFAFA",
+   "ratio": 15.24
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#0F7B6C",
+   "bg": "#E8F3F1",
+   "ratio": 4.55
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#222222",
+   "bg": "#FFFFFF",
+   "ratio": 15.91
+  }
+ ],
+ "d-toc-dark": [
+  {
+   "role": "본문",
+   "fg": "#E3E3E3",
+   "bg": "#121212",
+   "ratio": 14.6
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#4FC3A1",
+   "bg": "#1D2B27",
+   "ratio": 6.76
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#E3E3E3",
+   "bg": "#1C1C1C",
+   "ratio": 13.28
+  }
+ ],
+ "d-toc-sepia": [
+  {
+   "role": "본문",
+   "fg": "#33291C",
+   "bg": "#F3EAD8",
+   "ratio": 11.92
+  },
+  {
+   "role": "도구 막대 글자",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  },
+  {
+   "role": "목차 현재 장",
+   "fg": "#0F6E61",
+   "bg": "#E3E3CF",
+   "ratio": 4.72
+  },
+  {
+   "role": "목차 글자",
+   "fg": "#33291C",
+   "bg": "#F8F1E3",
+   "ratio": 12.67
+  }
+ ],
+ "d-reading-alt-light": [
+  {
+   "role": "본문",
+   "fg": "#222222",
+   "bg": "#FAFAFA",
+   "ratio": 15.24
+  }
+ ],
+ "a-d91-coach-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "안내 글자",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  }
+ ],
+ "a-d92-keys-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "대화 상자 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d93-work-light": [
+  {
+   "role": "서재 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d93-detail-light": [
+  {
+   "role": "서재 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  },
+  {
+   "role": "패널 글자",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d93-next-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "카드 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ],
+ "a-d94-theme-light": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2B2620",
+   "bg": "#F3EEE3",
+   "ratio": 12.96
+  },
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d95-empty-light": [
+  {
+   "role": "빈 상태 제목",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "빈 상태 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ],
+ "a-d95-added-light": [
+  {
+   "role": "알림 글자",
+   "fg": "#FBF8F1",
+   "bg": "#2B2620",
+   "ratio": 14.13
+  }
+ ],
+ "a-d96-edition-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "알림 글자",
+   "fg": "#FBF8F1",
+   "bg": "#2B2620",
+   "ratio": 14.13
+  }
+ ],
+ "a-d96-cands-light": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "대화 상자 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d98-update-light": [
+  {
+   "role": "알림 띠 글자",
+   "fg": "#2B2620",
+   "bg": "#EFE8DA",
+   "ratio": 12.3
+  },
+  {
+   "role": "서재 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d99-error-light": [
+  {
+   "role": "서재 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "서재 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  },
+  {
+   "role": "대화 상자 제목",
+   "fg": "#2B2620",
+   "bg": "#FFFDF8",
+   "ratio": 14.75
+  },
+  {
+   "role": "대화 상자 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  }
+ ],
+ "a-d914-800x600": [
+  {
+   "role": "도구 막대 글자",
+   "fg": "#2B2620",
+   "bg": "#F3EEE3",
+   "ratio": 12.96
+  },
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  },
+  {
+   "role": "패널 보조 글자",
+   "fg": "#6E6457",
+   "bg": "#FFFDF8",
+   "ratio": 5.7
+  },
+  {
+   "role": "패널 글자",
+   "fg": "#2B2620",
+   "bg": "#EFE8DA",
+   "ratio": 12.3
+  }
+ ],
+ "a-d914-1280x800": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ],
+ "a-d914-1920x1080": [
+  {
+   "role": "본문",
+   "fg": "#2B2620",
+   "bg": "#FBF8F1",
+   "ratio": 14.13
+  },
+  {
+   "role": "진행 정보",
+   "fg": "#6E6457",
+   "bg": "#FBF8F1",
+   "ratio": 5.46
+  }
+ ]
+}
