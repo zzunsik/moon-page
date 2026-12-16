@@ -33,4 +33,4 @@ python3 docs/design/drafts/tools/postprocess.py    # 9.14 합성 그림, 256색 
 python3 docs/design/drafts/tools/contrast_table.py # captures/contrast.md
 ```
 
-`CHROME` 환경 변수로 Chrome 실행 파일 경로를 바꿀 수 있다. 대비는 캡처할 때 화면의 `[data-c]` 요소마다 실제 글자색과 뒤 바탕색을 읽어 계산한다. 그래서 PNG 색을 줄여도 값은 바뀌지 않는다.
+`CHROME` 환경 변수로 Chrome 실행 파일 경로를 바꿀 수 있다. 대비는 캡처할 때 `[data-c]` 요소마다 DOM 계산 스타일(`getComputedStyle`)의 글자색과 뒤 바탕색(겹친 반투명 바탕 합성)을 읽어 계산한다. 화면 픽셀을 잰 값이 아니므로 PNG 색을 줄여도 값은 바뀌지 않는다. 요소의 `opacity`·`filter`는 반영되지 않는다. 캡처는 macOS의 Chrome 헤드리스에서 했고, Chrome 버전은 기록되지 않았다(확인 필요).
