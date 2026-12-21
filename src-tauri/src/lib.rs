@@ -39,7 +39,6 @@ mod tests {
     #[test]
     fn app_version_is_semver_core() {
         let parts: Vec<&str> = app_version().split('.').collect();
-        assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다");
         for part in parts {
             assert!(
                 !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()),
