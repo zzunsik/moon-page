@@ -27,13 +27,19 @@ const RUST_TESTS_DIR_RE = /(?:^|\/)tests(?:\/|\.rs$)/;
 const RUST_TEST_ATTR_RE = /#\[\s*(?:test|tokio::test|rstest)\b/;
 const RUST_CFG_TEST_RE = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/;
 const RUST_VERIFY_RES = [
+  RUST_CFG_TEST_RE, // #[cfg(test)]를 지우거나 바꾸면 모듈의 테스트가 빠진다
   /\b(?:debug_)?assert(?:_eq|_ne|_matches)?\s*!/,
   /\bpanic\s*!/,
   /\.expect\s*\(/,
   /\.unwrap\s*\(/,
 ];
-const RUST_SKIP_RES = [/#\[\s*ignore\b/];
-const RUST_WEAKEN_RES = [/\breturn\b/];
+// 테스트를 끄거나 컴파일에서 빼는 속성. 어디에 더해도 위반이다.
+const RUST_SKIP_RES = [
+  /#\[\s*ignore\b/,
+  /#\[\s*cfg_attr\s*\(.*\bignore\b/,
+  // 항상 거짓인 cfg: #[cfg(any())], #[cfg(not(all()))], #[cfg(false)]
+  /#\[\s*cfg\s*\(\s*(?:any\s*\(\s*\)|not\s*\(\s*all\s*\(\s*\)\s*\)|false\b)/,
+];
 
 // TS 테스트 호출. it(…), test(…), it.each(…)(…) 등.
 const TS_TEST_CALL_RE =
@@ -47,7 +53,6 @@ const TS_SKIP_RES = [
   /\b(?:skip|only|todo)\s*:\s*(?:true|['"`])/,
   /\b(?:t|ctx|context)\s*\.\s*(?:skip|todo)\s*\(/,
 ];
-const TS_WEAKEN_RES = [/\breturn\b/, /\btry\s*\{/, /\bcatch\s*[({]/, /^\s*try\s*$/];
 
 export function kindOf(path) {
   if (FIXTURE_RE.test(path)) return 'fixture';
@@ -250,7 +255,10 @@ export function findTests(text, lang, path = '') {
           const m = /\bfn\s+(\w+)/.exec(masked[j]);
           if (!m) continue;
           const end = findBlockEnd(masked, j, m.index, '{', '}');
-          tests.push({ name: m[1], start: i + 1, end: end + 1 });
+          // 범위는 바로 위에 붙은 속성 줄(#[should_panic], #[cfg(…)] 등)부터 잡는다.
+          let start = i;
+          while (start > 0 && /^\s*#\[/.test(masked[start - 1])) start--;
+          tests.push({ name: m[1], start: start + 1, end: end + 1 });
           i = j;
           break;
         }
@@ -279,8 +287,8 @@ export function findTests(text, lang, path = '') {
 
 function rules(lang) {
   return lang === 'rust'
-    ? { verify: RUST_VERIFY_RES, skip: RUST_SKIP_RES, weaken: RUST_WEAKEN_RES }
-    : { verify: TS_VERIFY_RES, skip: TS_SKIP_RES, weaken: TS_WEAKEN_RES };
+    ? { verify: RUST_VERIFY_RES, skip: RUST_SKIP_RES }
+    : { verify: TS_VERIFY_RES, skip: TS_SKIP_RES };
 }
 
 /** `git diff -U0` 출력에서 지운 줄(base 줄 번호)과 더한 줄(head 줄 번호, 끼워 넣기만 했으면 base에서 앞 줄 번호)을 꺼낸다. */
@@ -347,6 +355,46 @@ function isBlankOrComment(raw, code) {
   return t === '' || (!code.trim() && /^(?:\/\/|\/\*|\*)/.test(t));
 }
 
+/** 테스트 범위의 줄 중 빈 줄·주석 줄을 빼고 공백을 하나로 모은 목록. */
+function bodyOf(text, info, t) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  for (let k = t.start - 1; k < t.end; k++) {
+    const raw = lines[k] ?? '';
+    if (isBlankOrComment(raw, info.masked[k] ?? '')) continue;
+    out.push({ line: k + 1, text: raw.trim().replace(/\s+/g, ' ') });
+  }
+  return out;
+}
+
+/** 두 줄 목록에서 한쪽에만 있는 줄을 최대 5줄 보여 준다(-는 base 줄 번호, +는 head 줄 번호). */
+function diffLines(before, after) {
+  const count = (list) => {
+    const m = new Map();
+    for (const x of list) m.set(x.text, (m.get(x.text) ?? 0) + 1);
+    return m;
+  };
+  const left = count(after);
+  const right = count(before);
+  const shown = [];
+  for (const x of before) {
+    if ((left.get(x.text) ?? 0) > 0) left.set(x.text, left.get(x.text) - 1);
+    else shown.push(`- ${x.line}: ${x.text}`);
+  }
+  for (const x of after) {
+    if ((right.get(x.text) ?? 0) > 0) right.set(x.text, right.get(x.text) - 1);
+    else shown.push(`+ ${x.line}: ${x.text}`);
+  }
+  if (shown.length === 0) shown.push('(줄 순서가 바뀌었습니다)');
+  const more = shown.length > 5 ? `\n      … 외 ${shown.length - 5}줄` : '';
+  return (
+    shown
+      .slice(0, 5)
+      .map((x) => `\n      ${x}`)
+      .join('') + more
+  );
+}
+
 const show = (cwd, rev, path) => git(cwd, ['show', `${rev}:${path}`]);
 const within = (items, n) => items.find((t) => t.start <= n && n <= t.end);
 
@@ -405,46 +453,34 @@ export function analyze({ cwd = process.cwd(), base, head }) {
         });
       }
     }
-    const changed = new Map();
+    // 남은 기존 테스트는 속성 줄과 본문을 통째로 비교한다. 줄을 지우거나 바꾸는 것뿐 아니라
+    // 끼워 넣는 것(if false { … }, process::exit, 속성 추가 등)도 "내부 줄 변경"으로 본다.
+    const baseText = show(cwd, mergeBase, path);
+    const headTests = new Map(headInfo.tests.map((t) => [t.name, t]));
+    for (const t of baseInfo.tests) {
+      const h = headTests.get(t.name);
+      if (!h) continue; // 위에서 함수째 보고했다
+      const before = bodyOf(baseText, baseInfo, t);
+      const after = bodyOf(headText, headInfo, h);
+      if (before.map((x) => x.text).join('\n') === after.map((x) => x.text).join('\n')) continue;
+      const shown = diffLines(before, after);
+      violations.push({
+        path,
+        line: h.start,
+        detail: `테스트 ${t.name}의 줄을 지우거나 바꾸거나 더했습니다:${shown}`,
+      });
+    }
     for (const rm of removed) {
       const code = baseInfo.masked[rm.line - 1] ?? '';
       if (isBlankOrComment(rm.text, code)) continue;
-      const t = within(baseInfo.tests, rm.line);
-      if (t) {
-        if (!headNames.has(t.name)) continue; // 위에서 함수째 보고했다
-        if (!changed.has(t.name)) changed.set(t.name, { t, lines: [] });
-        changed.get(t.name).lines.push(rm);
-      } else if (within(baseInfo.regions, rm.line) && r.verify.some((re) => re.test(code))) {
+      if (within(baseInfo.tests, rm.line)) continue; // 테스트 함수는 위에서 통째로 비교했다
+      if (within(baseInfo.regions, rm.line) && r.verify.some((re) => re.test(code))) {
         violations.push({
           path,
           line: rm.line,
           detail: `검증 줄을 지우거나 바꿨습니다: ${rm.text.trim()}`,
         });
       }
-    }
-    for (const a of added) {
-      if (a.after === null) continue;
-      const t = baseInfo.tests.find((x) => x.start <= a.after && a.after < x.end);
-      const code = headInfo.masked[a.line - 1] ?? '';
-      if (t && headNames.has(t.name) && r.weaken.some((re) => re.test(code))) {
-        violations.push({
-          path,
-          line: a.line,
-          detail: `테스트 ${t.name}에 검증을 건너뛸 수 있는 줄을 더했습니다: ${a.text.trim()}`,
-        });
-      }
-    }
-    for (const { t, lines } of changed.values()) {
-      const shown = lines
-        .slice(0, 5)
-        .map((x) => `\n      - ${x.line}: ${x.text.trim()}`)
-        .join('');
-      const more = lines.length > 5 ? `\n      … 외 ${lines.length - 5}줄` : '';
-      violations.push({
-        path,
-        line: t.start,
-        detail: `테스트 ${t.name}의 줄을 지우거나 바꿨습니다:${shown}${more}`,
-      });
     }
   }
   return { mergeBase, violations };

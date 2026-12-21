@@ -159,11 +159,13 @@
 `scripts/test-guard.mjs`가 PR의 merge-base와 head를 비교해 아래를 위반으로 본다.
 
 - Rust(`.rs`)
-  - `#[test]`, `#[tokio::test]`, `#[rstest]` 함수 삭제나 이름 변경, 함수 안 줄 변경
+  - `#[test]`, `#[tokio::test]`, `#[rstest]` 함수 삭제나 이름 변경
+  - 기존 테스트 함수의 줄 변경: 지우기, 바꾸기, 끼워 넣기(`if false { … }`로 감싸기, `std::process::exit(0)` 등) 모두. 함수 바로 위의 속성 줄(`#[should_panic]`, `#[cfg(…)]` 등)도 함수에 포함한다
   - 테스트 영역(`#[cfg(test)]` 모듈, `tests/` 폴더, `tests.rs`)에서 `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, `.expect(`, `.unwrap(` 줄 삭제
-  - `#[ignore]` 추가, 기존 테스트 함수 안에 `return` 끼워 넣기
+  - 테스트를 끄는 속성 추가: `#[ignore]`, `#[cfg_attr(…, ignore)]`, 항상 거짓인 `#[cfg(any())]`·`#[cfg(not(all()))]`·`#[cfg(false)]`
+  - `#[cfg(test)]` 줄을 지우거나 바꾸기
 - TS(`*.test.ts` 등 `.test.`·`.spec.` 파일)
-  - `it(`·`test(` 삭제나 본문 줄 변경
+  - `it(`·`test(` 삭제나 본문 줄 변경(끼워 넣기 포함. `if (false) { … }`로 감싸기 등)
   - `expect(`·`assert` 줄 삭제
   - `.skip`, `.only`, `.todo`, `xit`, `xdescribe` 등 추가
 - 테스트 고정 파일(`tests/fixtures/`) 변경과 삭제
@@ -206,6 +208,7 @@
   - `git push --no-verify`나 `core.hooksPath`를 바꾸면 훅을 건너뛴다. 둘 다 쓰지 않는다(`--no-verify`는 `.claude/settings.json`도 막는다).
   - `.githooks/pre-push`가 없는 옛 커밋을 체크아웃한 워크트리에서는 훅이 돌지 않는다.
   - 목록에 없는 단어는 잡지 못한다.
+  - NUL 바이트가 있는 파일(UTF-16 텍스트 포함)은 바이너리로 보고 내용을 보지 않는다. CP949 같은 UTF-8이 아닌 텍스트는 UTF-8로 읽으므로 한글 금지어가 맞지 않는다. 그래서 인코딩 시험용 고정 파일(`tests/fixtures/`)에는 지어낸 문장만 쓰고, 검증 세션은 이런 파일이 더해진 PR에서 내용을 따로 본다.
 
 ## Claude Code 설정
 

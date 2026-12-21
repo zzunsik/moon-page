@@ -88,16 +88,54 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.match(ciProfile, /^retries = 0$/m);
   });
 
-  test('AGENTS.md가 CI와 같은 검사 명령을 적는다', () => {
-    for (const s of [
-      'npm run check',
-      'test:rust:ci',
-      'check:web',
-      'test:scripts',
-      'fmt:check',
-      'clippy',
-    ]) {
-      assert.ok(agents.includes(s), `AGENTS.md에 ${s}가 없습니다`);
+  test('AGENTS.md "검사 명령" 표가 package.json·ci.yml과 같다', () => {
+    // 표의 줄: | 단계 | npm 스크립트 | CI job·단계 |
+    const section = agents.slice(
+      agents.indexOf('## 검사 명령'),
+      agents.indexOf('\n## ', agents.indexOf('## 검사 명령') + 1),
+    );
+    const rows = section
+      .split('\n')
+      .filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l))
+      .slice(1) // 머리줄
+      .map((l) =>
+        l
+          .split('|')
+          .slice(1, -1)
+          .map((c) => c.trim()),
+      );
+    assert.ok(rows.length > 0, '검사 명령 표가 없습니다');
+    const tick = (c) => /^`([^`]+)`$/.exec(c)?.[1];
+
+    // 둘째 열의 스크립트를 차례로 늘어놓으면 npm run check가 부르는 순서와 같다.
+    // check:rust는 펼쳐 적고 check:web은 한 줄로 적는다.
+    const names = (script) => scripts[script].split(' && ').map((x) => x.replace(/^npm run /, ''));
+    const expected = names('check').flatMap((n) => (n === 'check:rust' ? names(n) : [n]));
+    const tableScripts = rows.map((r) => tick(r[1]));
+    assert.deepEqual(tableScripts, expected);
+
+    // 첫째 열이 명령 하나뿐이면 그 스크립트의 실제 명령과 같다.
+    for (const [cmd, script] of rows.map((r) => [tick(r[0]), tick(r[1])])) {
+      if (cmd) assert.equal(cmd, scripts[script], `${script}의 명령이 표와 다릅니다`);
+    }
+
+    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 rust·web job이 부르는 순서와 같다.
+    const tableCi = rows.map((r) => {
+      const m = /^`([\w-]+)`: `npm run ([\w:-]+)`$/.exec(r[2]);
+      assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
+      return [m[1], m[2]];
+    });
+    const actualCi = [
+      ...npmRuns('rust').map((n) => ['rust', n]),
+      ...npmRuns('web').map((n) => ['web', n]),
+    ];
+    assert.deepEqual(tableCi, actualCi);
+
+    // 같은 줄의 로컬 스크립트와 CI 스크립트는 같거나, test:rust ↔ test:rust:ci다.
+    for (let i = 0; i < rows.length; i++) {
+      const local = tableScripts[i];
+      const ci = tableCi[i][1];
+      assert.ok(ci === local || ci === `${local}:ci`, `${local}와 ${ci}가 대응하지 않습니다`);
     }
   });
 });

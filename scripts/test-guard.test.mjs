@@ -85,6 +85,11 @@ mod tests {
     fn helper() -> u32 {
         let v = parse("7").expect("숫자");
         assert!(v > 0);
+        assert_ne!(v, 0);
+        let w = parse("8").unwrap();
+        if w == 0 {
+            panic!("0이면 안 된다");
+        }
         v
     }
 
@@ -155,7 +160,10 @@ describe('Rust', () => {
   test('테스트 함수 안의 줄을 바꾸면 위반', () => {
     const r = run(base, edit('Some(42)', 'Some(41)'));
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /테스트 parses_number의 줄을 지우거나 바꿨습니다/);
+    assert.match(
+      r.out,
+      /테스트 parses_number의 줄을 지우거나 바꾸거나 더했습니다:\n\s+- \d+: assert_eq!\(parse\("42"\), Some\(42\)\);\n\s+\+ \d+: assert_eq!\(parse\("42"\), Some\(41\)\);/,
+    );
   });
 
   test('테스트 함수 안의 assert_eq! 줄을 지우면 위반', () => {
@@ -167,6 +175,9 @@ describe('Rust', () => {
   for (const [what, line] of [
     ['assert!', '        assert!(v > 0);\n'],
     ['.expect(', '        let v = parse("7").expect("숫자");\n'],
+    ['assert_ne!', '        assert_ne!(v, 0);\n'],
+    ['.unwrap(', '        let w = parse("8").unwrap();\n'],
+    ['panic!', '            panic!("0이면 안 된다");\n'],
   ]) {
     test(`#[cfg(test)] 모듈의 도우미에서 ${what} 줄을 지우면 위반`, () => {
       const r = run(base, edit(line, ''));
@@ -184,13 +195,64 @@ describe('Rust', () => {
     assert.match(r.out, /건너뛰게 하는 줄을 더했습니다: #\[ignore\]/);
   });
 
-  test('기존 테스트에 return을 끼워 넣으면 위반', () => {
-    const r = run(
-      base,
-      edit('        // 숫자를 읽는다\n', '        // 숫자를 읽는다\n        return;\n'),
-    );
+  for (const [what, from, to] of [
+    ['return', '        // 숫자를 읽는다\n', '        // 숫자를 읽는다\n        return;\n'],
+    [
+      'std::process::exit(0)',
+      '        // 숫자를 읽는다\n',
+      '        // 숫자를 읽는다\n        std::process::exit(0);\n',
+    ],
+    [
+      'if false { … }로 감싸기',
+      '        assert_eq!(parse("42"), Some(42));\n        assert_ne!(parse("1"), None);\n',
+      '        if false {\n        assert_eq!(parse("42"), Some(42));\n        assert_ne!(parse("1"), None);\n        }\n',
+    ],
+    [
+      '#[should_panic] 속성',
+      '    #[test]\n    fn parses',
+      '    #[test]\n    #[should_panic]\n    fn parses',
+    ],
+    [
+      '#[test] 위의 #[cfg(any())]',
+      '    #[test]\n    fn parses',
+      '    #[cfg(any())]\n    #[test]\n    fn parses',
+    ],
+  ]) {
+    test(`기존 테스트에 줄을 끼워 넣으면 위반: ${what}`, () => {
+      const r = run(base, edit(from, to));
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /테스트 parses_number의 줄을 지우거나 바꾸거나 더했습니다/);
+    });
+  }
+
+  for (const [what, from, to] of [
+    [
+      '#[cfg_attr(…, ignore)]',
+      '    #[test]\n    fn parses',
+      '    #[test]\n    #[cfg_attr(all(), ignore)]\n    fn parses',
+    ],
+    [
+      '테스트 모듈의 #[cfg(any())]',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(test)]\n#[cfg(any())]\nmod tests',
+    ],
+    [
+      '#[cfg(not(all()))]',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(test)]\n#[cfg(not(all()))]\nmod tests',
+    ],
+  ]) {
+    test(`테스트를 끄는 속성을 더하면 위반: ${what}`, () => {
+      const r = run(base, edit(from, to));
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /건너뛰게 하는 줄을 더했습니다/);
+    });
+  }
+
+  test('#[cfg(test)]를 바꾸면 위반', () => {
+    const r = run(base, edit('#[cfg(test)]\nmod tests', '#[cfg(all(test, unix))]\nmod tests'));
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /검증을 건너뛸 수 있는 줄/);
+    assert.match(r.out, /검증 줄을 지우거나 바꿨습니다: #\[cfg\(test\)\]/);
   });
 
   test('tests/ 폴더의 검증 줄을 지우면 위반', () => {
@@ -257,6 +319,15 @@ describe('TypeScript', () => {
   test('expect( 줄을 지우면 위반', () => {
     const r = run(base, edit('    expect(1 + 1).toBe(2);\n', ''));
     assert.equal(r.code, 1, r.out);
+  });
+
+  test('expect( 줄을 if (false)로 감싸면 위반', () => {
+    const r = run(
+      base,
+      edit('    expect(1 + 1).toBe(2);\n', '    if (false) {\n    expect(1 + 1).toBe(2);\n    }\n'),
+    );
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /테스트 더한다의 줄을 지우거나 바꾸거나 더했습니다/);
   });
 
   for (const [what, from, to] of [
