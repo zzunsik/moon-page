@@ -52,9 +52,12 @@ jobs:
             --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || build "이전 run을 조회하지 못했습니다"
           for id in $runs; do
             reused=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
-              [.jobs[] | select(.name == "rust" or .name == "web" or .name == "app-build")
-                | select(.conclusion == "success" or .conclusion == "failure")
-                | {(.name): .conclusion}] | add // {}') || continue
+              [.jobs[] | {name: (.name | sub(" [(].*$"; "")), conclusion}
+                | select(.name == "rust" or .name == "web" or .name == "app-build")
+                | select(.conclusion == "success" or .conclusion == "failure")]
+              | group_by(.name)
+              | map({(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
+              | add // {}') || continue
             if [ "$(echo "$reused" | jq 'length')" = 3 ]; then
               echo "같은 커밋 $HEAD_SHA 의 결과 $reused 를 다시 씁니다: https://github.com/$REPO/actions/runs/$id"
               { echo "run-build=false"; echo "reused=$(echo "$reused" | jq -c .)"; } >> "$GITHUB_OUTPUT"
