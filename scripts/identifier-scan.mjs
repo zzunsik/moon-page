@@ -5,7 +5,7 @@
 // 사용
 //   node scripts/identifier-scan.mjs --pre-push [<원격 이름> [<원격 URL>]]
 //     git pre-push 훅(.githooks/pre-push)이 부른다. 표준 입력의 `<로컬 ref> <로컬 sha> <원격 ref> <원격 sha>` 줄마다
-//     push할 커밋(원격에 아직 없는 것)의 더한 줄, 파일 경로, 커밋 메시지를 본다.
+//     ref 이름, annotated 태그 객체, push할 커밋(원격에 아직 없는 것)의 메시지·작성자·커미터·바뀐 파일 경로·더한 줄을 본다.
 //   node scripts/identifier-scan.mjs
 //     작업 폴더의 추적 파일 전체(git ls-files)의 내용과 경로를 본다. 손으로 점검할 때 쓴다.
 //   --denylist <파일>: 금지어 목록 파일. 없으면 환경 변수 MOON_PAGE_DENYLIST, 그것도 없으면
@@ -85,16 +85,24 @@ export function scanTree({ cwd, terms }) {
   return { findings, summary: `추적 파일 ${files.length}개` };
 }
 
-/** pre-push 표준 입력에서 push할 커밋(원격에 없는 것) 목록을 만든다. 오래된 것부터. */
-export function commitsToPush({ cwd, stdin, remote }) {
-  const commits = [];
-  const seen = new Set();
+/** pre-push 표준 입력의 줄: { localRef, localSha, remoteRef, remoteSha } */
+export function parsePushLines(stdin) {
+  const out = [];
   for (const line of String(stdin).split(/\r?\n/)) {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 4) continue;
-    const [, localSha, , remoteSha] = parts;
-    if (ZERO_RE.test(localSha)) continue; // 원격 브랜치 삭제
-    let range;
+    const [localRef, localSha, remoteRef, remoteSha] = parts;
+    out.push({ localRef, localSha, remoteRef, remoteSha });
+  }
+  return out;
+}
+
+/** push할 커밋(원격에 없는 것) 목록. 오래된 것부터. 태그 객체는 rev-list가 가리키는 커밋으로 푼다. */
+export function commitsToPush({ cwd, lines, remote }) {
+  const commits = [];
+  const seen = new Set();
+  for (const { localSha, remoteSha } of lines) {
+    if (ZERO_RE.test(localSha)) continue; // 원격 ref 삭제
     let known = false;
     if (!ZERO_RE.test(remoteSha)) {
       try {
@@ -104,7 +112,8 @@ export function commitsToPush({ cwd, stdin, remote }) {
         known = false;
       }
     }
-    if (known) range = [`${remoteSha}..${localSha}`];
+    let range;
+    if (known) range = [`^${remoteSha}`, localSha];
     else if (remote) range = [localSha, '--not', `--remotes=${remote}`];
     else range = [localSha];
     const out = git(cwd, ['rev-list', '--reverse', ...range]);
@@ -118,27 +127,47 @@ export function commitsToPush({ cwd, stdin, remote }) {
   return commits;
 }
 
-/** 커밋 하나의 메시지, 바뀐 파일 경로, 더한 줄을 본다. */
-export function scanCommit({ cwd, sha, terms }) {
-  const findings = [];
-  const short = sha.slice(0, 12);
-  if (hasTerm(git(cwd, ['log', '-1', '--format=%B', sha]), terms)) {
-    findings.push(`커밋 ${short} 메시지`);
-  }
-  // 병합 커밋은 첫 부모와 비교한다. 줄 번호는 이 커밋의 파일 기준이다.
-  const diff = git(cwd, [
-    'show',
-    '--format=',
-    '-U0',
-    '--no-color',
-    '--no-ext-diff',
+/** 커밋이 더하거나 바꾼 파일 경로(지운 파일은 뺀다). 병합 커밋은 첫 부모와 비교한다. */
+function changedPaths(cwd, sha) {
+  const parents = git(cwd, ['rev-list', '--parents', '-n', '1', sha]).trim().split(' ').slice(1);
+  const range = parents.length ? [`${sha}^1`, sha] : ['--root', sha];
+  const out = git(cwd, [
+    'diff-tree',
+    '-r',
+    '-z',
     '--no-renames',
-    '--diff-merges=first-parent',
-    sha,
+    '--name-only',
+    '--diff-filter=d',
+    ...range,
   ]);
+  return out.split('\0').filter(Boolean);
+}
+
+/**
+ * -U0 diff에서 파일별로 더한 줄과 그 줄 번호를 꺼낸다. 머리줄(+++ 등)은 헝크 밖에서만 읽고,
+ * 헝크 안에서는 @@ 머리의 줄 수만큼 세므로 내용이 "++ …"인 줄도 더한 줄로 본다.
+ */
+export function addedLines(diffText) {
+  const out = [];
   let path = null;
+  let oldLeft = 0;
+  let newLeft = 0;
   let line = 0;
-  for (const raw of diff.split('\n')) {
+  for (const raw of diffText.split('\n')) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith('+')) {
+        if (path) out.push({ path, line, text: raw.slice(1) });
+        line++;
+        newLeft--;
+      } else if (raw.startsWith('-')) {
+        oldLeft--;
+      } else if (raw.startsWith(' ')) {
+        line++;
+        oldLeft--;
+        newLeft--;
+      }
+      continue;
+    }
     if (raw.startsWith('diff --git ')) {
       path = null;
       continue;
@@ -146,29 +175,77 @@ export function scanCommit({ cwd, sha, terms }) {
     if (raw.startsWith('+++ ')) {
       const p = raw.slice(4).replace(/^"(.*)"$/, '$1');
       path = p === '/dev/null' ? null : p.replace(/^b\//, '');
-      if (path && hasTerm(path, terms)) {
-        findings.push(`커밋 ${short}의 파일 경로`);
-        path = null; // 경로를 찍을 수 없으므로 내용은 따로 보고하지 않는다
-      }
       continue;
     }
-    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    const h = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
     if (h) {
-      line = Number(h[1]);
-      continue;
+      oldLeft = h[1] === undefined ? 1 : Number(h[1]);
+      line = Number(h[2]);
+      newLeft = h[3] === undefined ? 1 : Number(h[3]);
     }
-    if (!path) continue;
-    if (raw.startsWith('+')) {
-      if (hasTerm(raw.slice(1), terms)) findings.push(`${path}:${line} (커밋 ${short})`);
-      line++;
-    }
+  }
+  return out;
+}
+
+/** 커밋 하나의 메시지, 작성자·커미터, 바뀐 파일 경로, 더한 줄을 본다. */
+export function scanCommit({ cwd, sha, terms }) {
+  const findings = [];
+  const short = sha.slice(0, 12);
+  if (hasTerm(git(cwd, ['log', '-1', '--format=%B', sha]), terms)) {
+    findings.push(`커밋 ${short} 메시지`);
+  }
+  if (hasTerm(git(cwd, ['log', '-1', '--format=%an%n%ae%n%cn%n%ce', sha]), terms)) {
+    findings.push(`커밋 ${short} 작성자·커미터(이름이나 이메일)`);
+  }
+  // 경로는 diff 본문이 아니라 diff-tree로 받는다. 바이너리·빈 파일은 diff에 +++ 줄이 없다.
+  const badPaths = new Set();
+  for (const path of changedPaths(cwd, sha)) {
+    if (hasTerm(path, terms)) badPaths.add(path);
+  }
+  if (badPaths.size) findings.push(`커밋 ${short}의 파일 경로 ${badPaths.size}개`);
+  const diff = git(cwd, [
+    'show',
+    '--format=',
+    '-U0',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv', // 사용자 설정의 textconv(pdf 등 변환기)를 쓰지 않는다
+    '--no-renames',
+    '--diff-merges=first-parent',
+    sha,
+  ]);
+  for (const a of addedLines(diff)) {
+    if (hasTerm(a.path, terms)) continue; // 경로를 찍을 수 없으므로 위에서 커밋만 알렸다
+    if (hasTerm(a.text, terms)) findings.push(`${a.path}:${a.line} (커밋 ${short})`);
   }
   return findings;
 }
 
-export function scanPush({ cwd, terms, stdin, remote }) {
-  const commits = commitsToPush({ cwd, stdin, remote });
+/** push하는 ref 이름과 annotated 태그 객체(메시지, 태거)를 본다. */
+function scanRefs({ cwd, lines, terms }) {
   const findings = [];
+  lines.forEach(({ localRef, localSha, remoteRef }, i) => {
+    if (hasTerm(localRef, terms) || hasTerm(remoteRef, terms)) {
+      findings.push(`push하는 ref 이름(표준 입력 ${i + 1}번째 줄)`);
+    }
+    if (ZERO_RE.test(localSha)) return;
+    // 태그가 태그를 가리킬 수도 있으므로 커밋이 나올 때까지 푼다.
+    let obj = localSha;
+    for (let depth = 0; depth < 10; depth++) {
+      if (git(cwd, ['cat-file', '-t', obj]).trim() !== 'tag') break;
+      const body = git(cwd, ['cat-file', 'tag', obj]);
+      if (hasTerm(body, terms)) findings.push(`태그 객체 ${obj.slice(0, 12)}(이름·태거·메시지)`);
+      obj = /^object ([0-9a-f]+)/m.exec(body)?.[1];
+      if (!obj) break;
+    }
+  });
+  return findings;
+}
+
+export function scanPush({ cwd, terms, stdin, remote }) {
+  const lines = parsePushLines(stdin);
+  const commits = commitsToPush({ cwd, lines, remote });
+  const findings = scanRefs({ cwd, lines, terms });
   for (const sha of commits) findings.push(...scanCommit({ cwd, sha, terms }));
   return { findings, summary: `push할 커밋 ${commits.length}개` };
 }
@@ -235,7 +312,10 @@ export function main(
       ? scanPush({ cwd, terms, stdin: stdin ?? readStdin(), remote: args.rest[0] })
       : scanTree({ cwd, terms });
   } catch (e) {
-    console.error(`식별 정보 스캔: git 조회에 실패했습니다: ${e.message}`);
+    // git 오류 메시지에는 파일 경로나 ref 이름(금지어가 섞일 수 있음)이 들어가므로 찍지 않는다.
+    console.error(
+      `식별 정보 스캔: git 조회에 실패해 push를 막습니다(종료 코드 ${e.status ?? '?'}). 금지어가 섞일 수 있어 git 메시지는 찍지 않습니다.`,
+    );
     return 2;
   }
   const { findings, summary } = result;

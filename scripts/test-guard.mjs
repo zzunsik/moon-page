@@ -34,12 +34,16 @@ const RUST_VERIFY_RES = [
   /\.unwrap\s*\(/,
 ];
 // 테스트를 끄거나 컴파일에서 빼는 속성. 어디에 더해도 위반이다.
+// 바깥 속성 #[…]과 안쪽 속성 #![…] 모두 본다.
 const RUST_SKIP_RES = [
-  /#\[\s*ignore\b/,
-  /#\[\s*cfg_attr\s*\(.*\bignore\b/,
+  /#!?\[\s*ignore\b/,
+  /#!?\[\s*cfg_attr\s*\(.*\bignore\b/,
   // 항상 거짓인 cfg: #[cfg(any())], #[cfg(not(all()))], #[cfg(false)]
-  /#\[\s*cfg\s*\(\s*(?:any\s*\(\s*\)|not\s*\(\s*all\s*\(\s*\)\s*\)|false\b)/,
+  /#!?\[\s*cfg\s*\(\s*(?:any\s*\(\s*\)|not\s*\(\s*all\s*\(\s*\)\s*\)|false\b)/,
 ];
+// 테스트 영역(테스트 모듈의 속성 줄과 본문)에 더하면 위반인 줄. #[cfg(unix)]처럼 CI(Windows)에서
+// 거짓인 조건으로 모듈째 빼는 것을 막는다. 새 테스트 파일에는 적용하지 않는다.
+const RUST_REGION_CFG_RE = /#!?\[\s*cfg(?:_attr)?\s*\(/;
 
 // TS 테스트 호출. it(…), test(…), it.each(…)(…) 등.
 const TS_TEST_CALL_RE =
@@ -246,7 +250,10 @@ export function findTests(text, lang, path = '') {
           const rest = masked[j].slice(m.index);
           if (/^mod\s+\w+\s*;/.test(rest)) break;
           const end = findBlockEnd(masked, j, m.index, '{', '}');
-          regions.push({ start: i + 1, end: end + 1 });
+          // 모듈 위에 붙은 다른 속성 줄(#[cfg(unix)] 등)도 영역에 넣는다.
+          let start = i;
+          while (start > 0 && /^\s*#\[/.test(masked[start - 1])) start--;
+          regions.push({ start: start + 1, end: end + 1 });
           break;
         }
       }
@@ -263,6 +270,18 @@ export function findTests(text, lang, path = '') {
           break;
         }
       }
+    }
+    // 테스트 영역 안의 다른 함수(도우미)도 테스트처럼 통째로 비교한다. 도우미에 return을 끼워
+    // 검증을 건너뛰게 하는 것을 막는다.
+    for (let i = 0; i < masked.length; i++) {
+      if (!within(regions, i + 1) || within(tests, i + 1)) continue;
+      const m = /\bfn\s+(\w+)/.exec(masked[i]);
+      if (!m) continue;
+      const end = findBlockEnd(masked, i, m.index, '{', '}');
+      let start = i;
+      while (start > 0 && /^\s*#\[/.test(masked[start - 1])) start--;
+      tests.push({ name: m[1], start: start + 1, end: end + 1, helper: true });
+      i = end;
     }
   } else {
     regions.push({ start: 1, end: masked.length });
@@ -395,6 +414,8 @@ function diffLines(before, after) {
   );
 }
 
+const label = (t) => (t.helper ? `테스트 영역의 함수 ${t.name}` : `테스트 ${t.name}`);
+
 const show = (cwd, rev, path) => git(cwd, ['show', `${rev}:${path}`]);
 const within = (items, n) => items.find((t) => t.start <= n && n <= t.end);
 
@@ -423,6 +444,7 @@ export function analyze({ cwd = process.cwd(), base, head }) {
       '--no-renames',
       '--no-color',
       '--no-ext-diff',
+      '--no-textconv',
       mergeBase,
       head,
       '--',
@@ -442,6 +464,18 @@ export function analyze({ cwd = process.cwd(), base, head }) {
       }
     }
     if (status === 'A') continue;
+    if (lang === 'rust') {
+      for (const a of added) {
+        const code = headInfo.masked[a.line - 1] ?? '';
+        if (RUST_REGION_CFG_RE.test(code) && within(headInfo.regions, a.line)) {
+          violations.push({
+            path,
+            line: a.line,
+            detail: `테스트 영역에 조건부 컴파일 속성을 더하거나 바꿨습니다: ${a.text.trim()}`,
+          });
+        }
+      }
+    }
     const baseInfo = findTests(show(cwd, mergeBase, path), lang, path);
     const headNames = new Set(headInfo.tests.map((t) => t.name));
     for (const t of baseInfo.tests) {
@@ -449,7 +483,7 @@ export function analyze({ cwd = process.cwd(), base, head }) {
         violations.push({
           path,
           line: t.start,
-          detail: `테스트 ${t.name}을(를) 지우거나 이름을 바꿨습니다`,
+          detail: `${label(t)}을(를) 지우거나 이름을 바꿨습니다`,
         });
       }
     }
@@ -467,7 +501,7 @@ export function analyze({ cwd = process.cwd(), base, head }) {
       violations.push({
         path,
         line: h.start,
-        detail: `테스트 ${t.name}의 줄을 지우거나 바꾸거나 더했습니다:${shown}`,
+        detail: `${label(t)}의 줄을 지우거나 바꾸거나 더했습니다:${shown}`,
       });
     }
     for (const rm of removed) {

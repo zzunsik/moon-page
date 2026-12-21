@@ -16,7 +16,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // 지어낸 금지어. 실제 사람·경로와 관계없다.
 const NAME = 'Qorvelin Tasp';
 const PATH = 'C:\\Users\\qorvelin';
-const DENYLIST = `# 주석 줄\n\n  ${NAME}  \n${PATH}\n`;
+// 브랜치·파일 이름에 쓸 수 있는 모양(공백 없음)
+const SLUG = 'qorvelin-tasp';
+const DENYLIST = `# 주석 줄\n\n  ${NAME}  \n${PATH}\n${SLUG}\n`;
 const ZERO = '0'.repeat(40);
 
 const dirs = [];
@@ -198,6 +200,74 @@ describe('pre-push 범위', () => {
     });
     assert.equal(run(cwd, ['--pre-push'], { stdin: pushLine(sha) }).code, 0);
   });
+
+  for (const [what, content] of [
+    ['바이너리 파일', Buffer.from([0, 1, 2, 3])],
+    ['빈 파일', ''],
+  ]) {
+    test(`이름에 금지어가 든 ${what}도 막는다(diff에 +++ 줄이 없는 경우)`, () => {
+      const cwd = newRepo();
+      const sha = commit(cwd, { 'books/Qorvelin-Tasp.epub': content });
+      const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`커밋 ${sha.slice(0, 12)}의 파일 경로 1개`));
+      assertNoTerm(r.out);
+    });
+  }
+
+  test('사용자 설정의 textconv가 있어도 원래 내용을 본다', () => {
+    const cwd = newRepo();
+    git(cwd, 'config', 'diff.broken.textconv', 'no-such-converter-command');
+    const sha = commit(cwd, { '.gitattributes': '*.txt diff=broken\n', 'a.txt': `${NAME}\n` });
+    const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /a\.txt:1 \(커밋/);
+  });
+
+  test('내용이 "++ /dev/null"인 줄 뒤의 금지어도 잡는다', () => {
+    const cwd = newRepo();
+    const sha = commit(cwd, { 'a.txt': `첫 줄\n++ /dev/null\n${NAME}\n` });
+    const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /a\.txt:3 \(커밋/);
+    assertNoTerm(r.out);
+  });
+
+  test('작성자·커미터 이름이나 이메일에 있으면 막는다', () => {
+    const cwd = newRepo();
+    writeFileSync(join(cwd, 'a.txt'), '깨끗\n');
+    git(cwd, 'add', 'a.txt');
+    git(cwd, '-c', `user.name=${NAME}`, 'commit', '-q', '-m', 'x');
+    const sha = git(cwd, 'rev-parse', 'HEAD').trim();
+    const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(`커밋 ${sha.slice(0, 12)} 작성자·커미터`));
+    assertNoTerm(r.out);
+  });
+
+  test('annotated 태그 메시지에 있으면 막는다', () => {
+    const cwd = newRepo();
+    commit(cwd, { 'a.txt': '깨끗\n' });
+    git(cwd, 'tag', '-a', 'v1', '-m', `릴리스 ${NAME}`);
+    const tag = git(cwd, 'rev-parse', 'v1').trim();
+    const r = run(cwd, ['--pre-push', 'origin'], {
+      stdin: `refs/tags/v1 ${tag} refs/tags/v1 ${ZERO}\n`,
+    });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(`태그 객체 ${tag.slice(0, 12)}`));
+    assertNoTerm(r.out);
+  });
+
+  test('브랜치 이름에 있으면 막고 이름은 찍지 않는다', () => {
+    const cwd = newRepo();
+    const sha = commit(cwd, { 'a.txt': '깨끗\n' });
+    const r = run(cwd, ['--pre-push', 'origin'], {
+      stdin: `refs/heads/feat/qorvelin-tasp ${sha} refs/heads/feat/qorvelin-tasp ${ZERO}\n`,
+    });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /push하는 ref 이름\(표준 입력 1번째 줄\)/);
+    assertNoTerm(r.out);
+  });
 });
 
 describe('추적 파일 전체(손 점검)', () => {
@@ -215,7 +285,7 @@ describe('추적 파일 전체(손 점검)', () => {
     commit(cwd, { 'a.md': '지어낸 문장\n' });
     const r = run(cwd, []);
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /금지어 2개/);
+    assert.match(r.out, /금지어 3개/);
   });
 
   test('인자가 틀리면 종료 코드 2', () => {
@@ -237,9 +307,10 @@ describe('실제 pre-push 훅', () => {
     return { cwd, remote };
   }
 
-  function push(cwd, list) {
+  function push(cwd, list, ...refs) {
     const env = { ...process.env, MOON_PAGE_DENYLIST: list };
-    const r = spawnSync('git', ['push', 'origin', 'main'], { cwd, env, encoding: 'utf8' });
+    const args = ['push', 'origin', ...(refs.length ? refs : ['main'])];
+    const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
     return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
   }
 
@@ -268,6 +339,32 @@ describe('실제 pre-push 훅', () => {
     const second = push(cwd, list);
     assert.equal(second.status, 0, second.out);
     assert.match(second.out, /push할 커밋 1개/);
+  });
+
+  const remoteRefs = (remote) => git(remote, 'for-each-ref', '--format=%(refname)').trim();
+
+  test('이름에 금지어가 든 바이너리 파일은 push가 막힌다', () => {
+    const { cwd, remote } = setup();
+    commit(cwd, { 'Qorvelin Tasp.pdf': Buffer.from([0, 1, 2]) });
+    const r = push(cwd, listFile());
+    assert.notEqual(r.status, 0, r.out);
+    assertNoTerm(r.out);
+    assert.equal(remoteRefs(remote), '');
+  });
+
+  test('금지어가 든 브랜치 이름과 태그 메시지는 push가 막힌다', () => {
+    const { cwd, remote } = setup();
+    commit(cwd, { 'a.md': '깨끗\n' });
+    git(cwd, 'branch', 'feat/qorvelin-tasp');
+    git(cwd, 'tag', '-a', 'v1', '-m', NAME);
+    const list = listFile();
+    const branch = push(cwd, list, 'feat/qorvelin-tasp');
+    assert.notEqual(branch.status, 0, branch.out);
+    assertNoTerm(branch.out);
+    const tag = push(cwd, list, 'v1');
+    assert.notEqual(tag.status, 0, tag.out);
+    assertNoTerm(tag.out);
+    assert.equal(remoteRefs(remote), '');
   });
 
   test('목록 파일이 없으면 push가 막힌다', () => {

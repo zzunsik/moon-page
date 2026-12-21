@@ -182,7 +182,48 @@ describe('Rust', () => {
     test(`#[cfg(test)] 모듈의 도우미에서 ${what} 줄을 지우면 위반`, () => {
       const r = run(base, edit(line, ''));
       assert.equal(r.code, 1, r.out);
-      assert.match(r.out, /검증 줄을 지우거나 바꿨습니다/);
+      assert.match(r.out, /테스트 영역의 함수 helper의 줄을 지우거나 바꾸거나 더했습니다/);
+    });
+  }
+
+  test('#[cfg(test)] 모듈의 도우미에 return을 끼워 넣으면 위반', () => {
+    const r = run(
+      base,
+      edit('        assert!(v > 0);\n', '        return 7;\n        assert!(v > 0);\n'),
+    );
+    assert.equal(r.code, 1, r.out);
+    assert.match(
+      r.out,
+      /테스트 영역의 함수 helper의 줄을 지우거나 바꾸거나 더했습니다:\n\s+\+ \d+: return 7;/,
+    );
+  });
+
+  for (const [what, from, to] of [
+    [
+      'mod tests 안의 #![cfg(any())]',
+      '    use super::*;\n',
+      '    #![cfg(any())]\n    use super::*;\n',
+    ],
+    [
+      '테스트 모듈 위의 #[cfg(unix)]',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(unix)]\n#[cfg(test)]\nmod tests',
+    ],
+    [
+      '테스트 모듈 위의 #[cfg(not(windows))]',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(not(windows))]\n#[cfg(test)]\nmod tests',
+    ],
+    [
+      'mod tests 안의 #![cfg_attr(…)]',
+      '    use super::*;\n',
+      '    #![cfg_attr(unix, allow(dead_code))]\n    use super::*;\n',
+    ],
+  ]) {
+    test(`테스트 영역에 조건부 컴파일 속성을 더하면 위반: ${what}`, () => {
+      const r = run(base, edit(from, to));
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /테스트 영역에 조건부 컴파일 속성을 더하거나 바꿨습니다/);
     });
   }
 
@@ -255,14 +296,31 @@ describe('Rust', () => {
     assert.match(r.out, /검증 줄을 지우거나 바꿨습니다: #\[cfg\(test\)\]/);
   });
 
-  test('tests/ 폴더의 검증 줄을 지우면 위반', () => {
+  test('tests/ 폴더의 도우미 함수를 바꾸면 위반', () => {
     const t = 'fn common() {\n    assert!(true);\n}\n';
     const r = run(
       { 'src-tauri/tests/common.rs': t },
       { 'src-tauri/tests/common.rs': 'fn common() {\n}\n' },
     );
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /src-tauri\/tests\/common\.rs:2: 검증 줄/);
+    assert.match(r.out, /src-tauri\/tests\/common\.rs:1: 테스트 영역의 함수 common/);
+  });
+
+  test('테스트 영역에서 함수 밖의 검증 줄을 지우면 위반', () => {
+    const t = 'const _: () = assert!(1 < 2);\n\nfn common() {}\n';
+    const r = run(
+      { 'src-tauri/tests/common.rs': t },
+      { 'src-tauri/tests/common.rs': '\nfn common() {}\n' },
+    );
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /src-tauri\/tests\/common\.rs:1: 검증 줄/);
+  });
+
+  test('새 테스트 파일의 조건부 컴파일 속성은 통과', () => {
+    const r = run(base, {
+      'src-tauri/tests/win.rs': '#![cfg(windows)]\n#[test]\nfn a() {\n    assert!(true);\n}\n',
+    });
+    assert.equal(r.code, 0, r.out);
   });
 
   test('테스트 밖 제품 코드의 .unwrap( 삭제는 통과', () => {
