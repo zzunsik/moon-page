@@ -10,7 +10,8 @@ on:
   push:
     branches: [develop, main]
 
-# 공개 저장소다. 기본은 읽기 권한만 준다. pull_request_target은 쓰지 않는다.
+# 공개 저장소다. 기본은 읽기 권한만 주고 시크릿을 쓰지 않는다. pull_request_target은 쓰지 않는다.
+# 식별 정보 스캔은 push하면 이미 공개되므로 CI가 아니라 로컬 pre-push 훅에서 한다(AGENTS.md "식별 정보 스캔").
 permissions:
   contents: read
 
@@ -247,45 +248,10 @@ jobs:
         if: github.event_name != 'pull_request'
         run: echo "push 이벤트는 비교할 PR이 없어 판정하지 않습니다." | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # 추적 파일과 커밋 메시지에 금지어(실명, 로컬 경로, 개인 파일명 등)가 있는지 본다.
-  # 금지어 목록은 저장소 시크릿 IDENTIFIER_DENYLIST에만 있다. 로그에는 파일:줄만 찍는다.
-  # 시크릿을 읽을 수 없는 포크 PR만 건너뛰고, 머지 뒤 push CI에서 다시 본다.
-  identifier-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-
-      - name: 식별 정보 스캔
-        env:
-          IDENTIFIER_DENYLIST: ${{ secrets.IDENTIFIER_DENYLIST }}
-          EVENT: ${{ github.event_name }}
-          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_AFTER: ${{ github.sha }}
-        run: |
-          args=()
-          [ "$FORK" != "true" ] || args+=(--skip-if-missing)
-          if [ "$EVENT" = pull_request ]; then
-            args+=(--base "$PR_BASE" --head "$PR_HEAD")
-          elif [ -n "$PUSH_BEFORE" ] && ! [[ "$PUSH_BEFORE" =~ ^0+$ ]] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
-            args+=(--base "$PUSH_BEFORE" --head "$PUSH_AFTER")
-          fi
-          node scripts/identifier-scan.mjs "${args[@]}"
-
   # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build-plan, rust, web, app-build, test-guard, identifier-scan]
+    needs: [build-plan, rust, web, app-build, test-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

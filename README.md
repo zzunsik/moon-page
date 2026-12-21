@@ -27,7 +27,7 @@ OS별 의존성은 [Tauri 준비물 문서](https://v2.tauri.app/start/prerequis
 
 ## 명령
 
-처음 한 번 의존성을 받습니다.
+처음 한 번 의존성을 받습니다. 이때 git pre-push 훅(식별 정보 스캔)도 켜집니다. push하려면 금지어 목록 파일이 필요합니다([AGENTS.md](AGENTS.md) "식별 정보 스캔").
 
 ```sh
 npm ci
@@ -52,7 +52,7 @@ npm ci
 7. `svelte-check --fail-on-warnings`
 8. `vitest run`
 9. `vite build`
-10. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔, CI 설정 자체 테스트)
+10. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트)
 
 CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돕니다([AGENTS.md](AGENTS.md) "검사 명령").
 

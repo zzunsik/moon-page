@@ -39,7 +39,8 @@
 
 - `node:test`와 `node:assert/strict`를 쓴다. 외부 의존성이 없다.
 - git을 다루는 스크립트는 임시 폴더에 git 저장소를 만들어 커밋을 쌓고 판정한다. 테스트가 끝나면 지운다(`scripts/test-guard.test.mjs`, `scripts/identifier-scan.test.mjs`).
-- 식별 정보 스캔 시험의 금지어는 지어낸 값만 쓴다.
+- 식별 정보 스캔 시험의 금지어는 지어낸 값만 쓰고, 목록 파일은 임시 폴더에 만들어 `MOON_PAGE_DENYLIST`로 넘긴다.
+- pre-push 훅은 임시 저장소의 `core.hooksPath`를 저장소의 `.githooks`로 맞추고 임시 bare 원격으로 실제 `git push`를 해서, 막힌 push가 원격에 아무것도 남기지 않는지 본다(`scripts/identifier-scan.test.mjs`). 공개 저장소로 금지어 커밋을 push해 시험하지 않는다.
 
 ## CI에서 테스트 수 확인
 

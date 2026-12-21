@@ -111,32 +111,31 @@
 
 ## 검사 명령
 
-검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다. 순서대로 돌고 하나라도 실패하면 멈춘다.
+검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다(이때 `prepare`가 git 훅도 켠다. 아래 "식별 정보 스캔"). 순서대로 돌고 하나라도 실패하면 멈춘다.
 
-| 단계                                                                  | npm 스크립트   | CI job·단계                    |
-| --------------------------------------------------------------------- | -------------- | ------------------------------ |
-| `cargo fmt --all --check`                                             | `fmt:check`    | `rust`: `npm run fmt:check`    |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings`      | `clippy`       | `rust`: `npm run clippy`       |
-| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                   | `test:rust`    | `rust`: `npm run test:rust:ci` |
-| eslint, prettier --check, svelte-check, vitest, vite build            | `check:web`    | `web`: `npm run check:web`     |
-| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔, CI 설정 자체 테스트) | `test:scripts` | `web`: `npm run test:scripts`  |
+| 단계                                                                              | npm 스크립트   | CI job·단계                    |
+| --------------------------------------------------------------------------------- | -------------- | ------------------------------ |
+| `cargo fmt --all --check`                                                         | `fmt:check`    | `rust`: `npm run fmt:check`    |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`       | `rust`: `npm run clippy`       |
+| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`    | `rust`: `npm run test:rust:ci` |
+| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`    | `web`: `npm run check:web`     |
+| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts` | `web`: `npm run test:scripts`  |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
 - 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.
 
 ## CI
 
-`.github/workflows/ci.yml`. PR과 `develop`·`main` push에서 돈다. 기본 권한은 `contents: read`다.
+`.github/workflows/ci.yml`. PR과 `develop`·`main` push에서 돈다. 기본 권한은 `contents: read`이고 시크릿을 쓰지 않는다. 식별 정보 스캔은 CI가 아니라 로컬 pre-push 훅에서 한다(아래).
 
-| job               | 러너                      | 하는 일                                                                                                                  |
-| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `build-plan`      | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`app-build` 결과를 다시 쓰기로 정한다                              |
-| `rust`            | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest. 실제로 돈 테스트 수를 단계 요약에 남기고 nextest가 0개면 실패 |
-| `web`             | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
-| `app-build`       | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
-| `test-guard`      | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
-| `identifier-scan` | Linux                     | 추적 파일과 커밋 메시지의 금지어 검사(아래 "공개 저장소에서 지킬 것")                                                    |
-| `ci-passed`       | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
+| job          | 러너                      | 하는 일                                                                                                                  |
+| ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `build-plan` | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`app-build` 결과를 다시 쓰기로 정한다                              |
+| `rust`       | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest. 실제로 돈 테스트 수를 단계 요약에 남기고 nextest가 0개면 실패 |
+| `web`        | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
+| `app-build`  | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
+| `test-guard` | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
+| `ci-passed`  | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
 
 - 정식 지원 OS가 Windows뿐이라(docs/tech-stack.md 1절) Rust와 앱 빌드는 Windows에서만 돈다. Linux 시스템 의존성(webkit2gtk)은 Linux를 지원하게 되면 더한다.
 - **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
@@ -193,11 +192,20 @@
 
 ### 식별 정보 스캔
 
-- `scripts/identifier-scan.mjs`가 추적 파일의 내용·경로와 PR 범위의 커밋 메시지에서 금지어를 찾는다. 대소문자를 무시하고 경로 구분자 `\`와 `/`를 같게 본다.
-- 금지어 목록은 저장소 시크릿 `IDENTIFIER_DENYLIST`에만 둔다. 소유자가 직접 등록한다. 형식: 한 줄에 하나, 빈 줄과 `#`으로 시작하는 줄은 무시. 공개된 GitHub 계정 이름처럼 저장소에 정당하게 나오는 값은 넣지 않는다.
-- 로그에는 `파일:줄`(경로에 있으면 `git ls-files` 순번, 커밋 메시지면 커밋 SHA)만 찍고 맞은 단어는 찍지 않는다.
-- 시크릿이 비었을 때: 포크 PR은 건너뜀으로 표시하고 통과한다(머지 뒤 `develop` push CI에서 다시 본다). 같은 저장소 PR과 push는 실패한다.
-- 로컬 실행: `IDENTIFIER_DENYLIST`를 환경 변수로 주고 `node scripts/identifier-scan.mjs`.
+공개 저장소는 push한 순간 커밋이 공개된다. CI 검사는 노출된 뒤에야 알리고 실패 로그가 걸린 위치를 가리키므로, 금지어(실명, 로컬 사용자 경로, 개인 파일명 등)는 **push 전에 로컬 git 훅이 막는다**.
+
+- 훅: `.githooks/pre-push`가 `scripts/identifier-scan.mjs --pre-push`를 부른다. `npm install`·`npm ci`의 `prepare`(`scripts/install-hooks.mjs`)가 `git config core.hooksPath .githooks`를 설정한다. 저장소 공통 설정이라 모든 워크트리에 적용된다. 확인: `git config --get core.hooksPath` → `.githooks`.
+- 보는 것: push할 커밋(원격에 아직 없는 것) 하나하나의 더한 줄, 바뀐 파일 경로, 커밋 메시지. 중간 커밋에 넣었다가 뒤에서 지운 것도 잡는다(기록이 공개되므로). 대소문자를 무시하고 경로 구분자 `\`와 `/`를 같게 본다. 바이너리 파일 내용은 보지 않는다.
+- 걸리면 push를 막고 `파일:줄 (커밋 해시)`, `커밋 해시 메시지`, `커밋 해시의 파일 경로`만 찍는다. 맞은 단어와 금지어가 든 경로는 찍지 않는다. 이미 커밋한 것이면 push하기 전에 그 커밋을 고친다.
+- 금지어 목록 파일: 저장소 밖 `~/.config/moon-page/identifier-denylist.txt`(Windows는 `%USERPROFILE%\.config\moon-page\identifier-denylist.txt`). 다른 곳에 두려면 환경 변수 `MOON_PAGE_DENYLIST`에 경로를 적는다.
+  - 형식: 한 줄에 하나, 빈 줄과 `#`으로 시작하는 줄은 무시. 공개된 GitHub 계정 이름처럼 저장소에 정당하게 나오는 값은 넣지 않는다.
+  - 파일이 없거나 금지어가 하나도 없으면 push를 막고 만드는 방법을 알린다.
+- 손 점검: `node scripts/identifier-scan.mjs`는 지금 추적 파일 전체를 본다.
+- 한계
+  - 이 PC에서 훅이 켜진 저장소로 push할 때만 막는다. GitHub 웹 편집, 이슈·PR 본문, 댓글, 다른 PC에서의 push는 막지 못하므로 사람이 지킨다.
+  - `git push --no-verify`나 `core.hooksPath`를 바꾸면 훅을 건너뛴다. 둘 다 쓰지 않는다(`--no-verify`는 `.claude/settings.json`도 막는다).
+  - `.githooks/pre-push`가 없는 옛 커밋을 체크아웃한 워크트리에서는 훅이 돌지 않는다.
+  - 목록에 없는 단어는 잡지 못한다.
 
 ## Claude Code 설정
 

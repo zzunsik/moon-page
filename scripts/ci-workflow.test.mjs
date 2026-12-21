@@ -131,11 +131,8 @@ describe('워크플로 규칙', () => {
     assert.match(ci, /^permissions:\n {2}contents: read\n\n/m);
   });
 
-  test('시크릿은 식별 정보 스캔에서만 쓴다', () => {
-    for (const [name, body] of Object.entries(all)) {
-      if (name === 'identifier-scan') continue;
-      assert.ok(!body.includes('secrets.'), `${name} job이 시크릿을 씁니다`);
-    }
-    assert.match(all['identifier-scan'], /secrets\.IDENTIFIER_DENYLIST/);
+  test('시크릿을 쓰지 않는다(식별 정보 스캔은 로컬 pre-push 훅)', () => {
+    assert.ok(!ci.includes('secrets.'), 'ci.yml이 시크릿을 씁니다');
+    assert.ok(!('identifier-scan' in all), 'CI에 식별 정보 스캔 job이 있습니다');
   });
 });
