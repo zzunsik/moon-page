@@ -47,4 +47,9 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn deliberately_failing() {
+        assert_eq!(1 + 1, 3, "CI 실패 확인용(#4). 머지하지 않는다");
+    }
 }
