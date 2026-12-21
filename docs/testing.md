@@ -45,3 +45,5 @@
 
 - CI는 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest, vitest, scripts 테스트 중 하나라도 0개면 실패한다(`.github/workflows/ci.yml`의 "테스트 수").
 - 테스트를 지우거나 약하게 바꾸면 `test-guard`가 잡는다(AGENTS.md "test-guard").
+
+<!-- CI 확인용(#4): mp-canary-96828cfc -->
