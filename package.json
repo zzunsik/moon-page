@@ -13,17 +13,19 @@
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "check": "npm run check:rust && npm run check:web",
+    "check": "npm run check:rust && npm run check:web && npm run test:scripts",
     "check:rust": "npm run fmt:check && npm run clippy && npm run test:rust",
     "check:web": "npm run lint && npm run format:check && npm run typecheck && npm run test:web && npm run build",
     "fmt:check": "cargo fmt --all --check",
     "clippy": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "test:rust": "cargo nextest run --workspace --locked --retries 0 && cargo test --workspace --doc --locked",
+    "test:rust:ci": "cargo nextest run --workspace --locked --profile ci --retries 0 && cargo test --workspace --doc --locked",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "test:web": "vitest run"
+    "test:web": "vitest run",
+    "test:scripts": "node --test \"scripts/*.test.mjs\""
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0"

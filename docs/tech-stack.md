@@ -437,7 +437,7 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
   - JUnit XML을 낸다(`[profile.ci.junit]`) ([JUnit](https://nexte.st/docs/machine-readable/junit/)).
 - 정한 사용법
   - 테스트는 `cargo nextest run`으로 돌린다.
-  - **자동 재시도는 끈다.** 재시도는 불안정한 테스트를 가린다. `.config/nextest.toml`에 `retries = 0`을 명시하고 CI에서도 `--retries`를 주지 않는다 ([retries](https://nexte.st/docs/features/retries/)).
+  - **자동 재시도는 끈다.** 재시도는 불안정한 테스트를 가린다. `.config/nextest.toml`에 `retries = 0`을 명시하고, 명령에도 `--retries 0`을 명시한다. CI는 `--profile ci --retries 0`으로 부른다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다(#3 검증에서 확인) ([retries](https://nexte.st/docs/features/retries/)).
   - nextest는 doctest를 돌리지 않는다. doctest는 `cargo test --doc`으로 따로 돌린다.
   - 설치: CI는 `taiki-e/install-action`으로 nextest를 설치한다(버전 지정 가능). 로컬은 `cargo install cargo-nextest --locked` ([설치](https://nexte.st/docs/installation/pre-built-binaries/)).
   - `npm run check`와 CI는 `cargo nextest run`과 `cargo test --doc`을 둘 다 부른다(12절).
@@ -584,7 +584,7 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 처음 추천과 같다. 아래는 추천 때 적은 근거다.
 
 - Node가 어차피 필요하다. 새 도구가 없다.
-- 로컬과 CI가 같은 `npm run check` 하나를 부른다. 그 안에서 `cargo fmt --check`, `cargo clippy`, `cargo nextest run`, `cargo test --doc`, `eslint`, `prettier --check`, `svelte-check`, `vitest run`을 순서대로 돌린다. CI도 같은 순서다.
+- 로컬은 `npm run check` 하나를 부른다. 그 안에서 `cargo fmt --check`, `cargo clippy`, `cargo nextest run`, `cargo test --doc`, `eslint`, `prettier --check`, `svelte-check`, `vitest run`을 순서대로 돌린다. CI는 같은 npm 스크립트를 job(`rust`, `web`)으로 나눠 부르고, nextest만 `--profile ci`를 더한다(AGENTS.md "검사 명령", #4).
 - `cargo nextest run`을 쓰므로 cargo-nextest는 따로 설치해야 한다(7절). npm scripts 자체에는 추가 설치가 없다.
 - 셸 문법 차이를 피하려고 명령은 `&&`로만 잇고, 복잡해지면 Node 스크립트(`scripts/*.mjs`)로 뺀다.
 

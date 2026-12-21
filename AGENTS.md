@@ -1,0 +1,215 @@
+# moon-page 작업 규칙
+
+사람과 코딩 에이전트가 함께 지키는 규칙이다. `CLAUDE.md`는 이 파일을 가리키기만 한다. 근거와 처음 결정은 [#4](https://github.com/zzunsik/moon-page/issues/4)에 있다.
+
+## 이슈부터 시작
+
+- 모든 변경(기능, 버그, 리팩터링, 테스트, 빌드 설정, 문서)은 GitHub 이슈부터 만든다. 같은 범위의 열린 이슈가 있으면 그것을 쓴다.
+- 서로 독립된 작업은 이슈와 PR을 나눈다.
+- 라벨은 GitHub 기본 영어 라벨(`enhancement`, `bug`, `documentation`)과 `chore`를 쓴다. 맞는 것이 없을 때만 영어로 새로 만든다.
+- 요구사항이 정해지지 않은 기능은 구현 이슈로 만들지 않는다.
+
+## 작업 계획(brief)과 승인
+
+- 구현 이슈 본문(또는 이슈 댓글)에 다음을 적는다. 소유자가 승인하기 전에는 코드를 쓰지 않는다.
+  - 범위와 비범위
+  - 검증 케이스: 입력 → 기대 결과
+  - 바뀔 곳(파일·모듈)
+  - 검증 명령
+- 검증 세션은 이 내용을 기준으로 판정한다.
+
+## 세션과 워크트리 분리
+
+- 메인 채팅 세션은 조율만 한다. 이슈 작성, 워크트리 생성, 작업 세션 시작, 결과 취합, 머지 판단을 맡고 코드를 직접 고치지 않는다.
+- 구현 세션
+  - 위치: `../moon-page-worktrees/<이슈번호>-<요약>`
+  - 최신 `origin/develop`에서 `--no-track`으로 브랜치를 만든다: `git fetch && git worktree add --no-track -b <브랜치> ../moon-page-worktrees/<이슈번호>-<요약> origin/develop`
+  - 새 세션에서 시작하고, 입력은 이슈 본문(승인된 작업 계획 포함)과 `AGENTS.md`뿐이다.
+  - 끝나면 push하고 PR을 연 뒤 인계 보고를 남긴다.
+- 검증 세션
+  - 위치: `../moon-page-worktrees/<이슈번호>-verify`
+  - PR 브랜치를 `git worktree add --detach <경로> origin/<브랜치>`로 받는다. 같은 브랜치는 두 워크트리에서 동시에 체크아웃할 수 없다.
+  - 새 세션에서 시작한다. 구현 세션의 대화와 요약은 넘기지 않는다. 입력은 이슈의 작업 계획과 완료 기준, PR diff, `AGENTS.md`뿐이다.
+  - 코드를 고치지 않는다.
+  - 하는 일
+    - 검사 명령을 실행한다.
+    - 완료 기준을 항목별로 확인한다.
+    - 실제 앱을 띄워 확인한다. 화면 작업이면 #11의 UI 검토 기준을 따른다.
+    - 테스트 품질을 본다(아래 "테스트").
+    - 바뀐 코드와 문서가 모순되지 않는지 본다.
+  - 결과는 PR 댓글로 남긴다(아래 "지적 형식").
+- 수정이 필요하면 구현 세션(또는 새 구현 세션)이 고친다. 고친 뒤에는 새 검증 세션에서 다시 검증한다.
+- PR이 머지되면 두 워크트리를 지운다. 지우기 전에 push하지 않은 커밋(`git log origin/<브랜치>..HEAD`)과 커밋하지 않은 변경(`git status`)이 없는지 확인한다. 그다음 `git worktree remove <경로>`.
+
+### Rust 빌드 폴더(`target/`)
+
+- 공유 타깃 폴더(`CARGO_TARGET_DIR`)를 쓰지 않는다. 워크트리마다 자기 `target/`을 쓴다.
+  - 구현·검증 세션이 동시에 빌드하면 공유 폴더는 Cargo 잠금 때문에 서로 기다린다.
+  - 브랜치마다 의존성이 달라 공유해도 다시 빌드가 잦다.
+- 정리: `target/`은 무시 파일이라 `git worktree remove`가 워크트리와 함께 지운다. 메인 체크아웃의 `target/`은 커지면 `cargo clean`으로 지운다.
+- 디스크가 모자라게 되면 공유로 바꾸는 것을 다시 정한다.
+
+## 역할별 쓰기 범위
+
+| 역할                 | 고칠 수 있는 것                                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 테스트 담당          | 테스트 파일만. 아래 "테스트 파일"                                                                                                   |
+| 구현 담당            | 테스트 파일이 아닌 것. 기존 테스트는 고치지 않는다. 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 "테스트 기대값 변경" 절차를 따른다 |
+| 검증 담당, 조사 담당 | 없음. 읽기만 한다                                                                                                                   |
+
+테스트 파일
+
+- Rust: `tests/` 폴더 아래의 `.rs`, `#[cfg(test)] mod tests;`로 뺀 `tests.rs`, `.rs` 파일 안의 `#[cfg(test)] mod … { }` 블록
+- TypeScript: `src/**/*.test.ts`, `scripts/*.test.mjs`
+- 고정 파일: `tests/fixtures/` 아래(어느 폴더의 `tests/fixtures/`든)
+- `src/lib/ipc/mock/`(docs/architecture.md)이 생기면 그때 테스트 범위에 더한다.
+
+범위 밖 파일을 고친 것을 발견하면 변경을 지우지 않는다. 멈추고 diff를 그대로 둔 채, 그 파일을 맡을 역할을 보고한다.
+
+## 인계 보고 형식
+
+작업 세션이 끝날 때 PR 댓글이나 메인 세션에 남긴다.
+
+```
+한 것:
+안 한 것과 이유:
+확인하지 못한 것:
+다음 담당: <역할>: <할 일 — 파일:줄> | 없음
+```
+
+## 지적 형식
+
+검증 결과는 이 형식으로 쓴다.
+
+- 지적 한 건: `파일:줄 · blocking|non-blocking · 문제 · 근거 · 제안`
+- 근거 단계: 1 주장 → 2 코드 위치(파일:줄) → 3 테스트나 명령 결과 → 4 재현 절차 → 5 실행 중인 앱에서 재현
+  - 2단계에 못 미친 지적은 `unproven`으로 따로 적고 수정 요구로 보내지 않는다.
+- 근거 없는 취향 지적은 non-blocking으로도 내지 않는다.
+- 확인한 뒤 문제없던 항목은 `Cleared` 목록에 적는다.
+
+## 흐름 불변식
+
+- blocking 지적이 남은 채로 완료할 수 없다.
+- 수정하면 검사 명령과 재검증을 다시 거친다.
+- 원격 CI 결과를 확인하지 못했으면 "완료"가 아니라 "미검증"으로 보고한다.
+- 같은 원인으로 같은 실패가 2번 반복되면 더 고치지 않고 소유자에게 넘긴다.
+
+## 브랜치, 커밋, PR
+
+- 브랜치
+  - `develop`: 기본 브랜치. 평소 작업이 모인다.
+  - `main`: 릴리스한 상태만 담는다.
+  - 작업 브랜치: `feat|fix|chore/<이슈번호>-<요약>`
+  - `hotfix/*`: `main`에서 갈라지고 `main`으로 PR을 보낸다.
+  - `develop`과 `main`은 저장소 ruleset("develop 보호", "main 보호")으로 보호한다: PR 필수, force push·삭제 차단, squash 머지만. 필수 검사 `ci-passed`는 아직 걸려 있지 않다([#5](https://github.com/zzunsik/moon-page/issues/5)에서 더한다).
+- 커밋
+  - 형식: `<종류>: <한국어 요약> (#이슈번호)`. 본문에 무엇을 왜 바꿨는지 적는다.
+  - 파일을 하나씩 골라 `git add <파일>`한다. `git add -A`와 `git commit -a`를 쓰지 않는다.
+  - force push(`--force-with-lease` 포함)와 `--no-verify`를 쓰지 않는다.
+- PR 본문: `Closes #번호`, 변경, 확인한 내용, 검증 세션 결과 링크. 템플릿은 `.github/pull_request_template.md`.
+- 저장소 상태는 `git fetch` 뒤의 `origin/develop`으로 판단한다.
+
+## 검사 명령
+
+검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다. 순서대로 돌고 하나라도 실패하면 멈춘다.
+
+| 단계                                                                  | npm 스크립트   | CI job·단계                    |
+| --------------------------------------------------------------------- | -------------- | ------------------------------ |
+| `cargo fmt --all --check`                                             | `fmt:check`    | `rust`: `npm run fmt:check`    |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`      | `clippy`       | `rust`: `npm run clippy`       |
+| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                   | `test:rust`    | `rust`: `npm run test:rust:ci` |
+| eslint, prettier --check, svelte-check, vitest, vite build            | `check:web`    | `web`: `npm run check:web`     |
+| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔, CI 설정 자체 테스트) | `test:scripts` | `web`: `npm run test:scripts`  |
+
+- CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
+- 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.
+
+## CI
+
+`.github/workflows/ci.yml`. PR과 `develop`·`main` push에서 돈다. 기본 권한은 `contents: read`다.
+
+| job               | 러너                      | 하는 일                                                                                                                  |
+| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `build-plan`      | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`app-build` 결과를 다시 쓰기로 정한다                              |
+| `rust`            | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest. 실제로 돈 테스트 수를 단계 요약에 남기고 nextest가 0개면 실패 |
+| `web`             | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
+| `app-build`       | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
+| `test-guard`      | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
+| `identifier-scan` | Linux                     | 추적 파일과 커밋 메시지의 금지어 검사(아래 "공개 저장소에서 지킬 것")                                                    |
+| `ci-passed`       | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
+
+- 정식 지원 OS가 Windows뿐이라(docs/tech-stack.md 1절) Rust와 앱 빌드는 Windows에서만 돈다. Linux 시스템 의존성(webkit2gtk)은 Linux를 지원하게 되면 더한다.
+- **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
+- Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
+
+## 테스트
+
+- 미리 읽기: 테스트를 쓰기 전에 `docs/testing.md`.
+- 버그 수정: 실패하는 재현 테스트를 먼저 넣고, 고치기 전 코드에서 실패하는 것을 PR 본문에 적는다.
+- 가짜 Red 금지
+  - 컴파일 오류, 없는 파일, 명령 없음, 고정 파일 누락은 Red로 인정하지 않는다. assert 실패만 인정한다.
+  - 테스트를 구현보다 먼저 쓰지 못했다면 동작을 일부러 한 번 깨서 테스트가 실패하는지 확인하고 PR 본문에 적는다.
+- 검증 세션이 지적할 약한 테스트
+  - 존재만 확인하는 단언(`toBeTruthy`, `is_some()`만 보기 등)
+  - 구현 세부나 내부 함수 인자를 확인하는 단언
+  - 값을 확인하지 않는 스냅숏
+- 실패한 검사를 끄거나 기준을 낮춰 통과시키지 않는다. `#[ignore]`, `it.skip`, `.only`, 빈 테스트, `TODO`는 완료 근거가 아니다.
+
+### test-guard
+
+`scripts/test-guard.mjs`가 PR의 merge-base와 head를 비교해 아래를 위반으로 본다.
+
+- Rust(`.rs`)
+  - `#[test]`, `#[tokio::test]`, `#[rstest]` 함수 삭제나 이름 변경, 함수 안 줄 변경
+  - 테스트 영역(`#[cfg(test)]` 모듈, `tests/` 폴더, `tests.rs`)에서 `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, `.expect(`, `.unwrap(` 줄 삭제
+  - `#[ignore]` 추가, 기존 테스트 함수 안에 `return` 끼워 넣기
+- TS(`*.test.ts` 등 `.test.`·`.spec.` 파일)
+  - `it(`·`test(` 삭제나 본문 줄 변경
+  - `expect(`·`assert` 줄 삭제
+  - `.skip`, `.only`, `.todo`, `xit`, `xdescribe` 등 추가
+- 테스트 고정 파일(`tests/fixtures/`) 변경과 삭제
+- 빈 줄과 주석만 있는 줄의 변경은 보지 않는다.
+
+예외: 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 PR 본문 줄 맨 앞(목록 기호 `- `는 허용)에 `테스트 기대값 변경: <사유>`를 적는다. 사유를 비우지 않는다. 본문을 고치면 CI가 다시 돌고 사유가 로그와 단계 요약에 남는다.
+
+## 에이전트용 문서
+
+- 소스를 고치기 전: `docs/code-conventions.md`
+- 테스트를 쓰기 전: `docs/testing.md`
+- 구조를 바꾸기 전: `docs/architecture.md`(#10)
+- 화면을 고치기 전: `docs/ui.md`(#11)와 `docs/DESIGN.md`(#9)
+
+`code-conventions.md`와 `testing.md`에는 실제로 확인한 규칙만 적고 추측은 적지 않는다.
+
+## 공개 저장소에서 지킬 것
+
+- 비밀 정보는 GitHub Secrets에만 둔다.
+- 테스트 데이터는 지어낸 문장과 퍼블릭 도메인 문장만 쓴다. 실제로 읽는 소설 파일, 서재 목록, 로컬 경로를 이슈·PR·커밋·캡처에 넣지 않는다.
+- 외부 코드·글꼴·이미지는 라이선스를 확인하고 출처를 적는다.
+- 워크플로
+  - 외부 액션은 커밋 SHA로 고정한다(뒤에 버전 주석).
+  - 필요한 권한만 준다.
+  - `pull_request_target`을 쓰지 않는다.
+
+### 식별 정보 스캔
+
+- `scripts/identifier-scan.mjs`가 추적 파일의 내용·경로와 PR 범위의 커밋 메시지에서 금지어를 찾는다. 대소문자를 무시하고 경로 구분자 `\`와 `/`를 같게 본다.
+- 금지어 목록은 저장소 시크릿 `IDENTIFIER_DENYLIST`에만 둔다. 소유자가 직접 등록한다. 형식: 한 줄에 하나, 빈 줄과 `#`으로 시작하는 줄은 무시. 공개된 GitHub 계정 이름처럼 저장소에 정당하게 나오는 값은 넣지 않는다.
+- 로그에는 `파일:줄`(경로에 있으면 `git ls-files` 순번, 커밋 메시지면 커밋 SHA)만 찍고 맞은 단어는 찍지 않는다.
+- 시크릿이 비었을 때: 포크 PR은 건너뜀으로 표시하고 통과한다(머지 뒤 `develop` push CI에서 다시 본다). 같은 저장소 PR과 push는 실패한다.
+- 로컬 실행: `IDENTIFIER_DENYLIST`를 환경 변수로 주고 `node scripts/identifier-scan.mjs`.
+
+## Claude Code 설정
+
+`.claude/settings.json`은 검사 명령과 읽기 명령을 허용하고, 아래를 차단한다.
+
+- `git push --force*`, `-f`, `+<refspec>`(`--force-with-lease` 포함)
+- `develop`·`main`으로 직접 push
+- `--no-verify`
+- `git add -A`/`--all`, `git commit -a`/`--all`
+
+권한 규칙은 명령 문자열 모양으로만 맞추므로 모든 변형을 막지는 못한다. 확실한 방어는 저장소 ruleset이다. 개인 설정은 `.claude/settings.local.json`(커밋하지 않음)에 둔다.
+
+## 겪고 나서 추가하는 규칙
+
+(아직 없음. 같은 실수가 반복된 것만 근거와 함께 더한다.)

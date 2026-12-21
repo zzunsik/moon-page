@@ -14,6 +14,7 @@ export default ts.config(
       'src-tauri/target/',
       'src-tauri/gen/',
       'coverage/',
+      'test-results/',
     ],
   },
   js.configs.recommended,

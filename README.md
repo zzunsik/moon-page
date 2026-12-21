@@ -52,6 +52,9 @@ npm ci
 7. `svelte-check --fail-on-warnings`
 8. `vitest run`
 9. `vite build`
+10. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔, CI 설정 자체 테스트)
+
+CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돕니다([AGENTS.md](AGENTS.md) "검사 명령").
 
 빌드 결과는 저장소 루트의 `target/`에 생깁니다(Cargo 워크스페이스).
 
@@ -67,6 +70,8 @@ npm ci
 ## 문서
 
 - 작업 계획과 진행 상황: [이슈](https://github.com/zzunsik/moon-page/issues)
+- 작업 규칙(사람과 코딩 에이전트 공통): [AGENTS.md](AGENTS.md)
+- 코드·테스트 규칙: [docs/code-conventions.md](docs/code-conventions.md), [docs/testing.md](docs/testing.md)
 - 조사·설계 문서: [`docs/`](docs/)
 - 보안 문제 제보: [SECURITY.md](SECURITY.md)
 
