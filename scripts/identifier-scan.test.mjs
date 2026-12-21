@@ -18,7 +18,9 @@ const NAME = 'Qorvelin Tasp';
 const PATH = 'C:\\Users\\qorvelin';
 // 브랜치·파일 이름에 쓸 수 있는 모양(공백 없음)
 const SLUG = 'qorvelin-tasp';
-const DENYLIST = `# 주석 줄\n\n  ${NAME}  \n${PATH}\n${SLUG}\n`;
+// 한글 금지어(NFC)
+const HANGUL = '겨울숲고양이';
+const DENYLIST = `# 주석 줄\n\n  ${NAME}  \n${PATH}\n${SLUG}\n${HANGUL}\n`;
 const ZERO = '0'.repeat(40);
 
 const dirs = [];
@@ -87,6 +89,7 @@ function assertNoTerm(out) {
   const n = out.toLowerCase().replace(/\\+/g, '/');
   for (const t of parseDenylist(DENYLIST)) assert.ok(!n.includes(t), '출력에 금지어가 찍혔습니다');
   assert.ok(!n.includes('qorvelin'), '출력에 금지어 일부가 찍혔습니다');
+  assert.ok(!out.normalize('NFKC').includes(HANGUL), '출력에 한글 금지어가 찍혔습니다');
 }
 
 const pushLine = (local, remote = ZERO) => `refs/heads/main ${local} refs/heads/main ${remote}\n`;
@@ -105,6 +108,29 @@ describe('금지어 목록', () => {
     assert.match(r.out, /금지어 목록 파일이 없습니다/);
     assert.match(r.out, /MOON_PAGE_DENYLIST/);
     assert.match(r.out, /push를 막습니다/);
+  });
+
+  test('BOM 있는 UTF-16 목록 파일도 읽는다', () => {
+    const cwd = newRepo();
+    const sha = commit(cwd, { 'a.txt': `${NAME}\n` });
+    const p = join(tmp('denylist-'), 'utf16.txt');
+    writeFileSync(
+      p,
+      Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${NAME}\r\n`, 'utf16le')]),
+    );
+    const r = run(cwd, ['--pre-push'], { list: p, stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /금지어가 나온 곳 1건/);
+  });
+
+  test('BOM 없이 NUL이 있는 목록 파일은 조용히 통과하지 않고 막는다', () => {
+    const cwd = newRepo();
+    const sha = commit(cwd, { 'a.txt': '깨끗\n' });
+    const p = join(tmp('denylist-'), 'nul.txt');
+    writeFileSync(p, Buffer.from(`${NAME}\n`, 'utf16le'));
+    const r = run(cwd, ['--pre-push'], { list: p, stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /인코딩을 읽을 수 없습니다/);
   });
 
   test('목록 파일에 금지어가 하나도 없으면 막는다', () => {
@@ -215,6 +241,34 @@ describe('pre-push 범위', () => {
     });
   }
 
+  test('-text -diff 속성 파일(tests/fixtures)의 텍스트 내용도 본다', () => {
+    const cwd = newRepo();
+    const sha = commit(cwd, {
+      '.gitattributes': 'tests/fixtures/** -text -diff\n*.dat binary\n',
+      'tests/fixtures/s.txt': `첫 줄\n${NAME}\n`,
+      'data/x.dat': `${SLUG}\n`,
+    });
+    const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /tests\/fixtures\/s\.txt:2 \(커밋/);
+    assert.match(r.out, /data\/x\.dat:1 \(커밋/);
+    assertNoTerm(r.out);
+  });
+
+  for (const [what, text] of [
+    ['전각 영문', 'ＱＯＲＶＥＬＩＮ ＴＡＳＰ'],
+    ['NFD 한글', HANGUL.normalize('NFD')],
+  ]) {
+    test(`유니코드 정규화(NFKC) 뒤 비교한다: ${what}`, () => {
+      assert.notEqual(text, text.normalize('NFKC'));
+      const cwd = newRepo();
+      const sha = commit(cwd, { 'a.txt': `${text}\n` });
+      const r = run(cwd, ['--pre-push', 'origin'], { stdin: pushLine(sha) });
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /a\.txt:1/);
+    });
+  }
+
   test('사용자 설정의 textconv가 있어도 원래 내용을 본다', () => {
     const cwd = newRepo();
     git(cwd, 'config', 'diff.broken.textconv', 'no-such-converter-command');
@@ -285,7 +339,7 @@ describe('추적 파일 전체(손 점검)', () => {
     commit(cwd, { 'a.md': '지어낸 문장\n' });
     const r = run(cwd, []);
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /금지어 3개/);
+    assert.match(r.out, /금지어 4개/);
   });
 
   test('인자가 틀리면 종료 코드 2', () => {

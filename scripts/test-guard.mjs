@@ -41,18 +41,21 @@ const RUST_SKIP_RES = [
   // 항상 거짓인 cfg: #[cfg(any())], #[cfg(not(all()))], #[cfg(false)]
   /#!?\[\s*cfg\s*\(\s*(?:any\s*\(\s*\)|not\s*\(\s*all\s*\(\s*\)\s*\)|false\b)/,
 ];
-// 테스트 영역(테스트 모듈의 속성 줄과 본문)에 더하면 위반인 줄. #[cfg(unix)]처럼 CI(Windows)에서
-// 거짓인 조건으로 모듈째 빼는 것을 막는다. 새 테스트 파일에는 적용하지 않는다.
-const RUST_REGION_CFG_RE = /#!?\[\s*cfg(?:_attr)?\s*\(/;
+// 기존 테스트가 있는 .rs 파일에서 더하거나 바꾸면 위치와 상관없이 위반인 속성 줄.
+// #[cfg(unix)]처럼 CI(Windows)에서 거짓인 조건, 주석을 사이에 둔 속성, mod tests; 선언 위의 속성 등
+// 모양을 하나씩 맞추지 않고 넓게 막는다. 의도한 변경이면 예외 표기로 넘긴다. 새 파일에는 적용하지 않는다.
+const RUST_ATTR_RE = /#!?\[[^\]]*\b(?:cfg|cfg_attr|ignore|should_panic)\b/;
+const RUST_ATTR_START_RE = /#!?\[\s*(?:cfg|cfg_attr|ignore|should_panic)\b/;
 
 // TS 테스트 호출. it(…), test(…), it.each(…)(…) 등.
 const TS_TEST_CALL_RE =
   /^\s*(?:it|test)(?:\.each\s*(?:\(|`))?[\s\S]*?\(\s*(['"`])((?:\\.|(?!\1).)*)\1/;
 const TS_TEST_START_RE = /^\s*(?:it|test)\s*(?:\.\s*\w+\s*)?[(`]/;
 const TS_VERIFY_RES = [/\bexpect\s*[.(]/, /\bassert(?:\.\w+)?\s*\(/];
+// 수식어 체인의 어디에 붙어도 잡는다: describe.concurrent.skip, it.sequential.only, test.each([]).skip 등.
 const TS_SKIP_RES = [
-  /\b(?:it|test|describe|suite)\s*\.\s*(?:skip|only|todo|skipIf|runIf)\b/,
-  /\bx(?:it|test|describe)\s*\(/,
+  /\b(?:it|test|describe|suite|bench)(?:\s*\.\s*\w+(?:\s*\([^)]*\))?)*\s*\.\s*(?:skip|only|todo|fails|skipIf|runIf)\b/,
+  /\bx(?:it|test|describe|suite)\b/,
   /\bf(?:it|describe)\s*\(/,
   /\b(?:skip|only|todo)\s*:\s*(?:true|['"`])/,
   /\b(?:t|ctx|context)\s*\.\s*(?:skip|todo)\s*\(/,
@@ -464,19 +467,25 @@ export function analyze({ cwd = process.cwd(), base, head }) {
       }
     }
     if (status === 'A') continue;
+    const baseText = show(cwd, mergeBase, path);
+    const baseInfo = findTests(baseText, lang, path);
     if (lang === 'rust') {
+      // 기존 테스트가 있는 파일: 테스트 함수, 테스트 영역, #[cfg(test)] 표시(mod tests; 선언 포함)가 있다.
+      const hadTests =
+        baseInfo.tests.length > 0 ||
+        baseInfo.regions.length > 0 ||
+        baseInfo.masked.some((l) => RUST_CFG_TEST_RE.test(l));
       for (const a of added) {
         const code = headInfo.masked[a.line - 1] ?? '';
-        if (RUST_REGION_CFG_RE.test(code) && within(headInfo.regions, a.line)) {
+        if (hadTests && (RUST_ATTR_RE.test(code) || RUST_ATTR_START_RE.test(code))) {
           violations.push({
             path,
             line: a.line,
-            detail: `테스트 영역에 조건부 컴파일 속성을 더하거나 바꿨습니다: ${a.text.trim()}`,
+            detail: `테스트가 있는 파일에 cfg·cfg_attr·ignore·should_panic 속성을 더하거나 바꿨습니다: ${a.text.trim()}`,
           });
         }
       }
     }
-    const baseInfo = findTests(show(cwd, mergeBase, path), lang, path);
     const headNames = new Set(headInfo.tests.map((t) => t.name));
     for (const t of baseInfo.tests) {
       if (!headNames.has(t.name)) {
@@ -489,7 +498,6 @@ export function analyze({ cwd = process.cwd(), base, head }) {
     }
     // 남은 기존 테스트는 속성 줄과 본문을 통째로 비교한다. 줄을 지우거나 바꾸는 것뿐 아니라
     // 끼워 넣는 것(if false { … }, process::exit, 속성 추가 등)도 "내부 줄 변경"으로 본다.
-    const baseText = show(cwd, mergeBase, path);
     const headTests = new Map(headInfo.tests.map((t) => [t.name, t]));
     for (const t of baseInfo.tests) {
       const h = headTests.get(t.name);

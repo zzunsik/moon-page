@@ -219,13 +219,52 @@ describe('Rust', () => {
       '    use super::*;\n',
       '    #![cfg_attr(unix, allow(dead_code))]\n    use super::*;\n',
     ],
+    [
+      '주석을 사이에 둔 #[cfg(not(windows))]',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(not(windows))]\n// 설명\n\n#[cfg(test)]\nmod tests',
+    ],
+    ['#[cfg(test)]를 바꾸기', '#[cfg(test)]\nmod tests', '#[cfg(all(test, unix))]\nmod tests'],
+    ['제품 함수 위의 #[cfg(windows)]', 'pub fn must(', '#[cfg(windows)]\npub fn must('],
+    [
+      '여러 줄 속성의 첫 줄',
+      '#[cfg(test)]\nmod tests',
+      '#[cfg(\n    unix\n)]\n#[cfg(test)]\nmod tests',
+    ],
   ]) {
-    test(`테스트 영역에 조건부 컴파일 속성을 더하면 위반: ${what}`, () => {
+    test(`테스트가 있는 파일에 cfg 속성을 더하거나 바꾸면 위반: ${what}`, () => {
       const r = run(base, edit(from, to));
       assert.equal(r.code, 1, r.out);
-      assert.match(r.out, /테스트 영역에 조건부 컴파일 속성을 더하거나 바꿨습니다/);
+      assert.match(
+        r.out,
+        /테스트가 있는 파일에 cfg·cfg_attr·ignore·should_panic 속성을 더하거나 바꿨습니다/,
+      );
     });
   }
+
+  test('mod tests; 선언 위에 #[cfg(unix)]를 더하면 위반(tests.rs는 그대로)', () => {
+    const lib = 'pub fn one() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests;\n';
+    const tests = 'use super::*;\n\n#[test]\nfn one_is_one() {\n    assert_eq!(one(), 1);\n}\n';
+    const r = run(
+      { 'src/lib.rs': lib, 'src/tests.rs': tests },
+      {
+        'src/lib.rs': lib.replace(
+          '#[cfg(test)]\nmod tests;',
+          '#[cfg(unix)]\n#[cfg(test)]\nmod tests;',
+        ),
+      },
+    );
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /src\/lib\.rs:5: 테스트가 있는 파일에 cfg/);
+  });
+
+  test('테스트가 없는 기존 파일의 cfg 속성은 통과', () => {
+    const r = run(
+      { 'src/os.rs': 'pub fn a() {}\n' },
+      { 'src/os.rs': '#[cfg(windows)]\npub fn a() {}\n' },
+    );
+    assert.equal(r.code, 0, r.out);
+  });
 
   test('#[ignore]를 더하면 위반', () => {
     const r = run(
@@ -392,6 +431,13 @@ describe('TypeScript', () => {
     ['.skip', "  it('더한다'", "  it.skip('더한다'"],
     ['.only', "  test('템플릿", "  test.only('템플릿"],
     ['xit', "  it('더한다'", "  xit('더한다'"],
+    ['xtest', "  test('템플릿", "  xtest('템플릿"],
+    ['xdescribe', "describe('묶음'", "xdescribe('묶음'"],
+    ['describe.concurrent.skip', "describe('묶음'", "describe.concurrent.skip('묶음'"],
+    ['it.sequential.only', "  it('더한다'", "  it.sequential.only('더한다'"],
+    ['test.fails', "  test('템플릿", "  test.fails('템플릿"],
+    ['it.todo', "  it('더한다'", "  it.todo('더한다'"],
+    ['it.each([]).skip', '  it.each([1, 2])', '  it.each([1, 2]).skip'],
   ]) {
     test(`${what}를 더하면 위반`, () => {
       const r = run(base, edit(from, to));

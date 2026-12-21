@@ -28,7 +28,21 @@ const ZERO_RE = /^0+$/;
 
 /** 비교용으로 고친 문자열: 소문자, 역슬래시 묶음은 `/` 하나. */
 export function normalize(text) {
-  return text.toLowerCase().replace(/\\+/g, '/');
+  // NFKC: 전각 영문·NFD로 쓴 한글 등을 같은 글자로 맞춘다.
+  return text.normalize('NFKC').toLowerCase().replace(/\\+/g, '/');
+}
+
+/**
+ * 목록 파일 바이트를 글자로 푼다. UTF-8(BOM 있어도 됨)과 BOM 있는 UTF-16(LE·BE)을 받는다.
+ * 그 밖에 NUL이 있으면(BOM 없는 UTF-16 등) 조용히 통과하지 않도록 null을 돌려 push를 막게 한다.
+ */
+export function decodeDenylist(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xfe)
+    return new TextDecoder('utf-16le').decode(buf.subarray(2));
+  if (buf[0] === 0xfe && buf[1] === 0xff)
+    return new TextDecoder('utf-16be').decode(buf.subarray(2));
+  if (buf.includes(0)) return null;
+  return new TextDecoder('utf-8').decode(buf);
 }
 
 export function parseDenylist(raw) {
@@ -210,13 +224,33 @@ export function scanCommit({ cwd, sha, terms }) {
     '--no-color',
     '--no-ext-diff',
     '--no-textconv', // 사용자 설정의 textconv(pdf 등 변환기)를 쓰지 않는다
+    // -diff·binary 속성 파일(예: tests/fixtures/**)도 내용을 내게 한다. 바이너리 판정은 아래에서 직접 한다.
+    '--text',
     '--no-renames',
     '--diff-merges=first-parent',
     sha,
   ]);
+  const binary = new Map();
+  const isBinaryAt = (path) => {
+    if (!binary.has(path)) {
+      let buf;
+      try {
+        buf = execFileSync('git', ['cat-file', 'blob', `${sha}:${path}`], {
+          cwd,
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 256 * 1024 * 1024,
+        });
+      } catch {
+        buf = Buffer.alloc(0); // 서브모듈·심볼릭 링크 등: diff에 나온 글자를 그대로 본다
+      }
+      binary.set(path, isBinary(buf));
+    }
+    return binary.get(path);
+  };
   for (const a of addedLines(diff)) {
     if (hasTerm(a.path, terms)) continue; // 경로를 찍을 수 없으므로 위에서 커밋만 알렸다
-    if (hasTerm(a.text, terms)) findings.push(`${a.path}:${a.line} (커밋 ${short})`);
+    if (!hasTerm(a.text, terms) || isBinaryAt(a.path)) continue;
+    findings.push(`${a.path}:${a.line} (커밋 ${short})`);
   }
   return findings;
 }
@@ -289,7 +323,18 @@ export function main(
     return 2;
   }
   const listPath = args.denylist || env.MOON_PAGE_DENYLIST || DEFAULT_DENYLIST;
-  const terms = existsSync(listPath) ? parseDenylist(readFileSync(listPath, 'utf8')) : null;
+  const decoded = existsSync(listPath) ? decodeDenylist(readFileSync(listPath)) : undefined;
+  if (decoded === null) {
+    console.error(
+      [
+        '식별 정보 스캔: 금지어 목록 파일의 인코딩을 읽을 수 없습니다(BOM 없이 NUL 바이트가 있음).',
+        `  찾은 곳: ${listPath}`,
+        '  UTF-8로 다시 저장하세요. 예: PowerShell은 Set-Content -Encoding utf8. 목록 없이는 push를 막습니다.',
+      ].join('\n'),
+    );
+    return 1;
+  }
+  const terms = decoded === undefined ? null : parseDenylist(decoded);
   if (!terms || terms.length === 0) {
     console.error(
       [

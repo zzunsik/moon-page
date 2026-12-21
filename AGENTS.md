@@ -164,14 +164,15 @@
   - 테스트 영역(`#[cfg(test)]` 모듈과 그 위에 붙은 속성 줄, `tests/` 폴더, `tests.rs`) 안의 다른 함수(도우미)도 테스트 함수처럼 통째로 비교한다. 도우미에 `return`을 끼워 검증을 건너뛰게 하는 것을 막기 위해서다
   - 테스트 영역에서 함수 밖의 `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, `.expect(`, `.unwrap(` 줄 삭제
   - 테스트를 끄는 속성 추가(바깥 `#[…]`·안쪽 `#![…]` 모두): `#[ignore]`, `#[cfg_attr(…, ignore)]`, 항상 거짓인 `#[cfg(any())]`·`#[cfg(not(all()))]`·`#[cfg(false)]`
-  - 기존 파일의 테스트 영역에 `#[cfg(…)]`·`#[cfg_attr(…)]`·`#![cfg(…)]`를 더하거나 바꾸기. CI가 Windows에서만 돌므로 `#[cfg(unix)]` 같은 조건으로 모듈째 빠지는 것을 막는다. 새 테스트 파일에는 적용하지 않는다
+  - 기존 테스트(테스트 함수, `#[cfg(test)]` 모듈, `mod tests;` 선언)가 있는 파일에서 `cfg`·`cfg_attr`·`ignore`·`should_panic`이 들어간 속성 줄(`#[…]`, `#![…]`)을 더하거나 바꾸기. 위치와 사이의 주석·빈 줄에 상관없이 위반이다. CI가 Windows에서만 돌므로 `#[cfg(unix)]` 같은 조건으로 테스트가 빠지는 것을 모양을 하나씩 맞추지 않고 넓게 막는다. 제품 코드에 붙이는 것도 걸리므로 의도한 변경이면 예외 표기를 쓴다. 새 파일에는 적용하지 않는다
   - `#[cfg(test)]` 줄을 지우거나 바꾸기
 - TS(`*.test.ts` 등 `.test.`·`.spec.` 파일)
   - `it(`·`test(` 삭제나 본문 줄 변경(끼워 넣기 포함. `if (false) { … }`로 감싸기 등)
   - `expect(`·`assert` 줄 삭제
-  - `.skip`, `.only`, `.todo`, `xit`, `xdescribe` 등 추가
+  - `.skip`, `.only`, `.todo`, `.fails`, `.skipIf`, `.runIf` 추가(`describe.concurrent.skip`, `it.each([…]).only`처럼 수식어 체인의 중간·끝 어디든), `xit`·`xtest`·`xdescribe` 추가
 - 테스트 고정 파일(`tests/fixtures/`) 변경과 삭제
 - 빈 줄과 주석만 있는 줄의 변경은 보지 않는다.
+- 한계: 기존 테스트의 줄을 건드리지 않고 바깥에서 끄는 변경은 판정하지 않는다. 예: TS `describe.each([])`·`if (…) describe(…)`로 감싸기, `expect`를 같은 이름의 가짜로 바꾸기, Rust 테스트를 `macro_rules!` 매크로로 감싸 컴파일에서 빼기, 테스트 선택 설정 변경(`.config/nextest.toml`의 `default-filter`, `vite.config.ts`의 `test.exclude`). 검증 세션이 diff에서 본다.
 
 예외: 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 PR 본문 줄 맨 앞(목록 기호 `- `는 허용)에 `테스트 기대값 변경: <사유>`를 적는다. 사유를 비우지 않는다. 본문을 고치면 CI가 다시 돌고 사유가 로그와 단계 요약에 남는다.
 
@@ -202,10 +203,11 @@
 - 보는 것
   - push할 커밋(원격에 아직 없는 것) 하나하나의 더한 줄, 더하거나 바꾼 파일 경로(바이너리·빈 파일 포함), 커밋 메시지, 작성자·커미터 이름과 이메일. 중간 커밋에 넣었다가 뒤에서 지운 것도 잡는다(기록이 공개되므로)
   - push하는 ref 이름(브랜치·태그)과 annotated 태그 객체(태그 이름, 태거, 메시지)
-  - 대소문자를 무시하고 경로 구분자 `\`와 `/`를 같게 본다. 바이너리 파일 내용은 보지 않는다. 사용자 git 설정의 textconv(pdf 변환기 등)는 쓰지 않고 원래 내용을 본다
+  - 금지어와 대상 모두 유니코드 NFKC로 정규화한 뒤 대소문자를 무시하고 비교한다(전각 영문, NFD 한글도 맞는다). 경로 구분자 `\`와 `/`를 같게 본다
+  - `-diff`·`binary` 속성 파일(예: `.gitattributes`의 `tests/fixtures/** -text -diff`)도 내용을 본다. 바이너리 판정은 스크립트가 파일 내용(앞 8000바이트의 NUL)으로 직접 하고, 바이너리 파일 내용은 보지 않는다. 사용자 git 설정의 textconv(pdf 변환기 등)는 쓰지 않고 원래 내용을 본다
 - 걸리면 push를 막고 `파일:줄 (커밋 해시)`, `커밋 해시 메시지`, `커밋 해시 작성자·커미터`, `커밋 해시의 파일 경로 N개`, `태그 객체 해시`, `push하는 ref 이름(표준 입력 N번째 줄)`만 찍는다. 맞은 단어와 금지어가 든 경로·ref 이름은 찍지 않는다. git 조회가 실패해도 push를 막고, git 오류 메시지는 경로가 섞일 수 있어 찍지 않는다. 이미 커밋한 것이면 push하기 전에 그 커밋을 고친다.
 - 금지어 목록 파일: 저장소 밖 `~/.config/moon-page/identifier-denylist.txt`(Windows는 `%USERPROFILE%\.config\moon-page\identifier-denylist.txt`). 다른 곳에 두려면 환경 변수 `MOON_PAGE_DENYLIST`에 경로를 적는다.
-  - 형식: 한 줄에 하나, 빈 줄과 `#`으로 시작하는 줄은 무시. 공개된 GitHub 계정 이름처럼 저장소에 정당하게 나오는 값은 넣지 않는다.
+  - 형식: UTF-8(BOM 있어도 됨) 또는 BOM 있는 UTF-16. 한 줄에 하나, 빈 줄과 `#`으로 시작하는 줄은 무시. BOM 없이 NUL 바이트가 있으면(인코딩을 모름) push를 막고 UTF-8로 저장하라고 알린다. PowerShell은 `Set-Content -Encoding utf8`로 쓴다. 공개된 GitHub 계정 이름처럼 저장소에 정당하게 나오는 값은 넣지 않는다.
   - 파일이 없거나 금지어가 하나도 없으면 push를 막고 만드는 방법을 알린다.
 - 손 점검: `node scripts/identifier-scan.mjs`는 지금 추적 파일 전체를 본다.
 - 한계
@@ -213,6 +215,7 @@
   - `git push --no-verify`나 `core.hooksPath`를 바꾸면 훅을 건너뛴다. 둘 다 쓰지 않는다(`--no-verify`는 `.claude/settings.json`도 막는다).
   - `.githooks/pre-push`가 없는 옛 커밋을 체크아웃한 워크트리에서는 훅이 돌지 않는다.
   - 목록에 없는 단어는 잡지 못한다.
+  - 커밋이 아닌 트리·블롭을 가리키는 태그를 push하면 그 내용은 보지 않는다(일부러 만들어야 하는 모양).
   - NUL 바이트가 있는 파일(UTF-16 텍스트 포함)은 바이너리로 보고 내용을 보지 않는다. CP949 같은 UTF-8이 아닌 텍스트는 UTF-8로 읽으므로 한글 금지어가 맞지 않는다. 그래서 인코딩 시험용 고정 파일(`tests/fixtures/`)에는 지어낸 문장만 쓰고, 검증 세션은 이런 파일이 더해진 PR에서 내용을 따로 본다.
 
 ## Claude Code 설정
