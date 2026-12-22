@@ -35,7 +35,7 @@ pub use resume::position_at;
 /// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
 const UNWRAP: bool = true;
 
-/// 여는 사이에 다른 열기가 책을 합치면 다시 찾는다. 그 횟수의 상한이다.
+/// 여는 사이에 다른 열기가 책이나 위치를 바꾸면 다시 찾는다. 그 횟수의 상한이다.
 const MAX_TRIES: usize = 3;
 
 /// 열린 책 하나의 번호. 앱을 켠 동안 다시 쓰지 않는다.
@@ -160,6 +160,9 @@ type Events<E> = Arc<dyn Fn(Event<E>) + Send + Sync>;
 ///
 /// 잠그는 순서는 저장소, 세션이다. 저장소를 쓰는 동안 세션의 책이 바뀌지 않게 하려는 것이다.
 /// 세션을 잠근 채로 [`Databases`]를 부르지 않는다. 알림은 둘 다 놓은 뒤에 보낸다.
+///
+/// 책을 정하는 것과 세션을 넣는 것은 저장소를 한 번 잠그고 함께 한다. 사이에 놓으면 다른 세션이
+/// 그 책을 합쳐 지울 때 아직 없는 세션을 옮기지 못한다.
 pub struct Reader<D: Databases> {
     dbs: D,
     sessions: Mutex<Sessions<D::Error>>,
@@ -188,7 +191,16 @@ struct Session<E> {
     before: Option<Before>,
     events: Events<E>,
     /// 버리면 뒤 작업이 취소된다.
-    _jobs: JobGroup,
+    jobs: JobGroup,
+}
+
+/// [`Reader::start`]의 결과.
+enum Started {
+    Ready(Box<Ready>),
+    Choose(Vec<Candidate>),
+    /// 그사이 책이나 파일이 바뀌었다.
+    Moved,
+    NotCandidate,
 }
 
 /// 열려는 책의 파일에서 알아낸 것.
@@ -206,6 +218,7 @@ struct Source {
 /// 뒤 작업이 읽을 파일.
 struct Task {
     session: SessionId,
+    file: PathId,
     path: PathBuf,
     stamp: Stamp,
     format: Format,
@@ -225,6 +238,13 @@ impl<E> Sessions<E> {
             Slot::Reading(session) => Some(&**session),
             Slot::Choosing(..) => None,
         })
+    }
+
+    /// `book`으로 `file`을 읽는 세션이 들고 있는 열기 전의 값.
+    fn before(&self, book: BookId, file: PathId) -> Option<Before> {
+        self.reading()
+            .filter(|session| session.book == book && session.file == file)
+            .find_map(|session| session.before.clone())
     }
 
     /// `book`으로 열린 세션 가운데 `file`을 읽는 것을 `into`로 옮긴다.
@@ -271,14 +291,10 @@ impl<D: Databases> Reader<D> {
     ) -> Result<Opened, OpenError<D::Error>> {
         let events: Events<D::Error> = Arc::new(events);
         for _ in 0..MAX_TRIES {
-            let source = self.find_source(book)?;
-            match self.settle(&source, None)? {
-                Settled::Seat(seat) => {
-                    return self
-                        .start(jobs, source, *seat, events)
-                        .map(|ready| Opened::Ready(Box::new(ready)));
-                }
-                Settled::Choose(candidates) => {
+            let (source, mut file) = self.find_source(book)?;
+            match self.start(jobs, &source, &mut file, None, &events)? {
+                Started::Ready(ready) => return Ok(Opened::Ready(ready)),
+                Started::Choose(candidates) => {
                     let mut sessions = self.sessions();
                     let session = sessions.next_id();
                     let slot = Slot::Choosing(Box::new(source), events);
@@ -288,7 +304,7 @@ impl<D: Databases> Reader<D> {
                         candidates,
                     });
                 }
-                Settled::Moved | Settled::NotCandidate => {}
+                Started::Moved | Started::NotCandidate => {}
             }
         }
         Err(OpenError::NoSuchBook)
@@ -317,10 +333,13 @@ impl<D: Databases> Reader<D> {
                 None => return Err(OpenError::NoSuchSession),
             }
         };
-        let error = match self.settle_unchanged(&source, pick) {
-            Ok(Settled::Seat(seat)) => return self.start(jobs, *source, *seat, events),
-            Ok(Settled::NotCandidate) => OpenError::NotCandidate,
-            Ok(Settled::Moved | Settled::Choose(_)) => OpenError::FileChanged,
+        let started = source
+            .reopen()
+            .and_then(|mut file| self.start(jobs, &source, &mut file, Some(pick), &events));
+        let error = match started {
+            Ok(Started::Ready(ready)) => return Ok(*ready),
+            Ok(Started::NotCandidate) => OpenError::NotCandidate,
+            Ok(Started::Moved | Started::Choose(_)) => OpenError::FileChanged,
             Err(error) => error,
         };
         let slot = Slot::Choosing(source, events);
@@ -389,11 +408,10 @@ impl<D: Databases> Reader<D> {
         self.dbs.with_store(work).map_err(OpenError::Store)
     }
 
-    /// 읽을 파일을 고르고 앞부분을 읽는다.
-    fn find_source(&self, book: BookId) -> Result<Source, OpenError<D::Error>> {
+    /// 읽을 파일을 골라 열고 앞부분을 읽는다.
+    fn find_source(&self, book: BookId) -> Result<(Source, File), OpenError<D::Error>> {
         let found = self.with_store(|store| {
             let mut book = book;
-            // 번호는 SQLite가 다시 쓸 수 있어, 없는 책일 때만 따라간다.
             let mut hops = self.sessions().replaced.len();
             while !store.has_book(book)? {
                 match self.sessions().replaced.get(&book) {
@@ -414,106 +432,128 @@ impl<D: Databases> Reader<D> {
         Source::read(book, file, missing)
     }
 
-    fn settle(&self, source: &Source, pick: Option<Pick>) -> Result<Settled, OpenError<D::Error>> {
-        let opening = Opening {
-            book: source.book,
-            file: source.file,
-            stamp: source.stamp,
-            aux: &source.aux,
-            start: &source.start,
-            missing: &source.missing,
-        };
-        self.with_store(|store| {
-            let settled = store.settle(&opening, pick)?;
-            if let Settled::Seat(seat) = &settled
-                && seat.deleted_opened
-            {
-                self.sessions().replaced.insert(source.book, seat.book);
-            }
-            Ok(settled)
-        })
-    }
-
-    fn settle_unchanged(
-        &self,
-        source: &Source,
-        pick: Pick,
-    ) -> Result<Settled, OpenError<D::Error>> {
-        if Stamp::read(&source.path)? != source.stamp {
-            return Err(OpenError::FileChanged);
-        }
-        self.settle(source, Some(pick))
-    }
-
-    /// 정해진 책을 읽던 곳에서 열고 뒤 작업을 맡긴다.
+    /// 책을 정해 읽던 곳에서 열고 뒤 작업을 맡긴다. `file`은 `source`의 파일이다.
+    ///
+    /// 처음 보일 조각을 먼저 읽고 줄을 바꾼다. 읽지 못하면 아무 줄도 바뀌지 않는다. 읽는 동안에는
+    /// 저장소를 잠그지 않는다. 네트워크 드라이브는 오래 걸릴 수 있다.
     fn start(
         self: &Arc<Self>,
         jobs: &JobRunner,
-        source: Source,
-        seat: Seat,
-        events: Events<D::Error>,
-    ) -> Result<Ready, OpenError<D::Error>> {
-        if let Some(left_work) = seat.left_work {
-            events(Event::LeftWork(left_work));
-        }
-        let toc = seat
-            .verified
-            .as_deref()
-            .and_then(|file_id| self.cached_toc(file_id, source.format));
-        let mut file = File::open(&source.path)?;
-        let (segment, place) =
-            resume::resume(&mut file, source.format, toc.as_ref(), &seat.position)?;
+        source: &Source,
+        file: &mut File,
+        pick: Option<Pick>,
+        events: &Events<D::Error>,
+    ) -> Result<Started, OpenError<D::Error>> {
+        let opening = source.opening();
+        for _ in 0..MAX_TRIES {
+            let seat = match self.with_store(|store| store.preview(&opening, pick))? {
+                Settled::Seat(seat) => seat,
+                other => return Ok(other.into()),
+            };
+            let toc = seat
+                .verified
+                .as_deref()
+                .and_then(|file_id| self.cached_toc(file_id, source.format));
+            let (segment, place) =
+                resume::resume(file, source.format, toc.as_ref(), &seat.position)?;
 
-        let toc_kind = toc.as_ref().map(|toc| toc.kind);
-        let group = jobs.group();
-        let session = {
-            let mut sessions = self.sessions();
-            let session = sessions.next_id();
-            if toc.is_none() {
-                let task = Task {
-                    session,
-                    path: source.path.clone(),
-                    stamp: source.stamp,
-                    format: source.format,
-                    aux: source.aux,
-                    verified: seat.verified,
+            let toc_kind = toc.as_ref().map(|toc| toc.kind);
+            let toc = toc.map(Arc::new);
+            let group = jobs.group();
+            let settled = self.with_store(|store| {
+                let Some(settled) = store.settle(&opening, pick, &seat)? else {
+                    return Ok(None);
                 };
-                let reader = Arc::clone(self);
-                let events = Arc::clone(&events);
-                // 세션을 넣기 전에 시작해도 된다. 작업은 세션을 볼 때 이 잠금을 기다린다.
-                group.spawn(move |cancel| reader.run(&task, cancel, &events));
+                Ok(Some(match settled {
+                    Settled::Seat(seat) => {
+                        let session = self.register(source, &seat, toc, group, events);
+                        Ok((session, seat))
+                    }
+                    other => Err(other),
+                }))
+            })?;
+            let (session, seat) = match settled {
+                Some(Ok(registered)) => registered,
+                Some(Err(other)) => return Ok(other.into()),
+                None => continue,
+            };
+
+            if let Some(left_work) = seat.left_work {
+                events(Event::LeftWork(left_work));
             }
-            // 같은 파일을 이미 읽는 세션이 있으면 그 세션이 열기 전의 값이 진짜 값이다.
-            let before = sessions
-                .reading()
-                .filter(|other| other.book == seat.book && other.file == source.file)
-                .find_map(|other| other.before.clone())
-                .unwrap_or(seat.before);
-            let slot = Slot::Reading(Box::new(Session {
+            match toc_kind {
+                Some(kind) => events(Event::IndexReady(kind)),
+                None => self.spawn_index(session, source, seat.verified, events),
+            }
+            return Ok(Started::Ready(Box::new(Ready {
+                session,
                 book: seat.book,
-                file: source.file,
-                path: source.path,
-                stamp: source.stamp,
-                format: source.format,
-                toc: toc.map(Arc::new),
-                before: Some(before),
-                events: Arc::clone(&events),
-                _jobs: group,
-            }));
-            sessions.slots.insert(session, slot);
-            session
-        };
-        if let Some(kind) = toc_kind {
-            events(Event::IndexReady(kind));
+                title: seat.title,
+                encoding: source.format.encoding,
+                segment,
+                place,
+            })));
         }
-        Ok(Ready {
-            session,
+        Ok(Started::Moved)
+    }
+
+    /// 정해진 책의 세션을 넣는다. 저장소를 잠근 채로 부른다.
+    fn register(
+        &self,
+        source: &Source,
+        seat: &Seat,
+        toc: Option<Arc<Toc>>,
+        jobs: JobGroup,
+        events: &Events<D::Error>,
+    ) -> SessionId {
+        let mut sessions = self.sessions();
+        if seat.deleted_opened {
+            sessions.replaced.insert(source.book, seat.book);
+        }
+        // 같은 파일을 이미 읽는 세션이 있으면 그 세션이 열기 전의 값이 진짜 값이다.
+        let before = sessions
+            .before(seat.book, source.file)
+            .unwrap_or_else(|| seat.before.clone());
+        let slot = Slot::Reading(Box::new(Session {
             book: seat.book,
-            title: seat.title,
-            encoding: source.format.encoding,
-            segment,
-            place,
-        })
+            file: source.file,
+            path: source.path.clone(),
+            stamp: source.stamp,
+            format: source.format,
+            toc,
+            before: Some(before),
+            events: Arc::clone(events),
+            jobs,
+        }));
+        let session = sessions.next_id();
+        sessions.slots.insert(session, slot);
+        session
+    }
+
+    /// 색인과 전체 해시를 뒤 작업으로 맡긴다.
+    fn spawn_index(
+        self: &Arc<Self>,
+        session: SessionId,
+        source: &Source,
+        verified: Option<Vec<u8>>,
+        events: &Events<D::Error>,
+    ) {
+        let task = Task {
+            session,
+            file: source.file,
+            path: source.path.clone(),
+            stamp: source.stamp,
+            format: source.format,
+            aux: source.aux,
+            verified,
+        };
+        let reader = Arc::clone(self);
+        let events = Arc::clone(events);
+        if let Some(Slot::Reading(session)) = self.sessions().slots.get(&session) {
+            session
+                .jobs
+                .spawn(move |cancel| reader.run(&task, cancel, &events));
+        }
     }
 
     /// 저장해 둔 장 색인. 읽지 못하면 다시 만들면 된다.
@@ -586,6 +626,8 @@ impl<D: Databases> Reader<D> {
     }
 
     /// 전체 해시로 책을 확인하고 세션의 책을 맞춘다. 닫혔으면 아무것도 바꾸지 않고 `None`이다.
+    ///
+    /// 해시하는 동안 다른 세션이 파일을 다른 책으로 옮겼으면 그 책의 파일로 보고 확인한다.
     fn identify(
         &self,
         task: &Task,
@@ -596,8 +638,12 @@ impl<D: Databases> Reader<D> {
         let Some(book) = self.book(task.session) else {
             return Ok(None);
         };
-        let mut files = self.with_store(|store| store.book_files(book))?;
-        files.extend(self.with_store(|store| store.files_with_id(full))?);
+        let files = self.with_store(|store| {
+            let owner = store.owner(task.file)?.unwrap_or(book);
+            let mut files = store.book_files(owner)?;
+            files.extend(store.files_with_id(full)?);
+            Ok(files)
+        })?;
         let missing = missing(&files);
 
         self.with_store(|store| {
@@ -606,20 +652,28 @@ impl<D: Databases> Reader<D> {
                 Some(Slot::Reading(session)) if !cancel.is_cancelled() => session,
                 _ => return Ok(None),
             };
-            let (book, file) = (session.book, session.file);
+            let file = session.file;
+            let book = store.owner(file)?.unwrap_or(session.book);
+            let before = if book == session.book {
+                session.before.clone()
+            } else {
+                sessions.before(book, file)
+            };
             let identified = store.identify(&Hashed {
                 book,
                 file,
                 stamp: task.stamp,
                 full,
                 aux: &task.aux,
-                before: session.before.as_ref(),
+                before: before.as_ref(),
                 missing: &missing,
             })?;
+            if let Some(Slot::Reading(session)) = sessions.slots.get_mut(&task.session) {
+                session.book = book;
+                session.before = None;
+            }
             if let Identified::Merged { into, deleted, .. } = &identified {
                 sessions.redirect(book, file, *into, *deleted);
-            } else if let Some(Slot::Reading(session)) = sessions.slots.get_mut(&task.session) {
-                session.before = None;
             }
             Ok(Some(identified))
         })
@@ -646,14 +700,49 @@ impl<D: Databases> Reader<D> {
                     saved_byte,
                 }
             }
-            Identified::Stale => return,
+            Identified::Gone => return,
         };
         events(Event::Identity(identity));
     }
 }
 
+impl From<Settled> for Started {
+    /// 책을 정하지 못한 까닭.
+    fn from(settled: Settled) -> Self {
+        match settled {
+            Settled::Choose(candidates) => Self::Choose(candidates),
+            Settled::NotCandidate => Self::NotCandidate,
+            Settled::Moved | Settled::Seat(_) => Self::Moved,
+        }
+    }
+}
+
 impl Source {
-    fn read<E>(book: BookId, file: BookFile, missing: Vec<PathId>) -> Result<Self, OpenError<E>> {
+    fn opening(&self) -> Opening<'_> {
+        Opening {
+            book: self.book,
+            file: self.file,
+            stamp: self.stamp,
+            aux: &self.aux,
+            start: &self.start,
+            missing: &self.missing,
+        }
+    }
+
+    /// 알아낸 뒤로 바뀌지 않은 파일을 다시 연다.
+    fn reopen<E>(&self) -> Result<File, OpenError<E>> {
+        let file = File::open(&self.path)?;
+        if Stamp::of(&file.metadata()?)? != self.stamp {
+            return Err(OpenError::FileChanged);
+        }
+        Ok(file)
+    }
+
+    fn read<E>(
+        book: BookId,
+        file: BookFile,
+        missing: Vec<PathId>,
+    ) -> Result<(Self, File), OpenError<E>> {
         let BookFile { id, path } = file;
         let mut file = File::open(&path)?;
         let stamp = Stamp::of(&file.metadata()?)?;
@@ -667,7 +756,7 @@ impl Source {
         })?;
         let format = Format::read(&mut file, found.encoding, found.bom_len)?;
         let first = Segments::new(&mut file, format, None)?.at(format.start)?;
-        Ok(Self {
+        let source = Self {
             book,
             file: id,
             path,
@@ -679,7 +768,8 @@ impl Source {
                 anchor: Redacted::new(String::new()),
             }),
             missing,
-        })
+        };
+        Ok((source, file))
     }
 }
 

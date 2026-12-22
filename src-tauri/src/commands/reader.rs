@@ -335,6 +335,27 @@ mod tests {
         assert_eq!(app.open(1).0.unwrap_err().code, ErrorCode::Internal);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn file_held_by_another_program_is_reported_as_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        // 다른 프로그램이 공유 없이 연 것과 같다.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(app.dir.path().join("달.txt"))
+            .unwrap();
+
+        let locked = app.open(1).0.unwrap_err();
+
+        assert_eq!((locked.code, locked.retry), (ErrorCode::FileLocked, true));
+        drop(held);
+        assert!(app.open(1).0.is_ok(), "놓으면 다시 열린다");
+    }
+
     /// 전역 로거를 쓴다. nextest는 시험마다 프로세스를 나눠 `logging`의 시험과 겹치지 않는다.
     #[test]
     fn opening_and_indexing_leave_no_private_values_in_the_log() {

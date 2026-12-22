@@ -10,7 +10,7 @@ CREATE TABLE app_state (
     value TEXT NOT NULL
 ) STRICT;
 CREATE TABLE book (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     -- 처음 열기 전에는 파일 ID와 보조 해시가 없다.
     file_id BLOB UNIQUE,
     aux_hash BLOB,
@@ -26,7 +26,7 @@ CREATE TABLE book (
     removed_at INTEGER
 ) STRICT;
 CREATE TABLE book_path (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id INTEGER NOT NULL REFERENCES book (id) ON DELETE CASCADE,
     path TEXT NOT NULL,
     path_key TEXT NOT NULL UNIQUE,
@@ -58,8 +58,9 @@ CREATE TABLE setting (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 ) STRICT;
+CREATE TABLE sqlite_sequence(name,seq);
 CREATE TABLE work (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
     -- 외래 키가 아니다. 열기 흐름이 직접 맞춘다(docs/architecture.md 11장).
     last_book_id INTEGER,

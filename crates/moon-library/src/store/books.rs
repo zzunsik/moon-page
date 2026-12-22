@@ -161,6 +161,8 @@ pub(crate) struct Before {
     work_last_book: Option<i64>,
     /// 지운 O의 작품 자리를 이었다.
     took_seat: bool,
+    /// 열어 본 기록이 있는 책을 골랐다. 다른 책의 파일이었어도 합쳐서 지우지 않는다.
+    chosen_with_record: bool,
 }
 
 #[derive(Clone)]
@@ -171,6 +173,7 @@ struct PositionRow {
 
 /// 전체 해시가 끝난 세션.
 pub(crate) struct Hashed<'a> {
+    /// `file`의 주인. 경로가 서재에서 빠졌으면 세션의 책이다.
     pub book: BookId,
     pub file: PathId,
     pub stamp: Stamp,
@@ -197,8 +200,8 @@ pub(crate) enum Identified {
         deleted: bool,
         left_work: Option<LeftWork>,
     },
-    /// 그사이 파일이 다른 책으로 갔다. 아무것도 바꾸지 않았다.
-    Stale,
+    /// 그사이 책이 서재에서 없어졌다. 아무것도 바꾸지 않았다.
+    Gone,
 }
 
 impl Store {
@@ -219,16 +222,40 @@ impl Store {
         }
     }
 
-    /// 표 1. 세션의 책을 정하고 `Ready`를 돌려줄 수 있게 줄을 맞춘다.
-    pub(crate) fn settle(
+    /// 경로의 주인. 서재에서 빠진 경로면 `None`이다.
+    pub(crate) fn owner(&self, file: PathId) -> Result<Option<BookId>, StoreError> {
+        Ok(find_file(&self.conn, file)?.map(|(owner, _)| owner))
+    }
+
+    /// 표 1을 미리 해 보고 되돌린다. 줄을 바꾸기 전에 어디를 읽을지 알려는 것이다.
+    pub(crate) fn preview(
         &mut self,
         opening: &Opening<'_>,
         pick: Option<Pick>,
     ) -> Result<Settled, StoreError> {
+        // 커밋하지 않고 버리면 되돌아간다.
+        let tx = self.conn.transaction()?;
+        settle(&tx, opening, pick)
+    }
+
+    /// 표 1. 세션의 책을 정하고 `Ready`를 돌려줄 수 있게 줄을 맞춘다.
+    ///
+    /// 그사이 읽을 곳이 `previewed`와 달라졌으면 아무 줄도 바꾸지 않고 `None`이다.
+    pub(crate) fn settle(
+        &mut self,
+        opening: &Opening<'_>,
+        pick: Option<Pick>,
+        previewed: &Seat,
+    ) -> Result<Option<Settled>, StoreError> {
         let tx = self.conn.transaction()?;
         let settled = settle(&tx, opening, pick)?;
+        if let Settled::Seat(seat) = &settled
+            && (&seat.position, &seat.verified) != (&previewed.position, &previewed.verified)
+        {
+            return Ok(None);
+        }
         tx.commit()?;
-        Ok(settled)
+        Ok(Some(settled))
     }
 
     /// 표 2. 전체 해시로 책을 확인하고 합치거나 파일 ID를 적는다.
@@ -288,7 +315,8 @@ pub(super) fn settle(
             opened
         }
     };
-    seat(tx, opening, book, has_record, unchanged)
+    let chosen = pick.is_some() || book != opened;
+    seat(tx, opening, book, has_record, unchanged, chosen)
 }
 
 /// 정해진 S로 경로를 옮기고 S를 읽을 수 있게 만든다.
@@ -298,9 +326,11 @@ fn seat(
     book: BookId,
     has_record: bool,
     unchanged: bool,
+    chosen: bool,
 ) -> Result<Settled, StoreError> {
     let opened = opening.book;
     let mut before = snapshot(tx, book)?;
+    before.chosen_with_record = chosen && before.position.is_some();
     let mut left_work = None;
     let deleted_opened = book != opened && !has_record;
     if book != opened {
@@ -345,20 +375,28 @@ fn seat(
 
 pub(super) fn identify(tx: &Connection, hashed: &Hashed<'_>) -> Result<Identified, StoreError> {
     let book = hashed.book;
-    let owner = find_file(tx, hashed.file)?.map(|(owner, _)| owner);
-    let Some(row) = find_book(tx, book)?.filter(|_| owner == Some(book)) else {
-        return Ok(Identified::Stale);
+    let full = hashed.full.as_bytes();
+    let Some(row) = find_book(tx, book)? else {
+        return Ok(Identified::Gone);
     };
+    if find_file(tx, hashed.file)?.is_none() {
+        // 다른 세션이 새 판을 확인하며 이 경로를 뺐다(F-4). 적을 줄이 없어 알리기만 한다.
+        return Ok(match row.file_id {
+            Some(known) if known != full => Identified::NewEdition,
+            _ => Identified::Same,
+        });
+    }
     // `file_id`는 겹칠 수 없으므로 쓰기 전에 다른 책부터 본다.
     if let Some(other) = book_with_file_id(tx, hashed.full)?.filter(|other| *other != book) {
-        return if row.file_id.is_none() {
-            merge(tx, hashed, other)
-        } else {
+        // 열기 전의 값을 모르면 지우지 않는 쪽을 고른다.
+        let keep = hashed.before.is_none_or(|before| before.chosen_with_record);
+        return if row.file_id.is_some() || keep {
             return_file(tx, hashed, other)
+        } else {
+            merge(tx, hashed, other)
         };
     }
 
-    let full = hashed.full.as_bytes();
     let identified = match row.file_id {
         Some(known) if known == full => {
             // F-3
@@ -387,6 +425,8 @@ pub(super) fn identify(tx: &Connection, hashed: &Hashed<'_>) -> Result<Identifie
             Identified::Same
         }
     };
+    // 다른 세션이 주 경로로 만든 경로를 위에서 뺐을 수 있다.
+    promote_if_needed(tx, book, hashed.missing)?;
     write_stamp(tx, hashed)?;
     Ok(identified)
 }
@@ -772,6 +812,7 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         removed_at,
         work_last_book,
         took_seat: false,
+        chosen_with_record: false,
     })
 }
 

@@ -1,5 +1,7 @@
 //! 열기 흐름. 갈래의 번호는 `docs/architecture.md` 5.2절 표 1·2의 줄이다.
 
+mod overlap;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -7,7 +9,7 @@ use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Barrier, Mutex};
-use std::thread;
+use std::thread::{self, ThreadId};
 use std::time::{Duration, UNIX_EPOCH};
 
 use moon_text::chapter::{RULES_VERSION, TocKind};
@@ -34,6 +36,28 @@ const STUCK: Duration = Duration::from_secs(30);
 struct TestDbs {
     store: Mutex<Store>,
     cache: Mutex<Cache>,
+    gap: Mutex<Option<Gap>>,
+}
+
+/// 저장소를 놓은 틈에 끼울 일. `thread`가 저장소를 `skip`번 놓은 다음 번에 한다.
+struct Gap {
+    thread: ThreadId,
+    skip: usize,
+    work: Box<dyn FnOnce() + Send>,
+}
+
+impl TestDbs {
+    fn next_gap(&self) -> Option<Gap> {
+        let mut gap = self.gap.lock().unwrap();
+        match &mut *gap {
+            Some(waiting) if waiting.thread != thread::current().id() => None,
+            Some(waiting) if waiting.skip > 0 => {
+                waiting.skip -= 1;
+                None
+            }
+            _ => gap.take(),
+        }
+    }
 }
 
 impl Databases for TestDbs {
@@ -43,7 +67,11 @@ impl Databases for TestDbs {
         &self,
         work: impl FnOnce(&mut Store) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        work(&mut self.store.lock().unwrap())
+        let result = work(&mut self.store.lock().unwrap());
+        if let Some(gap) = self.next_gap() {
+            (gap.work)();
+        }
+        result
     }
 
     fn with_cache<T>(
@@ -97,6 +125,7 @@ impl World {
         let dbs = TestDbs {
             store: Mutex::new(Store::open(&data_dir, &Day::parse("2026-12-23").unwrap()).unwrap()),
             cache: Mutex::new(Cache::open(&data_dir, RULES_VERSION).unwrap()),
+            gap: Mutex::new(None),
         };
         Self {
             dir,
@@ -896,6 +925,69 @@ fn case_f2_returns_a_missing_position_and_the_inherited_seat() {
 }
 
 #[test]
+fn case_f2_chosen_book_with_only_a_position_is_not_merged_away() {
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    // 읽다가 전체 해시가 끝나기 전에 닫은 책이다.
+    world.run(&format!(
+        "UPDATE book SET file_id = NULL WHERE id = {}",
+        star.0
+    ));
+    let work = world.work("별 연작", &[star]);
+    world.mark(star, 40);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    let ready = world.choose(session, Pick::Book(star));
+    world.save_position(star, 700);
+    drop(held);
+
+    assert_eq!(
+        events.identity(),
+        Identity::Merged {
+            book: moon,
+            saved_byte: 5
+        }
+    );
+    assert_eq!(
+        world.books(),
+        [
+            "달: 달1/달 @5 [달.txt= 새것.txt*=]",
+            "별: -/달 @9 [별.txt*=]",
+        ],
+        "고른 책은 고르기 전과 같고 파일만 내용이 같은 책으로 간다"
+    );
+    assert_eq!((world.marks(star), world.marks(moon)), (vec![40], vec![]));
+    assert_eq!(world.volumes(work), (vec!["별".to_owned()], None));
+    assert_eq!(world.reader.book(ready.session), Some(moon));
+}
+
+#[test]
+fn case_f1_book_closed_before_the_hash_is_merged_next_time() {
+    let (world, [moon, _, fresh]) = fresh_with_two_candidates();
+    let held = world.hold_jobs();
+    let (session, _, _events) = world.open_choosing(fresh);
+    let first = world.choose(session, Pick::New);
+    world.reader.close(first.session);
+    // 이제 위치가 있어 묻지 않고 자기 파일로 열린다. 고른 책이 아니다.
+    let (_ready, events) = world.open(fresh);
+    drop(held);
+
+    assert_eq!(
+        events.identity(),
+        Identity::Merged {
+            book: moon,
+            saved_byte: 5
+        }
+    );
+    assert_eq!(
+        world.books(),
+        [
+            "달: 달1/달 @5 [달.txt= 새것.txt*=]",
+            "별: 달2/달 @9 [별.txt*=]",
+        ]
+    );
+}
+
+#[test]
 fn case_f3_moved_file_is_the_same_book() {
     for old_file_exists in [true, false] {
         let mut world = World::new();
@@ -1064,6 +1156,121 @@ fn merging_keeps_the_volume_or_reports_it() {
             );
         }
     }
+}
+
+#[test]
+fn inherited_seat_keeps_its_place_in_the_work() {
+    for merged_by_hash in [false, true] {
+        let (world, [_, star, fresh]) = fresh_with_two_candidates();
+        let (first, last) = (world.add("가.txt", "첫 권"), world.add("다.txt", "끝 권"));
+        let work = world.work("연작", &[first, fresh, last]);
+        let (session, _, events) = world.open_choosing(fresh);
+        let pick = if merged_by_hash {
+            Pick::New
+        } else {
+            Pick::Book(star)
+        };
+        let held = world.hold_jobs();
+        world.choose(session, pick);
+        let seated = if merged_by_hash { "새것" } else { "별" };
+        assert_eq!(world.volumes(work).0, ["가", seated, "다"]);
+        drop(held);
+
+        events.finish();
+
+        assert_eq!(world.volumes(work).0, ["가", "달", "다"]);
+    }
+}
+
+#[test]
+fn hidden_book_comes_back_when_the_file_is_its_own() {
+    for wrong_choice in [false, true] {
+        let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+        world.run(&format!(
+            "UPDATE book SET removed_at = 3 WHERE id = {}",
+            moon.0
+        ));
+        let (session, _, events) = world.open_choosing(fresh);
+        world.choose(
+            session,
+            if wrong_choice {
+                Pick::Book(star)
+            } else {
+                Pick::New
+            },
+        );
+
+        events.identity();
+
+        assert_eq!(
+            world.books(),
+            [
+                "달: 달1/달 @5 [달.txt= 새것.txt*=]",
+                "별: 달2/달 @9 [별.txt*=]",
+            ],
+            "잘못 고름: {wrong_choice}"
+        );
+    }
+}
+
+#[test]
+fn hidden_book_chosen_by_mistake_is_hidden_again() {
+    let (world, [_, star, fresh]) = fresh_with_two_candidates();
+    world.run(&format!(
+        "UPDATE book SET removed_at = 3 WHERE id = {}",
+        star.0
+    ));
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    assert_eq!(
+        world.books()[1],
+        "별: 달2/달 @9 [별.txt= 새것.txt*?]",
+        "고르면 다시 보인다"
+    );
+    drop(held);
+
+    events.identity();
+
+    assert_eq!(world.books()[1], "별: 달2/달 @9 [별.txt*=] (숨김)");
+}
+
+// 지운 번호
+
+#[test]
+fn number_of_a_deleted_book_still_opens_the_book_that_was_kept() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let found = world.known("달.txt", &text, 5);
+    let moved = world.add("옮김.txt", &text);
+    let (ready, events) = world.open(moved);
+    assert_eq!(ready.book, found);
+    events.identity();
+
+    world.add("별.txt", &story("별", "하나"));
+
+    assert_eq!(
+        world.open(moved).0.book,
+        found,
+        "다른 소설을 넣은 뒤에도 옛 번호는 남은 책이다"
+    );
+}
+
+#[test]
+fn new_book_made_while_opening_does_not_take_a_deleted_number() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let found = world.known("달.txt", &text, 5);
+    let replaced = world.known("별.txt", &story("별", "하나"), 5);
+    let moved = world.add("옮김.txt", &text);
+    world.open(moved).1.identity();
+    // 1-4: 같은 경로에 처음 보는 글이 와서 새 책이 생긴다.
+    world.write("별.txt", &story("해", "하나"));
+    let (made, events) = world.open(replaced);
+    events.identity();
+
+    assert_ne!(made.book, moved);
+    assert_eq!(world.open(moved).0.book, found);
 }
 
 // 되돌리기
