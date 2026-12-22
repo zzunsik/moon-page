@@ -2,7 +2,8 @@
 // 문구를 src/lib/strings/ko.ts에서 가져와 목이 아닌 화면이 실제로 뜨는지 본다.
 
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
@@ -41,6 +42,53 @@ describe('실제 앱', () => {
     `);
     assert.deepEqual(loaded, ['loaded', 'loaded']);
   });
+});
+
+describe('지난 실행이 비정상 종료된 실제 앱', () => {
+  let dataDir;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    writeFileSync(join(dataDir, 'running'), '');
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close();
+    removeDataDir(dataDir);
+  });
+
+  test('다시 켜면 띠로 알린다', async () => {
+    const band = await app.driver.wait(until.elementLocated(By.css('.band')), 15_000);
+    assert.match(await band.getText(), new RegExp(text('recovered.title')));
+  });
+
+  // 쓰던 클립보드를 덮고 브라우저를 열므로 CI에서만 돈다.
+  if (process.env.CI) {
+    test('문제 보고서를 클립보드에 넣는다', async () => {
+      const band = await app.driver.findElement(By.css('.band'));
+      await band.findElement(By.xpath(`.//button[contains(., '${text('report.copy')}')]`)).click();
+      await app.driver.wait(
+        until.elementTextContains(band, text('report.copied')),
+        15_000,
+        '복사했다는 결과가 나오지 않았다',
+      );
+
+      const { stdout } = spawnSync(
+        'powershell',
+        [
+          '-NoProfile',
+          '-Command',
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw',
+        ],
+        { encoding: 'utf8' },
+      );
+      const report = stdout.replaceAll('\r\n', '\n');
+      assert.match(report, new RegExp(`^- 앱 버전: ${version}$`, 'm'));
+      assert.match(report, /^- OS와 버전: Windows \d+\.\d+\.\d+$/m);
+      assert.match(report, /^- 웹뷰 버전: \d+(\.\d+)+$/m);
+      assert.match(report, new RegExp(`INFO moon_page_lib 시작 ${version}\\n\`\`\``));
+    });
+  }
 });
 
 /** 웹뷰에서 명령을 부르고 `{ value }`나 `{ error }`를 받는다. */

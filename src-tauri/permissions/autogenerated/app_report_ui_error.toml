@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-report-ui-error"
+description = "Enables the app_report_ui_error command without any pre-configured scope."
+commands.allow = ["app_report_ui_error"]
+
+[[permission]]
+identifier = "deny-app-report-ui-error"
+description = "Denies the app_report_ui_error command without any pre-configured scope."
+commands.deny = ["app_report_ui_error"]

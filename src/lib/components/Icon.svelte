@@ -1,0 +1,37 @@
+<script lang="ts" module>
+  // 기준 시안(docs/design/drafts/shared.js)의 아이콘.
+  const paths = {
+    alert: 'M12 4l9 16H3zM12 10v4.5M12 17.5v.01',
+    copy: 'M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3',
+  };
+</script>
+
+<script lang="ts">
+  interface Props {
+    name: keyof typeof paths;
+    size?: number;
+  }
+
+  let { name, size = 16 }: Props = $props();
+</script>
+
+<!-- 뜻은 옆의 글자가 전한다. 화면 읽기 프로그램에는 숨긴다. -->
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.6"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d={paths[name]} />
+</svg>
+
+<style>
+  svg {
+    flex: none;
+  }
+</style>
