@@ -1,0 +1,103 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// 오류 코드. 문구는 웹뷰의 `strings/ko.ts`가 고른다(docs/architecture.md 3.5절).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+// 코드를 쓰는 이슈(#29, #33, #40, #42, #70)가 다 들어오면 지운다.
+#[allow(dead_code)]
+pub enum ErrorCode {
+    /// 원본이 없다.
+    FileNotFound,
+    /// 읽기 권한이 없다.
+    FilePermission,
+    /// 다른 프로그램이 잠갔다.
+    FileLocked,
+    /// 0바이트다.
+    EmptyFile,
+    /// 텍스트가 아니다.
+    NotText,
+    /// 읽는 중 원본이 바뀌었다.
+    FileChanged,
+    /// 그 밖의 읽기 오류.
+    Io,
+    /// 글꼴을 해석하지 못했다.
+    FontInvalid,
+    /// 글꼴 파일이 50MB를 넘는다.
+    FontTooLarge,
+    /// 제목이나 검색어가 상한을 넘었다.
+    InputTooLong,
+    /// DB 스키마가 앱보다 새것이다.
+    DbNewer,
+    /// 마이그레이션에 실패해 사본으로 되돌렸다.
+    DbMigrationFailed,
+    /// DB가 깨졌다.
+    DbCorrupt,
+    /// 색인이 필요한 일을 색인 전에 했다. 화면에 문구를 보이지 않는다.
+    IndexPending,
+    /// 업데이트를 확인하지 못했다.
+    NetworkUnavailable,
+    /// 사용자가 취소했다. 화면에 문구를 보이지 않는다.
+    Cancelled,
+    /// 웹뷰가 잘못된 값을 보냈다(버그).
+    InvalidInput,
+    /// 예상하지 못한 오류나 작업 패닉.
+    Internal,
+}
+
+/// 명령이 실패했을 때 웹뷰가 받는 값. 경로, 제목, 본문, 운영체제 오류 문구를 담지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct AppError {
+    pub code: ErrorCode,
+    /// 같은 일을 그대로 다시 하면 될 수도 있는지. 웹뷰는 이 값으로 "다시 시도"를 보인다.
+    pub retry: bool,
+}
+
+impl From<ErrorCode> for AppError {
+    fn from(code: ErrorCode) -> Self {
+        let retry = matches!(
+            code,
+            ErrorCode::FilePermission
+                | ErrorCode::FileLocked
+                | ErrorCode::Io
+                | ErrorCode::NetworkUnavailable
+        );
+        Self { code, retry }
+    }
+}
+
+/// 웹뷰에서 난 오류의 종류. 예외 문구에는 본문이 섞일 수 있어 받지 않는다.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UiErrorCode {
+    /// 잡지 못한 예외.
+    UnhandledError,
+    /// 처리하지 않은 Promise 거절.
+    UnhandledRejection,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppError, ErrorCode};
+
+    #[test]
+    fn error_is_only_a_code_and_a_retry_flag() {
+        for (code, expected) in [
+            (
+                ErrorCode::FileLocked,
+                r#"{"code":"file_locked","retry":true}"#,
+            ),
+            (
+                ErrorCode::FileNotFound,
+                r#"{"code":"file_not_found","retry":false}"#,
+            ),
+            (ErrorCode::Internal, r#"{"code":"internal","retry":false}"#),
+        ] {
+            let json = serde_json::to_string(&AppError::from(code)).unwrap();
+            assert_eq!(json, expected, "웹뷰가 받는 JSON");
+        }
+    }
+}

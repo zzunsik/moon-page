@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Main window: app commands only. No core or plugin permissions.",
   "windows": ["main"],
-  "permissions": ["allow-app-info", "allow-app-subscribe"]
+  "permissions": [
+    "allow-app-info",
+    "allow-app-subscribe",
+    "allow-app-copy-problem-report",
+    "allow-app-report-ui-error"
+  ]
 }

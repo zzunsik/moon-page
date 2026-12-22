@@ -6,8 +6,10 @@
 mod app;
 #[cfg(test)]
 mod command_names;
+mod error;
 
-pub use app::{AppEvent, AppInfo};
+pub use app::{AppEvent, AppInfo, ProblemReport};
+pub use error::{AppError, ErrorCode, UiErrorCode};
 
 #[cfg(test)]
 mod tests {

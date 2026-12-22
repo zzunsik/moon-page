@@ -58,6 +58,7 @@
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
+- 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다. 실행 표시 파일(`running`)은 앱의 실제 데이터 폴더에 만든다(`app.test.mjs`).
 
 ## scripts(node --test)
 

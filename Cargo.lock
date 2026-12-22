@@ -2318,6 +2318,7 @@ dependencies = [
  "moon-library",
  "regex",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -2328,6 +2329,7 @@ dependencies = [
  "time",
  "ts-rs",
  "ureq",
+ "windows-version",
 ]
 
 [[package]]

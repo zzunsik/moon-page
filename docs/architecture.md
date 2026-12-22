@@ -133,6 +133,7 @@ flowchart TB
 - `os.rs`: 대화상자, 클립보드, 외부 링크, 데이터 폴더 열기
 - `update.rs`: 업데이트 확인. 네트워크 코드는 이 파일에만 둔다(7.5절)
 - `logging.rs`: 로그 파일, 가리기, 패닉 훅
+- `report.rs`: 문제 보고서 글(8.2절)
 
 ### 2.4 프론트엔드 폴더와 상태
 
@@ -264,7 +265,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
 | `app_update_check_now` | 없음 | `UpdateStatus` | `network_unavailable` | APP-02 |
-| `app_copy_problem_report` | 없음 | 없음. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다 | — | APP-03 |
+| `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
 | `app_open_external` | `target: "releases" \| "new_issue" \| "repository"` | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | — | NF-SEC-09 |
 | `app_open_data_folder` | 없음 | 없음 | — | DATA-06 |
 | `app_report_ui_error` | `code: UiErrorCode` | 없음. 코드만 로그에 남긴다(문자열 메시지를 받지 않음) | — | APP-03, NF-SEC-07 |
@@ -290,7 +291,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 ### 3.5 오류 코드와 사용자 문구
 
-Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경로, 제목, 본문, 운영체제 오류 문자열을 담지 않는다. 문구는 `strings/ko.ts`의 `error.<code>.title`, `error.<code>.action`에서 고른다. 문구 원칙은 [요구사항 6장](requirements.md#6-화면에-보일-문구-원칙)을 따르고, 최종 문구는 #9 문구 규칙이 다듬는다.
+Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경로, 제목, 본문, 운영체제 오류 문자열을 담지 않는다. `retry`는 같은 일을 그대로 다시 하면 될 수도 있는지이고, `file_permission`, `file_locked`, `io`, `network_unavailable`만 참이다. 문구는 `strings/ko.ts`의 `error.<code>.title`, `error.<code>.action`에서 고른다. 문구 규칙, 보이는 곳, 주 단추는 [DESIGN.md 12장](DESIGN.md#12-문구-규칙)이 정한다.
 
 | 코드 | 생기는 때 | 문구(초안) | 할 일 | ID |
 |---|---|---|---|---|
@@ -300,15 +301,15 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `empty_file` | 0바이트 | 빈 파일입니다. | 내용이 있는 파일을 여세요. | OPEN-12 |
 | `not_text` | 앞 64KB에 NUL이 있는데 UTF-16 휴리스틱도 맞지 않는다 | 텍스트 파일이 아닌 것 같습니다. | TXT 파일인지 확인하세요. | OPEN-12 |
 | `file_changed` | 읽는 중 크기나 수정 시각이 바뀌었다 | 읽는 동안 파일이 바뀌었습니다. | "다시 열기"를 누르세요. | 5.4절 |
-| `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하세요. 계속되면 문제 보고서를 보내 주세요. | APP-03 |
+| `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
 | `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
 | `font_too_large` | 글꼴 파일이 50MB를 넘는다(12.6) | 글꼴 파일이 너무 큽니다. | 50MB 이하의 글꼴 파일을 고르세요. | TYPO-03 |
 | `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 웹뷰 입력 칸이 `maxlength`로 먼저 막으므로 보통은 생기지 않는다. 붙여 넣기 등으로 넘어오면 Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
 | `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
 | `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
-| `db_corrupt` | `quick_check` 실패 | 저장된 데이터가 손상되었습니다. | 데이터 폴더를 열어 백업에서 되돌릴 수 있습니다. | 6.6절 |
+| `db_corrupt` | `quick_check` 실패 | 저장된 데이터가 손상되었습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | 6.6절 |
 | `index_pending` | 색인이 필요한 일을 색인 전에 했다 | (문구 없음. 해당 표시를 "준비 중"으로 둔다) | — | READ-03 |
-| `network_unavailable` | 업데이트 확인 실패 | 업데이트를 확인하지 못했습니다. | 나중에 다시 시도합니다. | APP-02 |
+| `network_unavailable` | 업데이트 확인 실패 | 업데이트를 확인하지 못했습니다. | 나중에 다시 시도하세요. | APP-02 |
 | `cancelled` | 사용자가 대화상자를 닫거나 작업을 취소했다 | (문구 없음) | — | — |
 | `invalid_input` | 웹뷰가 잘못된 값을 보냈다(버그). 길이 상한은 `input_too_long`이 따로 맡는다 | 요청을 처리하지 못했습니다. | 문제 보고서를 보내 주세요. | APP-03 |
 | `internal` | 예상하지 못한 오류, 작업 패닉 | 예상하지 못한 문제가 생겼습니다. | 문제 보고서를 보내 주세요. | APP-03 |
@@ -728,8 +729,8 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 - 파일: `logs/moon-page.log`. 한 줄을 더 쓰면 1MB를 넘을 때 `moon-page.1.log`로 밀고, 3개까지 남긴다. 시각은 UTC다. 합쳐서 최대 약 4MB다(APP-03 "크기 상한").
 - 수준: 릴리스는 `info` 이상, 개발 빌드는 `debug`. 쪽 넘김 같은 잦은 일은 로그를 남기지 않는다.
-- 웹뷰 오류는 `app_report_ui_error(code)`로 코드만 보낸다. 웹뷰의 예외 메시지는 본문을 담을 수 있어 받지 않는다.
-- 문제 보고서(APP-03): 앱 버전, Windows 빌드 번호, WebView2 버전, 로그 끝 200줄. Rust가 만들어 클립보드에 넣고, 새 이슈 쓰기 페이지를 연다. 사용자가 붙여 넣기 전에 내용을 볼 수 있다.
+- 웹뷰 오류는 `app_report_ui_error(code)`로 코드만 보낸다. 웹뷰의 예외 메시지는 본문을 담을 수 있어 받지 않는다. 같은 오류가 되풀이돼 로그를 채우지 않게, 화면에 새로 알릴 때만 보낸다.
+- 문제 보고서(APP-03): 앱 버전, Windows 빌드 번호, WebView2 버전, 로그 끝 200줄(GitHub 이슈 본문 상한 65,536자에 맞게 6만 자까지). 지금 로그 파일이 200줄보다 짧으면 바로 앞 파일에서 이어 채운다. Rust가 만들어 클립보드에 넣고, 새 이슈 쓰기 페이지를 연다. 사용자가 붙여 넣기 전에 내용을 볼 수 있다.
 
 ### 8.3 패닉
 
@@ -740,7 +741,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 패닉 훅: 가린 메시지(7.6절)와 위치를 **로그에만** 쓴다. DB를 만지지 않는다. DB `Mutex`를 잡은 스레드에서 패닉이 나면 훅이 같은 잠금을 다시 잡으려다 멈추기 때문이다. 잡아서 처리하는 작업 패닉(아래)도 훅을 거치므로, 훅이 표시를 남기면 정상 실행이 비정상 종료로 잘못 알려진다.
 - 비정상 종료 알아채기: 시작할 때(단일 인스턴스 검사를 통과한 뒤, DB를 열기 전) 데이터 폴더에 실행 표시 파일 `running`을 만든다. 정상 종료 때(마지막 위치를 DB에 쓴 뒤, `RunEvent::Exit`) 지운다. 시작할 때 이 파일이 이미 있으면 지난 실행이 정상 종료하지 못한 것이다. 메인 스레드 패닉, 작업 관리자 강제 종료, 전원 차단이 모두 여기 든다. 이때 `RecoveredFromCrash`를 보내 "지난번에 앱이 예기치 않게 종료되었습니다. [문제 보고서 복사]"를 한 번 보이고, 파일을 새로 만든다. 잡아서 처리한 작업 패닉은 앱이 끝나지 않으므로 표시가 남지 않는다.
 - 앱이 둘 뜨면 뒤에 뜬 쪽이 `running`을 보고 비정상 종료로 잘못 안다. 단일 인스턴스 플러그인(#29)이 들어가면 뒤에 뜬 쪽은 `running`을 보기 전에 끝난다. 플러그인은 Tauri `build()`에서 돌고 실행 표시는 그 뒤에 만든다(`src-tauri/src/lib.rs`).
-- `RecoveredFromCrash`는 `app_subscribe`를 부를 때 한 번 보낸다. 화면에서 부르고 보이는 것은 #43이 맡는다.
+- `RecoveredFromCrash`는 `app_subscribe`를 부를 때 한 번 보낸다. 웹뷰는 시작할 때 `src/lib/startup.ts`에서 부르고 오류 띠로 보인다(#43).
 - Tauri 명령 안의 패닉: 모든 무거운 명령이 `spawn_blocking` 안에서 돌므로(2.5절) 그 작업의 `JoinError`를 `internal`로 바꿔 돌려준다.
 
 ## 9. 성능 측정 방법
@@ -981,3 +982,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-22: #22 세팅 반영. 13장의 `Channel` 권한과 `TS_RS_EXPORT_DIR`을 확인함으로 바꾸고 7.2를 맞춤. 2.1 의존성에 `thiserror`, `ttf-parser`(`moon-library`), rusqlite `backup`을 적음. 2.4에 `Channel` 다시 내보내기, 3.2에 명령 목록 파일과 생성 타입 검사 스크립트, 3.3에 `app_info` 값 설명을 더함.
 - 2026-12-22: PR #59 검증 지적 반영. 3.2의 생성 타입 검사를 처음부터 다시 만들어 비교하는 방식으로 고치고, 생성 파일만 두는 규칙과 경로 확인 결과를 맞춤.
 - 2026-12-23: #23 세팅 반영. 13장의 CSP 두 항목을 확인함으로 바꾸고 7.3을 맞춤. 7.5의 정적 검사 방법, 7.6의 가림 타입과 가리는 범위, 8.2의 로그 파일 밀기, 8.3의 실행 표시 파일과 단일 인스턴스의 순서를 구현에 맞춤. 3.4에 `AppEvent`의 JSON 모양을 적음.
+- 2026-12-23: #43 반영. 3.3 `app_copy_problem_report`의 반환값, 3.5 `retry`의 뜻과 `io`·`db_corrupt`·`network_unavailable`의 할 일 문장, 8.2 보고서의 로그 상한, 8.3 알림을 받는 곳을 구현에 맞춤.

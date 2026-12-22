@@ -1,9 +1,20 @@
 <script lang="ts">
+  import AlertBand from './lib/components/AlertBand.svelte';
+  import ErrorDialog from './lib/components/ErrorDialog.svelte';
   import { appInfo } from './lib/ipc/commands';
+  import { alerts } from './lib/state/alerts.svelte';
   import { text } from './lib/strings/ko';
 
   const info = appInfo();
+  const dialog = $derived(alerts.dialogs.at(0));
 </script>
+
+<!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
+<div role="status" aria-atomic="false">
+  {#each alerts.bands as alert (alert)}
+    <AlertBand {alert} onclose={() => alerts.close(alert)} />
+  {/each}
+</div>
 
 <main>
   <h1>{text('app.name')}</h1>
@@ -19,11 +30,23 @@
   </p>
 </main>
 
+{#key dialog}
+  {#if dialog}
+    <ErrorDialog alert={dialog} onclose={() => alerts.close(dialog)} />
+  {/if}
+{/key}
+
 <style>
+  :global(#app) {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+  }
+
   main {
     display: flex;
     box-sizing: border-box;
-    min-height: 100vh;
+    flex: 1;
     flex-direction: column;
     align-items: center;
     justify-content: center;

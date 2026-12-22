@@ -4,6 +4,8 @@ mod commands;
 mod ipc;
 mod lifecycle;
 mod logging;
+mod os;
+mod report;
 
 use std::io;
 use std::path::Path;
@@ -29,9 +31,12 @@ pub fn app_version() -> &'static str {
 /// Tauri 런타임을 시작하지 못하면 패닉한다.
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
-            commands::app::app_subscribe
+            commands::app::app_subscribe,
+            commands::app::app_copy_problem_report,
+            commands::app::app_report_ui_error
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -51,7 +56,7 @@ pub fn run() {
 
 /// 로그와 실행 표시 파일을 준비한다. 둘 다 없어도 앱은 뜬다.
 fn start(app: &tauri::App, data_dir: &Path) {
-    if let Err(error) = logging::init(&data_dir.join("logs")) {
+    if let Err(error) = logging::init(&logging::dir(data_dir)) {
         eprintln!("로그 파일을 열지 못했다: {:?}", error.kind());
     }
     log::info!("시작 {}", app_version());
