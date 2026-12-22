@@ -163,13 +163,14 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다(이때 `prepare`가 git 훅도 켠다. 아래 "식별 정보 스캔"). 순서대로 돌고 하나라도 실패하면 멈춘다.
 
-| 단계                                                                              | npm 스크립트   | CI job·단계                    |
-| --------------------------------------------------------------------------------- | -------------- | ------------------------------ |
-| `cargo fmt --all --check`                                                         | `fmt:check`    | `rust`: `npm run fmt:check`    |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`       | `rust`: `npm run clippy`       |
-| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`    | `rust`: `npm run test:rust:ci` |
-| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`    | `web`: `npm run check:web`     |
-| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts` | `web`: `npm run test:scripts`  |
+| 단계                                                                              | npm 스크립트      | CI job·단계                       |
+| --------------------------------------------------------------------------------- | ----------------- | --------------------------------- |
+| `cargo fmt --all --check`                                                         | `fmt:check`       | `rust`: `npm run fmt:check`       |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`          | `rust`: `npm run clippy`          |
+| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`    |
+| `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
+| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`       | `web`: `npm run check:web`        |
+| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
 - 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.

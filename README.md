@@ -47,12 +47,13 @@ npm ci
 2. `cargo clippy --workspace --all-targets --locked -- -D warnings`
 3. `cargo nextest run --workspace --locked --retries 0` (자동 재시도 끔. `.config/nextest.toml`)
 4. `cargo test --workspace --doc --locked` (nextest는 doctest를 돌리지 않는다)
-5. `eslint .`
-6. `prettier --check .`
-7. `svelte-check --fail-on-warnings`
-8. `vitest run`
-9. `vite build`
-10. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트)
+5. `node scripts/ipc-types-check.mjs` (4까지의 Rust 테스트가 만든 `src/lib/ipc/types/`가 git에 있는 것과 같은지 본다)
+6. `eslint .`
+7. `prettier --check .`
+8. `svelte-check --fail-on-warnings`
+9. `vitest run`
+10. `vite build`
+11. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트)
 
 CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돕니다([AGENTS.md](AGENTS.md) "검사 명령").
 
@@ -60,12 +61,15 @@ CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nexte
 
 ## 구조
 
-| 경로                      | 내용                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/`                    | 웹 화면(Svelte 5 + TypeScript)                                                                                     |
-| `src-tauri/`              | Tauri 앱. IPC 명령과 앱 수명 주기                                                                                  |
-| `src-tauri/capabilities/` | 웹뷰에 허용하는 권한                                                                                               |
-| `Cargo.toml`              | Cargo 워크스페이스. 순수 로직 크레이트를 나눌지는 [#10](https://github.com/zzunsik/moon-page/issues/10)에서 정한다 |
+| 경로                      | 내용                                           |
+| ------------------------- | ---------------------------------------------- |
+| `src/`                    | 웹 화면(Svelte 5 + TypeScript)                 |
+| `src-tauri/`              | Tauri 앱. IPC 명령과 앱 수명 주기              |
+| `src-tauri/capabilities/` | 웹뷰에 허용하는 권한                           |
+| `Cargo.toml`              | Cargo 워크스페이스                             |
+| `crates/moon-text/`       | 순수 텍스트 처리(인코딩, 문단, 장, 검색, 해시) |
+| `crates/moon-library/`    | 서재 저장, 열기 흐름, 뒤 작업                  |
+| `src/lib/ipc/`            | IPC 명령 래퍼와 Rust에서 만든 타입(`types/`)   |
 
 ## 문서
 

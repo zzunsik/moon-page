@@ -1,19 +1,20 @@
 <script lang="ts">
-  import { getAppVersion } from './lib/app-version';
+  import { appInfo } from './lib/ipc/commands';
+  import { text } from './lib/strings/ko';
 
-  const version = getAppVersion();
+  const info = appInfo();
 </script>
 
 <main>
-  <h1>Moon Page</h1>
-  <p>읽을 TXT 소설을 여는 기능은 곧 추가됩니다.</p>
+  <h1>{text('app.name')}</h1>
+  <p>{text('start.notice')}</p>
   <p class="version" aria-live="polite">
-    {#await version}
-      버전 확인 중
-    {:then value}
-      버전 {value}
+    {#await info}
+      {text('start.version.loading')}
+    {:then { version }}
+      {text('start.version.ready', { version })}
     {:catch}
-      버전을 불러오지 못했습니다.
+      {text('start.version.failed')}
     {/await}
   </p>
 </main>

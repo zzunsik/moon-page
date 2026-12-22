@@ -107,6 +107,10 @@ jobs:
       - name: 테스트(nextest, doctest)
         run: npm run test:rust:ci 2>&1 | tee "$RUNNER_TEMP/rust-test.log"
 
+      # Rust 시험이 쓴 src/lib/ipc/types/가 커밋한 것과 같은지 본다.
+      - name: 생성된 IPC 타입
+        run: npm run check:ipc-types
+
       # 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest 결과가 없거나 0개면 실패한다.
       - name: 테스트 수
         if: success() || failure()

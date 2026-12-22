@@ -1,5 +1,8 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
+mod commands;
+mod ipc;
+
 /// 앱 버전을 돌려준다. `Cargo.toml`의 `version` 값과 같다.
 ///
 /// ```
@@ -11,15 +14,6 @@ pub fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// 웹뷰가 부르는 IPC 명령. 이름을 바꾸면 `build.rs`와 capabilities도 바꾼다.
-mod commands {
-    /// 앱 버전을 웹뷰에 알려 준다.
-    #[tauri::command]
-    pub fn app_version() -> &'static str {
-        super::app_version()
-    }
-}
-
 /// 앱을 실행한다.
 ///
 /// # Panics
@@ -27,7 +21,7 @@ mod commands {
 /// Tauri 런타임을 시작하지 못하면 패닉한다.
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::app_version])
+        .invoke_handler(tauri::generate_handler![commands::app::app_info])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

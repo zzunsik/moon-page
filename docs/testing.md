@@ -22,6 +22,7 @@
 - 자동 재시도는 끈다. 재시도는 불안정한 테스트를 가린다. `.config/nextest.toml`의 두 프로필 모두 `retries = 0`이고, 명령에도 `--retries 0`을 넘긴다. 테스트별 overrides로 재시도를 켜지 않는다.
 - CI는 `--profile ci`로 돈다: 첫 실패에서 멈추지 않고(`fail-fast = false`), 60초마다 느린 테스트를 알리고 5분이면 끝내며, `target/nextest/ci/junit.xml`에 결과를 쓴다(`.config/nextest.toml`).
 - nextest는 doctest를 돌리지 않아 `cargo test --doc`을 따로 부른다. 문서 주석의 예제도 테스트다(`src-tauri/src/lib.rs`의 `app_version`).
+- `npm run test:rust`는 IPC 타입 파일(`src/lib/ipc/types/`)도 쓴다. `npm run check:ipc-types`는 그 뒤에 돌린다(`scripts/ipc-types-check.mjs`).
 - 단위 테스트는 같은 파일 끝의 `#[cfg(test)] mod tests { use super::…; }`에 둔다(`src-tauri/src/lib.rs`).
 - 단언에는 실패했을 때 무엇이 틀렸는지 알 수 있는 메시지를 붙인다: `assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다")`(`src-tauri/src/lib.rs`).
 - 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
@@ -32,6 +33,7 @@
 - 환경은 jsdom이고, `src/vitest-setup.ts`가 `@testing-library/jest-dom/vitest`를 불러 `toBeInTheDocument` 같은 단언을 쓸 수 있다.
 - 컴포넌트는 `@testing-library/svelte`의 `render`로 그리고 `screen.getByRole`·`findByText`처럼 사용자가 보는 것으로 찾는다(`src/App.test.ts`).
 - Rust 명령은 `@tauri-apps/api/mocks`의 `mockIPC`로 흉내 내고, `afterEach`에서 `clearMocks()`로 지운다. 모르는 명령이 오면 예외를 던져 놓친 호출이 드러나게 한다(`src/App.test.ts`).
+- 목 응답은 `src/lib/ipc/mock/`에 두고 생성 타입을 붙인다. Rust 타입과 모양이 어긋나면 `svelte-check`가 잡는다(`src/lib/ipc/mock/app.ts`).
 - 비동기로 나타나는 글자는 `await screen.findBy…`로 기다린다(`src/App.test.ts`).
 - CI에서는(`CI` 환경 변수) `test-results/vitest-junit.xml`에 JUnit도 써서 테스트 수를 센다(`vite.config.ts`).
 
