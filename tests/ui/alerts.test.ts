@@ -82,6 +82,21 @@ test('주 단추를 누르면 뒤에 기다리던 오류가 이어서 뜬다', a
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+for (const [how, close] of [
+  ['Esc', (page: Page) => page.keyboard.press('Escape')],
+  ['닫기', (page: Page) => button(page, '닫기').click()],
+] as const) {
+  test(`아무 일도 하지 않고 닫아도 뒤에 기다리던 오류가 이어서 뜬다: ${how}`, async ({ page }) => {
+    await open(page, 'error=file_locked&next=internal');
+    await expect(button(page, '다시 시도')).toBeFocused();
+    await close(page);
+
+    await expect(page.getByRole('dialog')).toHaveAccessibleName('예상하지 못한 문제가 생겼습니다.');
+    await expect(button(page, '문제 보고서 복사')).toBeFocused();
+    expect(await ran(page)).toBeNull();
+  });
+}
+
 for (const when of ['sync', 'microtask']) {
   test(`주 단추가 한 일이 같은 오류로 곧바로 실패하면 다시 뜬다: ${when}`, async ({ page }) => {
     await open(page, `error=file_locked&again=${when}`);
