@@ -16,7 +16,7 @@
 | 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 
-- Rust 벤치: `cargo bench -p moon-text --bench encoding`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
+- Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
 

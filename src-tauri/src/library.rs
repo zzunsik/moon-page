@@ -5,18 +5,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use moon_library::jobs::JobRunner;
 use moon_library::store::{Cache, Day, Store, StoreError};
+use moon_text::chapter::RULES_VERSION;
 use tauri::{AppHandle, Manager};
 
 use crate::ipc::{AppError, ErrorCode};
 
-/// 장 규칙의 판. 장 색인을 저장하는 이슈(#27)가 `moon-text`의 값으로 바꾼다.
-const RULES_VERSION: u32 = 1;
+/// 아직 열지 않았으면 `None`. 열지 못했으면 그 오류를 두고 다시 열지 않는다.
+type Slot<T> = Mutex<Option<Result<T, AppError>>>;
 
 /// 데이터 폴더의 저장소.
 pub struct Library {
     data_dir: PathBuf,
-    /// 아직 열지 않았으면 `None`. 열지 못했으면 그 오류를 두고 다시 열지 않는다.
-    store: Mutex<Option<Result<Store, AppError>>>,
+    store: Slot<Store>,
+    /// 장 색인. 저장소와 따로 잠가, 색인을 쓰는 동안에도 위치를 저장할 수 있다.
+    cache: Slot<Cache>,
 }
 
 impl Library {
@@ -33,6 +35,7 @@ impl Library {
         Self {
             data_dir: data_dir.to_owned(),
             store: Mutex::new(None),
+            cache: Mutex::new(None),
         }
     }
 
@@ -44,9 +47,8 @@ impl Library {
         let Ok(daily_backup) = self.with(|store| Ok(store.daily_backup())) else {
             return;
         };
-        if let Err(error) = Cache::open(&self.data_dir, RULES_VERSION) {
-            log_error("cache.db를 준비하지 못했다", &error);
-        }
+        // 실패는 여는 쪽이 로그에 남겼다. 색인을 저장하지 못할 뿐이라 계속한다.
+        let _ = self.with_cache(|_| Ok(()));
         if let Err(error) = Day::today().and_then(|today| daily_backup.run(&today)) {
             log_error("하루 사본을 만들지 못했다", &error);
         }
@@ -59,27 +61,49 @@ impl Library {
         &self,
         work: impl FnOnce(&mut Store) -> Result<T, StoreError>,
     ) -> Result<T, AppError> {
-        let mut slot = self.lock();
-        let store = slot
-            .get_or_insert_with(|| {
-                Day::today()
-                    .and_then(|today| Store::open(&self.data_dir, &today))
-                    .map_err(|error| log_error("저장소를 열지 못했다", &error))
-            })
-            .as_mut()
-            .map_err(|error| error.clone())?;
-        work(store).map_err(|error| log_error("저장소 작업에 실패했다", &error))
+        let open = || Day::today().and_then(|today| Store::open(&self.data_dir, &today));
+        with_slot(&mut self.lock(), "저장소", open, work)
     }
 
-    /// 저장소를 닫아 WAL을 `library.db`에 합친다. 여는 중이면 끝나기를 기다린다. 다시 열지 않는다.
+    /// 장 색인(`cache.db`)으로 일을 한다. 열고 기다리는 방식은 [`Library::with`]와 같다.
+    pub fn with_cache<T>(
+        &self,
+        work: impl FnOnce(&mut Cache) -> Result<T, StoreError>,
+    ) -> Result<T, AppError> {
+        let open = || Cache::open(&self.data_dir, RULES_VERSION);
+        with_slot(&mut lock(&self.cache), "cache.db", open, work)
+    }
+
+    /// 두 DB를 닫아 WAL을 본 파일에 합친다. 여는 중이면 끝나기를 기다린다. 다시 열지 않는다.
     pub fn close(&self) {
         *self.lock() = Some(Err(ErrorCode::Internal.into()));
+        *lock(&self.cache) = Some(Err(ErrorCode::Internal.into()));
     }
 
-    /// 쥔 채로 패닉해도 하던 트랜잭션은 되돌아가므로 저장소를 계속 쓴다.
     fn lock(&self) -> MutexGuard<'_, Option<Result<Store, AppError>>> {
-        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.store)
     }
+}
+
+/// 쥔 채로 패닉해도 하던 트랜잭션은 되돌아가므로 DB를 계속 쓴다.
+fn lock<T>(slot: &Slot<T>) -> MutexGuard<'_, Option<Result<T, AppError>>> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 아직 열지 않았으면 열고 일을 한다. `name`은 로그에 쓴다.
+fn with_slot<D, T>(
+    slot: &mut Option<Result<D, AppError>>,
+    name: &str,
+    open: impl FnOnce() -> Result<D, StoreError>,
+    work: impl FnOnce(&mut D) -> Result<T, StoreError>,
+) -> Result<T, AppError> {
+    let opened = slot
+        .get_or_insert_with(|| {
+            open().map_err(|error| log_error(&format!("{name}를 열지 못했다"), &error))
+        })
+        .as_mut()
+        .map_err(|error| error.clone())?;
+    work(opened).map_err(|error| log_error(&format!("{name} 작업에 실패했다"), &error))
 }
 
 /// 명령에서 저장소로 일을 한다. 창이 멈추지 않게 블로킹 스레드에서 돈다.
@@ -118,6 +142,8 @@ mod tests {
     use std::time::Duration;
 
     use moon_library::jobs::JobRunner;
+    use moon_library::store::IndexKey;
+    use moon_text::chapter::{Entry, Toc, TocKind};
     use serde_json::to_string;
 
     use super::Library;
@@ -247,5 +273,36 @@ mod tests {
         library.prepare();
 
         assert_eq!(names(dir.path()), [""; 0], "닫은 뒤에 파일을 만들었다");
+    }
+
+    #[test]
+    fn chapter_index_is_kept_until_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = IndexKey {
+            file_id: &[7; 32],
+            encoding: "UTF-8",
+            unwrap: true,
+        };
+        let toc = Toc {
+            kind: TocKind::Chapters,
+            entries: vec![Entry {
+                offset: 3,
+                title: "제1화 등대".to_owned(),
+            }],
+        };
+        let library = Library::new(dir.path());
+        library.prepare();
+        library
+            .with_cache(|cache| cache.save_index(key, &toc))
+            .unwrap();
+        library.close();
+        assert!(
+            library.with_cache(|cache| cache.index(key)).is_err(),
+            "닫은 뒤에 다시 열었다"
+        );
+        assert_eq!(names(dir.path()), ["backups", "cache.db", "library.db"]);
+
+        let library = Library::new(dir.path());
+        assert_eq!(library.with_cache(|cache| cache.index(key)), Ok(Some(toc)));
     }
 }

@@ -2318,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "moon-library",
+ "moon-text",
  "regex",
  "serde",
  "serde_json",

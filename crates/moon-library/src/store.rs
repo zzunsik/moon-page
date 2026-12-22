@@ -17,7 +17,7 @@ use std::{fs, io, path::Path};
 use rusqlite::{Connection, config::DbConfig};
 
 pub use backup::{DailyBackup, Day};
-pub use cache::Cache;
+pub use cache::{Cache, IndexKey};
 pub use error::StoreError;
 pub use settings::{
     Align, Columns, CustomTheme, Font, LibrarySort, LoadedSettings, Margin, ReaderMode, Settings,
