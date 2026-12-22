@@ -63,7 +63,8 @@ impl Store {
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         let version = migrate::check_version(&conn, migrations)?;
         quick_check(&conn)?;
-        if is_empty(&conn)? && backup::any_copy(data_dir)? {
+        let first_run = is_empty(&conn)?;
+        if first_run && backup::any_copy(data_dir)? {
             return Err(StoreError::Corrupt);
         }
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
@@ -71,6 +72,11 @@ impl Store {
         set_wal(&conn)?;
         if version < migrations.len() {
             migrate::run(&mut conn, data_dir, today, migrations)?;
+        }
+        if first_run {
+            // 첫 스키마를 WAL에만 두면, 전원이 끊겨 WAL을 잃었을 때 본 파일은 비고 하루 사본만 남아
+            // 다음 실행이 손상으로 본다. 사본을 만들기 전에 본 파일로 옮긴다.
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         }
         conn.pragma_update(None, "foreign_keys", true)?;
 

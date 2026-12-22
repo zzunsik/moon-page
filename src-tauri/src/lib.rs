@@ -2,13 +2,17 @@
 
 mod commands;
 mod ipc;
+mod library;
 mod lifecycle;
 mod logging;
 
-use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::{env, io};
 
+use library::Library;
 use lifecycle::Lifecycle;
+use moon_library::jobs::JobRunner;
 use tauri::{Manager, RunEvent};
 
 /// 앱 버전을 돌려준다. `Cargo.toml`의 `version` 값과 같다.
@@ -31,25 +35,48 @@ pub fn run() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
-            commands::app::app_subscribe
+            commands::app::app_subscribe,
+            commands::settings::settings_get,
+            commands::settings::settings_set
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
     // 플러그인(단일 인스턴스 검사)은 build에서 돌고 창은 run에서 뜬다. 그 사이에 준비한다.
-    match app.path().app_local_data_dir() {
-        Ok(data_dir) => start(&app, &data_dir),
-        Err(_) => eprintln!("데이터 폴더를 찾지 못했다"),
+    match data_dir(app.handle()) {
+        Some(data_dir) => start(&app, &data_dir),
+        None => eprintln!("데이터 폴더를 찾지 못했다"),
     }
 
     app.run(|app, event| {
-        if let (RunEvent::Exit, Some(lifecycle)) = (event, app.try_state::<Lifecycle>()) {
-            log_failure("실행 표시 파일을 지우지 못했다", lifecycle.finish());
+        if matches!(event, RunEvent::Exit) {
+            // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
+            if let Some(library) = app.try_state::<Arc<Library>>() {
+                library.close();
+            }
+            if let Some(lifecycle) = app.try_state::<Lifecycle>() {
+                log_failure("실행 표시 파일을 지우지 못했다", lifecycle.finish());
+            }
         }
     });
 }
 
-/// 로그와 실행 표시 파일을 준비한다. 둘 다 없어도 앱은 뜬다.
+/// 앱 데이터 폴더(docs/architecture.md 6.6절).
+///
+/// 개발 빌드는 환경 변수 `MOON_PAGE_DATA_DIR`이 있으면 그 폴더를 쓴다. 연기 시험이 개발자의 실제
+/// 데이터를 건드리지 않게 한다.
+fn data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if cfg!(debug_assertions)
+        && let Some(dir) = env::var_os("MOON_PAGE_DATA_DIR")
+    {
+        return Some(dir.into());
+    }
+    app.path().app_local_data_dir().ok()
+}
+
+/// 로그, 실행 표시 파일, 저장소를 차례로 준비한다. 하나가 실패해도 앱은 뜬다.
+///
+/// 단일 인스턴스 검사(#29)는 이 함수보다 먼저 끝난다. 뒤에 뜬 앱은 여기까지 오지 않는다.
 fn start(app: &tauri::App, data_dir: &Path) {
     if let Err(error) = logging::init(&data_dir.join("logs")) {
         eprintln!("로그 파일을 열지 못했다: {:?}", error.kind());
@@ -59,6 +86,12 @@ fn start(app: &tauri::App, data_dir: &Path) {
         app.manage(lifecycle);
     });
     log_failure("실행 표시 파일을 만들지 못했다", lifecycle);
+
+    let library = JobRunner::new().map(|runner| {
+        app.manage(Library::start(data_dir, &runner));
+        app.manage(runner);
+    });
+    log_failure("뒤 작업 스레드를 만들지 못했다", library);
 }
 
 /// 운영체제 오류 문구에는 경로가 들어갈 수 있어 종류만 남긴다(docs/architecture.md 7.6절).
