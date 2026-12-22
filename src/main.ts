@@ -2,17 +2,19 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 import { listenAppEvents, watchUiErrors } from './lib/startup';
-import { setTheme } from './lib/theme/theme';
+import { settings } from './lib/state/settings.svelte';
+import { setTheme, systemTheme } from './lib/theme/theme';
 
 const target = document.getElementById('app');
 if (!target) {
   throw new Error('#app 요소가 없습니다.');
 }
 
-// 고른 테마를 저장하는 기능(#26, #34)이 생기기 전까지는 OS를 따른다.
-setTheme('system');
+// 저장된 설정을 읽을 때까지 OS를 따른다. 읽으면 App.svelte가 고른 테마로 바꾼다.
+setTheme(systemTheme);
 
 watchUiErrors();
 listenAppEvents();
+void settings.load();
 
 export default mount(App, { target });
