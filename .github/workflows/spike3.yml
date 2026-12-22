@@ -1,0 +1,42 @@
+name: spike-nvda
+on:
+  pull_request:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-windows-latest
+          path: target/debug
+          run-id: 51047809443
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          mkdir nv; cd nv; npm init -y | Out-Null
+          npm i @guidepup/guidepup@0.41.1 @guidepup/setup@0.30.0
+          npx @guidepup/setup --help
+          npx @guidepup/setup setup
+          npx @guidepup/setup install
+          Set-Content spike.mjs @'
+          import { spawn } from "node:child_process";
+          import { nvda } from "@guidepup/guidepup";
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          await nvda.start();
+          const app = spawn("../target/debug/moon-page.exe");
+          await wait(10000);
+          for (let i = 0; i < 8; i++) { await nvda.next(); await wait(500); }
+          console.log("SPOKEN", JSON.stringify(await nvda.spokenPhraseLog()));
+          await nvda.stop(); app.kill(); process.exit(0);
+          '@
+          node spike.mjs
