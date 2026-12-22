@@ -1,6 +1,7 @@
 <script lang="ts">
   import AlertBand from './lib/components/AlertBand.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
+  import UpdateBands from './lib/components/UpdateBands.svelte';
   import { appInfo } from './lib/ipc/commands';
   import { alerts } from './lib/state/alerts.svelte';
   import { text } from './lib/strings/ko';
@@ -13,6 +14,7 @@
   {#each alerts.bands as alert (alert)}
     <AlertBand {alert} onclose={() => alerts.close(alert)} />
   {/each}
+  <UpdateBands />
 </div>
 
 <main>

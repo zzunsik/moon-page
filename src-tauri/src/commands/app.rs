@@ -1,11 +1,16 @@
 use std::io;
+use std::sync::Arc;
 
+use moon_library::jobs::JobRunner;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use crate::ipc::{AppError, AppEvent, AppInfo, ErrorCode, ProblemReport, UiErrorCode};
+use crate::ipc::{
+    AppError, AppEvent, AppInfo, ErrorCode, ExternalPage, ProblemReport, UiErrorCode, UpdateStatus,
+};
+use crate::library::Library;
 use crate::lifecycle::Lifecycle;
-use crate::{logging, os, report};
+use crate::{logging, os, report, update};
 
 /// 앱과 웹뷰 버전, 라이선스 고지 유무를 알려 준다.
 #[tauri::command]
@@ -24,6 +29,20 @@ pub fn app_subscribe(app: AppHandle, events: Channel<AppEvent>) {
     // 데이터 폴더를 쓰지 못한 실행에는 Lifecycle이 없다.
     if let Some(lifecycle) = app.try_state::<Lifecycle>() {
         subscribe(&lifecycle, &events);
+    }
+    // 받을 채널이 생긴 뒤라야 결과를 알릴 수 있어 업데이트 확인도 여기서 맡긴다.
+    if let (Some(runner), Some(library)) = (
+        app.try_state::<JobRunner>(),
+        app.try_state::<Arc<Library>>(),
+    ) {
+        let library = Arc::clone(&library);
+        runner.spawn(move || {
+            if let Some(event) = update::at_start(&library)
+                && events.send(event).is_err()
+            {
+                log::warn!("업데이트 알림을 보내지 못했다");
+            }
+        });
     }
 }
 
@@ -77,6 +96,30 @@ fn hand_over(
 #[tauri::command]
 pub fn app_report_ui_error(code: UiErrorCode) {
     log::error!("화면 오류 {code:?}");
+}
+
+/// 간격과 상관없이 바로 업데이트를 확인한다. 꺼져 있거나 아직 고르지 않았으면 요청하지 않는다.
+#[tauri::command]
+pub async fn app_update_check_now(app: AppHandle) -> Result<UpdateStatus, AppError> {
+    let checked = tauri::async_runtime::spawn_blocking(move || {
+        app.try_state::<Arc<Library>>()
+            .ok_or_else(|| ErrorCode::Internal.into())
+            .and_then(|library| update::check_now(&library))
+    });
+    checked
+        .await
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
+}
+
+/// 앱이 정한 페이지를 시스템 브라우저로 연다.
+#[tauri::command]
+pub async fn app_open_external(target: ExternalPage) -> Result<(), AppError> {
+    let opened = tauri::async_runtime::spawn_blocking(move || os::open_page(target));
+    if opened.await.unwrap_or(false) {
+        return Ok(());
+    }
+    log::error!("{target:?} 페이지를 열지 못했다");
+    Err(ErrorCode::Internal.into())
 }
 
 #[cfg(test)]

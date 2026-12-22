@@ -9,7 +9,7 @@ mod command_names;
 mod error;
 mod settings;
 
-pub use app::{AppEvent, AppInfo, ProblemReport};
+pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use settings::Settings;
 

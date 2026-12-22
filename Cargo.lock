@@ -2319,6 +2319,7 @@ dependencies = [
  "log",
  "moon-library",
  "regex",
+ "semver",
  "serde",
  "serde_json",
  "tauri",
