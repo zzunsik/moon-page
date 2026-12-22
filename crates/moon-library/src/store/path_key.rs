@@ -3,7 +3,7 @@
 /// `path`를 견줄 수 있는 모양으로 바꾼다. 파일을 여는 데에는 쓰지 않는다.
 ///
 /// Windows가 아니면 대소문자와 `\`가 뜻이 있을 수 있어 그대로 둔다.
-pub(super) fn path_key(path: &str) -> String {
+pub(crate) fn path_key(path: &str) -> String {
     if cfg!(windows) {
         windows_key(path)
     } else {

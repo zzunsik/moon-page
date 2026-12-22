@@ -6,9 +6,11 @@
 // `-D warnings`라 시험이 아닌 코드에서는 쓸 수 없다(docs/architecture.md 8.1절).
 #![warn(clippy::unwrap_used)]
 
+pub mod file_name;
 pub mod index;
 pub mod intake;
 pub mod jobs;
+mod nfc;
 pub mod open;
 pub mod redact;
 pub mod store;

@@ -4,6 +4,7 @@ import type { AppEvent } from './ipc/types/AppEvent';
 import type { UiErrorCode } from './ipc/types/UiErrorCode';
 import { alerts } from './state/alerts.svelte';
 import { files } from './state/files.svelte';
+import { library } from './state/library.svelte';
 import { updates } from './state/updates.svelte';
 import { view } from './state/view.svelte';
 
@@ -41,6 +42,8 @@ export function listenAppEvents(): void {
         break;
       case 'files_added':
         files.added = event;
+        // 읽는 중이면 서재로 돌아올 때 받는다.
+        if (view.current.name === 'library') void library.load();
         break;
       case 'open_failed':
         files.fail(event.error);

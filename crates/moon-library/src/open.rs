@@ -5,6 +5,7 @@
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
 mod resume;
+mod shelf;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,7 @@ use crate::store::{
 };
 
 pub use resume::position_at;
+pub use shelf::{ContinueCard, LibraryItem, LibraryView};
 
 /// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
 const UNWRAP: bool = true;

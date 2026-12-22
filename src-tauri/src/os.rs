@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 use crate::ipc::ExternalPage;
 
@@ -21,17 +21,26 @@ const RELEASES_URL: &str = "https://github.com/zzunsik/moon-page/releases/latest
 ///
 /// 메인 스레드에서 부르지 않는다.
 pub fn pick_texts(app: &AppHandle) -> Option<Vec<PathBuf>> {
-    let mut dialog = app.dialog().file().add_filter("TXT", &["txt"]);
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        dialog = dialog.set_parent(&window);
-    }
-    let picked = dialog.blocking_pick_files()?;
+    let picked = text_dialog(app).blocking_pick_files()?;
     Some(
         picked
             .into_iter()
             .filter_map(|file| file.into_path().ok())
             .collect(),
     )
+}
+
+/// [`pick_texts`]와 같지만 하나만 고른다.
+pub fn pick_text(app: &AppHandle) -> Option<PathBuf> {
+    text_dialog(app).blocking_pick_file()?.into_path().ok()
+}
+
+fn text_dialog(app: &AppHandle) -> FileDialogBuilder<Wry> {
+    let dialog = app.dialog().file().add_filter("TXT", &["txt"]);
+    match app.get_webview_window(MAIN_WINDOW) {
+        Some(window) => dialog.set_parent(&window),
+        None => dialog,
+    }
 }
 
 /// 창을 맨 앞으로 가져온다. 최소화했으면 되돌린다.

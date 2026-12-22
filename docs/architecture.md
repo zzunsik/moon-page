@@ -95,7 +95,7 @@ flowchart TB
 | 크레이트 | 맡는 일 | 의존성 | 시험 |
 |---|---|---|---|
 | `crates/moon-text` | 인코딩 감지·디코드, 줄바꿈·문단 판정, 하드 랩 풀기, 장 감지, 조각 만들기, 검색, 해시. 입력은 `Read + Seek`이나 바이트 조각이고 파일 경로·DB·스레드를 모른다 | encoding_rs, chardetng, regex, memchr, blake3, thiserror | `cargo nextest run -p moon-text`. 웹뷰·Tauri·SQLite 없이 돈다 |
-| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`, `backup`), rusqlite_migration, serde, serde_json, thiserror, ttf-parser(글꼴 검사 뒤 작업, 2.5절) | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
+| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`, `backup`), rusqlite_migration, serde, serde_json, thiserror, icu_normalizer(견줄 때의 NFC, 6.2절), ttf-parser(글꼴 검사 뒤 작업, 2.5절) | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
 | `src-tauri` (`moon-page`) | IPC 명령, 오류 → 오류 코드 변환, 앱 수명 주기, OS 연동(대화상자, 클립보드, 외부 링크, 업데이트 확인) | tauri, moon-library, Tauri 플러그인([7.2](#72-capabilities)), ts-rs, ureq | 명령 단위 시험은 얇게. 흐름은 아래 크레이트에서 시험한다 |
 
 의존 방향 규칙
@@ -230,9 +230,9 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절) | `cancelled` | LIB-04, LIB-12, NF-PERF-14 |
-| `library_remove` | `book: BookId, delete_history: bool` | 없음 | — | LIB-07 |
-| `library_relocate` | `book: BookId`(Rust가 대화상자) | `LibraryItem` | `cancelled`, `file_*` | LIB-08 |
-| `library_update_meta` | `book: BookId, title: string, author: string \| null` | `LibraryItem` | `input_too_long`(제목 500자 넘음), `invalid_input` | LIB-06 |
+| `library_remove` | `book: BookId, delete_history: bool` | 없음 | `invalid_input`(없는 책) | LIB-07 |
+| `library_relocate` | `book: BookId`(Rust가 대화상자) | 없음. 웹뷰가 목록을 다시 받는다 | `cancelled`, `file_*`, `empty_file`, `not_text`, `file_in_library`, `invalid_input` | LIB-08 |
+| `library_update_meta` | `book: BookId, title: string, author: string \| null` | 없음. 제목 순서와 이어 읽기 카드도 바뀌므로 웹뷰가 목록을 다시 받는다 | `input_too_long`(제목이나 작가가 유니코드 문자로 500자 넘음), `invalid_input`(빈 제목, 없는 책) | LIB-06 |
 | `work_create` | `books: BookId[]` | `WorkId`. 처음 순서는 파일 이름 자연 정렬 | `invalid_input` | LIB-11 |
 | `work_reorder` | `work: WorkId, books: BookId[]` | 없음 | `invalid_input` | LIB-11 |
 | `work_dissolve` | `work: WorkId` | 없음 | — | LIB-11 |
@@ -292,7 +292,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이 한 권일 때. 웹뷰가 `reader_open`으로 연다 |
-| | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책, 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
+| | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책(서재에서 뺐다가 다시 넣은 책도 센다), 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
 | | `OpenFailed { error }` | 고른 파일을 하나도 넣지 못했을 때. `error`는 첫 파일의 `AppError`다 |
 | | `FileDrag { over }` | 파일을 창 위로 끌기 시작했거나(`true`) 놓거나 나갔을 때(`false`) |
 | | `AskUpdateCheck` | 업데이트 확인을 할지 아직 답하지 않았을 때(시작할 때마다) |
@@ -311,12 +311,13 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `file_permission` | 읽기 권한이 없다 | 파일을 읽을 권한이 없습니다. | 파일 속성에서 권한을 확인하세요. | OPEN-12 |
 | `file_locked` | 다른 프로그램이 배타적으로 잠갔다 | 다른 프로그램이 파일을 쓰고 있습니다. | 그 프로그램을 닫고 다시 시도하세요. | OPEN-12 |
 | `empty_file` | 0바이트 | 빈 파일입니다. | 내용이 있는 파일을 여세요. | OPEN-12 |
+| `file_in_library` | 다시 찾기에서 고른 파일을 서재의 다른 책이 쓰고 있다(6.2) | 이미 서재에 있는 다른 책의 파일입니다. | 다른 파일을 고르세요. | LIB-08 |
 | `not_text` | 앞 64KB에 NUL이 있는데 UTF-16 휴리스틱도 맞지 않는다 | 텍스트 파일이 아닌 것 같습니다. | TXT 파일인지 확인하세요. | OPEN-12 |
 | `file_changed` | 읽는 중 크기나 수정 시각이 바뀌었다 | 읽는 동안 파일이 바뀌었습니다. | "다시 열기"를 누르세요. | 5.4절 |
 | `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
 | `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
 | `font_too_large` | 글꼴 파일이 50MB를 넘는다(12.6) | 글꼴 파일이 너무 큽니다. | 50MB 이하의 글꼴 파일을 고르세요. | TYPO-03 |
-| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 웹뷰 입력 칸이 `maxlength`로 먼저 막으므로 보통은 생기지 않는다. 붙여 넣기 등으로 넘어오면 Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
+| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 검색 칸은 `maxlength`로 먼저 막는다. 제목 칸은 `maxlength`가 글자 수를 다르게 세어(UTF-16) Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
 | `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
 | `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
 | `db_restore_failed` | 마이그레이션 실패, 사본으로도 되돌리지 못했다 | 데이터를 새 형식으로 바꾸지 못했고 이전 상태로 되돌리지도 못했습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | DATA-03 |
@@ -599,9 +600,20 @@ flowchart TD
 - `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`와 `font`의 번호도 화면이 들게 되지만 아직 쓰는 명령이 없어 두었다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
-- 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11).
+- 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
 - 표지(LIB-09)는 이미지 파일을 만들지 않는다. 제목 글자로 웹뷰가 그린다.
 - 진행률은 `reading_position.byte / 파일 크기`다. 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인이 필요 없으므로 색인 전에도 바로 보인다. 결정(소유자, 2026-12-16): [12.4](#124-progress-before-index--색인-전-진행률) B. READ-03에 반영했다.
+- 파일 다시 찾기(LIB-08): 줄을 바꾸기 전에 고른 파일을 열어 읽을 수 있는 텍스트인지 본다. 통과하면 그 경로를 책의 주 경로로 만들고 캐시 키를 비운다. 사용자가 이 책의 파일이라고 고른 것이므로 열어 본 기록이 있는 책은 `aux_hash`도 이 파일의 값으로 바꾼다. 그래서 다음에 열 때 읽던 위치에서 열리고, 전체 해시가 다르면 새 판으로 알린다(5.2절 F-4). 고른 경로가 이미 다른 책의 것이면 이렇게 한다.
+  - 넣기만 하고 열어 본 기록이 없으며 작품에 들지 않은 책: 경로를 옮기고 그 책을 지운다
+  - 서재에서 뺀 책: 경로만 옮긴다. 남겨 둔 기록은 그대로다
+  - 그 밖의 책: `file_in_library`로 거절하고 아무것도 바꾸지 않는다. 옮기면 그 책이 "파일 없음"이 된다
+- 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
+  - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
+  - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
+  - 어느 쪽이든 `완결`, `외전`, `이세계`처럼 작가가 아닌 말이 들어 있으면 나누지 않는다.
+  - 나눈 뒤 제목에 번호와 단위(`001`, `제2권`)만 남으면 나누지 않는다.
+  - 견줄 때만 NFC로 맞춘다. 제목과 작가는 파일 이름의 글자 그대로 둔다.
+  - 알려진 한계: `[고양이] 제목`처럼 성으로 시작하는 세 글자 낱말은 작가로 본다.
 - 책을 서재에서 뺄 때(LIB-07) "읽기 기록도 지우기"를 고르면 `book`과 딸린 줄(경로, 위치, 북마크)을 지운다. 고르지 않으면 `removed_at`만 적어 서재에서 숨긴다. 같은 파일을 다시 넣으면(같은 경로, 처음 열어 파일 ID가 같음, 또는 열 때 보조 해시로 그 책을 고름. 5.2절) 숨김을 풀고 기록을 그대로 쓴다.
 
 ### 6.3 설정
@@ -681,7 +693,7 @@ flowchart TD
 |---|---|---|---|---|
 | 원본 TXT 내용 | 믿지 않음(남이 만든 파일) | 바이트 | Rust가 디코드한다. 웹뷰에는 문자열로만 넘기고 텍스트 노드로만 넣는다. `{@html}` 금지. 정규식은 `regex` 크레이트(선형 시간)만 쓴다 | NF-SEC-06 |
 | 웹뷰(Svelte) | 낮음. 뚫렸다고 가정하고 설계한다 | 사용자 입력, IPC 응답 | CSP(원격 출처 없음), 허용한 명령만, 경로 인자 없음, 외부 링크는 고정 목록 | NF-SEC-05·06·09 |
-| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰 입력 칸이 `maxlength`로 먼저 막고, 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
+| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 검색 칸은 `maxlength`로 먼저 막고(제목·작가 칸은 막지 않는다, 3.5절), 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
 | Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
 | 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
 | 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다 | TYPO-03, NF-SEC-08 |
@@ -1047,4 +1059,6 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #34 반영. 13장의 OS 밝기 변화 항목을 확인함으로 바꿈.
 - 2026-12-23: #28 반영. 3.3 `reader_open`·`reader_choose`·`reader_close`의 결과와 오류, 3.4에 `Identity.saved_byte`, `LeftWork`와 알림이 오는 순서, 4.4에 앵커 글을 견주는 때, 5.1에 앞 64KB를 해시하는 방법, 5.2에 작품·주 경로·트랜잭션·여러 세션의 규칙과 F-2에서 되돌리는 것, 7.6에 흐름의 표지 시험을 적음. 11장의 #28 항목을 정함으로 바꿈.
 - 2026-12-23: #28 검증 지적 반영. 5.2에 줄을 바꾸기 전에 파일을 읽는 순서, 커밋과 세션 등록을 함께 하는 것, 경로가 옮겨졌거나 빠졌을 때의 처리를 적고, F-1을 고른 책에 열어 본 기록이 없던 경우로 좁힘. 6.2의 `book`·`book_path`·`work` 번호를 `AUTOINCREMENT`로 바꾸고 6.4에 예외를 적음.
+- 2026-12-23: #35 반영. 3.3 `library_relocate`·`library_update_meta`의 결과와 오류, 3.5에 `file_in_library`, 6.2에 파일 다시 찾기와 파일 이름에서 제목·작가를 뽑는 규칙을 적음.
+- 2026-12-23: #35 검증 지적 반영. 2.1에 `icu_normalizer`, 3.3 `library_remove`의 오류, 3.4 `FilesAdded.added`에 다시 넣은 책을 세는 것, 6.2에 작가를 나누는 규칙과 제목 순의 견주는 값을 적고, 7.1의 `maxlength` 설명을 3.5에 맞춤.
 - 2026-12-23: #29 반영. 2.3에 `files.rs`, 3.3 `library_pick_files`의 결과를 `AppEvent`로 받는 것, 3.4에 `FilesAdded`·`OpenFailed`·`FileDrag`, 7.4에 파일을 넣기 전에 보는 것과 명령줄 인자 규칙, 8.3에 단일 인스턴스 플러그인의 순서를 적음.

@@ -11,7 +11,7 @@ use crate::store::{BookId, Stamp};
 pub struct Intake<E> {
     /// 넣었거나 이미 있던 책. 파일의 차례대로고 겹치지 않는다.
     pub books: Vec<BookId>,
-    /// `books` 가운데 새로 넣은 책의 수.
+    /// `books` 가운데 새로 넣은 책의 수. 서재에서 뺐다가 다시 넣은 책도 센다.
     pub added: usize,
     /// 넣지 않은 파일마다 그 까닭.
     pub failed: Vec<OpenError<E>>,
