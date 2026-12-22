@@ -1,0 +1,36 @@
+version: 2
+updates:
+  # 의존성 업데이트는 주 1회, 종류별로 PR 하나에 모아 받는다. 설명은 AGENTS.md "저장소 설정"에 있다.
+  # 버전 고정 방식(docs/tech-stack.md "버전 고정 방식 정리")은 그대로 유지된다. Cargo.lock과 함께 받고,
+  # Cargo.toml은 적힌 범위를 벗어나는 새 버전일 때만 바뀐다.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  # package.json의 정확한 버전과 package-lock.json을 함께 올린다.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      npm:
+        patterns: ["*"]
+
+  # 커밋 SHA로 고정한 액션은 SHA와 같은 줄의 버전 주석을 함께 올린다.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      actions:
+        patterns: ["*"]

@@ -101,13 +101,63 @@
   - `main`: 릴리스한 상태만 담는다.
   - 작업 브랜치: `feat|fix|chore/<이슈번호>-<요약>`
   - `hotfix/*`: `main`에서 갈라지고 `main`으로 PR을 보낸다.
-  - `develop`과 `main`은 저장소 ruleset("develop 보호", "main 보호")으로 보호한다: PR 필수, force push·삭제 차단, squash 머지만. 필수 검사 `ci-passed`는 아직 걸려 있지 않다([#5](https://github.com/zzunsik/moon-page/issues/5)에서 더한다).
+  - `develop`과 `main`은 저장소 ruleset으로 보호한다. PR과 필수 검사 `ci-passed` 없이는 머지할 수 없다. 자세한 값은 아래 "저장소 설정"에 있다.
 - 커밋
   - 형식: `<종류>: <한국어 요약> (#이슈번호)`. 본문에 무엇을 왜 바꿨는지 적는다.
   - 파일을 하나씩 골라 `git add <파일>`한다. `git add -A`와 `git commit -a`를 쓰지 않는다.
   - force push(`--force-with-lease` 포함)와 `--no-verify`를 쓰지 않는다.
 - PR 본문: `Closes #번호`, 변경, 확인한 내용, 검증 세션 결과 링크. 템플릿은 `.github/pull_request_template.md`.
 - 저장소 상태는 `git fetch` 뒤의 `origin/develop`으로 판단한다.
+
+## 저장소 설정
+
+GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https://github.com/zzunsik/moon-page/issues/5)). 설정을 바꾸면 이 절도 같은 이슈에서 고친다.
+
+### 브랜치 보호(ruleset)
+
+| 항목                    | `develop 보호`                   | `main 보호`                      |
+| ----------------------- | -------------------------------- | -------------------------------- |
+| PR 없이 push            | 막음                             | 막음                             |
+| 필요한 승인 수          | 0명                              | 0명                              |
+| force push, 브랜치 삭제 | 막음                             | 막음                             |
+| 필수 검사               | `ci-passed`(GitHub Actions 것만) | `ci-passed`(GitHub Actions 것만) |
+| 머지 전 최신 반영       | 필수                             | 걸지 않음                        |
+| 머지 방식               | squash만                         | 머지 커밋만                      |
+| 우회할 수 있는 사람     | 없음(소유자 포함)                | 없음(소유자 포함)                |
+
+- `main`에 최신 반영 필수를 걸지 않은 이유: `develop`은 squash만 받으므로 `main`에 생긴 머지 커밋이 `develop`에 들어갈 수 없다. 걸어 두면 첫 릴리스 뒤부터 `develop`이 늘 뒤처진 것으로 판정돼 릴리스 PR(`develop` → `main`)이 막힌다.
+- PR이 `develop`보다 뒤처지면 `origin/develop`을 작업 브랜치에 머지해 반영한다. rebase는 force push가 필요하므로 쓰지 않는다.
+- 확인: `gh api repos/zzunsik/moon-page/rules/branches/develop`(`main`도 같음)
+
+### 머지
+
+- 저장소는 squash와 머지 커밋을 허용하고 rebase 머지는 껐다. 브랜치별 방식은 위 ruleset이 정한다.
+- 자동 머지(auto-merge)를 PR마다 걸 수 있다. 걸면 필수 조건을 모두 채웠을 때 머지된다.
+- 머지한 PR의 브랜치는 자동으로 지워진다.
+
+### 보안
+
+- 시크릿 스캐닝과 푸시 차단을 켰다. 금지어(실명, 로컬 경로 등)는 이것이 아니라 로컬 훅이 막는다(아래 "식별 정보 스캔").
+- 비공개 취약점 제보를 켰다.
+- Dependabot 알림과 보안 업데이트를 켰다.
+
+### Dependabot 버전 업데이트
+
+- 설정은 `.github/dependabot.yml`에 있다. cargo, npm, github-actions를 주 1회 확인하고 생태계마다 PR 하나에 모은다. 커밋 접두어는 `chore`다.
+- 보안 업데이트 PR은 이 묶음에 들어가지 않고 따로 온다.
+- Tauri는 Rust 크레이트와 npm 패키지의 부 버전이 다르면 `tauri build`가 실패한다. 부 버전이 오르는 주에는 cargo PR과 npm PR의 `app-build`가 각각 실패할 수 있다. 이때는 두 쪽을 한 PR에서 함께 올린다.
+- Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전은 이 설정이 올리지 않는다. 사람이 올린다.
+
+### Actions
+
+- 워크플로 토큰의 기본 권한은 읽기다. Actions가 PR을 만들거나 승인할 수 없다.
+- 포크에서 온 PR의 워크플로는 외부 기여자면 매번 승인한 뒤에 돈다.
+- 쓸 수 있는 액션은 제한하지 않았고 SHA 고정도 설정으로 강제하지 않는다. 커밋 SHA 고정은 "공개 저장소에서 지킬 것"의 규칙으로 지킨다.
+
+### 환경 `release`
+
+- 태그 `v*`에서만 배포할 수 있다. 승인자는 두지 않았고, 관리자는 이 규칙을 건너뛸 수 있다.
+- 서명 키는 이 환경에만 둔다. 지금은 시크릿이 없고 [#12](https://github.com/zzunsik/moon-page/issues/12)에서 채운다.
 
 ## 검사 명령
 
