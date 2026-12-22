@@ -383,6 +383,28 @@ fn first_run_that_was_cut_short_opens() {
 }
 
 #[test]
+fn first_run_that_lost_its_wal_opens() {
+    let source = temp_dir();
+    let store = open(source.path(), "2026-01-01");
+    store
+        .daily_backup()
+        .run(&day("2026-01-01"))
+        .expect("사본을 만들지 못했다");
+
+    // 전원이 끊겨 디스크에 내려가지 않은 WAL을 잃었다. 저장소를 닫기 전이라 본 파일만 옮긴다.
+    let dir = temp_dir();
+    let copy = "backups/library-daily-2026-01-01.db";
+    fs::create_dir(dir.path().join("backups")).expect("폴더를 만들지 못했다");
+    for name in [LIBRARY_FILE, copy] {
+        fs::copy(source.path().join(name), dir.path().join(name)).expect("복사하지 못했다");
+    }
+
+    let result = Store::open(dir.path(), &day("2026-01-02"));
+
+    assert!(result.is_ok(), "첫 실행의 스키마를 잃었다: {result:?}");
+}
+
+#[test]
 fn daily_copy_of_a_database_emptied_after_opening_is_refused() {
     let dir = dir_with_copies();
     let backups = dir.path().join("backups");
@@ -528,6 +550,8 @@ fn first_migration_copy_of_the_day_is_not_overwritten() {
     assert_eq!(books(&connect(&path)), now);
 }
 
+/// 한계: SQL을 `;`로만 나누므로 `CREATE TRIGGER … BEGIN …; END;`의 정상 `END`도 막는다.
+/// 트리거가 든 마이그레이션을 처음 더할 때 이 시험이 트리거 본문을 건너뛰게 고친다.
 #[test]
 fn migrations_do_not_control_transactions() {
     for (name, text) in migration_files() {
@@ -633,6 +657,35 @@ fn only_three_latest_migration_copies_are_kept() {
     ];
     expected.sort_unstable();
     assert_eq!(file_names(&backups), expected);
+}
+
+#[test]
+fn migration_copies_from_the_future_are_removed_first() {
+    let dir = temp_dir();
+    drop(open(dir.path(), "2026-01-01"));
+    let backups = dir.path().join("backups");
+    fs::create_dir(&backups).expect("폴더를 만들지 못했다");
+    for name in [
+        "library-before-v9-2030-01-01.db",
+        "library-before-v9-2030-01-02.db",
+        "library-before-v8-2025-03-01.db",
+        "library-before-v8-2025-03-02.db",
+    ] {
+        fs::write(backups.join(name), "").expect("쓰지 못했다");
+    }
+
+    drop(upgrade(dir.path(), "2026-01-02", &[ADD_COLUMN]).expect("올리지 못했다"));
+
+    let mut kept = file_names(&backups);
+    kept.retain(|name| name.starts_with("library-before-"));
+    let new_copy = format!("library-before-v{}-2026-01-02.db", MIGRATIONS.len() + 1);
+    let mut expected = [
+        "library-before-v8-2025-03-01.db",
+        "library-before-v8-2025-03-02.db",
+        &new_copy,
+    ];
+    expected.sort_unstable();
+    assert_eq!(kept, expected);
 }
 
 #[test]
