@@ -189,6 +189,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 - 정식 지원 OS가 Windows뿐이라(docs/tech-stack.md 1절) Rust와 앱 빌드는 Windows에서만 돈다. Linux 시스템 의존성(webkit2gtk)은 Linux를 지원하게 되면 더한다.
 - **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
+- **`run`에서 `명령 | tee`를 쓰는 job에는 `defaults.run.shell: bash`를 둔다.** 없으면 `pipefail`이 꺼져 앞 명령의 실패가 가려진다. 값이 정확히 `bash`여야 한다(`bash -l {0}`은 `pipefail`을 켜지 않는다). `echo`로 시작하는 파이프는 예외다. 같은 테스트가 확인한다. 한계: 줄 단위로 `| tee`만 찾는다. `tee`가 아닌 파이프(`npm test | tail` 등)와 `|` 뒤에서 줄을 바꾼 `tee`는 잡지 못하므로 검증 세션이 diff에서 본다.
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
 
 ## 테스트

@@ -138,6 +138,10 @@ jobs:
     if: needs.build-plan.outputs.run-build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # shell: bash를 적어야 pipefail이 켜진다. 없으면 tee가 테스트 실패를 가린다(#54).
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -2,6 +2,7 @@
 // - 로컬 검사 명령(npm run check)과 CI가 부르는 명령이 같다
 // - 모든 job이 ci-passed의 needs에 있다
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
+// - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
@@ -172,5 +173,79 @@ describe('워크플로 규칙', () => {
   test('시크릿을 쓰지 않는다(식별 정보 스캔은 로컬 pre-push 훅)', () => {
     assert.ok(!ci.includes('secrets.'), 'ci.yml이 시크릿을 씁니다');
     assert.ok(!('identifier-scan' in all), 'CI에 식별 정보 스캔 job이 있습니다');
+  });
+});
+
+/**
+ * shell이 정확히 `bash`가 아닌 step에서 `| tee`로 넘기는 줄. 앞 명령의 실패가 가려진다.
+ * GitHub Actions는 `shell: bash`일 때만 pipefail을 켠다(적지 않으면 `bash -e {0}`, `bash -l {0}`은 적은 그대로):
+ * https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell
+ * 셸 문법은 해석하지 않고 줄 단위로 본다. echo로 시작하는 파이프는 가려질 실패가 없어 뺀다.
+ * `{ … } | tee`는 안의 명령을 보지 않고 위반으로 본다. `|` 뒤에서 줄을 바꾼 tee는 찾지 못한다.
+ */
+function hiddenByTee(body) {
+  const jobShell = /^ {4}defaults:\n {6}run:\n {8}shell:(.*)$/m.exec(body)?.[1];
+  return body
+    .split(/^ {6}- /m)
+    .slice(1)
+    .filter((step) => (/^(?: {8})?shell:(.*)$/m.exec(step)?.[1] ?? jobShell)?.trim() !== 'bash')
+    .flatMap((step) => step.split('\n'))
+    .map((line) => line.trim().replace(/^run:\s*/, ''))
+    .filter((line) => {
+      const left = /^(.*?)(?<!\|)\|&?\s*tee\b/.exec(line)?.[1];
+      if (left === undefined || line.startsWith('#')) return false;
+      // `echo a; npm test | tee`처럼 다른 명령이 이어지면 echo로 시작하는 파이프가 아니다.
+      return !/^echo\s/.test(left) || /;|&&|\|\|/.test(left);
+    });
+}
+
+describe('tee가 앞 명령의 실패를 가리지 않는다', () => {
+  const bash = '    defaults:\n      run:\n        shell: bash\n';
+  const job = (steps, defaults = '') =>
+    `    runs-on: ubuntu-latest\n${defaults}    steps:\n      - uses: a/b@c\n${steps}\n`;
+  const piped = '      - name: 테스트\n        run: npm test 2>&1 | tee log';
+  const found = ['npm test 2>&1 | tee log'];
+
+  test('ci.yml에서 | tee를 쓰는 run은 shell: bash로 돈다', () => {
+    const bad = Object.entries(all)
+      .map(([name, body]) => [name, hiddenByTee(body)])
+      .filter(([, lines]) => lines.length > 0);
+    assert.deepEqual(bad, [], 'shell: bash(pipefail) 없이 | tee를 쓰는 job이 있습니다');
+  });
+
+  test('shell: bash가 없으면 위반이다', () => {
+    assert.deepEqual(hiddenByTee(job(piped)), found);
+    assert.deepEqual(hiddenByTee(job('      - run: npm test |& tee log')), ['npm test |& tee log']);
+    assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: sh`, bash)), found);
+    // 다른 step의 shell: bash는 이 step에 적용되지 않는다.
+    assert.deepEqual(hiddenByTee(job(`${piped}\n      - run: ls\n        shell: bash`)), found);
+  });
+
+  test('여러 줄 run의 { … } | tee -a도 본다', () => {
+    const block =
+      '      - run: |\n          {\n            echo "| a | b |"\n            npm test\n          } | tee -a "$OUT"';
+    assert.deepEqual(hiddenByTee(job(block)), ['} | tee -a "$OUT"']);
+    assert.deepEqual(hiddenByTee(job(block, bash)), []);
+  });
+
+  test('job 기본값이나 step이 shell: bash면 통과한다', () => {
+    assert.deepEqual(hiddenByTee(job(piped, bash)), []);
+    assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: bash`)), []);
+    assert.deepEqual(hiddenByTee(job('      - shell: bash\n        run: npm test | tee log')), []);
+  });
+
+  test('bash -l {0}, bash {0}은 pipefail이 꺼져 있어 위반이다', () => {
+    for (const shell of ['bash -l {0}', 'bash {0}']) {
+      const defaults = bash.replace('shell: bash', `shell: ${shell}`);
+      assert.deepEqual(hiddenByTee(job(piped, defaults)), found, `job 기본값 ${shell}`);
+      assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: ${shell}`)), found, shell);
+    }
+  });
+
+  test('echo로 시작하는 파이프는 통과한다', () => {
+    assert.deepEqual(hiddenByTee(job('      - run: echo "$X" | tee -a log')), []);
+    assert.deepEqual(hiddenByTee(job('      - run: echo a; npm test | tee log')), [
+      'echo a; npm test | tee log',
+    ]);
   });
 });
