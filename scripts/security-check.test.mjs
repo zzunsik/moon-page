@@ -6,9 +6,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import {
   capabilityProblems,
+  cargoLintProblems,
   commandNames,
   configProblems,
   dependencyProblems,
+  eslintDisableProblems,
   extraConfigProblems,
   lintExceptionProblems,
 } from './security-check.mjs';
@@ -127,4 +129,92 @@ test('네트워크 금지 린트는 update.rs에서만 끌 수 있다', () => {
   assert.deepEqual(lintExceptionProblems([['src-tauri/src/update.rs', body]]), []);
   assert.equal(lintExceptionProblems([['src-tauri/src/os.rs', body]]).length, 1);
   assert.equal(lintExceptionProblems([['src-tauri/src/os.rs', 'fn main() {}']]).length, 0);
+});
+
+test('앱 화면을 원격에서 불러오는 설정은 실패한다', () => {
+  for (const key of ['frontendDist', 'devUrl']) {
+    for (const value of ['https://a.test', undefined]) {
+      const conf = JSON.parse(read('tauri.conf.json'));
+      conf.build[key] = value;
+      const problems = configProblems(conf);
+      assert.equal(problems.length, 1, `${key}: ${value}`);
+      assert.ok(problems[0].includes(`build.${key}`), problems[0]);
+    }
+  }
+});
+
+describe('네트워크 금지 린트를 통째로 끄기', () => {
+  for (const body of [
+    '#[allow(warnings)]',
+    '#![allow(warnings)]',
+    '#[expect(dead_code, warnings)]',
+    '#[cfg_attr(windows, allow(\n    warnings,\n))]',
+  ]) {
+    test(`실패한다: ${JSON.stringify(body)}`, () => {
+      assert.equal(lintExceptionProblems([['src-tauri/src/os.rs', body]]).length, 1);
+      assert.deepEqual(lintExceptionProblems([['src-tauri/src/update.rs', body]]), []);
+    });
+  }
+
+  test('다른 린트를 끄거나 warnings라는 말만 있으면 통과한다', () => {
+    const body = '// warnings\n#[allow(dead_code)]\nfn warnings() {}\n';
+    assert.deepEqual(lintExceptionProblems([['src-tauri/src/os.rs', body]]), []);
+  });
+});
+
+describe('Cargo.toml의 [lints]', () => {
+  for (const body of [
+    '[workspace.lints.clippy]\ndisallowed_methods = "allow"',
+    '[lints.clippy]\ndisallowed-types = { level = "allow", priority = 1 }',
+    '[lints.clippy.disallowed_methods]\nlevel = "allow"',
+    '[workspace.lints]\nclippy.style = "allow"',
+    '[workspace]\nlints.clippy.all = "allow"',
+    '[lints]\nrust = { warnings = "allow" }',
+    '[lints.rust] # 설명\n"warnings" = "allow"',
+  ]) {
+    test(`실패한다: ${JSON.stringify(body)}`, () => {
+      const problems = cargoLintProblems([['Cargo.toml', `${body}\n`]]);
+      assert.equal(problems.length, 1);
+      assert.ok(problems[0].startsWith('Cargo.toml: '), problems[0]);
+    });
+  }
+
+  test('지금 설정, 다른 린트, 다른 절의 같은 이름은 통과한다', () => {
+    const rootCargo = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+    for (const body of [
+      rootCargo,
+      read('Cargo.toml'),
+      '[lints.clippy]\n# all = "allow"\nneedless_return = "allow"\n\n[features]\nall = []\n',
+    ]) {
+      assert.deepEqual(cargoLintProblems([['Cargo.toml', body]]), []);
+    }
+  });
+});
+
+describe('src/의 eslint-disable', () => {
+  for (const body of [
+    "// eslint-disable-next-line no-restricted-globals\nfetch('/a');",
+    "fetch('/a'); // eslint-disable-line no-restricted-globals -- 사유",
+    '/* eslint-disable no-console, no-restricted-properties */',
+    '/* eslint-disable\n   no-restricted-globals */',
+    '<!-- eslint-disable-next-line no-restricted-globals -->',
+    '/* eslint-disable */',
+    '// eslint-disable-next-line -- 사유',
+  ]) {
+    test(`실패한다: ${JSON.stringify(body)}`, () => {
+      const problems = eslintDisableProblems([['src/main.ts', `${body}\n`]]);
+      assert.equal(problems.length, 1);
+      assert.ok(problems[0].startsWith('src/main.ts: '), problems[0]);
+    });
+  }
+
+  test('네트워크 규칙이 아닌 것만 끄면 통과한다', () => {
+    for (const body of [
+      '// eslint-disable-next-line no-console\nconsole.log(1);',
+      '/* eslint-disable no-console -- no-restricted-globals와 관계없다 */',
+      "// no-restricted-globals 규칙이 막는다\nconst a = 'eslint-disable';",
+    ]) {
+      assert.deepEqual(eslintDisableProblems([['src/main.ts', `${body}\n`]]), []);
+    }
+  });
 });
