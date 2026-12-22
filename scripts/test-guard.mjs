@@ -41,9 +41,10 @@ const RUST_SKIP_RES = [
   // 항상 거짓인 cfg: #[cfg(any())], #[cfg(not(all()))], #[cfg(false)]
   /#!?\[\s*cfg\s*\(\s*(?:any\s*\(\s*\)|not\s*\(\s*all\s*\(\s*\)\s*\)|false\b)/,
 ];
-// 기존 테스트가 있는 .rs 파일에서 더하거나 바꾸면 위치와 상관없이 위반인 속성 줄.
+// 기존 테스트가 있는 .rs 파일에서 더하거나 바꾸면 위치와 상관없이 위반인 속성 줄(rustfmt가 정리한 한 줄 속성).
 // #[cfg(unix)]처럼 CI(Windows)에서 거짓인 조건, 주석을 사이에 둔 속성, mod tests; 선언 위의 속성 등
-// 모양을 하나씩 맞추지 않고 넓게 막는다. 의도한 변경이면 예외 표기로 넘긴다. 새 파일에는 적용하지 않는다.
+// 막는다. 잡지 못하는 모양은 AGENTS.md "test-guard"의 한계에 있다.
+// 의도한 변경이면 예외 표기로 넘긴다. 새 파일에는 적용하지 않는다.
 const RUST_ATTR_RE = /#!?\[[^\]]*\b(?:cfg|cfg_attr|ignore|should_panic)\b/;
 const RUST_ATTR_START_RE = /#!?\[\s*(?:cfg|cfg_attr|ignore|should_panic)\b/;
 
@@ -52,7 +53,7 @@ const TS_TEST_CALL_RE =
   /^\s*(?:it|test)(?:\.each\s*(?:\(|`))?[\s\S]*?\(\s*(['"`])((?:\\.|(?!\1).)*)\1/;
 const TS_TEST_START_RE = /^\s*(?:it|test)\s*(?:\.\s*\w+\s*)?[(`]/;
 const TS_VERIFY_RES = [/\bexpect\s*[.(]/, /\bassert(?:\.\w+)?\s*\(/];
-// 수식어 체인의 어디에 붙어도 잡는다: describe.concurrent.skip, it.sequential.only, test.each([]).skip 등.
+// 점 표기로 쓴 수식어 체인의 어디에 붙어도 잡는다: describe.concurrent.skip, it.sequential.only, test.each([]).skip 등.
 const TS_SKIP_RES = [
   /\b(?:it|test|describe|suite|bench)(?:\s*\.\s*\w+(?:\s*\([^)]*\))?)*\s*\.\s*(?:skip|only|todo|fails|skipIf|runIf)\b/,
   /\bx(?:it|test|describe|suite)\b/,

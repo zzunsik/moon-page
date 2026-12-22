@@ -163,16 +163,24 @@
   - 기존 테스트 함수의 줄 변경: 지우기, 바꾸기, 끼워 넣기(`if false { … }`로 감싸기, `std::process::exit(0)` 등) 모두. 함수 바로 위의 속성 줄(`#[should_panic]`, `#[cfg(…)]` 등)도 함수에 포함한다
   - 테스트 영역(`#[cfg(test)]` 모듈과 그 위에 붙은 속성 줄, `tests/` 폴더, `tests.rs`) 안의 다른 함수(도우미)도 테스트 함수처럼 통째로 비교한다. 도우미에 `return`을 끼워 검증을 건너뛰게 하는 것을 막기 위해서다
   - 테스트 영역에서 함수 밖의 `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, `.expect(`, `.unwrap(` 줄 삭제
-  - 테스트를 끄는 속성 추가(바깥 `#[…]`·안쪽 `#![…]` 모두): `#[ignore]`, `#[cfg_attr(…, ignore)]`, 항상 거짓인 `#[cfg(any())]`·`#[cfg(not(all()))]`·`#[cfg(false)]`
-  - 기존 테스트(테스트 함수, `#[cfg(test)]` 모듈, `mod tests;` 선언)가 있는 파일에서 `cfg`·`cfg_attr`·`ignore`·`should_panic`이 들어간 속성 줄(`#[…]`, `#![…]`)을 더하거나 바꾸기. 위치와 사이의 주석·빈 줄에 상관없이 위반이다. CI가 Windows에서만 돌므로 `#[cfg(unix)]` 같은 조건으로 테스트가 빠지는 것을 모양을 하나씩 맞추지 않고 넓게 막는다. 제품 코드에 붙이는 것도 걸리므로 의도한 변경이면 예외 표기를 쓴다. 새 파일에는 적용하지 않는다
+  - 테스트를 끄는 속성 추가(바깥 `#[…]`·안쪽 `#![…]` 모두): `#[ignore]`, `#[cfg_attr(…, ignore)]`, 항상 거짓인 `#[cfg(any())]`·`#[cfg(not(all()))]`·`#[cfg(false)]`. 이것도 한 줄 속성만 본다
+  - 기존 테스트(테스트 함수, `#[cfg(test)]` 모듈, `mod tests;` 선언)가 있는 파일에서 `cfg`·`cfg_attr`·`ignore`·`should_panic`이 들어간 속성 줄(`#[…]`, `#![…]`)을 더하거나 바꾸기. rustfmt가 정리한 한 줄 속성만 본다. 이 모양이면 파일 안 어디에 있든, 테스트와의 사이에 주석·빈 줄이 있든 위반이다. CI가 Windows에서만 돌므로 `#[cfg(unix)]` 같은 조건으로 테스트가 빠지는 것을 막기 위해서다. 다른 모양은 아래 "한계"에 있다. 제품 코드에 붙이는 것도 걸리므로 의도한 변경이면 예외 표기를 쓴다. 새 파일에는 적용하지 않는다
   - `#[cfg(test)]` 줄을 지우거나 바꾸기
 - TS(`*.test.ts` 등 `.test.`·`.spec.` 파일)
   - `it(`·`test(` 삭제나 본문 줄 변경(끼워 넣기 포함. `if (false) { … }`로 감싸기 등)
   - `expect(`·`assert` 줄 삭제
-  - `.skip`, `.only`, `.todo`, `.fails`, `.skipIf`, `.runIf` 추가(`describe.concurrent.skip`, `it.each([…]).only`처럼 수식어 체인의 중간·끝 어디든), `xit`·`xtest`·`xdescribe` 추가
+  - `.skip`, `.only`, `.todo`, `.fails`, `.skipIf`, `.runIf` 추가(`describe.concurrent.skip`, `it.each([…]).only`처럼 점 표기로 쓴 수식어 체인의 중간·끝 어디든), `xit`·`xtest`·`xdescribe` 추가
 - 테스트 고정 파일(`tests/fixtures/`) 변경과 삭제
 - 빈 줄과 주석만 있는 줄의 변경은 보지 않는다.
-- 한계: 기존 테스트의 줄을 건드리지 않고 바깥에서 끄는 변경은 판정하지 않는다. 예: TS `describe.each([])`·`if (…) describe(…)`로 감싸기, `expect`를 같은 이름의 가짜로 바꾸기, Rust 테스트를 `macro_rules!` 매크로로 감싸 컴파일에서 빼기, 테스트 선택 설정 변경(`.config/nextest.toml`의 `default-filter`, `vite.config.ts`의 `test.exclude`). 검증 세션이 diff에서 본다.
+- 한계: 아래는 판정하지 못한다. 검증 세션이 diff에서 본다.
+  - 기존 테스트의 줄을 건드리지 않고 바깥에서 끄는 변경. 예: TS `describe.each([])`·`if (…) describe(…)`로 감싸기, `expect`를 같은 이름의 가짜로 바꾸기, Rust 테스트를 `macro_rules!` 매크로로 감싸 컴파일에서 빼기, 테스트 선택 설정 변경(`.config/nextest.toml`의 `default-filter`, `vite.config.ts`의 `test.exclude`)
+  - 한 줄 속성이 아니거나 줄 판정이 어긋나는 Rust 속성
+    - `#`과 `[` 사이에 공백을 둔 속성(`# [cfg(unix)]`)
+    - 여러 줄에 걸친 속성(`#[`와 `cfg(unix)`를 다른 줄에 쓰거나, 여러 줄 `cfg`의 안쪽 줄만 바꾸는 것)
+    - `#[rustfmt::skip]`을 붙여 rustfmt가 위 모양을 되돌리지 못하게 남긴 것
+    - `cr"…"`(raw C 문자열) 뒤의 속성. 판정이 `cr"…"`를 일반 문자열로 읽어, 내용에 따라 뒤의 속성까지 문자열 안으로 볼 수 있다
+  - Rust 테스트 모듈을 다른 곳에서 빼는 것: `#[path = "…"]`로 테스트 모듈 파일 바꾸기, 테스트가 없는 상위 파일의 `mod` 선언에 `cfg` 붙이기(테스트는 하위 파일에 있음)
+  - TS 대괄호 표기(`describe['skip']`)와 별칭(`const d = describe` 뒤의 `d.skip`)
 
 예외: 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 PR 본문 줄 맨 앞(목록 기호 `- `는 허용)에 `테스트 기대값 변경: <사유>`를 적는다. 사유를 비우지 않는다. 본문을 고치면 CI가 다시 돌고 사유가 로그와 단계 요약에 남는다.
 
