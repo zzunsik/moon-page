@@ -27,12 +27,13 @@ if (process.argv[2] === 'sample') {
 }
 
 const count = Number(process.argv[2]);
-const { launchApp, makeDataDir, removeDataDir, waitForNoApp } = await import('./launch.mjs');
+const { launchApp, makeDataDir, removeDataDir, runningProcesses, waitForNoApp } =
+  await import('./launch.mjs');
 writeFileSync(log, '');
 const mark = (text) => appendFileSync(log, `${Date.now()} ## ${text}\n`);
 const sampler = spawn(process.execPath, [fileURLToPath(import.meta.url), 'sample']);
 const dataDir = makeDataDir();
-const driverLeft = () => run('tasklist', '/NH', '/FI', 'IMAGENAME eq msedgedriver.exe').includes('msedgedriver');
+const driverLeft = () => runningProcesses().length > 0;
 let leftAfterClose = 0;
 let failed;
 for (let i = 1; i <= count && !failed; i++) {
@@ -40,7 +41,9 @@ for (let i = 1; i <= count && !failed; i++) {
     mark(`${i} 띄우기`);
     const app = await Promise.race([
       launchApp(dataDir),
-      new Promise((_, reject) => setTimeout(reject, 25_000, new Error('25초 안에 뜨지 않음')).unref()),
+      new Promise((_, reject) =>
+        setTimeout(reject, 25_000, new Error('25초 안에 뜨지 않음')).unref(),
+      ),
     ]);
     mark(`${i} 떴음`);
     // 짝수 번은 실패한 시험처럼 창을 먼저 닫는다.
@@ -61,7 +64,12 @@ for (let i = 1; i <= count && !failed; i++) {
 sampler.kill();
 const lines = readFileSync(log, 'utf8').split('\n');
 console.log((failed ? lines.slice(-260) : lines.slice(0, 80)).join('\n'));
-console.log(failed ?? `${count}번 모두 떴음`, `/ close 직후 msedgedriver가 남은 횟수: ${leftAfterClose}`);
-if (failed) for (const name of ['tauri-driver', 'msedgedriver', 'moon-page']) run('taskkill', '/F', '/T', '/IM', `${name}.exe`);
+console.log(
+  failed ?? `${count}번 모두 떴음`,
+  `/ close 직후 프로세스가 남은 횟수: ${leftAfterClose}`,
+);
+if (failed)
+  for (const name of ['tauri-driver', 'msedgedriver', 'moon-page'])
+    run('taskkill', '/F', '/T', '/IM', `${name}.exe`);
 else removeDataDir(dataDir);
 process.exit(failed ? 1 : 0);
