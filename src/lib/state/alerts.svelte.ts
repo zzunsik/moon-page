@@ -1,0 +1,68 @@
+import { errorAction, isShown, toAppError, type ErrorAction } from '../errors';
+import { text } from '../strings/ko';
+
+export interface Alert {
+  /** 같은 알림을 겹쳐 보이지 않으려고 쓴다. */
+  id: string;
+  title: string;
+  /** 할 일 한 문장. */
+  action?: string;
+  /** 주 단추. `report`는 문제 보고서 복사, `null`은 없음이다. */
+  primary: { label: string; run: () => void } | 'report' | null;
+}
+
+interface ShowOptions {
+  /** 주 단추가 할 일. 오류의 주 단추에 맞는 것이 없으면 그 단추를 보이지 않는다. */
+  on?: Partial<Record<Exclude<ErrorAction, 'report'>, () => void>>;
+  /** 뒤에서 하던 일의 오류. 화면을 막지 않고 띠로 보인다. */
+  background?: boolean;
+}
+
+/** 화면에 떠 있는 오류 대화 상자와 띠. */
+class Alerts {
+  /** 앞의 것부터 하나씩 보인다. */
+  dialogs = $state.raw<Alert[]>([]);
+  bands = $state.raw<Alert[]>([]);
+
+  /**
+   * 잡은 오류를 알린다. 새로 알렸으면 `true`다.
+   *
+   * 알리지 않는 코드이거나 같은 알림이 이미 떠 있으면 아무것도 하지 않는다.
+   */
+  show(reason: unknown, { on = {}, background = false }: ShowOptions = {}): boolean {
+    const error = toAppError(reason);
+    if (!isShown(error)) return false;
+    const action = errorAction(error);
+    let primary: Alert['primary'] = null;
+    if (action === 'report') {
+      primary = action;
+    } else if (action) {
+      const run = on[action];
+      if (run) primary = { label: text(`action.${action}`), run };
+    }
+    return this.#add(background ? 'bands' : 'dialogs', {
+      id: error.code,
+      title: text(`error.${error.code}.title`),
+      action: text(`error.${error.code}.action`),
+      primary,
+    });
+  }
+
+  /** 지난 실행이 비정상 종료됐음을 알린다. */
+  showRecovered(): void {
+    this.#add('bands', { id: 'recovered', title: text('recovered.title'), primary: 'report' });
+  }
+
+  close(alert: Alert): void {
+    this.dialogs = this.dialogs.filter((each) => each !== alert);
+    this.bands = this.bands.filter((each) => each !== alert);
+  }
+
+  #add(place: 'dialogs' | 'bands', alert: Alert): boolean {
+    if (this[place].some(({ id }) => id === alert.id)) return false;
+    this[place] = [...this[place], alert];
+    return true;
+  }
+}
+
+export const alerts = new Alerts();

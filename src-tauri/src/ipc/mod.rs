@@ -9,8 +9,8 @@ mod command_names;
 mod error;
 mod settings;
 
-pub use app::{AppEvent, AppInfo};
-pub use error::{AppError, ErrorCode};
+pub use app::{AppEvent, AppInfo, ProblemReport};
+pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use settings::Settings;
 
 #[cfg(test)]

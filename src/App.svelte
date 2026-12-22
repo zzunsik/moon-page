@@ -1,9 +1,19 @@
 <script lang="ts">
+  import AlertBand from './lib/components/AlertBand.svelte';
+  import ErrorDialog from './lib/components/ErrorDialog.svelte';
   import { appInfo } from './lib/ipc/commands';
+  import { alerts } from './lib/state/alerts.svelte';
   import { text } from './lib/strings/ko';
 
   const info = appInfo();
 </script>
+
+<!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
+<div role="status" aria-atomic="false">
+  {#each alerts.bands as alert (alert)}
+    <AlertBand {alert} onclose={() => alerts.close(alert)} />
+  {/each}
+</div>
 
 <main>
   <h1>{text('app.name')}</h1>
@@ -19,11 +29,22 @@
   </p>
 </main>
 
+<!-- 앞의 것 하나만 보인다. close 이벤트는 다음 알림이 뜬 뒤에 오므로 onclose를 그 알림에 묶는다. -->
+{#each alerts.dialogs.slice(0, 1) as alert (alert)}
+  <ErrorDialog {alert} onclose={() => alerts.close(alert)} />
+{/each}
+
 <style>
+  :global(#app) {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+  }
+
   main {
     display: flex;
     box-sizing: border-box;
-    min-height: 100vh;
+    flex: 1;
     flex-direction: column;
     align-items: center;
     justify-content: center;

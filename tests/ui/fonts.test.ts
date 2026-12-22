@@ -22,10 +22,8 @@ for (const screen of screens) {
       }
     }
     expect([...system], '대신 쓰인 OS 글꼴').toEqual([]);
-    // 이름 뒤에 굵기가 붙는지는 OS마다 다르다.
-    expect([...bundled].map((name) => name.split(' ')[0]).sort()).toEqual([
-      'MaruBuriOTF',
-      'Pretendard',
-    ]);
+    // 이름 뒤에 굵기가 붙는지는 OS마다 다르다. 한 화면에서 굵기를 여럿 쓰면 같은 글꼴이 여러 번 나온다.
+    const families = new Set([...bundled].map((name) => name.split(' ')[0]));
+    expect([...families].sort()).toEqual(['MaruBuriOTF', 'Pretendard']);
   });
 }

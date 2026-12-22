@@ -46,6 +46,7 @@
 - 어둡게 색은 `tokens.css`의 두 곳(`[data-theme='dark']`, 스크립트가 돌기 전 첫 그림용 미디어 쿼리)에 있다. 함께 고친다. 어긋나면 `tokens.test.ts`가 실패한다.
 - 테마는 `setTheme`으로 바꾼다. `<html data-theme>`을 다른 곳에서 고치지 않는다(`src/lib/theme/theme.ts`).
 - 글꼴 파일은 원 배포처의 것을 고치지 않고 쓴다(`src/lib/theme/fonts.css`, `fonts.test.ts`).
+- 잡은 오류는 `alerts.show(오류, { on, background })`로 알린다. 주 단추가 할 일은 `on`으로 넘기고, 뒤에서 하던 일의 오류는 `background: true`로 띠에 보인다(`src/lib/state/alerts.svelte.ts`).
 - 단추, 도구 막대, 슬라이더, 스위치는 `src/lib/components/`의 부품을 쓴다.
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 
