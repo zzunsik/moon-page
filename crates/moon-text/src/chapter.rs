@@ -861,7 +861,7 @@ fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
     let mut rest = numbered.as_slice();
     // 단위마다 마지막으로 받은 제목. 방금 받은 것이 맨 뒤에 있다.
     let mut latest: Vec<Heading> = Vec::new();
-    // 앞 번호 없이 `begins_late`로만 받은 부의 단위.
+    // 앞 번호 없이 `begins_late`로만 받은 부의 단위. 그 단위를 순서대로 받으면 지운다.
     let mut late_parts: HashSet<Series> = HashSet::new();
     let mut kept: Vec<Candidate> = Vec::new();
     for (candidate, part_after) in candidates.into_iter().zip(part_after) {
@@ -951,6 +951,9 @@ fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
         if is_expected || begins_late {
             if !is_expected {
                 late_parts.insert(heading.series());
+            } else {
+                // 순서대로 받은 뒤에는 `2부 에필로그`, `3부 외전 1`도 이어진 번호로 본다.
+                late_parts.remove(&heading.series());
             }
             latest.retain(|one| !one.same_series(&heading));
             latest.push(heading);

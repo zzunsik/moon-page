@@ -1518,3 +1518,106 @@ fn first_chapter_right_below_a_part_may_begin_late() {
         assert!(!found.contains(&"90화".to_owned()), "{reason}: {found:?}");
     }
 }
+
+#[test]
+fn titles_of_the_parts_after_a_late_part_are_kept() {
+    let part = |unit: &str, number: u32, count: u32| -> Vec<String> {
+        (1..=count)
+            .map(|inner| format!("{number}{unit}{inner}"))
+            .collect()
+    };
+    let suffixed = |titles: Vec<String>| -> Vec<String> {
+        titles.iter().map(|title| title.clone() + "화").collect()
+    };
+    let words =
+        |titles: &[&str]| -> Vec<String> { titles.iter().map(ToString::to_string).collect() };
+    let three_parts = [
+        numbered("화", 1..=30),
+        nested("2부", 1..=20),
+        nested("3부", 1..=20),
+    ]
+    .concat();
+    // 뒤의 목록은 develop도 놓치던 2부의 제목이다(docs/formats.md 6.1절의 한계).
+    let cases: [(Vec<String>, Vec<String>); 6] = [
+        (
+            [three_parts.clone(), words(&["3부 에필로그"])].concat(),
+            vec![],
+        ),
+        ([three_parts, part("부 외전 ", 3, 3)].concat(), vec![]),
+        (
+            [
+                numbered("화", 1..=10),
+                words(&["제2부"]),
+                numbered("화", 1..=10),
+                words(&["2부 에필로그", "제3부"]),
+                numbered("화", 1..=10),
+                words(&["3부 에필로그"]),
+            ]
+            .concat(),
+            vec![],
+        ),
+        (
+            [
+                numbered("화", 1..=10),
+                part("부 EP.", 2, 8),
+                part("부 EP.", 3, 8),
+            ]
+            .concat(),
+            part("부 EP.", 2, 7)[1..].to_vec(),
+        ),
+        (
+            [
+                numbered("화", 1..=10),
+                suffixed(part("권 | ", 2, 8)),
+                suffixed(part("권 | ", 3, 8)),
+            ]
+            .concat(),
+            suffixed(part("권 | ", 2, 7)[1..].to_vec()),
+        ),
+        (
+            [
+                words(&["프롤로그"]),
+                numbered("장", 1..=10),
+                words(&["2권 첫째 날", "2권 둘째 날"]),
+                words(&["3권 첫째 날", "3권 둘째 날", "3권 셋째 날"]),
+            ]
+            .concat(),
+            vec![],
+        ),
+    ];
+    for (titles, missed) in cases {
+        let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+        let expected: Vec<_> = titles
+            .iter()
+            .copied()
+            .filter(|title| !missed.iter().any(|one| one == title))
+            .collect();
+        let text = book(&titles);
+        assert_chapters(&text, &expected, titles[titles.len() - 1]);
+    }
+}
+
+#[test]
+fn titles_after_a_late_part_are_kept_once_its_number_is_followed() {
+    let titles = [
+        numbered("화", 1..=30),
+        nested("2부", 1..=20),
+        vec!["2부 에필로그".to_owned(), "2부 외전 1".to_owned()],
+    ]
+    .concat();
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    assert_chapters(&book(&titles), &titles, "마지막 부의 에필로그와 외전");
+    // 본문의 메모 `1화` 뒤에서는 `2부`의 번호가 이어진다.
+    let titles = [
+        "1화",
+        "2화",
+        "3화",
+        "2부 봄",
+        "1화",
+        "2부 여름",
+        "2부 가을",
+        "2부 겨울",
+        "3부 봄",
+    ];
+    assert_chapters(&book(&titles), &titles, "순서대로 받은 2부 여름의 다음");
+}
