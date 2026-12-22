@@ -6,7 +6,6 @@
   import { text } from './lib/strings/ko';
 
   const info = appInfo();
-  const dialog = $derived(alerts.dialogs.at(0));
 </script>
 
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
@@ -30,11 +29,10 @@
   </p>
 </main>
 
-{#key dialog}
-  {#if dialog}
-    <ErrorDialog alert={dialog} onclose={() => alerts.close(dialog)} />
-  {/if}
-{/key}
+<!-- 앞의 것 하나만 보인다. close 이벤트는 다음 알림이 뜬 뒤에 오므로 onclose를 그 알림에 묶는다. -->
+{#each alerts.dialogs.slice(0, 1) as alert (alert)}
+  <ErrorDialog {alert} onclose={() => alerts.close(alert)} />
+{/each}
 
 <style>
   :global(#app) {

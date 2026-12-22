@@ -68,6 +68,47 @@ test('Esc로 닫으면 아무 일도 하지 않고 뒤 화면을 쓸 수 있다'
   await expect(page.getByText('예기치 않게 종료되었습니다.')).toHaveCount(0);
 });
 
+/** 앞 대화 상자의 close 이벤트까지 처리되기를 기다린다. 이벤트는 닫은 뒤 다음 작업으로 온다. */
+const settle = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done, 50)));
+
+test('주 단추를 누르면 뒤에 기다리던 오류가 이어서 뜬다', async ({ page }) => {
+  await open(page, 'error=file_locked&next=internal');
+  await button(page, '다시 시도').click();
+  await settle(page);
+
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('예상하지 못한 문제가 생겼습니다.');
+  await expect(button(page, '문제 보고서 복사')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+for (const when of ['sync', 'microtask']) {
+  test(`주 단추가 한 일이 같은 오류로 곧바로 실패하면 다시 뜬다: ${when}`, async ({ page }) => {
+    await open(page, `error=file_locked&again=${when}`);
+    await button(page, '다시 시도').click();
+    await settle(page);
+
+    await expect(button(page, '다시 시도')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test(`띠의 주 단추가 한 일이 같은 오류로 곧바로 실패하면 다시 뜬다: ${when}`, async ({
+    page,
+  }) => {
+    await open(page, `error=network_unavailable&background&recovered&again=${when}`);
+    const failed = page.getByText('업데이트를 확인하지 못했습니다.');
+    await button(page, '다시 시도').click();
+    await settle(page);
+
+    expect(await ran(page)).toBe('retry');
+    await expect(failed).toHaveCount(1);
+    await button(page, '다시 시도').click();
+    await expect(failed).toHaveCount(0);
+    await expect(page.getByText('예기치 않게 종료되었습니다.')).toBeVisible();
+  });
+}
+
 for (const [result, message] of [
   ['ok', '복사했습니다. 내용을 확인하고 열린 페이지에 붙여 넣으세요.'],
   ['copied_only', '복사했지만 페이지를 열지 못했습니다.'],
@@ -107,6 +148,8 @@ test('띠는 화면을 막지 않고 Tab으로 갈 수 있으며 닫으면 사�
 
 test('초점이 있는 단추에 2px 강조색 포커스 표시가 보인다', async ({ page }) => {
   await open(page, 'error=file_locked&theme=light');
+  // 대화 상자는 앱 화면보다 늦게 뜬다. 초점을 잡기 전에 누르면 다른 곳으로 간다.
+  await expect(button(page, '다시 시도')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, '문제 보고서 복사')).toBeFocused();
   await expect(page.locator(':focus')).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');
