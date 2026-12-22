@@ -2,7 +2,8 @@
 
 use std::{fs, io, path::Path};
 
-use rusqlite::{Connection, params};
+use moon_text::chapter::{Entry, Toc, TocKind};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{StoreError, set_wal};
 
@@ -31,11 +32,19 @@ CREATE TABLE chapter_index (
 /// `cache.db` 연결.
 #[derive(Debug)]
 pub struct Cache {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "장 색인을 넣고 꺼내는 일은 #27이 더한다")
-    )]
     pub(super) conn: Connection,
+    rules_version: u32,
+}
+
+/// 장 색인을 찾는 값. 장 규칙의 판은 [`Cache`]가 더한다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IndexKey<'a> {
+    /// 파일 전체의 해시(docs/architecture.md 5.1절).
+    pub file_id: &'a [u8],
+    /// 색인할 때 쓴 인코딩의 이름.
+    pub encoding: &'a str,
+    /// 하드 랩을 풀었는지.
+    pub unwrap: bool,
 }
 
 impl Cache {
@@ -55,7 +64,62 @@ impl Cache {
                 create(&path)?
             }
         };
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            rules_version,
+        })
+    }
+
+    /// 저장해 둔 장 색인. 없거나 읽을 수 없는 내용이면 `None`이고, 부르는 쪽이 다시 만든다.
+    ///
+    /// # Errors
+    ///
+    /// DB를 읽지 못하면 오류다.
+    pub fn index(&self, key: IndexKey<'_>) -> Result<Option<Toc>, StoreError> {
+        let row: Option<(String, Vec<u8>)> = self
+            .conn
+            .query_row(
+                "SELECT kind, entries FROM chapter_index
+                 WHERE file_id = ?1 AND rules_version = ?2 AND encoding = ?3 AND unwrap = ?4",
+                params![key.file_id, self.rules_version, key.encoding, key.unwrap],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(kind, entries)| {
+            let kind = match kind.as_str() {
+                "chapters" => TocKind::Chapters,
+                "parts" => TocKind::Parts,
+                _ => return None,
+            };
+            let entries = unpack(&entries)?;
+            Some(Toc { kind, entries })
+        }))
+    }
+
+    /// 장 색인을 저장한다. 같은 키의 색인이 있으면 바꾼다.
+    ///
+    /// # Errors
+    ///
+    /// DB에 쓰지 못하면 오류다.
+    pub fn save_index(&self, key: IndexKey<'_>, toc: &Toc) -> Result<(), StoreError> {
+        let kind = match toc.kind {
+            TocKind::Chapters => "chapters",
+            TocKind::Parts => "parts",
+        };
+        self.conn.execute(
+            "INSERT OR REPLACE INTO chapter_index
+                 (file_id, rules_version, encoding, unwrap, kind, entries, built_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch())",
+            params![
+                key.file_id,
+                self.rules_version,
+                key.encoding,
+                key.unwrap,
+                kind,
+                pack(&toc.entries)?
+            ],
+        )?;
+        Ok(())
     }
 }
 
@@ -105,4 +169,36 @@ fn remove(path: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// 항목마다 u64 위치, u16 제목 길이, UTF-8 제목을 잇는다. 숫자는 리틀 엔디언이다.
+fn pack(entries: &[Entry]) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for Entry { offset, title } in entries {
+        // 제목은 40자까지라(`moon_text::chapter`) 넘지 않는다.
+        let len = u16::try_from(title.len()).map_err(io::Error::other)?;
+        bytes.extend(offset.to_le_bytes());
+        bytes.extend(len.to_le_bytes());
+        bytes.extend(title.as_bytes());
+    }
+    Ok(bytes)
+}
+
+/// [`pack`]을 되돌린다. 모양이 맞지 않으면 `None`이다.
+fn unpack(mut bytes: &[u8]) -> Option<Vec<Entry>> {
+    let mut entries = Vec::new();
+    while !bytes.is_empty() {
+        let (offset, rest) = bytes.split_first_chunk()?;
+        let (len, rest) = rest.split_first_chunk()?;
+        let (title, rest) = rest.split_at_checked(u16::from_le_bytes(*len).into())?;
+        entries.push(Entry {
+            offset: u64::from_le_bytes(*offset),
+            title: str::from_utf8(title).ok()?.to_owned(),
+        });
+        bytes = rest;
+    }
+    // 위치가 순서대로가 아니면 장을 찾을 수 없다.
+    entries
+        .is_sorted_by_key(|entry| entry.offset)
+        .then_some(entries)
 }
