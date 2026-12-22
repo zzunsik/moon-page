@@ -294,6 +294,11 @@ jobs:
           name: app-windows-latest
           path: target/debug
 
+      # 러너는 관리자 권한으로 돌고, WebView2 150부터는 관리자 권한 앱에서 msedgedriver가 환경 변수로 넘긴
+      # 디버그 포트를 버린다. 정책(HKLM)으로 넘기면 받는다: https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640
+      - name: WebView2 디버그 포트 허용
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci
 

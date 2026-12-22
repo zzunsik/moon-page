@@ -138,15 +138,15 @@ WCAG 2.x 대비 공식으로 토큰 쌍마다 계산했다. 오른쪽 "캡처 �
 | 본문(명조, 기본) | 마루 부리(`MaruBuri`) → Noto Serif KR → 바탕(`Batang`) → `serif` | 마루 부리는 앱에 넣는다. 뒤 글꼴은 설치돼 있을 때만 쓰는 대체 글꼴이다. Noto Serif KR은 Windows 기본 글꼴이 아니므로 실제 대체는 대부분 바탕이다 | 마루 부리는 결정 TYPO-01. 대체 순서(Noto Serif KR 다음)는 이 문서를 쓸 때 받은 작업 지시(2026-12-16)이고, 저장소 문서에는 결정 기록이 없다(확인 필요) |
 | 본문(고딕) | 맑은 고딕(`Malgun Gothic`) → `sans-serif` | 넣지 않는다. Windows 글꼴이다 | 결정 TYPO-02 |
 | 본문(사용자 글꼴) | 사용자가 불러온 ttf·otf → 마루 부리 | 앱 데이터 폴더로 복사해 쓴다 | 결정 TYPO-03 |
-| UI | Pretendard → 맑은 고딕 → `sans-serif` | 넣는 방식은 #11이 정한다 | 결정(D3-1, 시안) |
+| UI | Pretendard → 맑은 고딕 → `sans-serif` | npm `pretendard` 패키지의 WOFF2 원본(400·600)을 빌드 때 넣는다(#11) | 결정(D3-1, 시안) |
 
 - 라이선스
   - 마루 부리: SIL OFL 1.1. 예약 이름 "MaruBuri", "마루 부리". 서브셋 같은 수정본에는 이 이름을 쓸 수 없다([design-references.md 6.2](design-references.md#62-본문-글꼴-결정과-근거)).
   - Pretendard: SIL OFL 1.1. 예약 이름 'Pretendard'와 원본 글꼴의 'Source', 'Inter', 'M PLUS 1'([LICENSE](https://github.com/orioncactus/pretendard/blob/main/LICENSE)).
   - OFL 1.1 조건 3에 따라 서브셋은 수정본이다. 그래서 서브셋해 넣으면 예약 이름을 쓸 수 없고 이름을 바꿔야 한다([#9 댓글](https://github.com/zzunsik/moon-page/issues/9#issuecomment-7737633675), [PR #14 검증](https://github.com/zzunsik/moon-page/pull/14#issuecomment-7737609548)).
-- 파일 크기: 마루 부리와 Pretendard의 굵기별 파일 크기는 확인 필요다. #11에서 넣을 굵기(본문 400·600, UI 400·600)를 정하며 잰다. Noto Serif KR은 가변 글꼴 한 파일이 약 24MB라([design-references.md 방향 C](design-references.md#방향-c-달빛-서재)) 넣지 않는다.
+- 파일 크기(#11에서 잼): 마루 부리 OTF 400 642,936바이트·600 742,176바이트, Pretendard WOFF2 400 765,892바이트·600 785,856바이트. 네 파일 모두 원본 그대로이고 서브셋하지 않는다. 마루 부리는 같은 zip의 TTF(두 굵기 6.5MB)와 담긴 글자가 같아 작은 OTF를 쓴다. Noto Serif KR은 가변 글꼴 한 파일이 약 24MB라([design-references.md 방향 C](design-references.md#방향-c-달빛-서재)) 넣지 않는다.
 - 굵기는 400과 600 두 가지만 쓴다(시안).
-- **캡처의 글꼴 주의:** 시안 캡처는 위 글꼴이 하나도 없는 macOS에서 찍었다. 명조는 AppleMyungjo, 고딕과 UI는 Apple SD Gothic Neo로 그려졌다. 시안 HTML의 대체 순서(나눔명조 → AppleMyungjo → 바탕)는 캡처용이고, 구현은 위 표의 순서를 쓴다. 마루 부리로 그린 화면은 #11의 화면 검증 기반에서 처음 본다.
+- **캡처의 글꼴 주의:** 시안 캡처는 위 글꼴이 하나도 없는 macOS에서 찍었다. 명조는 AppleMyungjo, 고딕과 UI는 Apple SD Gothic Neo로 그려졌다. 시안 HTML의 대체 순서(나눔명조 → AppleMyungjo → 바탕)는 캡처용이고, 구현은 위 표의 순서를 쓴다. 마루 부리와 Pretendard로 그린 화면은 `tests/ui/baseline/`에 있다.
 
 ### 4.2 본문 기본값과 범위
 
@@ -564,8 +564,8 @@ WCAG 2.x 대비 공식으로 토큰 쌍마다 계산했다. 오른쪽 "캡처 �
 확인하지 못한 것
 
 
-- [ ] 마루 부리와 Pretendard로 그린 화면. 캡처는 macOS 대체 글꼴이다. 글꼴이 바뀌면 줄 길이(자 수)와 쪽 수가 조금 달라질 수 있다(#11).
-- [ ] 마루 부리·Pretendard의 굵기별 파일 크기와 서브셋 여부(#11).
+- [ ] 마루 부리로 그린 본문의 줄 길이(자 수)와 쪽 수. 캡처는 macOS 대체 글꼴이라 조금 달라질 수 있다. 읽기 화면을 만드는 이슈가 확인한다. 제목과 UI 글자는 #11에서 두 글꼴로 그려 확인했다.
+- [x] 마루 부리·Pretendard의 굵기별 파일 크기와 서브셋 여부. 4.1절에 적었다(#11).
 - [ ] Windows 11 실제 WebView2에서 위 색이 같은 값으로 그려지는지, 화면 배율 125·150·250%에서 흐리지 않은지(NF-ENV-05).
 - [ ] WebView2가 `prefers-reduced-motion`, `forced-colors`를 Windows 설정대로 넘기는지(NF-A11Y-07, NF-A11Y-09).
 - [ ] UI 글자를 200%로 키울 방법(Windows "텍스트 크기"가 WebView2에 반영되는지)과 그때 시트 380px 안에서 줄이 잘리지 않는지(NF-A11Y-11).
@@ -577,3 +577,4 @@ WCAG 2.x 대비 공식으로 토큰 쌍마다 계산했다. 오른쪽 "캡처 �
 - 2026-12-16: 처음 씀. 소유자 결정 D3-1~D3-5와 제안 두 개(9.3 Alt+↑/↓, 9.9 할 일 한 문장)를 반영했다.
 - 2026-12-17: #21(architecture.md 12장 결정) 반영. 진행률은 색인 전에도 보임(12.4 B). 오류 문구 규칙을 새 코드 `font_too_large`·`input_too_long`과 맞추고 오류를 보이는 곳을 나눔. 검색 결과 상한과 폴더 추가 상한을 알리는 문구를 더함(12.6 A).
 - 2026-12-17: PR #20 검증 지적 반영. 오류 대화 상자 예와 규칙을 architecture.md 3.5(제목 + 할 일)에 맞추고 세 부분 구조는 #43의 제안으로 넘김. 시트가 열린 동안 1단, 1440px 약 33자, 밝게 강조 최솟값, 표지 대비(8비트 정수 색), 캡처 때 값의 측정 방법, 테마 타일 테두리, 단축키 목록 구역 수, 글꼴 대체 순서 근거, 제안 표시, 결정 댓글 링크를 고침. 열린 항목을 16장에 적음.
+- 2026-12-22: #11 반영. 넣는 글꼴 파일의 형식과 크기, Pretendard를 넣는 방식을 4.1절에 적음.
