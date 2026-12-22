@@ -26,7 +26,11 @@
   let picked = $state(initial ?? NEW);
   let dialog: HTMLDialogElement;
 
-  onMount(() => dialog.showModal());
+  onMount(() => {
+    dialog.showModal();
+    // 줄이 넘치면 브라우저는 스크롤 칸에 초점을 둔다. 바로 화살표로 고르게 고른 줄로 옮긴다.
+    dialog.querySelector<HTMLInputElement>('input:checked')?.focus();
+  });
 
   function details({ byte, size, last_opened_at, file_name }: Candidate): string {
     const percent = byte !== null && size ? `${Math.floor((byte / size) * 100)}%` : null;

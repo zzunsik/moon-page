@@ -683,6 +683,11 @@ test('후보가 스무 권이고 제목이 길어도 최소 창에서 고를 수
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto('/app.html?book=short&choose=many');
   await expect(page.getByRole('radio')).toHaveCount(21);
+  // 초점이 스크롤 칸에 있으면 화살표가 고르지 않고 스크롤한다.
+  await expect(page.getByRole('radio').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('radio').nth(1)).toBeChecked();
+  await page.keyboard.press('ArrowUp');
   for (const name of ['취소', '이어 읽기']) {
     await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
   }
