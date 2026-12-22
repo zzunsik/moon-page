@@ -29,6 +29,8 @@ pub struct Segment {
     pub range: Range<u64>,
     /// 목차에서 몇 번째 항목인지. 목차가 없거나 첫 항목보다 앞이면 `None`이다.
     pub chapter: Option<usize>,
+    /// 상한보다 긴 줄을 나눈 곳에서 시작한다. 첫 문단은 앞 조각의 마지막 문단에서 이어진다.
+    pub continued: bool,
     pub paragraphs: Vec<Paragraph>,
     source: Source,
 }
@@ -311,6 +313,7 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
             .collect();
         Ok(Segment {
             chapter: self.chapter(range.start),
+            continued: !starts_line,
             range,
             paragraphs,
             source,

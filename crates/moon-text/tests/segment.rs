@@ -576,6 +576,30 @@ fn long_line_is_split_after_a_sentence() {
 }
 
 #[test]
+fn only_the_rest_of_a_split_paragraph_is_marked_as_continued() {
+    let long = "달이 떠올랐다. ".repeat(2 * MAX_CHARS / 9);
+    let text = format!(
+        "첫 줄이다.\n\n{long}\n\n{}",
+        "짧은 문단이다.\n\n".repeat(9_000)
+    );
+    let mut book = Book::new(UTF_8, &text);
+
+    let segments = book.forward(None);
+
+    let continued: Vec<bool> = segments.iter().map(|one| one.continued).collect();
+    let mid_line: Vec<bool> = segments
+        .iter()
+        .map(|one| one.range.start > 0 && !text[..one.range.start as usize].ends_with('\n'))
+        .collect();
+    assert_eq!(continued, mid_line);
+    assert!(continued.contains(&true), "긴 문단을 나눈 조각이 없다");
+    assert!(
+        !continued.ends_with(&[true]),
+        "문단 경계에서 나눈 조각이 없다"
+    );
+}
+
+#[test]
 fn middle_of_a_long_line_is_not_a_heading() {
     // 나눈 자리 바로 뒤에 제목 모양의 짧은 끝이 남게 한다.
     let body = "달이 떴다. ".repeat(6_142);

@@ -14,7 +14,9 @@ mod settings;
 pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use library::LibraryView;
-pub use reader::{BookEvent, OpenResult, ReadyBook};
+pub use reader::{
+    BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, ViewPos,
+};
 pub use settings::Settings;
 
 #[cfg(test)]

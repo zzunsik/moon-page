@@ -104,14 +104,14 @@
 
 /*
  * Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). 테마를 따로 정한 안쪽 요소도 같다.
- * 사용자 색은 요소의 style로 들어오므로 --bg와 --fg는 !important여야 이긴다.
+ * 사용자 색은 요소의 style로 들어오므로 --bg, --fg, --muted는 !important여야 이긴다.
  */
 @media (forced-colors: active) {
   [data-theme],
   :root:not([data-theme]) {
     --bg: Canvas !important;
     --fg: CanvasText !important;
-    --muted: ButtonText;
+    --muted: ButtonText !important;
     --accent: Highlight;
     --accent-fg: HighlightText;
     --ui: Canvas;

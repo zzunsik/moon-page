@@ -2,7 +2,7 @@ import type { CustomTheme } from '../ipc/types/CustomTheme';
 import type { Settings } from '../ipc/types/Settings';
 import type { Theme } from '../ipc/types/Theme';
 import { activeTheme } from '../state/theme.svelte';
-import { luminance } from './contrast';
+import { luminance, mutedOn } from './contrast';
 
 /** 토큰이 정해진 테마. `<html data-theme>`에는 이것만 적는다. */
 export type BaseTheme = Exclude<Theme, 'custom'>;
@@ -57,9 +57,11 @@ function apply(name: Theme, custom: CustomTheme): void {
   if (name === 'custom') {
     style.setProperty('--bg', custom.background);
     style.setProperty('--fg', custom.text);
+    style.setProperty('--muted', mutedOn(custom.background, custom.text));
   } else {
     style.removeProperty('--bg');
     style.removeProperty('--fg');
+    style.removeProperty('--muted');
   }
   activeTheme.name = name;
   activeTheme.base = base;

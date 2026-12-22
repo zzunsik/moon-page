@@ -2,15 +2,20 @@ import { invoke, type Channel } from '@tauri-apps/api/core';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
+import type { Direction } from './types/Direction';
 import type { ExternalPage } from './types/ExternalPage';
 import type { LibrarySort } from './types/LibrarySort';
 import type { LibraryView } from './types/LibraryView';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
 import type { ReadyBook } from './types/ReadyBook';
+import type { SeekTo } from './types/SeekTo';
+import type { Segment } from './types/Segment';
+import type { SegmentAt } from './types/SegmentAt';
 import type { UiErrorCode } from './types/UiErrorCode';
 import type { UpdateStatus } from './types/UpdateStatus';
 import type { Settings } from './types/Settings';
+import type { ViewPos } from './types/ViewPos';
 
 // `@tauri-apps/api/core`는 이 파일에서만 가져온다(ESLint가 막는다). 채널은 channels.ts가 쓴다.
 export { Channel } from '@tauri-apps/api/core';
@@ -23,6 +28,11 @@ export function appInfo(): Promise<AppInfo> {
 /** 앱이 보내는 알림을 받기 시작한다. 시작할 때 한 번 부른다. */
 export function appSubscribe(events: Channel<AppEvent>): Promise<void> {
   return invoke('app_subscribe', { events });
+}
+
+/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치를 다 보낸 뒤에 부른다. */
+export function appCloseReady(): Promise<void> {
+  return invoke('app_close_ready');
 }
 
 /** 문제 보고서를 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. */
@@ -83,8 +93,12 @@ export function libraryPickFiles(): Promise<void> {
  *
  * `events`의 알림은 이 응답보다 먼저 올 수 있다. `identity`가 왔으면 그 `book`이 세션의 책이다.
  */
-export function readerOpen(book: number, events: Channel<BookEvent>): Promise<OpenResult> {
-  return invoke<OpenResult>('reader_open', { book, events });
+export function readerOpen(
+  book: number,
+  events: Channel<BookEvent>,
+  resume: number | null,
+): Promise<OpenResult> {
+  return invoke<OpenResult>('reader_open', { book, events, resume });
 }
 
 /** `choose`로 받은 후보에서 고른다. `null`은 "새 책"이다. 알림은 `readerOpen`의 채널로 온다. */
@@ -92,7 +106,26 @@ export function readerChoose(session: number, pick: number | null): Promise<Read
   return invoke<ReadyBook>('reader_choose', { session, pick });
 }
 
-/** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 고르지 않고 그만둘 때도 부른다. */
+/** `from`에서 이어지는 조각. 앞으로는 조각의 `end`, 뒤로는 `start`를 넘긴다. 책의 끝이면 `null`이다. */
+export function readerSegment(
+  session: number,
+  from: number,
+  dir: Direction,
+): Promise<Segment | null> {
+  return invoke<Segment | null>('reader_segment', { session, from, dir });
+}
+
+/** 옮겨 갈 곳의 조각과 자리. 장 색인이 끝나기 전에 장으로 가면 `index_pending`으로 거절된다. */
+export function readerSeek(session: number, to: SeekTo): Promise<SegmentAt> {
+  return invoke<SegmentAt>('reader_seek', { session, to });
+}
+
+/** 읽던 위치를 저장한다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을 보낸다. */
+export function readerSavePosition(session: number, at: ViewPos): Promise<void> {
+  return invoke('reader_save_position', { session, at });
+}
+
+/** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */
 export function readerClose(session: number): Promise<void> {
   return invoke('reader_close', { session });
 }

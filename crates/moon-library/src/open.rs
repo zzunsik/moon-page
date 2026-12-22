@@ -4,12 +4,13 @@
 //! 뒤 작업에 태우고, 끝나면 같은 파일인지 새 판인지 다른 책과 합칠 것인지 정한다.
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
+mod position;
 mod resume;
 mod shelf;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -78,6 +79,11 @@ pub enum OpenError<E> {
     NoSuchSession,
     #[error("고른 책이 후보가 아니다")]
     NotCandidate,
+    #[error("조각이나 장에 없는 자리다")]
+    NoSuchPlace,
+    /// 장 색인이 끝나야 할 수 있다.
+    #[error("장 색인이 끝나지 않았다")]
+    IndexPending,
     #[error("빈 파일이다")]
     EmptyFile,
     #[error("텍스트 파일이 아니다")]
@@ -127,6 +133,9 @@ pub enum Event<E> {
     LeftWork(LeftWork),
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
+    /// 어느 책의 파일인지 확인하지 못했다. 이 세션의 위치는 저장소에 쓰지 않는다.
+    /// 까닭은 이어서 오는 [`Event::JobFailed`]에 있다.
+    PositionNotSaved,
     /// 뒤 작업이 실패했다. `None`은 패닉이다. 본문은 계속 읽을 수 있다.
     JobFailed(Option<OpenError<E>>),
 }
@@ -156,6 +165,17 @@ pub enum Direction {
     Prev,
 }
 
+/// 옮겨 갈 곳.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// 목차에서 몇 번째 장인지.
+    Chapter(usize),
+    /// 원본 바이트.
+    Byte(u64),
+    Start,
+    End,
+}
+
 type Events<E> = Arc<dyn Fn(Event<E>) + Send + Sync>;
 
 /// 책을 열고 열린 책을 들고 있는다.
@@ -175,6 +195,20 @@ struct Sessions<E> {
     slots: HashMap<SessionId, Slot<E>>,
     /// 합치면서 지운 책 → 남은 책. 화면이 아직 옛 번호를 들고 있을 수 있다.
     replaced: HashMap<BookId, BookId>,
+    /// 읽던 위치를 곧 쓰기로 했다.
+    write_scheduled: bool,
+    /// 확인하지 못하고 마지막으로 닫은 세션이 읽던 곳. 저장소에는 쓰지 않는다.
+    left: Option<(SessionId, Left)>,
+}
+
+/// 어느 책의 파일인지 확인하지 못하고 닫은 세션이 읽던 곳.
+#[derive(Clone)]
+struct Left {
+    book: BookId,
+    file: PathId,
+    stamp: Stamp,
+    aux: Digest,
+    position: Position,
 }
 
 enum Slot<E> {
@@ -187,10 +221,17 @@ struct Session<E> {
     file: PathId,
     path: PathBuf,
     stamp: Stamp,
+    aux: Digest,
     format: Format,
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
     before: Option<Before>,
+    /// `book`의 파일인 것을 확인했다. 그 전에는 읽던 위치를 저장소에 쓰지 않는다.
+    confirmed: bool,
+    /// 화면이 알렸고 아직 쓰지 않은 위치.
+    unsaved: Option<Position>,
+    /// 최근에 화면으로 보낸 조각. 화면의 자리를 원본 바이트로 바꿀 때 쓴다.
+    sent: VecDeque<Segment>,
     events: Events<E>,
     /// 버리면 뒤 작업이 취소된다.
     jobs: JobGroup,
@@ -215,6 +256,15 @@ struct Source {
     aux: Digest,
     start: Position,
     missing: Vec<PathId>,
+    /// 다시 연 것이고 파일이 그대로면 앞 세션이 읽던 곳.
+    left: Option<Left>,
+}
+
+/// 읽는 중인 원본.
+struct Reading {
+    stamp: Stamp,
+    format: Format,
+    toc: Option<Arc<Toc>>,
 }
 
 /// 뒤 작업이 읽을 파일.
@@ -259,11 +309,21 @@ impl<E> Sessions<E> {
             {
                 session.book = into;
                 session.before = None;
+                session.unsaved = None;
             }
         }
         if deleted {
             self.replaced.insert(book, into);
         }
+    }
+}
+
+impl<E> Session<E> {
+    fn remember(&mut self, segment: Segment) {
+        if self.sent.len() == position::REMEMBERED {
+            self.sent.pop_front();
+        }
+        self.sent.push_back(segment);
     }
 }
 
@@ -276,8 +336,15 @@ impl<D: Databases> Reader<D> {
                 last_id: 0,
                 slots: HashMap::new(),
                 replaced: HashMap::new(),
+                write_scheduled: false,
+                left: None,
             }),
         }
+    }
+
+    #[must_use]
+    pub fn databases(&self) -> &D {
+        &self.dbs
     }
 
     /// 책을 연다. 전체 해시와 색인은 `jobs`에 맡기고 기다리지 않는다.
@@ -291,9 +358,37 @@ impl<D: Databases> Reader<D> {
         book: BookId,
         events: impl Fn(Event<D::Error>) + Send + Sync + 'static,
     ) -> Result<Opened, OpenError<D::Error>> {
-        let events: Events<D::Error> = Arc::new(events);
+        self.open_after(jobs, book, None, Arc::new(events))
+    }
+
+    /// 닫은 세션 `last`의 책을 다시 연다.
+    ///
+    /// `last`가 어느 책의 파일인지 확인하지 못해 위치를 쓰지 않았으면 그 자리에서 연다. 그사이 파일이나
+    /// 책이 바뀌었으면 저장된 곳에서 연다. 이어받은 위치도 확인한 뒤에만 쓴다.
+    ///
+    /// # Errors
+    ///
+    /// [`Reader::open`]과 같다. 실패해도 `last`로 다시 열 수 있다.
+    pub fn reopen(
+        self: &Arc<Self>,
+        jobs: &JobRunner,
+        book: BookId,
+        last: SessionId,
+        events: impl Fn(Event<D::Error>) + Send + Sync + 'static,
+    ) -> Result<Opened, OpenError<D::Error>> {
+        self.open_after(jobs, book, Some(last), Arc::new(events))
+    }
+
+    fn open_after(
+        self: &Arc<Self>,
+        jobs: &JobRunner,
+        book: BookId,
+        last: Option<SessionId>,
+        events: Events<D::Error>,
+    ) -> Result<Opened, OpenError<D::Error>> {
         for _ in 0..MAX_TRIES {
-            let (source, mut file) = self.find_source(book)?;
+            let (mut source, mut file) = self.find_source(book)?;
+            source.left = self.left_by(last, &source);
             match self.start(jobs, &source, &mut file, None, &events)? {
                 Started::Ready(ready) => return Ok(Opened::Ready(ready)),
                 Started::Choose(candidates) => {
@@ -349,9 +444,41 @@ impl<D: Databases> Reader<D> {
         Err(error)
     }
 
-    /// 책을 닫는다. 끝나지 않은 뒤 작업은 취소되고 아무것도 저장하지 않는다.
+    /// 책을 닫는다. 읽던 위치는 바로 쓰고, 끝나지 않은 뒤 작업은 취소한다.
+    ///
+    /// 어느 책의 파일인지 확인하기 전이면 위치를 쓰지 않고, [`Reader::reopen`]으로 다시 열 때만 쓰게
+    /// 메모리에 둔다. 쓰지 못하면 저장소가 로그에 남긴다.
     pub fn close(&self, session: SessionId) {
-        self.sessions().slots.remove(&session);
+        let mut sessions = self.sessions();
+        let Some(Slot::Reading(closed)) = sessions.slots.remove(&session) else {
+            return;
+        };
+        if !closed.confirmed {
+            if let Some(position) = closed.unsaved {
+                let left = Left {
+                    book: closed.book,
+                    file: closed.file,
+                    stamp: closed.stamp,
+                    aux: closed.aux,
+                    position,
+                };
+                sessions.left = Some((session, left));
+            }
+            return;
+        }
+        drop(sessions);
+        if let Some(position) = closed.writable() {
+            let _ = self.with_store(|store| store.save_position(closed.book, position));
+        }
+    }
+
+    /// `last`가 읽던 곳. `source`의 파일이 그때와 같을 때만 있다.
+    fn left_by(&self, last: Option<SessionId>, source: &Source) -> Option<Left> {
+        let sessions = self.sessions();
+        let (session, left) = sessions.left.as_ref()?;
+        let same = Some(*session) == last
+            && (left.file, left.stamp, left.aux) == (source.file, source.stamp, source.aux);
+        same.then(|| left.clone())
     }
 
     /// 지금 세션의 책. 합치면 바뀐다.
@@ -374,29 +501,89 @@ impl<D: Databases> Reader<D> {
         from: u64,
         direction: Direction,
     ) -> Result<Option<Segment>, OpenError<D::Error>> {
-        let (path, stamp, format, toc, events) = {
-            let sessions = self.sessions();
-            let Some(Slot::Reading(session)) = sessions.slots.get(&session) else {
-                return Err(OpenError::NoSuchSession);
+        let segment = self.read(session, |segments, _| {
+            Ok(match direction {
+                Direction::Next => segments.next(from)?,
+                Direction::Prev => segments.prev(from)?,
+            })
+        })?;
+        if let Some(segment) = &segment {
+            self.reading(session, |session| session.remember(segment.clone()))?;
+        }
+        Ok(segment)
+    }
+
+    /// `to`가 있는 조각과 그 안의 자리.
+    ///
+    /// # Errors
+    ///
+    /// 색인이 끝나기 전의 장이면 [`OpenError::IndexPending`]이다. 나머지는 [`Reader::segment`]와 같다.
+    pub fn seek(
+        &self,
+        session: SessionId,
+        to: Target,
+    ) -> Result<(Segment, Place), OpenError<D::Error>> {
+        let (segment, byte) = self.read(session, |segments, source| {
+            let start = source.format.start;
+            let byte = match to {
+                Target::Chapter(chapter) => {
+                    let toc = source.toc.as_deref().ok_or(OpenError::IndexPending)?;
+                    let entry = toc.entries.get(chapter).ok_or(OpenError::NoSuchPlace)?;
+                    entry.offset
+                }
+                Target::Byte(byte) => byte,
+                Target::Start => start,
+                Target::End => {
+                    let end = u64::try_from(source.stamp.size).unwrap_or(start);
+                    if let Some(last) = segments.prev(end)? {
+                        let byte = last.range.end;
+                        return Ok((last, byte));
+                    }
+                    start
+                }
             };
-            (
-                session.path.clone(),
-                session.stamp,
-                session.format,
-                session.toc.clone(),
-                Arc::clone(&session.events),
-            )
-        };
+            Ok((segments.at(byte)?, byte))
+        })?;
+        // 빈 줄뿐인 자리면 옆 조각이 온다.
+        let inside = byte.clamp(segment.range.start, segment.range.end);
+        let place = segment.place_of(inside).unwrap_or(resume::FIRST);
+        self.reading(session, |session| session.remember(segment.clone()))?;
+        Ok((segment, place))
+    }
+
+    /// 읽는 중인 세션으로 일을 한다.
+    fn reading<T>(
+        &self,
+        session: SessionId,
+        work: impl FnOnce(&mut Session<D::Error>) -> T,
+    ) -> Result<T, OpenError<D::Error>> {
+        match self.sessions().slots.get_mut(&session) {
+            Some(Slot::Reading(session)) => Ok(work(session)),
+            _ => Err(OpenError::NoSuchSession),
+        }
+    }
+
+    /// 세션의 원본을 읽는다. 읽는 동안에는 아무것도 잠그지 않는다.
+    fn read<T>(
+        &self,
+        session: SessionId,
+        work: impl FnOnce(&mut Segments<'_, File>, &Reading) -> Result<T, OpenError<D::Error>>,
+    ) -> Result<T, OpenError<D::Error>> {
+        let (path, source, events) = self.reading(session, |session| {
+            let source = Reading {
+                stamp: session.stamp,
+                format: session.format,
+                toc: session.toc.clone(),
+            };
+            (session.path.clone(), source, Arc::clone(&session.events))
+        })?;
         let mut file = File::open(&path)?;
-        if Stamp::of(&file.metadata()?)? != stamp {
+        if Stamp::of(&file.metadata()?)? != source.stamp {
             events(Event::FileChanged);
             return Err(OpenError::FileChanged);
         }
-        let mut segments = Segments::new(&mut file, format, toc.as_deref())?;
-        Ok(match direction {
-            Direction::Next => segments.next(from)?,
-            Direction::Prev => segments.prev(from)?,
-        })
+        let mut segments = Segments::new(&mut file, source.format, source.toc.as_deref())?;
+        work(&mut segments, &source)
     }
 
     fn sessions(&self) -> MutexGuard<'_, Sessions<D::Error>> {
@@ -452,12 +639,14 @@ impl<D: Databases> Reader<D> {
                 Settled::Seat(seat) => seat,
                 other => return Ok(other.into()),
             };
+            let left = source.left.as_ref().filter(|left| left.book == seat.book);
             let toc = seat
                 .verified
                 .as_deref()
                 .and_then(|file_id| self.cached_toc(file_id, source.format));
-            let (segment, place) =
-                resume::resume(file, source.format, toc.as_ref(), &seat.position)?;
+            let position = left.map_or(&seat.position, |left| &left.position);
+            let (segment, place) = resume::resume(file, source.format, toc.as_ref(), position)?;
+            let unsaved = left.map(|left| left.position.clone());
 
             let toc_kind = toc.as_ref().map(|toc| toc.kind);
             let toc = toc.map(Arc::new);
@@ -468,7 +657,13 @@ impl<D: Databases> Reader<D> {
                 };
                 Ok(Some(match settled {
                     Settled::Seat(seat) => {
-                        let session = self.register(source, &seat, toc, group, events);
+                        let first = segment.clone();
+                        let session = self.register(source, &seat, first, toc, group, events);
+                        if let Some(Slot::Reading(session)) =
+                            self.sessions().slots.get_mut(&session)
+                        {
+                            session.unsaved = unsaved;
+                        }
                         Ok((session, seat))
                     }
                     other => Err(other),
@@ -480,6 +675,8 @@ impl<D: Databases> Reader<D> {
                 None => continue,
             };
 
+            // 확인된 책이면 이어받은 위치를 바로 쓴다. 실패하면 다음 위치와 함께 다시 쓴다.
+            let _ = self.flush();
             if let Some(left_work) = seat.left_work {
                 events(Event::LeftWork(left_work));
             }
@@ -504,6 +701,7 @@ impl<D: Databases> Reader<D> {
         &self,
         source: &Source,
         seat: &Seat,
+        first: Segment,
         toc: Option<Arc<Toc>>,
         jobs: JobGroup,
         events: &Events<D::Error>,
@@ -521,9 +719,13 @@ impl<D: Databases> Reader<D> {
             file: source.file,
             path: source.path.clone(),
             stamp: source.stamp,
+            aux: source.aux,
             format: source.format,
             toc,
             before: Some(before),
+            confirmed: seat.verified.is_some(),
+            unsaved: None,
+            sent: VecDeque::from([first]),
             events: Arc::clone(events),
             jobs,
         }));
@@ -566,12 +768,19 @@ impl<D: Databases> Reader<D> {
 
     /// 뒤 작업: 색인을 만들며 전체 해시를 구하고 책을 확인한다.
     fn run(&self, task: &Task, cancel: &Cancel, events: &Events<D::Error>) {
-        let _notice = PanicNotice(events);
+        let failed = |error| {
+            // 닫힌 세션은 알릴 것이 없다.
+            if let Ok(false) = self.reading(task.session, |session| session.confirmed) {
+                events(Event::PositionNotSaved);
+            }
+            events(Event::JobFailed(error));
+        };
+        let _notice = PanicNotice(&failed);
         match self.index_and_identify(task, cancel, events) {
             Ok(()) => {}
             Err(_) if cancel.is_cancelled() => {}
             Err(OpenError::FileChanged) => events(Event::FileChanged),
-            Err(error) => events(Event::JobFailed(Some(error))),
+            Err(error) => failed(Some(error)),
         }
     }
 
@@ -611,6 +820,8 @@ impl<D: Databases> Reader<D> {
             let Some(identified) = self.identify(task, full, cancel)? else {
                 return Ok(());
             };
+            // 확인하는 동안 읽은 위치를 이제 쓴다. 쓰지 못하면 다음 위치와 함께 다시 쓴다.
+            let _ = self.flush();
             self.report(task.session, identified, events);
         }
         let file_id = full.as_ref().map(Digest::as_bytes);
@@ -656,11 +867,15 @@ impl<D: Databases> Reader<D> {
             };
             let file = session.file;
             let book = store.owner(file)?.unwrap_or(session.book);
-            let before = if book == session.book {
+            let mut before = if book == session.book {
                 session.before.clone()
             } else {
                 sessions.before(book, file)
             };
+            let unsaved = session.unsaved.clone().filter(|_| book == session.book);
+            if let Some(before) = &mut before {
+                before.read_to.clone_from(&unsaved);
+            }
             let identified = store.identify(&Hashed {
                 book,
                 file,
@@ -673,6 +888,8 @@ impl<D: Databases> Reader<D> {
             if let Some(Slot::Reading(session)) = sessions.slots.get_mut(&task.session) {
                 session.book = book;
                 session.before = None;
+                session.confirmed = true;
+                session.unsaved = unsaved;
             }
             if let Identified::Merged { into, deleted, .. } = &identified {
                 sessions.redirect(book, file, *into, *deleted);
@@ -766,6 +983,7 @@ impl Source {
                 anchor: Redacted::new(String::new()),
             }),
             missing,
+            left: None,
         };
         Ok((source, file))
     }
@@ -806,12 +1024,12 @@ impl Start {
 }
 
 /// 뒤 작업이 패닉하면 알린다. 패닉 자체는 `JobRunner`가 잡는다.
-struct PanicNotice<'a, E>(&'a Events<E>);
+struct PanicNotice<'a, E>(&'a dyn Fn(Option<OpenError<E>>));
 
 impl<E> Drop for PanicNotice<'_, E> {
     fn drop(&mut self) {
         if thread::panicking() {
-            (self.0)(Event::JobFailed(None));
+            (self.0)(None);
         }
     }
 }

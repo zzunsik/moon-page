@@ -8,13 +8,17 @@ import {
   mockRemove,
   mockUpdateMeta,
 } from '../../../src/lib/ipc/mock/library';
-import { mockOpenResult } from '../../../src/lib/ipc/mock/reader';
+import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
+import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
+import type { Direction } from '../../../src/lib/ipc/types/Direction';
+import type { SeekTo } from '../../../src/lib/ipc/types/SeekTo';
 import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
+import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
 
 // 주소로 상태를 고른다.
@@ -32,15 +36,27 @@ import { themeFromUrl } from './theme-param';
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
+// ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
+// &at=<바이트>         읽던 위치
+// &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
+// &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
+// &slow=<밀리초>       조각을 늦게 준다
+// &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
+// ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
+// <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
+// 넘긴다
+// replace-file 이벤트를 보내면 원본이 다른 내용으로 바뀐 것으로 본다. fail-open 이벤트를 보내면(detail이
+// 코드) 다음에 책을 열 때 그 오류로 실패한다
+// change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
 // ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &shape=<모양>        서재에서 여는 책의 모양. 적지 않으면 한 쪽짜리다
 // &missing             이어 읽을 책의 파일이 없다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
-// 책을 열거나 서재를 바꾼 것도 아래처럼 적는다
-// 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
-// ?reader_open=<코드>  책을 처음 한 번 그 오류로 열지 못한다
-// ?choose              어느 책인지 후보를 묻는다
+// ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
 // 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -58,13 +74,13 @@ if (params.has('pairs')) {
   };
 }
 
-function failIfAsked(command: string) {
-  const code = params.get(command);
-  if (code) throw { code, retry: false };
-}
-
 /** Rust가 `retry: true`로 주는 코드. */
 const retryable = ['file_permission', 'file_locked', 'io', 'network_unavailable'];
+
+function failIfAsked(command: string) {
+  const code = params.get(command);
+  if (code) throw { code, retry: retryable.includes(code) };
+}
 
 const calls: unknown[] = [];
 const record = (...call: unknown[]) => {
@@ -78,10 +94,70 @@ const failOnce = (name: string) => {
   if (code) throw { code, retry: retryable.includes(code) };
 };
 
+const choices = params.get('choose') === 'many' ? manyCandidates : mockCandidates;
+const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'lighthouse', {
+  at: Number(params.get('at') ?? 0),
+  candidates: params.has('choose') ? choices : null,
+  unconfirmed: params.has('unconfirmed'),
+});
+let bookEvents: Channel<BookEvent> | undefined;
+const recordShelf = () => {
+  const shelf = { positions: Object.fromEntries(reader.positions), sessions: reader.sessions };
+  document.documentElement.dataset.shelf = JSON.stringify(shelf);
+};
+const sendBookEvent = (event: BookEvent) => {
+  reader.apply(event);
+  recordShelf();
+  bookEvents?.onmessage(event);
+};
+/** 책을 연 응답보다 먼저 온다. */
+const sendEarly = () => {
+  const early = params.get('book_event');
+  if (early) sendBookEvent(JSON.parse(early) as BookEvent);
+};
+const wait = (name: string) =>
+  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
+const reads: unknown[] = [];
+const recordRead = (...read: unknown[]) => {
+  reads.push(read);
+  document.documentElement.dataset.reads = JSON.stringify(reads);
+  recordShelf();
+};
+addEventListener('book-event', (event) => {
+  sendBookEvent((event as CustomEvent<BookEvent>).detail);
+});
+
+addEventListener('recover', () => {
+  params.delete('reader_segment');
+});
+
+addEventListener('replace-file', () => reader.replaceFile());
+addEventListener('fail-open', (event) => {
+  params.set('reader_open', (event as CustomEvent<string>).detail);
+});
+
 let books = manyBooks(Number(params.get('library')));
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
+for (const { book, progress } of books) {
+  if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
+}
+/** 읽기 화면에서 연 책. 이 책들의 진행률은 읽던 위치에서 나온다. */
+const opened = new Set<number>();
+/** 연 책은 서재에서 마지막으로 읽은 책이 된다. */
+const readNow = (book: number) => {
+  opened.add(book);
+  books = books.map((each) =>
+    each.book === book ? { ...each, last_opened_at: Date.now() } : each,
+  );
+};
+const shelved = () =>
+  books.map((each) =>
+    opened.has(each.book)
+      ? { ...each, progress: (reader.positions.get(each.book) ?? 0) / reader.size }
+      : each,
+  );
 
-mockIPC((cmd, args) => {
+mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
       return mockAppInfo;
@@ -104,22 +180,6 @@ mockIPC((cmd, args) => {
     case 'library_pick_files':
       record(cmd);
       failOnce('pick');
-      return null;
-    case 'reader_open': {
-      const { book } = args as { book: number };
-      record(cmd, book);
-      failOnce('reader_open');
-      // 연 책은 서재에서 마지막으로 읽은 책이 된다.
-      books = books.map((each) =>
-        each.book === book ? { ...each, last_opened_at: Date.now() } : each,
-      );
-      return params.has('choose') ? { type: 'choose', session: 5, candidates: [] } : mockOpenResult;
-    }
-    case 'reader_choose':
-      record(cmd, args);
-      return mockOpenResult;
-    case 'reader_close':
-      record(cmd, args);
       return null;
     case 'app_update_check_now':
       record(cmd);
@@ -145,7 +205,7 @@ mockIPC((cmd, args) => {
     }
     case 'library_list':
       failOnce(cmd);
-      return mockLibrary(books, (args as { sort: LibrarySort }).sort);
+      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort);
     case 'library_relocate': {
       record(cmd, args);
       failOnce(cmd);
@@ -172,6 +232,64 @@ mockIPC((cmd, args) => {
     case 'app_copy_problem_report':
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
+    case 'reader_open': {
+      const { book, events, resume } = args as {
+        book: number;
+        events: Channel<BookEvent>;
+        resume?: number | null;
+      };
+      record(cmd, book);
+      failOnce(cmd);
+      if (books.some((each) => each.book === book && each.missing)) {
+        throw { code: 'file_not_found', retry: false };
+      }
+      bookEvents = events;
+      const result = reader.open(book, resume);
+      recordRead('open', book);
+      if (result.type === 'ready') {
+        readNow(result.book);
+        sendEarly();
+      }
+      return result;
+    }
+    case 'reader_choose': {
+      const { session, pick } = args as { session: number; pick: number | null };
+      record(cmd, args);
+      if (params.has('choose_ms')) await wait('choose_ms');
+      failOnce(cmd);
+      const ready = reader.choose(session, pick);
+      readNow(ready.book);
+      recordRead('choose', pick);
+      sendEarly();
+      return ready;
+    }
+    case 'reader_segment': {
+      const { session, from, dir } = args as { session: number; from: number; dir: Direction };
+      await wait('slow');
+      // 원본이 바뀌었으면 오류와 함께 알림도 온다.
+      if (params.get(cmd) === 'file_changed') sendBookEvent({ type: 'file_changed' });
+      failIfAsked(cmd);
+      return reader.segment(session, from, dir);
+    }
+    case 'reader_seek': {
+      const { session, to } = args as { session: number; to: SeekTo };
+      return reader.seek(session, to);
+    }
+    case 'reader_save_position': {
+      const { session, at } = args as { session: number; at: ViewPos };
+      if (params.has('save_ms')) await wait('save_ms');
+      reader.save(session, at);
+      recordRead('save', at);
+      return null;
+    }
+    case 'reader_close':
+      record(cmd, args);
+      reader.close((args as { session: number }).session);
+      recordRead('close');
+      return null;
+    case 'app_close_ready':
+      recordRead('close_ready');
+      return null;
     default:
       throw new Error(`예상하지 못한 명령: ${cmd}`);
   }
@@ -184,6 +302,16 @@ const asked = params.has('later')
 
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
+
+const { settings } = await import('../../../src/lib/state/settings.svelte');
+addEventListener('change-settings', (event) => {
+  settings.preview((event as CustomEvent<Partial<Settings>>).detail);
+});
+
+if (params.has('book')) {
+  const { view } = await import('../../../src/lib/state/view.svelte');
+  view.openBook(1);
+}
 
 const code = params.get('error');
 if (code) {

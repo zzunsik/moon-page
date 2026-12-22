@@ -1,9 +1,10 @@
 use moon_library::index::Progress;
-use moon_library::open::{Event, Identity, Opened, Ready};
+use moon_library::open::{Event, Identity, Opened, Ready, Target};
 use moon_library::redact::Redacted;
-use moon_library::store;
+use moon_library::{open, store};
+use moon_text::segment::Place;
 use moon_text::{chapter, segment};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{AppError, ErrorCode};
@@ -47,6 +48,48 @@ pub struct SegmentAt {
     pub ch: usize,
 }
 
+/// 화면의 자리. `SegmentAt`처럼 세고, 조각은 시작 바이트로 가리킨다.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+pub struct ViewPos {
+    /// 조각의 `start`.
+    #[ts(type = "number")]
+    pub seg: u64,
+    pub para: usize,
+    pub ch: usize,
+}
+
+impl ViewPos {
+    pub fn place(self) -> Place {
+        Place {
+            paragraph: self.para,
+            unit: self.ch,
+        }
+    }
+}
+
+/// `reader_segment`로 받을 조각의 방향.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Direction {
+    Next,
+    Prev,
+}
+
+/// `reader_seek`로 옮겨 갈 곳.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SeekTo {
+    /// 목차에서 몇 번째 장인지.
+    Chapter(usize),
+    /// 원본 바이트.
+    Byte(#[ts(type = "number")] u64),
+    Start,
+    End,
+}
+
 /// 원본의 바이트 범위 하나를 문단으로 나눈 것(docs/architecture.md 4.1절).
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
@@ -57,6 +100,10 @@ pub struct Segment {
     pub end: u64,
     /// 목차에서 몇 번째인지. 색인 전이거나 첫 장보다 앞이면 `null`이다.
     pub chapter: Option<usize>,
+    /// 아주 긴 문단을 나눈 뒤쪽일 때만 있다. 첫 문단이 앞 조각의 마지막 문단에서 이어진다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub continued: Option<bool>,
     pub paragraphs: Vec<Paragraph>,
 }
 
@@ -137,6 +184,9 @@ pub enum BookEvent {
     },
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
+    /// 어느 책의 파일인지 확인하지 못해 이 세션의 위치를 저장하지 않는다. 까닭은 이어서 오는
+    /// `job_failed`에 있다.
+    PositionNotSaved,
     /// 뒤 작업이 실패했다. 본문은 계속 읽을 수 있다.
     JobFailed { code: ErrorCode },
 }
@@ -185,11 +235,37 @@ impl From<Ready> for ReadyBook {
             book: ready.book.0,
             title: text(&ready.title),
             encoding: ready.encoding.name().to_owned(),
-            start: SegmentAt {
-                segment: ready.segment.into(),
-                para: ready.place.paragraph,
-                ch: ready.place.unit,
-            },
+            start: (ready.segment, ready.place).into(),
+        }
+    }
+}
+
+impl From<(segment::Segment, Place)> for SegmentAt {
+    fn from((segment, place): (segment::Segment, Place)) -> Self {
+        Self {
+            segment: segment.into(),
+            para: place.paragraph,
+            ch: place.unit,
+        }
+    }
+}
+
+impl From<Direction> for open::Direction {
+    fn from(direction: Direction) -> Self {
+        match direction {
+            Direction::Next => Self::Next,
+            Direction::Prev => Self::Prev,
+        }
+    }
+}
+
+impl From<SeekTo> for Target {
+    fn from(to: SeekTo) -> Self {
+        match to {
+            SeekTo::Chapter(chapter) => Self::Chapter(chapter),
+            SeekTo::Byte(byte) => Self::Byte(byte),
+            SeekTo::Start => Self::Start,
+            SeekTo::End => Self::End,
         }
     }
 }
@@ -205,6 +281,7 @@ impl From<segment::Segment> for Segment {
             start: segment.range.start,
             end: segment.range.end,
             chapter: segment.chapter,
+            continued: segment.continued.then_some(true),
             paragraphs: paragraphs.collect(),
         }
     }
@@ -246,6 +323,7 @@ impl From<Event<AppError>> for BookEvent {
                 kept_in_title: text(&left.kept_in_title),
             },
             Event::FileChanged => Self::FileChanged,
+            Event::PositionNotSaved => Self::PositionNotSaved,
             Event::JobFailed(error) => Self::JobFailed {
                 code: error.map_or(ErrorCode::Internal, |error| AppError::from(error).code),
             },
@@ -298,7 +376,20 @@ mod tests {
     use serde_json::{Value, json};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::{BookEvent, ErrorCode};
+    use super::{BookEvent, ErrorCode, SeekTo, Target};
+
+    #[test]
+    fn seek_targets_match_the_generated_type() {
+        for (json, expected) in [
+            (json!({ "chapter": 2 }), Target::Chapter(2)),
+            (json!({ "byte": 9 }), Target::Byte(9)),
+            (json!("start"), Target::Start),
+            (json!("end"), Target::End),
+        ] {
+            let to: SeekTo = serde_json::from_value(json).unwrap();
+            assert_eq!(Target::from(to), expected);
+        }
+    }
 
     #[test]
     fn index_job_reports_through_the_channel() {

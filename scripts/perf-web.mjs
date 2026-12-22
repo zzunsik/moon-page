@@ -1,0 +1,95 @@
+// 읽기 화면의 쪽 넘김과 스크롤을 잰다(docs/architecture.md 13장). 통과·실패를 판정하지 않고 값만 찍는다.
+// 화면 시험용 페이지(지어낸 책, 조각 하나가 약 43,000자)를 배포와 같은 설정으로 빌드해 쓴다.
+//
+//   npm run perf:web
+//
+// PERF_CHANNEL=msedge처럼 주면 설치된 브라우저로 잰다. 포트는 UI_TEST_PORT를 따른다.
+import { chromium } from '@playwright/test';
+import { build, preview } from 'vite';
+
+const configFile = 'tests/ui/vite.config.ts';
+
+/** @param {number[]} values @param {number} ratio */
+function percentile(values, ratio) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * ratio) - 1)];
+}
+
+/** @param {string} name @param {number[]} values */
+function report(name, values) {
+  const [half, most, max] = [0.5, 0.95, 1].map((ratio) => percentile(values, ratio).toFixed(1));
+  console.log(`${name}: ${values.length}번, 중앙값 ${half}ms, p95 ${most}ms, 최대 ${max}ms`);
+}
+
+await build({ configFile, logLevel: 'warn' });
+const server = await preview({ configFile, logLevel: 'warn' });
+const browser = await chromium.launch({ channel: process.env.PERF_CHANNEL });
+try {
+  const site = server.resolvedUrls?.local[0];
+  const context = await browser.newContext({ viewport: { width: 960, height: 720 } });
+  console.log(`Chromium ${browser.version()}, 960×720, 헤드리스`);
+
+  /** @param {'page' | 'scroll'} mode */
+  const open = async (mode) => {
+    const page = await context.newPage();
+    const settings = encodeURIComponent(JSON.stringify({ 'reader.mode': mode }));
+    await page.goto(`${site}app.html?book=full&settings=${settings}`);
+    await page.locator('[data-seg]').first().waitFor({ state: 'attached' });
+    await page.evaluate(() => document.fonts.ready);
+    return page;
+  };
+
+  const reader = await open('page');
+  const { inside, across } = await reader.evaluate(async () => {
+    const shown = () =>
+      /** @type {HTMLElement} */ (document.querySelector('.clip:not(.hidden) article'));
+    // 키를 누른 때부터 바뀐 화면을 그린 프레임이 끝날 때까지다.
+    const painted = () =>
+      new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    /** @type {number[]} */
+    const inside = [];
+    /** @type {number[]} */
+    const across = [];
+    for (let same = 0; same < 1;) {
+      const [article, transform] = [shown(), shown().style.transform];
+      const from = performance.now();
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true }),
+      );
+      await painted();
+      const took = performance.now() - from;
+      if (shown() !== article) across.push(took);
+      else if (shown().style.transform !== transform) inside.push(took);
+      else same += 1;
+      // 사람이 빠르게 넘기는 정도로 쉰다. 다음 조각은 이때 미리 받는다.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    return { inside, across };
+  });
+  report('쪽 넘김, 장 안', inside);
+  report('쪽 넘김, 장 경계', across);
+
+  const scroll = await open('scroll');
+  const frames = await scroll.evaluate(async () => {
+    const scroller = /** @type {HTMLElement} */ (document.querySelector('.scroller'));
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    /** @type {number[]} */
+    const frames = [];
+    let last = await frame();
+    for (let still = 0; still < 30;) {
+      const from = scroller.scrollTop;
+      scroller.scrollTop += 120;
+      still = scroller.scrollTop === from ? still + 1 : 0;
+      const now = await frame();
+      frames.push(now - last);
+      last = now;
+    }
+    return frames;
+  });
+  report('스크롤 프레임', frames);
+  const slow = frames.filter((each) => each > 33).length;
+  console.log(`33ms를 넘은 프레임: ${slow}개(${((slow / frames.length) * 100).toFixed(2)}%)`);
+} finally {
+  await browser.close();
+  await server.close();
+}

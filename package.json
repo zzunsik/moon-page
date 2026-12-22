@@ -34,6 +34,7 @@
     "test:smoke": "node scripts/smoke.mjs",
     "test:smoke:ci": "node scripts/smoke.mjs --no-build",
     "perf:rust": "cargo bench --locked -p moon-text --bench encoding --bench ident --bench reading",
+    "perf:web": "node scripts/perf-web.mjs",
     "test:scripts": "node --test \"scripts/*.test.mjs\""
   },
   "dependencies": {

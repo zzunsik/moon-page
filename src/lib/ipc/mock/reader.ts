@@ -1,23 +1,378 @@
+import type { AppError } from '../types/AppError';
+import type { BookEvent } from '../types/BookEvent';
+import type { Candidate } from '../types/Candidate';
+import type { Direction } from '../types/Direction';
+import type { ErrorCode } from '../types/ErrorCode';
 import type { OpenResult } from '../types/OpenResult';
+import type { Paragraph } from '../types/Paragraph';
+import type { ReadyBook } from '../types/ReadyBook';
+import type { SeekTo } from '../types/SeekTo';
+import type { Segment } from '../types/Segment';
+import type { SegmentAt } from '../types/SegmentAt';
+import type { ViewPos } from '../types/ViewPos';
 
-/** `reader_open` 명령의 목 응답. */
-export const mockOpenResult: OpenResult = {
-  type: 'ready',
-  session: 1,
-  book: 7,
-  title: '등대지기의 밤',
-  encoding: 'UTF-8',
-  start: {
-    segment: {
-      start: 0,
-      end: 96,
-      chapter: null,
-      paragraphs: [
-        { b: 0, t: '제1화 등대', heading: true },
-        { b: 16, t: '바람이 불자 등대의 불빛이 흔들렸다.' },
-      ],
+// 모두 지어낸 문장이다.
+const sentences = [
+  '막차가 떠난 정류장에 등불 하나가 남았다.',
+  '이안은 젖은 외투를 벗어 난로 옆에 걸었다.',
+  '바람이 창틀을 두드릴 때마다 찻잔이 조금씩 떨렸다.',
+  '"오늘은 아무도 오지 않을 거예요."',
+  '노인은 대답 대신 오래된 지도를 펼쳐 놓았다.',
+  '강 건너 마을의 불빛이 하나둘 꺼지고, 물소리만 또렷하게 남았다.',
+  '지도에는 이름 없는 길이 붉은 실처럼 이어져 있었다.',
+  '달이 구름을 벗어나자 언덕의 윤곽이 드러났다.',
+  '그는 편지를 다시 접어 주머니 깊숙이 넣었다.',
+];
+
+interface Shape {
+  chapters: number;
+  paragraphs: number;
+  long: boolean;
+  /** 장 뒤에서 건너뛰는 바이트. */
+  gap?: number;
+}
+
+const shapes = {
+  /** 장 셋. 한 장이 몇 쪽이다. */
+  short: { chapters: 3, paragraphs: 24, long: false },
+  /** 장이 아주 짧아 화면 하나에 여럿이 들어간다. 장 사이에 어느 조각에도 들지 않는 빈 줄이 있다. */
+  tiny: { chapters: 12, paragraphs: 2, long: false, gap: 100 },
+  /** 가운데 장이 둘로 나뉜 긴 문단 하나다. 띄어쓰기 없는 영문도 있다. */
+  long: { chapters: 3, paragraphs: 8, long: true },
+  /** 조각 하나가 실제 상한(43,000자)에 가깝다. */
+  full: { chapters: 6, paragraphs: 540, long: false },
+} satisfies Record<string, Shape>;
+
+/** 한 쪽짜리 책. 여는 흐름을 볼 때 쓴다. */
+const lighthouse = ['제1화 등대', '바람이 불자 등대의 불빛이 흔들렸다.'];
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+/** 문단 사이의 빈 줄. 조각의 범위에는 들어가고 문단에는 들어가지 않는다. */
+const BLANK = 2;
+
+function write(shape: Shape): Segment[] {
+  const segments: Segment[] = [];
+  let at = 0;
+  let turn = 0;
+  const add = (chapter: number, texts: string[], { heading = false, continued = false } = {}) => {
+    const start = at;
+    const paragraphs = texts.map((t, i): Paragraph => {
+      const b = at;
+      at += bytes(t) + BLANK;
+      return heading && i === 0 ? { b, t, heading } : { b, t };
+    });
+    segments.push({ start, end: at, chapter, ...(continued && { continued }), paragraphs });
+  };
+  const paragraph = (count: number) =>
+    // 자리마다 글이 달라야 빠지거나 겹친 글자가 드러난다.
+    Array.from({ length: count }, () => {
+      turn += 1;
+      return `${sentences[(turn * 7) % sentences.length]} ${turn}번째 밤이었다.`;
+    }).join(' ');
+
+  for (let chapter = 0; chapter < shape.chapters; chapter += 1) {
+    const title = `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
+    if (shape.long && chapter === 1) {
+      add(chapter, [title, `${paragraph(60)} ${'moonlight'.repeat(30)} ${paragraph(20)}`], {
+        heading: true,
+      });
+      add(chapter, [paragraph(40), paragraph(2)], { continued: true });
+    } else {
+      const body = Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1));
+      add(chapter, [title, ...body], { heading: true });
+    }
+    at += shape.gap ?? 0;
+  }
+  return segments;
+}
+
+function single([title, ...texts]: string[]): Segment[] {
+  let end = 0;
+  const paragraphs = [title, ...texts].map((t, i): Paragraph => {
+    const b = end;
+    end += bytes(t) + BLANK;
+    return i === 0 ? { b, t, heading: true } : { b, t };
+  });
+  return [{ start: 0, end, chapter: null, paragraphs }];
+}
+
+/** 지어낸 책의 조각과 그 안의 자리. */
+export function mockBook(shape: string) {
+  const segments =
+    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes]);
+
+  /** 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
+  const place = (byte: number): SegmentAt => {
+    const segment = segments.find(({ end }) => end > byte) ?? segments[segments.length - 1];
+    const { paragraphs } = segment;
+    const next = paragraphs.findIndex(({ b, t }) => b + bytes(t) > byte);
+    const para = next < 0 ? paragraphs.length - 1 : next;
+    const { b, t } = paragraphs[para];
+    let ch = 0;
+    while (ch < t.length && b + bytes(t.slice(0, ch + 1)) <= byte) ch += 1;
+    return { segment, para, ch };
+  };
+
+  return {
+    title: shape === 'lighthouse' ? '등대지기의 밤' : '달빛 정류장',
+    segments,
+    place,
+    /** 원본의 크기(바이트). */
+    size: segments[segments.length - 1].end,
+    /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
+    byte: ({ seg, para, ch }: ViewPos): number | null => {
+      const paragraph = segments.find(({ start }) => start === seg)?.paragraphs[para];
+      if (!paragraph || ch > paragraph.t.length) return null;
+      return paragraph.b + bytes(paragraph.t.slice(0, ch));
     },
-    para: 0,
-    ch: 0,
+  };
+}
+
+interface Session {
+  book: number;
+  /** 어느 책에서 이어 읽을지 고르는 중이면 그 후보. */
+  choosing: Candidate[] | null;
+  /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
+  confirmed: boolean;
+  unsaved: number | null;
+  /** 다시 열기 전의 세션. */
+  resume: number | null;
+  /** 열었을 때의 파일. */
+  version: number;
+}
+
+/** 확인하지 못하고 닫은 세션이 읽던 곳. */
+interface Left {
+  session: number;
+  book: number;
+  byte: number;
+  version: number;
+}
+
+interface ReaderOptions {
+  /** 열라고 한 책의 읽던 위치. */
+  at?: number;
+  /** 있으면 열 때 묻는다. */
+  candidates?: Candidate[] | null;
+  /** `identity` 알림이 올 때까지 책을 확인하지 않은 것으로 둔다. */
+  unconfirmed?: boolean;
+}
+
+const fail = (code: ErrorCode): AppError => ({ code, retry: false });
+
+/**
+ * `reader_*` 명령의 목. 세션과 위치를 Rust의 `Reader`(crates/moon-library/src/open.rs)처럼 다룬다.
+ *
+ * - 세션 번호는 열거나 고를 때마다 새로 준다. 열지 못하면 번호를 쓰지 않는다.
+ * - 열려 있지 않은 번호는 닫기 말고는 모두 `invalid_input`이다.
+ * - 고른 책을 확인했으면 다시 열 때 묻지 않는다. 열라고 한 책은 고른 책으로 바뀐다.
+ * - 확인하지 못한 세션의 위치는 책에 쓰지 않고, 그 세션을 다시 열 때만 쓴다. 파일이 바뀌었으면 버린다.
+ *
+ * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인 전에도 장으로 갈 수 있다.
+ */
+export class MockReader {
+  /** 책마다 저장된 위치(바이트). */
+  readonly positions = new Map<number, number>();
+  readonly #book: ReturnType<typeof mockBook>;
+  readonly #options: ReaderOptions;
+  readonly #sessions = new Map<number, Session>();
+  /** 지운 책 → 고른 책. */
+  readonly #replaced = new Map<number, number>();
+  /** 어느 책의 파일인지 알아 다시 묻지 않는 책. */
+  readonly #known = new Set<number>();
+  #last = 0;
+  #left: Left | null = null;
+  #version = 0;
+
+  constructor(shape: string, options: ReaderOptions = {}) {
+    this.#book = mockBook(shape);
+    this.#options = options;
+    for (const { book, byte } of options.candidates ?? []) {
+      if (byte !== null) this.positions.set(book, byte);
+    }
+  }
+
+  /** 닫지 않은 세션의 번호. */
+  get sessions(): number[] {
+    return [...this.#sessions.keys()];
+  }
+
+  /** 책의 크기(바이트). */
+  get size(): number {
+    return this.#book.size;
+  }
+
+  /** 원본을 다른 내용으로 바꾼다. 글은 그대로 두고 바뀐 것으로만 본다. */
+  replaceFile(): void {
+    this.#version += 1;
+  }
+
+  /** `resume`은 다시 열기 전의 세션이다. */
+  open(asked: number, resume: number | null = null): OpenResult {
+    const { candidates, at } = this.#options;
+    const book = this.#replaced.get(asked) ?? asked;
+    if (candidates && !this.#known.has(book)) {
+      const session = this.#add({
+        book,
+        choosing: candidates,
+        confirmed: false,
+        unsaved: null,
+        resume,
+        version: this.#version,
+      });
+      return { type: 'choose', session, candidates };
+    }
+    if (at !== undefined && !this.positions.has(book)) this.positions.set(book, at);
+    return { type: 'ready', ...this.#ready(book, resume) };
+  }
+
+  /** 실패하면 그대로 두어 다시 고를 수 있다. */
+  choose(session: number, pick: number | null): ReadyBook {
+    const found = this.#sessions.get(session);
+    if (!found?.choosing) throw fail('invalid_input');
+    if (pick !== null && !found.choosing.some(({ book }) => book === pick)) {
+      throw fail('invalid_input');
+    }
+    this.#sessions.delete(session);
+    const book = pick ?? found.book;
+    if (book !== found.book) this.#replaced.set(found.book, book);
+    // 새 책이면 이 파일의 것이라 확인하지 않아도 다시 묻지 않는다.
+    if (pick === null || !this.#options.unconfirmed) this.#known.add(book);
+    return this.#ready(book, found.resume);
+  }
+
+  segment(session: number, from: number, direction: Direction): Segment | null {
+    this.#reading(session);
+    const { segments } = this.#book;
+    const found =
+      direction === 'next'
+        ? segments.find(({ start }) => start >= from)
+        : segments.filter(({ end }) => end <= from).at(-1);
+    return found ?? null;
+  }
+
+  seek(session: number, to: SeekTo): SegmentAt {
+    this.#reading(session);
+    const { segments, place } = this.#book;
+    if (to === 'start') return place(0);
+    if (to === 'end') return place(Infinity);
+    if ('byte' in to) return place(to.byte);
+    const chapter = segments.find(({ chapter }) => chapter === to.chapter);
+    if (!chapter) throw fail('invalid_input');
+    return place(chapter.start);
+  }
+
+  save(session: number, at: ViewPos): void {
+    const reading = this.#reading(session);
+    const byte = this.#book.byte(at);
+    if (byte === null) throw fail('invalid_input');
+    reading.unsaved = byte;
+    this.#write(reading);
+  }
+
+  /** 없는 번호면 아무 일도 하지 않는다. */
+  close(session: number): void {
+    const closed = this.#sessions.get(session);
+    this.#sessions.delete(session);
+    if (closed && !closed.confirmed && closed.unsaved !== null) {
+      const { book, unsaved: byte } = closed;
+      this.#left = { session, book, byte, version: closed.version };
+    }
+  }
+
+  /** 전체 해시의 결과를 마지막에 연 세션에 적용한다. */
+  apply(event: BookEvent): void {
+    const session = this.#sessions.get(this.#last);
+    if (event.type !== 'identity' || !session) return;
+    if (event.kind === 'merged') {
+      if (event.saved_byte !== null) this.positions.set(event.book, event.saved_byte);
+      session.unsaved = null;
+    }
+    session.book = event.book;
+    session.confirmed = true;
+    this.#known.add(event.book);
+    this.#write(session);
+  }
+
+  #write(session: Session): void {
+    if (!session.confirmed || session.unsaved === null) return;
+    this.positions.set(session.book, session.unsaved);
+    session.unsaved = null;
+  }
+
+  #add(session: Session): number {
+    this.#last += 1;
+    this.#sessions.set(this.#last, session);
+    return this.#last;
+  }
+
+  #ready(book: number, resume: number | null): ReadyBook {
+    const confirmed = !this.#options.unconfirmed;
+    const candidate = this.#options.candidates?.find((each) => each.book === book);
+    // 열면 위치 줄이 생긴다.
+    const saved = this.positions.get(book) ?? 0;
+    this.positions.set(book, saved);
+    const left = this.#left;
+    const same = left?.session === resume && left?.book === book && left?.version === this.#version;
+    const unsaved = left && same ? left.byte : null;
+    const version = this.#version;
+    const session = this.#add({
+      book,
+      choosing: null,
+      confirmed,
+      unsaved,
+      resume: null,
+      version,
+    });
+    this.#write(this.#sessions.get(session)!);
+    return {
+      session,
+      book,
+      title: candidate?.title ?? this.#book.title,
+      encoding: 'UTF-8',
+      start: this.#book.place(unsaved ?? saved),
+    };
+  }
+
+  #reading(session: number): Session {
+    const found = this.#sessions.get(session);
+    if (!found || found.choosing) throw fail('invalid_input');
+    return found;
+  }
+}
+
+/** `reader_open`이 `choose`를 돌려줄 때의 후보. */
+export const mockCandidates: Candidate[] = [
+  {
+    book: 7,
+    title: '달빛 정류장',
+    author: '이안',
+    file_name: '달빛 정류장.txt',
+    byte: 420,
+    size: 1000,
+    last_opened_at: new Date(2024, 10, 2).getTime(),
   },
-};
+  {
+    book: 8,
+    title: '달빛 정류장(개정판)',
+    author: null,
+    file_name: null,
+    byte: null,
+    size: null,
+    last_opened_at: null,
+  },
+];
+
+/** 후보 스무 권. 제목이 길고, 띄어쓰기 없는 것도 있다. */
+export const manyCandidates: Candidate[] = Array.from({ length: 20 }, (_, i) => ({
+  book: 101 + i,
+  title:
+    i % 2 === 0
+      ? `${i + 1}번째로 막차를 놓친 사람이 비 내리는 정류장에서 새벽까지 기다리며 적어 둔 긴 이야기`
+      : `${i + 1}${'moonlight'.repeat(12)}`,
+  author: null,
+  file_name: `${'달빛정류장'.repeat(10)}_${i + 1}.txt`,
+  byte: 50 * i,
+  size: 1000,
+  last_opened_at: new Date(2024, 10, 2).getTime(),
+}));

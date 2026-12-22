@@ -61,13 +61,33 @@ export const ko = {
   'when.time.evening': '저녁',
   'when.time.night': '밤',
 
+  'reader.opening': '책을 여는 중입니다.',
+  'reader.body': '본문',
+  'reader.back': '서재',
+
+  'choose.title': '어느 책에서 이어 읽을까요?',
+  'choose.note':
+    '방금 연 파일과 앞부분이 같은 책이 서재에 {count}권 있습니다. 고른 책의 읽던 곳에서 이어 읽습니다.',
+  'choose.new': '새 책으로 넣기',
+  'choose.new.note': '처음부터 읽습니다.',
+  'choose.cancel': '취소',
+  'choose.confirm': '이어 읽기',
+
+  'edition.new': '내용이 바뀐 새 판일 수 있습니다. 읽던 곳에서 이어 읽습니다.',
+  'edition.restart': '처음부터',
+  'merged.elsewhere': '이미 서재에 있던 책입니다. 전에 읽던 곳이 따로 있습니다.',
+  'merged.go': '읽던 곳으로',
+  'left_work.message':
+    '서재에 같은 파일이 있어 한 권으로 합쳤습니다. 작품 "{work}"에서 "{title}" 한 권이 빠졌고, 책은 작품 "{kept}"에 있습니다.',
+
+  'position_not_saved.title': '파일을 확인하지 못해 지금 읽는 곳은 저장되지 않습니다.',
+  'position_not_saved.action': '"다시 열기"를 누르세요.',
+
   'files.open': '파일 열기',
   'files.drop': '놓으면 서재에 넣습니다.',
   'files.added': '{count}권을 넣었습니다.',
   'files.existing': '{count}권은 이미 있어 뺐습니다.',
   'files.failed': '{count}개는 열 수 없어 뺐습니다.',
-
-  'reader.back': '서재',
 
   'settings.title': '보기 설정',
   'settings.note': '모든 책에 똑같이 적용됩니다.',

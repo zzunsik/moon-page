@@ -110,6 +110,13 @@ impl Databases for SharedLibrary {
     }
 }
 
+/// 앱을 끝낼 때 읽던 위치를 쓰고 저장소를 닫는다.
+pub fn close(books: &Books) {
+    // 쓰지 못한 것은 저장소가 로그에 남겼다.
+    let _ = books.flush();
+    books.databases().0.close();
+}
+
 /// 쥔 채로 패닉해도 하던 트랜잭션은 되돌아가므로 DB를 계속 쓴다.
 fn lock<T>(slot: &Slot<T>) -> MutexGuard<'_, Option<Result<T, AppError>>> {
     slot.lock().unwrap_or_else(PoisonError::into_inner)
