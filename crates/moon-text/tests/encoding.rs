@@ -384,3 +384,177 @@ fn decode_matches_published_bytes() {
     assert_eq!(decode(UTF_16LE, b"\x5C\xD5\x00\xAE"), "한글");
     assert_eq!(decode(UTF_16BE, b"\xD5\x5C\xAE\x00"), "한글");
 }
+
+/// 한글 바로 뒤에 붙은 한자가 비ASCII 글자에서 차지하는 비율.
+fn attached_hanja_ratio(text: &str) -> f64 {
+    let chars: Vec<char> = text.chars().collect();
+    let attached = chars
+        .windows(2)
+        .filter(|pair| matches!(pair[0], '가'..='힣') && matches!(pair[1], '\u{4E00}'..='\u{9FFF}'))
+        .count();
+    attached as f64 / chars.iter().filter(|c| !c.is_ascii()).count() as f64
+}
+
+#[test]
+fn korean_with_attached_hanja_is_detected() {
+    // 한자를 괄호 없이 한글에 바로 붙여 쓴 한국어. 힌트 없이 물으면 GBK나 Big5로 나온다.
+    for (text, count) in [
+        ("노인老人은 말없이 산을 올랐다.", 1),
+        (
+            "도현은 청운검靑雲劍을 뽑아 들고 한 걸음 앞으로 나섰다. 무림맹武林盟의 고수들이 그를 막았다.\n",
+            100,
+        ),
+        ("그날 밤 도현은 청운검靑雲劍을 뽑았다.\n", 100),
+        ("제1장 풍운風雲\n제2장 출도出道\n제3장 비무比武\n", 20),
+        ("서장序章\n결전決戰\n종장終章\n", 1),
+        ("사부師父의 유언遺言은 짧았다.", 1),
+        ("은거隱居하던 고수高手가 객잔客棧 문을 밀었다.\n", 50),
+        ("월영검月影劍 하나로 산채山寨를 무너뜨렸다.\n", 200),
+    ] {
+        let text = text.repeat(count);
+        let ratio = attached_hanja_ratio(&text);
+        assert!(ratio > 0.05, "붙여 쓴 한자가 5%를 넘지 않는 시료다: {text}");
+        let found = detect(&encode(EUC_KR, &text));
+        assert_eq!(found.encoding, EUC_KR, "{text}");
+    }
+}
+
+#[test]
+fn korean_novel_with_attached_hanja_is_detected() {
+    // 64KB 표본이 꽉 차는 글. 네 줄에 세 줄꼴로 한자를 붙여 쓴다.
+    let names = [
+        "청운검靑雲劍",
+        "무림맹武林盟",
+        "혈마血魔",
+        "천마신공天魔神功",
+        "장문인掌門人",
+        "흑풍채黑風寨",
+        "비무대比武臺",
+    ];
+    for seed in 1..=10 {
+        let mut rng = Rng::new(seed);
+        let mut text = String::new();
+        for index in 0..3000 {
+            if index % 4 == 0 {
+                text += &sentence(&mut rng);
+            } else {
+                text += &format!("{}의 소문.", names[index % names.len()]);
+            }
+            text.push('\n');
+        }
+        let ratio = attached_hanja_ratio(&text);
+        assert!(ratio > 0.05, "seed {seed}: 붙여 쓴 한자가 {ratio}");
+        let bytes = encode(EUC_KR, &text);
+        assert!(bytes.len() > SAMPLE_LEN);
+        assert_eq!(detect(&bytes).encoding, EUC_KR, "seed {seed}");
+    }
+}
+
+#[test]
+fn short_korean_with_rare_syllables_is_detected() {
+    // CP949 확장 음절이 글자의 3분의 1을 넘는다.
+    for text in [
+        "으앜!",
+        "됬음",
+        "아햏햏",
+        "믜야믜야",
+        "헠헠",
+        "뾱뾱",
+        "꾺꾺 뮝뮝",
+        "앜ㅋㅋ",
+        "왘ㅇㅇ",
+        "쀼쀼쀼",
+    ] {
+        assert_eq!(detect(&encode(EUC_KR, text)).encoding, EUC_KR, "{text}");
+    }
+}
+
+#[test]
+fn unseen_chinese_and_japanese_passages_are_detected() {
+    // 첫 줄 말고는 encoding.rs의 글자 목록을 고를 때 보지 않은 글이다.
+    let cases: [(&'static Encoding, &[&str]); 3] = [
+        (
+            GBK,
+            &[
+                "门开了。\n",
+                "清晨的集市很热闹。她买了两条鱼，又在桥头坐了一会儿。\n",
+                "“你要去哪里？”船夫问。少年指着对岸的灯火，没有说话。\n",
+                "大雪封山的那一年，师父把剑交给了他。\n",
+            ],
+        ),
+        (
+            BIG5,
+            &[
+                "清晨的市集很熱鬧。她買了兩條魚，又在橋頭坐了一會兒。\n",
+                "「你要去哪裡？」船夫問。少年指著對岸的燈火，沒有說話。\n",
+                "大雪封山的那一年，師父把劍交給了他。\n",
+            ],
+        ),
+        (
+            SHIFT_JIS,
+            &[
+                "朝の市場はにぎやかだった。彼女は魚を二匹買った。\n",
+                "「どこへ行くの？」と船頭が尋ねた。少年は対岸の灯を指さした。\n",
+                "大雪の年に、師匠は刀を弟子に渡した。\n",
+            ],
+        ),
+    ];
+    for (encoding, passages) in cases {
+        for text in passages {
+            for count in [1, 100] {
+                assert_eq!(
+                    detect(&encode(encoding, &text.repeat(count))).encoding,
+                    encoding,
+                    "{count}번 반복: {text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn text_starting_near_sample_end_is_resampled() {
+    // 비ASCII가 표본의 마지막 몇 바이트에만 있으면 단서가 모자란다.
+    let cases: [(&'static Encoding, &str); 4] = [
+        (EUC_KR, "한밤에 도하는 편지를 펼쳐 읽었다."),
+        (EUC_KR, "힘을 내어 도하는 계단을 올라갔다."),
+        (GBK, "雪落在旧桥上，她提着灯笼往前走。"),
+        (SHIFT_JIS, "雪の夜、船頭は綱を結んで空を見上げた。"),
+    ];
+    for start in (SAMPLE_LEN - 4..=SAMPLE_LEN).rev() {
+        for (encoding, text) in cases {
+            let bytes = [vec![b'='; start], encode(encoding, text)].concat();
+            let found = detect(&bytes);
+            assert_eq!(found.encoding, encoding, "비ASCII 시작 {start}: {text}");
+            assert_eq!(
+                found.quality,
+                Quality::of(text),
+                "비ASCII 시작 {start}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn korean_that_reads_as_common_chinese_is_detected() {
+    // GBK로 읽으면 흔한 한자가 나오는 한국어다.
+    for text in [
+        // 법·拳·劍은 过·想·它와 바이트가 같다.
+        "검법劍法!",
+        "철권鐵拳",
+        "쌍검雙劍",
+        "무영권無影拳",
+        // 綱은 说와 바이트가 같다. 흔한 음절이 더 많아서 한국어로 본다.
+        "조정의 기강紀綱이 무너졌다.",
+        "그는 삼강三綱을 어기고 강호의 기강紀綱을 흔들었다.",
+    ] {
+        assert_eq!(detect(&encode(EUC_KR, text)).encoding, EUC_KR, "{text}");
+    }
+}
+
+#[test]
+fn small_file_with_long_ascii_head_is_read_whole() {
+    let start = SAMPLE_LEN / 2 + 1;
+    let bytes = [vec![b'='; start], encode(EUC_KR, SHORT)].concat();
+    assert_sample(&bytes, EUC_KR, 0, quality(start + 23, 0, 17));
+}

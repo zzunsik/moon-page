@@ -100,7 +100,8 @@ fn read_sample(reader: &mut (impl Read + Seek), start: u64) -> io::Result<Vec<u8
 
 /// 인코딩을 감지한다.
 ///
-/// `head`는 [`read_head`]로 읽은 파일 앞부분이다. `reader`는 `head`가 ASCII뿐일 때만 뒤를 더 읽는다.
+/// `head`는 [`read_head`]로 읽은 파일 앞부분이다. `reader`는 `head`가 꽉 찼고 앞쪽 절반이 ASCII뿐일 때만
+/// 다시 읽는다.
 /// 비ASCII 바이트가 나올 때까지 읽으므로 ASCII뿐인 큰 파일은 끝까지 읽는다.
 /// 끝난 뒤 `reader`의 위치는 정해져 있지 않다.
 ///
@@ -140,13 +141,9 @@ pub fn detect(head: &[u8], reader: &mut (impl Read + Seek)) -> Result<Detection,
             quality: sample_quality(encoding, head, 0),
         });
     }
-    let resampled = if head.is_ascii() && !reaches_end(head) {
-        match find_non_ascii(reader, head.len() as u64)? {
-            Some(start) => Some(read_sample(reader, start)?),
-            None => None,
-        }
-    } else {
-        None
+    let resampled = match resample_start(head, reader)? {
+        Some(start) => Some(read_sample(reader, start)?),
+        None => None,
     };
     let sample = resampled.as_deref().unwrap_or(head);
     let encoding = if is_utf8(sample) {
@@ -185,6 +182,21 @@ fn sample_quality(encoding: &'static Encoding, sample: &[u8], bom_len: usize) ->
     // 파일이 더 이어지면 last를 false로 둔다. 그러면 잘린 글자를 U+FFFD로 쓰지 않고 남겨 둔다.
     let _ = decoder.decode_to_string(bytes, &mut text, reaches_end(sample));
     Quality::of(&text)
+}
+
+/// 표본을 다시 뜰 위치. `head`로 충분하면 `None`이다.
+///
+/// 비ASCII가 표본 끝 몇 바이트에만 있으면 단서가 모자란다. CP949 글자의 첫 바이트 하나만 걸리면 끝에서
+/// 잘린 UTF-8로도 보인다. 그래서 앞쪽 절반이 ASCII뿐이면 처음 나오는 비ASCII 바이트로 옮긴다.
+fn resample_start(head: &[u8], reader: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
+    let ascii_len = Encoding::ascii_valid_up_to(head);
+    if reaches_end(head) || ascii_len < SAMPLE_LEN / 2 {
+        return Ok(None);
+    }
+    if ascii_len < head.len() {
+        return Ok(Some(ascii_len as u64));
+    }
+    find_non_ascii(reader, head.len() as u64)
 }
 
 /// `start`부터 읽어 처음 나오는 비ASCII 바이트의 위치를 찾는다.
@@ -248,48 +260,47 @@ fn is_utf8(sample: &[u8]) -> bool {
     }
 }
 
-/// UTF-8도 UTF-16도 아닌 글의 인코딩을 추정한다.
+/// UTF-8도 UTF-16도 아닌 글의 인코딩을 추정한다. 애매하면 EUC-KR로 본다.
 fn guess_legacy(sample: &[u8]) -> &'static Encoding {
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
     // 파일 끝이어도 last를 true로 두지 않는다. true면 끝 글자가 잘린 CP949 파일에서
     // EUC-KR이 후보에서 빠진다.
     detector.feed(sample, false);
     let guessed = detector.guess(Some(b"kr"), Utf8Detection::Deny);
-    if guessed != EUC_KR || reads_as_korean(sample) {
+    if guessed != EUC_KR {
         return guessed;
     }
-    // kr 힌트를 주면 GBK, Big5, Shift_JIS도 EUC-KR로 나올 때가 많다. 한국어로 읽히지 않으면 힌트 없이
-    // 다시 묻는다. 늘 다시 묻지 않는 이유: 한자가 많은 한국어를 힌트 없이 물으면 GBK나 Big5로 나온다.
+    // kr 힌트를 주면 GBK, Big5, Shift_JIS도 EUC-KR로 나올 때가 많다. 그래서 힌트 없이도 묻는다.
+    // 그 답을 그대로 믿지는 않는다. 한자가 많은 한국어를 힌트 없이 물으면 GBK나 Big5로 나온다.
     let unhinted = detector.guess(None, Utf8Detection::Deny);
-    if [GBK, BIG5, SHIFT_JIS].contains(&unhinted) {
-        unhinted
-    } else {
-        guessed
+    if ![GBK, BIG5, SHIFT_JIS].contains(&unhinted) {
+        return guessed;
     }
+    let korean = count_chars(EUC_KR, sample, |c| COMMON_KOREAN.contains(c));
+    let foreign = count_chars(unhinted, sample, |c| {
+        COMMON_CHINESE.contains(c)
+            // EUC-KR의 ㅋㅋㅋ를 GBK로 읽으면 가나가 된다. 가나는 Shift_JIS일 때만 센다.
+            || (unhinted == SHIFT_JIS && matches!(c, '\u{3041}'..='\u{30FF}'))
+    });
+    // 한국어 파일을 틀리는 쪽이 더 나쁘므로 같으면(둘 다 0이어도) EUC-KR이다.
+    if foreign > korean { unhinted } else { guessed }
 }
 
-/// CP949로 읽은 글이 한국어 같은지 본다. 기준값의 근거는 `docs/formats.md` 4.6절이다.
+/// 한국어에 흔한 음절과, 짧은 글에 흔한 자모(ㅋㅋㅋ).
+const COMMON_KOREAN: &str = "이다는을에의가고지한하은를도로서사자나그어리기아있라시인만었게대장제화해일스정\
+    여보부수전주상무문원신으니과면말내마오소와거네러들야음요세조비모구우미안ㅋㅎㅠㅜ";
+
+/// 중국어에 흔한 한자(간체와 번체).
 ///
-/// - 한국어에서는 한글 바로 뒤에 한자가 붙는 일이 드물다. GBK를 잘못 읽으면 둘이 마구 섞인다.
-/// - 한국어에서는 CP949 확장에만 있는 음절(똠, 햏)이 드물다. Shift_JIS와 Big5를 잘못 읽으면 많다.
-fn reads_as_korean(sample: &[u8]) -> bool {
-    let (mut pairs, mut hanja_after_hangul, mut extension) = (0usize, 0usize, 0usize);
-    let mut after_hangul = false;
-    let mut bytes = sample.iter().copied();
-    while let Some(lead) = bytes.next() {
-        if lead.is_ascii() {
-            after_hangul = false;
-            continue;
-        }
-        let Some(trail) = bytes.next() else { break };
-        pairs += 1;
-        // 두 바이트가 모두 A1 이상이면 KS X 1001 영역이다. 첫 바이트 B0~C8은 한글, CA~FD는 한자다.
-        let in_ks_x_1001 = lead >= 0xA1 && trail >= 0xA1;
-        extension += usize::from(!in_ks_x_1001);
-        let hanja = in_ks_x_1001 && matches!(lead, 0xCA..=0xFD);
-        hanja_after_hangul += usize::from(after_hangul && hanja);
-        after_hangul = in_ks_x_1001 && matches!(lead, 0xB0..=0xC8);
-    }
-    // 5%와 3분의 1
-    hanja_after_hangul * 20 < pairs && extension * 3 < pairs
+/// 같은 바이트가 EUC-KR에서 흔한 글자가 되는 것은 뺐다. GBK의 过·没·看·好·第·开는
+/// 법·청·였·봤·뒤·역이고 想은 拳, 它는 劍이다. 더할 때도 확인한다(`docs/formats.md` 4.6절).
+const COMMON_CHINESE: &str = "的是不了在人我他她这那个们你来上下中大为和地到以说时就出会可也对能而子得着里起\
+    天还把又章回很么什都去后从之其自被道心手前向再只已與這個們來為說時會對著過裡沒還麼後開從";
+
+/// `encoding`으로 읽었을 때 `wanted`인 글자 수.
+fn count_chars(encoding: &'static Encoding, sample: &[u8], wanted: impl Fn(char) -> bool) -> usize {
+    decode(encoding, sample)
+        .chars()
+        .filter(|&c| wanted(c))
+        .count()
 }
