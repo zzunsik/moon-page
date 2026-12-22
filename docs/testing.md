@@ -16,6 +16,7 @@
 | 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 
+- Rust 벤치: `cargo bench -p moon-text --bench encoding`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
 
@@ -31,6 +32,7 @@
 - `src-tauri/tests/network_lints.rs`는 돌릴 시험이 없는 파일이다. `#[expect]`로 `clippy.toml`의 네트워크 금지가 살아 있는지 clippy가 본다.
 - 로거와 패닉 훅은 프로세스에 하나다. `logging::init`을 부르는 시험은 하나만 둔다(`src-tauri/src/logging.rs`).
 - 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
+- 소설 본문이 필요한 시험은 `crates/moon-text/tests/common/`의 생성기로 돌 때 만든다. seed가 같으면 결과가 같다. 벤치(`crates/moon-text/benches/`)도 `#[path]`로 같은 생성기를 쓴다.
 
 ## 웹(Vitest)
 
