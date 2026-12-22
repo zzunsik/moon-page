@@ -2300,11 +2300,13 @@ dependencies = [
 name = "moon-library"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "criterion",
  "moon-text",
  "rusqlite",
  "rusqlite_migration",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "ttf-parser",

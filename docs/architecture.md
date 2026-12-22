@@ -95,7 +95,7 @@ flowchart TB
 | 크레이트 | 맡는 일 | 의존성 | 시험 |
 |---|---|---|---|
 | `crates/moon-text` | 인코딩 감지·디코드, 줄바꿈·문단 판정, 하드 랩 풀기, 장 감지, 조각 만들기, 검색, 해시. 입력은 `Read + Seek`이나 바이트 조각이고 파일 경로·DB·스레드를 모른다 | encoding_rs, chardetng, regex, memchr, blake3, thiserror | `cargo nextest run -p moon-text`. 웹뷰·Tauri·SQLite 없이 돈다 |
-| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`, `backup`), rusqlite_migration, serde, thiserror, ttf-parser(글꼴 검사 뒤 작업, 2.5절) | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
+| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`, `backup`), rusqlite_migration, serde, serde_json, thiserror, ttf-parser(글꼴 검사 뒤 작업, 2.5절) | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
 | `src-tauri` (`moon-page`) | IPC 명령, 오류 → 오류 코드 변환, 앱 수명 주기, OS 연동(대화상자, 클립보드, 외부 링크, 업데이트 확인) | tauri, moon-library, Tauri 플러그인([7.2](#72-capabilities)), ts-rs, ureq | 명령 단위 시험은 얇게. 흐름은 아래 크레이트에서 시험한다 |
 
 의존 방향 규칙
@@ -573,8 +573,8 @@ flowchart TD
 ### 6.3 설정
 
 - 설정은 Rust `Settings` 구조체 하나가 정의한다. 필드마다 `#[serde(default)]`로 기본값을 둔다. `setting` 표에는 바꾼 값만 키별 JSON으로 저장한다.
-- 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다.
-- 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다).
+- 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다. `moon-library`는 잘못된 키 이름을 돌려주고 로그는 `src-tauri`가 남긴다.
+- 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
 - 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
 
 ### 6.4 마이그레이션 규칙
@@ -583,21 +583,22 @@ flowchart TD
 1. 마이그레이션은 `crates/moon-library/migrations/NNNN_설명.sql`이다. `include_str!`로 넣고 rusqlite_migration이 `PRAGMA user_version`으로 판을 센다([tech-stack §6]).
 2. **머지된 마이그레이션 파일은 고치지 않는다.** 바꿀 것이 있으면 새 번호를 더한다.
 3. 되돌리는 마이그레이션(down)은 두지 않는다. 되돌리기는 사본으로 한다.
-4. 적용 전에 SQLite 온라인 백업 API(`rusqlite::backup`)로 `backups/library-before-v{N}-{날짜}.db`를 만든다. 적용은 트랜잭션 하나로 한다. 실패하면 사본으로 되돌리고 `db_migration_failed`를 알린다(DATA-03).
+4. 적용 전에 SQLite 온라인 백업 API(`rusqlite::backup`)로 `backups/library-before-v{N}-{날짜}.db`를 만든다. N은 올라갈 판이다. 방금 만든 빈 DB는 사본을 만들지 않는다. 적용은 트랜잭션 하나로 한다. 실패하면 사본으로 되돌리고 `db_migration_failed`를 알린다(DATA-03).
 5. DB의 `user_version`이 앱이 아는 것보다 크면(앱을 낮춘 경우) 열지 않고 `db_newer`를 알린다. 파일은 건드리지 않는다.
 6. 시작할 때 `PRAGMA quick_check`를 돈다. 실패하면 `db_corrupt`를 알리고 "데이터 폴더 열기"를 보인다. 자동으로 덮어쓰지 않는다.
 7. 마이그레이션 사본은 최근 3개만 남긴다.
+8. 적용하는 동안 `foreign_keys`를 끈다. 켜 두면 표를 다시 만드는 마이그레이션의 `DROP TABLE`이 딸린 줄(위치, 북마크)까지 지운다. 대신 마이그레이션마다 `foreign_key_check`를 돌고, 어긋나면 실패로 본다.
 
 ### 6.5 CI에서 스키마 변경 잡기
 
-`moon-library`의 Rust 시험 셋으로 잡는다. `npm run check`와 CI에서 모두 돈다.
+`moon-library`의 Rust 시험으로 잡는다. `npm run check`와 CI에서 모두 돈다.
 
 | 시험 | 하는 일 | 잡는 것 |
 |---|---|---|
 | `migrations_validate` | rusqlite_migration의 `validate()`로 빈 DB에 모든 마이그레이션을 적용한다 | SQL 문법 오류, 순서 오류 |
 | `schema_snapshot` | 적용 뒤 `sqlite_schema`를 정렬해 `migrations/schema.sql`과 비교한다. 다르면 실패하고 새 스냅숏을 출력한다 | 스키마가 바뀐 것을 PR diff에 드러낸다. 리뷰어는 `schema.sql` diff만 보면 된다 |
 | `migrations_frozen` | `migrations/LOCK`(파일 이름과 BLAKE3 해시 목록)과 실제 파일을 비교한다. 목록에 있는 파일의 해시가 다르면 실패한다. 새 파일은 목록에 더해야 통과한다 | 규칙 2(머지된 파일 고치기) |
-| `upgrade_from_released` | 릴리스한 판마다 그 판의 스키마로 만든 시험 DB(지어낸 책·위치·북마크 몇 줄)를 `tests/fixtures/db/`에 두고, 최신으로 올린 뒤 값이 남았는지 본다 | 데이터를 잃는 마이그레이션 |
+| `upgrade_from_released` | 릴리스한 판마다 그 판의 스키마로 만든 시험 DB(지어낸 책·위치·북마크 몇 줄)를 `tests/fixtures/db/`에 두고, 최신으로 올린 뒤 값이 남았는지 본다. 첫 릴리스 뒤에 더한다 | 데이터를 잃는 마이그레이션 |
 
 `cache.db`는 `meta`의 판 번호와 `RULES_VERSION`만 시험한다.
 
@@ -622,7 +623,8 @@ flowchart TD
 - 자동 백업: 결정(소유자, 2026-12-16): [12.5](#125-db-auto-backup--db-자동-백업) B. 앱을 켠 날 처음 한 번, SQLite 백업 API(`rusqlite::backup`)로 `backups/library-daily-<날짜>.db`를 만들고 최근 3개만 남긴다. 백업 API라 앱이 켜져 있어도 일관된 사본이다. `cache.db`는 복사하지 않는다. 마이그레이션 사본(6.4절 규칙 7)과는 따로 센다. 되돌리기 화면은 v1에 두지 않고, `db_corrupt` 문구(3.5절)처럼 "데이터 폴더 열기"로 안내한다. DATA-07에 반영했다.
   - 하루 사본은 `quick_check`(6.4절 규칙 6)를 통과한 뒤에만 만든다. 깨진 DB의 사본이 좋은 사본을 밀어내지 않게 하려는 것이다.
   - 첫 화면과 서재 표시(NF-PERF-11)를 막지 않게 뒤 작업으로 돈다(2.5절).
-  - 마이그레이션과의 순서(마이그레이션 전에 만들지, 그날은 마이그레이션 전 사본으로 대신할지)는 #26에서 정한다(11장 "구현 때 처리").
+  - 마이그레이션하는 날에는 그날의 하루 사본을 마이그레이션 **전에** 만든다(#26, 2026-12-23). 이때만 뒤 작업이 아니라 DB를 여는 중에 만든다. 마이그레이션 전 사본(6.4절 규칙 4)은 따로 둔다. 그날 하루 사본이 이미 있으면 다시 만들지 않는다.
+- 사본을 손으로 되돌릴 때는 앱을 닫고 `library.db`를 바꾼 뒤 `library.db-wal`과 `library.db-shm`을 지운다. 비정상 종료로 WAL이 남아 있으면 되돌린 파일에 옛 내용이 얹힐 수 있다.
 
 ## 7. 보안과 개인정보
 
@@ -833,7 +835,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 주 경로 파일이 없고 대체 경로만 있을 때: 있는 대체 경로를 주 경로(`is_primary`)로 올리고 그것을 P로 한다(캐시 키 비교도 그 경로로). 1-3·1-4·F-2에서 주 경로를 잃은 책도 같다.
   - S가 정해지면 S가 속한 작품의 `work.last_book_id`를 S로 쓰고, 지운 O를 가리키던 값도 S로 바꾼다(2-2·2-3, `last_book_id`는 FK가 아님).
 - 구현 때 처리(PR #21 검증 참고, 설계 결정이 필요해 해당 이슈로 넘김):
-  - #26(DB·백업): 하루 사본과 마이그레이션의 순서. 마이그레이션하는 날에 하루 사본을 마이그레이션 전에 만들지, 마이그레이션 전 사본(6.4절 규칙 4)으로 대신할지 정한다(6.6절).
+  - #26(DB·백업): 하루 사본과 마이그레이션의 순서. **정함**(2026-12-23): 마이그레이션 전에 만들고, 마이그레이션 전 사본은 따로 둔다(6.6절).
   - #28(열기 흐름): 2-2·2-3에서 S가 이미 다른 작품에 있어 O가 있던 작품에서 한 권이 빠질 때 사용자에게 알릴지 정한다(5.2절 표 1 메모).
 - 라이선스 고지(APP-04): 릴리스 빌드 때 Rust(`cargo-about` 후보)와 웹 번들 의존성의 고지를 정적 파일로 만들어 앱 자원(`'self'`)으로 넣는다. 도구는 #12가 정하고, 앱 정보 화면은 그 파일을 보인다.
 
@@ -972,3 +974,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-16: PR #21 검증 지적 반영. 12.6 상한을 알리는 길을 IPC 계약에 더함: `SearchEvent`의 `Done.truncated`, `FolderResult.limit_reached`, 오류 코드 `font_too_large`·`input_too_long`(웹뷰 `maxlength`가 먼저 막음). 3.3·3.4·3.5, 4.5, 7.1, 7.4, 10장의 SEARCH-01·LIB-04·LIB-06·TYPO-03·NF-SEC-08 행을 맞춤. 6.6 하루 사본은 `quick_check` 통과 뒤 뒤 작업으로 만들게 함. 5.2에 F-4의 알려진 한계와 2-2·2-3에서 작품 소속을 잃는 경우를 적음. 마이그레이션과의 순서(#26)와 작품에서 빠짐 알림(#28)은 11장 "구현 때 처리"로 넘김. 12.1 반영 문구의 "빈 항목"을 고침.
 - 2026-12-22: #22 세팅 반영. 13장의 `Channel` 권한과 `TS_RS_EXPORT_DIR`을 확인함으로 바꾸고 7.2를 맞춤. 2.1 의존성에 `thiserror`, `ttf-parser`(`moon-library`), rusqlite `backup`을 적음. 2.4에 `Channel` 다시 내보내기, 3.2에 명령 목록 파일과 생성 타입 검사 스크립트, 3.3에 `app_info` 값 설명을 더함.
 - 2026-12-22: PR #59 검증 지적 반영. 3.2의 생성 타입 검사를 처음부터 다시 만들어 비교하는 방식으로 고치고, 생성 파일만 두는 규칙과 경로 확인 결과를 맞춤.
+- 2026-12-23: #26 저장소 반영. 6.6과 11장에 하루 사본과 마이그레이션의 순서를 정해 적음. 6.3에 잘못된 키를 알리는 길, 6.4에 외래 키 규칙과 사본 이름의 N, 6.5에 `upgrade_from_released`를 더할 때, 6.6에 손으로 되돌리는 방법을 더함.
