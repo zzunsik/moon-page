@@ -184,6 +184,9 @@ pub enum BookEvent {
     },
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
+    /// 어느 책의 파일인지 확인하지 못해 이 세션의 위치를 저장하지 않는다. 까닭은 이어서 오는
+    /// `job_failed`에 있다.
+    PositionNotSaved,
     /// 뒤 작업이 실패했다. 본문은 계속 읽을 수 있다.
     JobFailed { code: ErrorCode },
 }
@@ -320,6 +323,7 @@ impl From<Event<AppError>> for BookEvent {
                 kept_in_title: text(&left.kept_in_title),
             },
             Event::FileChanged => Self::FileChanged,
+            Event::PositionNotSaved => Self::PositionNotSaved,
             Event::JobFailed(error) => Self::JobFailed {
                 code: error.map_or(ErrorCode::Internal, |error| AppError::from(error).code),
             },

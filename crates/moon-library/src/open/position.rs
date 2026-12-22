@@ -15,7 +15,7 @@ use crate::store::Position;
 /// 위치를 알린 뒤 쓸 때까지. 갑자기 꺼져도 1초보다 많이 잃지 않는다(DATA-02).
 const WRITE_DELAY: Duration = Duration::from_millis(500);
 
-/// 세션이 기억하는 조각 수. 화면은 많아야 넷을 들고 있다(`docs/architecture.md` 4.5절).
+/// 세션이 기억하는 조각 수. 화면은 보통 넷까지 들고 있다(`docs/architecture.md` 4.3절).
 pub(super) const REMEMBERED: usize = 8;
 
 impl<D: Databases> Reader<D> {
@@ -35,12 +35,10 @@ impl<D: Databases> Reader<D> {
         let position = match known {
             Some(position) => position,
             None => self
-                .read(session, |segments, _| Ok(segments.at(segment)?))
-                .map(|found| {
-                    (found.range.start == segment)
-                        .then(|| position_at(&found, place))
-                        .flatten()
-                })?
+                // 긴 문단을 나눈 조각은 그 안의 바이트로 찾으면(`at`) 다른 곳에서 시작한다.
+                .read(session, |segments, _| Ok(segments.next(segment)?))?
+                .filter(|found| found.range.start == segment)
+                .and_then(|found| position_at(&found, place))
                 .ok_or(OpenError::NoSuchPlace)?,
         };
         self.reading(session, |session| session.unsaved = Some(position))?;
@@ -110,12 +108,18 @@ impl<E> Session<E> {
     }
 
     /// 보낸 조각에서 찾는다. 색인이 끝나면 같은 곳에서 시작하고 끝이 다른 조각이 올 수 있어,
-    /// 자리가 있는 조각을 새것부터 본다.
-    fn position_at(&self, segment: u64, place: Place) -> Option<Position> {
-        self.sent
+    /// 자리가 있는 조각을 새것부터 본다. 찾은 조각은 화면에 있으므로 나중에 잊게 맨 뒤로 옮긴다.
+    fn position_at(&mut self, segment: u64, place: Place) -> Option<Position> {
+        let (index, position) = self
+            .sent
             .iter()
+            .enumerate()
             .rev()
-            .filter(|sent| sent.range.start == segment)
-            .find_map(|sent| position_at(sent, place))
+            .filter(|(_, sent)| sent.range.start == segment)
+            .find_map(|(index, sent)| Some((index, position_at(sent, place)?)))?;
+        if let Some(shown) = self.sent.remove(index) {
+            self.sent.push_back(shown);
+        }
+        Some(position)
     }
 }

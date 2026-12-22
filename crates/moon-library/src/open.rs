@@ -131,6 +131,9 @@ pub enum Event<E> {
     LeftWork(LeftWork),
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
+    /// 어느 책의 파일인지 확인하지 못했다. 이 세션의 위치는 저장소에 쓰지 않는다.
+    /// 까닭은 이어서 오는 [`Event::JobFailed`]에 있다.
+    PositionNotSaved,
     /// 뒤 작업이 실패했다. `None`은 패닉이다. 본문은 계속 읽을 수 있다.
     JobFailed(Option<OpenError<E>>),
 }
@@ -684,12 +687,19 @@ impl<D: Databases> Reader<D> {
 
     /// 뒤 작업: 색인을 만들며 전체 해시를 구하고 책을 확인한다.
     fn run(&self, task: &Task, cancel: &Cancel, events: &Events<D::Error>) {
-        let _notice = PanicNotice(events);
+        let failed = |error| {
+            // 닫힌 세션은 알릴 것이 없다.
+            if let Ok(false) = self.reading(task.session, |session| session.confirmed) {
+                events(Event::PositionNotSaved);
+            }
+            events(Event::JobFailed(error));
+        };
+        let _notice = PanicNotice(&failed);
         match self.index_and_identify(task, cancel, events) {
             Ok(()) => {}
             Err(_) if cancel.is_cancelled() => {}
             Err(OpenError::FileChanged) => events(Event::FileChanged),
-            Err(error) => events(Event::JobFailed(Some(error))),
+            Err(error) => failed(Some(error)),
         }
     }
 
@@ -932,12 +942,12 @@ impl Start {
 }
 
 /// 뒤 작업이 패닉하면 알린다. 패닉 자체는 `JobRunner`가 잡는다.
-struct PanicNotice<'a, E>(&'a Events<E>);
+struct PanicNotice<'a, E>(&'a dyn Fn(Option<OpenError<E>>));
 
 impl<E> Drop for PanicNotice<'_, E> {
     fn drop(&mut self) {
         if thread::panicking() {
-            (self.0)(Event::JobFailed(None));
+            (self.0)(None);
         }
     }
 }

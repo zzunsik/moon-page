@@ -158,6 +158,9 @@ fn send(book: BookId, events: &Channel<BookEvent>, event: Event<AppError>) {
             log::info!("책 {}의 전체 해시: {kind:?} {to}", book.0);
         }
         BookEvent::FileChanged => log::warn!("책 {}의 원본이 바뀌었다", book.0),
+        BookEvent::PositionNotSaved => {
+            log::warn!("책 {}을 확인하지 못해 위치를 저장하지 않는다", book.0);
+        }
         BookEvent::JobFailed { code } => {
             log::error!("책 {}의 뒤 작업이 실패했다: {code:?}", book.0);
         }
@@ -455,6 +458,11 @@ mod tests {
         for private in ["MARKER", folder, ".txt"] {
             assert!(!log.contains(private), "로그에 {private}가 남았다:\n{log}");
         }
+        assert_eq!(
+            log.matches("위치를 저장하지 않는다").count(),
+            1,
+            "책 5만 확인하지 못했다:\n{log}"
+        );
         for kept in [
             "책 3의 후보가 2권이다",
             "책 3의 전체 해시: Merged 2",

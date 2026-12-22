@@ -10,8 +10,8 @@ use moon_text::chapter::RULES_VERSION;
 use moon_text::segment::{Place, Segment};
 
 use super::{
-    Databases, Direction, Events, Identity, OpenError, Opened, Pick, Reader, Ready, STUCK, TestDbs,
-    World, byte_of, fresh_with_two_candidates, shown, story,
+    Databases, Direction, Event, Events, Identity, OpenError, Opened, Pick, Reader, Ready, STUCK,
+    TestDbs, World, byte_of, fresh_with_two_candidates, shown, story,
 };
 use crate::open::Target;
 use crate::store::{BookId, Cache, Day, Store, StoreError};
@@ -268,6 +268,97 @@ fn position_in_a_segment_sent_long_ago_is_still_saved() {
     world.reader.close(ready.session);
 
     assert_eq!(world.saved(book).0, byte_of(&text, "달 10번째"));
+}
+
+/// 상한보다 긴 문단 하나를 나눈 조각들. 띄어쓰기로만 나뉜다.
+fn split_paragraph() -> String {
+    let words: String = (0..12_000).map(|at| format!("{at}번째등불 ")).collect();
+    format!("제1화 긴 밤\n\n{words}\n\n제2화 끝\n\n아침이 왔다.\n")
+}
+
+#[test]
+fn position_in_a_split_paragraph_sent_long_ago_is_still_saved() {
+    let world = World::new();
+    let text = split_paragraph();
+    let book = world.known("달.txt", &text, 0);
+    let (ready, events) = world.open(book);
+    events.finish();
+    let next = |from| {
+        let segment = world.reader.segment(ready.session, from, Direction::Next);
+        segment.unwrap().unwrap()
+    };
+    let mut back = next(ready.segment.range.end);
+    while !back.continued {
+        back = next(back.range.end);
+    }
+    for _ in 0..20 {
+        next(0);
+    }
+
+    let place = Place {
+        paragraph: 0,
+        unit: 30,
+    };
+    let byte = back.byte_at(place).unwrap();
+    let saved = world
+        .reader
+        .save_position(ready.session, back.range.start, place);
+
+    assert!(saved.is_ok(), "{saved:?}");
+    world.reader.close(ready.session);
+    assert_eq!(world.saved(book).0, byte);
+}
+
+/// 색인 전에 받은 조각은 여러 장에 걸친다. 색인이 끝난 뒤 다시 읽으면 장 하나라 뒤쪽 자리가 없다.
+#[test]
+fn segment_on_the_screen_is_remembered_while_others_are_sent() {
+    let world = World::new();
+    let text = "제1화 짧은 밤\n\n바람이 불었다.\n\n제2화 긴 밤\n\n비가 왔다.\n";
+    let book = world.add("달.txt", text);
+    let held = world.hold_jobs();
+    let (ready, events) = world.open(book);
+    drop(held);
+    events.finish();
+
+    for _ in 0..20 {
+        world.turn_to(&ready, "비가");
+        let sent = world.reader.segment(ready.session, 0, Direction::Next);
+        assert_eq!(sent.unwrap().unwrap().chapter, Some(0));
+    }
+    world.reader.close(ready.session);
+
+    assert_eq!(world.saved(book).0, byte_of(text, "비가"));
+}
+
+impl Events {
+    /// 뒤 작업이 실패할 때까지 온 알림 가운데 위치를 저장하지 않는다는 것의 수.
+    fn not_saved_until_failure(&self) -> usize {
+        let mut count = 0;
+        loop {
+            match self.0.recv_timeout(STUCK).expect("뒤 작업이 끝나지 않았다") {
+                Event::PositionNotSaved => count += 1,
+                Event::JobFailed(_) => return count,
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn failed_hash_tells_that_the_position_is_not_saved() {
+    let world = World::new();
+    let book = world.add("달.txt", &story("달", "하나"));
+    world.run(
+        "CREATE TRIGGER fail BEFORE UPDATE OF file_id ON book
+         BEGIN SELECT RAISE(ABORT, '시험용'); END;",
+    );
+    let (ready, events) = world.open(book);
+
+    assert_eq!(events.not_saved_until_failure(), 1);
+
+    world.turn_to(&ready, "달 100번째");
+    world.reader.close(ready.session);
+    assert_eq!(world.saved(book).0, 0);
 }
 
 #[test]
