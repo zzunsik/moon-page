@@ -6,6 +6,7 @@
   "permissions": [
     "allow-app-info",
     "allow-app-subscribe",
+    "allow-app-close-ready",
     "allow-app-copy-problem-report",
     "allow-app-report-ui-error",
     "allow-app-update-check-now",

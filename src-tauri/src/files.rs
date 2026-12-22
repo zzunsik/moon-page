@@ -28,7 +28,7 @@ pub struct FileRequests {
 }
 
 impl FileRequests {
-    fn webview(&self) -> Option<Channel<AppEvent>> {
+    pub fn webview(&self) -> Option<Channel<AppEvent>> {
         lock(&self.webview).clone()
     }
 

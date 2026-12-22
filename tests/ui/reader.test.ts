@@ -463,6 +463,49 @@ test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 �
   expect(await first(page)).toBe(start);
 });
 
+test('창을 닫으면 스크롤하던 곳을 저장한 뒤에 닫아도 된다고 답한다', async ({ page }) => {
+  await openBook(page, 'short&save_ms=200', { 'reader.mode': 'scroll' });
+  await page.evaluate(async () => {
+    const scroller = document.querySelector('.scroller')!;
+    const scrolled = new Promise((resolve) => scroller.addEventListener('scroll', resolve));
+    scroller.scrollTop = 900;
+    await scrolled;
+    dispatchEvent(new CustomEvent('app-event', { detail: { type: 'close_requested' } }));
+  });
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'close_ready']);
+  expect((await shelf(page)).positions[1]).toBeGreaterThan(0);
+  expect(await showsSaved(page)).toBe(true);
+});
+
+test('넘긴 위치를 보내는 중에 창을 닫으면 마지막 것까지 기다린다', async ({ page }) => {
+  await openBook(page, 'short&save_ms=200');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+  await sendApp(page, { type: 'close_requested' });
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'save', 'close_ready']);
+  expect(await showsSaved(page)).toBe(true);
+});
+
+test('서재로 나가자마자 창을 닫아도 앞의 책이 닫힌 뒤에 답한다', async ({ page }) => {
+  await openBook(page, 'short&save_ms=200');
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Control+w');
+  await sendApp(page, { type: 'close_requested' });
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'close', 'close_ready']);
+});
+
+test('서재에서 창을 닫으면 바로 답한다', async ({ page }) => {
+  await page.goto('/app.html');
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await sendApp(page, { type: 'close_requested' });
+  await expect.poll(() => reads(page)).toEqual([['close_ready']]);
+});
+
 test('스크롤하자마자 다른 파일을 열어도 앞의 책에 보던 곳이 남는다', async ({ page }) => {
   await openBook(page, 'short', { 'reader.mode': 'scroll' });
   await page.evaluate(() => {

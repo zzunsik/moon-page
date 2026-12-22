@@ -483,6 +483,77 @@ describe('여러 쪽짜리 책을 읽다가 끝낸 실제 앱', () => {
       assertShown(await open(), last);
     }
   });
+
+  // 스크롤은 멈춘 뒤에 알리므로, 창을 닫을 때 아직 알리지 않은 자리가 있다.
+  test('스크롤하자마자 창을 닫아도 그 자리에서 다시 열린다', { skip: !windows }, async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+    const patch = { 'reader.mode': 'scroll' };
+    assert.equal((await invoke(app.driver, 'settings_set', { patch })).error, undefined);
+    await app.close();
+
+    /** 맨 위에 온전히 보이는 문단의 번호. */
+    const top = () =>
+      app.driver.executeScript(`
+        const scroller = document.querySelector('.scroller');
+        if (!scroller) return null;
+        const { top } = scroller.getBoundingClientRect();
+        const first = [...scroller.querySelectorAll('[data-p]')].find(
+          (each) => each.getBoundingClientRect().top >= top - 1,
+        );
+        return first ? parseInt(first.textContent, 10) : null;
+      `);
+    const openScrolling = async () => {
+      app = await launchApp(dataDir);
+      await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+      await promisify(execFile)(application, [novel], {
+        timeout: 15_000,
+        env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+      });
+      await app.driver.wait(async () => (await top()) !== null, 15_000, '책이 열리지 않았다');
+      await app.driver.executeAsyncScript(
+        'const done = arguments[0]; document.fonts.ready.then(() => done());',
+      );
+    };
+    await openScrolling();
+    for (let i = 0; i < 3; i++) {
+      await app.driver.sleep(1_000);
+      const before = await top();
+      const closer = spawn('powershell', [
+        '-NoProfile',
+        '-Command',
+        `$app = Get-Process moon-page
+         "창 $($app.MainWindowHandle)"
+         $null = [Console]::In.ReadLine()
+         $app.CloseMainWindow()`,
+      ]);
+      await once(closer.stdout, 'data');
+      // 옮긴 뒤에도 조금씩 흔들어, 닫기가 늦게 닿아도 멈춘 것으로 보고 알리지 않게 한다.
+      await app.driver.executeScript(`
+        const scroller = document.querySelector('.scroller');
+        scroller.scrollTop += 700;
+        const { scrollTop } = scroller;
+        let moved = 0;
+        setInterval(() => {
+          moved = 3 - moved;
+          scroller.scrollTop = scrollTop + moved;
+        }, 50);
+      `);
+      const last = await top();
+      closer.stdin.end('\n');
+      const closing = Date.now();
+      await waitForNoApp();
+      const took = Date.now() - closing;
+      await app.close().catch(() => {});
+      assert.ok(!existsSync(join(dataDir, 'running')), '정상 종료하지 않았다');
+      assert.ok(took < 5_000, `닫는 데 ${took}ms 걸렸다`);
+
+      await openScrolling();
+      assert.ok(last > before, `스크롤하지 않았다: ${before} → ${last}`);
+      const now = await top();
+      assert.ok(Math.abs(now - last) <= 1, `${last}번째에서 닫았는데 ${now}번째에서 열렸다`);
+    }
+  });
 });
 
 /** 화면 바탕색이 바뀌기를 기다린다. */

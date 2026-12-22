@@ -3,6 +3,7 @@
 pub const COMMAND_NAMES: &[&str] = &[
     "app_info",
     "app_subscribe",
+    "app_close_ready",
     "app_copy_problem_report",
     "app_report_ui_error",
     "app_update_check_now",

@@ -32,6 +32,8 @@ pub enum AppEvent {
     OpenFailed { error: AppError },
     /// 파일을 창 위로 끌고 있는지.
     FileDrag { over: bool },
+    /// 창을 닫으려 한다. 웹뷰가 읽던 위치를 다 보내고 `app_close_ready`로 답하면 닫는다.
+    CloseRequested,
 }
 
 /// 업데이트를 바로 확인한 결과.
