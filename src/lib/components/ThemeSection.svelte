@@ -41,6 +41,11 @@
     void settings.save({ 'theme.name': name, 'theme.follow_os': false });
   }
 
+  /** 이미 켜진 라디오는 change를 보내지 않는다. OS를 따르다 켜진 타일도 고르면 그 테마에 머문다. */
+  function pickAgain(name: Theme) {
+    if (followOs && picked === name) pick(name);
+  }
+
   function setFollowOs(on: boolean) {
     followOs = on;
     // 끄는 순간 다른 테마로 튀지 않게 지금 보이는 테마를 고른 것으로 한다.
@@ -77,6 +82,11 @@
           {value}
           checked={picked === value}
           onchange={() => pick(value)}
+          onclick={() => pickAgain(value)}
+          onkeydown={(event) => {
+            // Chromium은 켜진 라디오에서 Space를 눌러도 click을 보내지 않는다.
+            if (event.key === ' ') pickAgain(value);
+          }}
         />
         {#if value === 'custom'}
           <span

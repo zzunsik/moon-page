@@ -70,6 +70,11 @@ mockIPC((cmd, args) => {
   }
 });
 
+// 화면이 뜨자마자 온 이벤트도 놓치지 않게 앱보다 먼저 듣는다.
+const asked = params.has('later')
+  ? new Promise((resolve) => addEventListener('show-error', resolve, { once: true }))
+  : null;
+
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
 
@@ -100,8 +105,8 @@ if (code) {
         background: params.has('background'),
       },
     );
-  if (params.has('later')) addEventListener('show-error', () => show(code), { once: true });
-  else show(code);
+  await asked;
+  show(code);
   const next = params.get('next');
   if (next) show(next);
 }

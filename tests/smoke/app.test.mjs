@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { By, until } from 'selenium-webdriver';
+import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
 
@@ -219,6 +219,45 @@ describe('실제 앱의 테마', () => {
     app = await launchApp(dataDir);
     await waitForBackground(app.driver, sepiaBackground, '다시 켜니 고른 테마가 아니다');
   });
+
+  // 펼친 목록과 색 고르기 창은 웹뷰가 그린다. Windows의 WebView2에서만 확인한다.
+  for (const [name, selector] of [
+    ['고르기 상자의 목록', 'aside select'],
+    ['색 고르기 창', 'aside input[type="color"]'],
+  ]) {
+    test(
+      `${name}에서 누른 Esc는 설정 시트를 닫지 않는다`,
+      { skip: process.platform !== 'win32' },
+      async () => {
+        app = await launchApp();
+        const { driver } = app;
+        const button = By.css(`button[aria-label="${text('settings.open')}"]`);
+        await driver.wait(until.elementLocated(button), 15_000);
+        // OS를 따르며 밝을 때와 어두울 때 모두 사용자 색을 쓰면 두 컨트롤이 함께 보인다.
+        const { error } = await invoke(driver, 'settings_set', {
+          patch: { 'theme.light_pair': 'custom', 'theme.dark_pair': 'custom' },
+        });
+        assert.equal(error, undefined);
+        await driver.navigate().refresh();
+        await (await driver.wait(until.elementLocated(button), 15_000)).click();
+        const control = await driver.wait(until.elementLocated(By.css(selector)), 15_000);
+        const sheets = async () => (await driver.findElements(By.css('aside'))).length;
+
+        await control.click();
+        // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
+        await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.sleep(500);
+        assert.equal(await sheets(), 1, '열린 것만 닫혀야 하는데 시트까지 닫혔다');
+
+        await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.wait(
+          async () => (await sheets()) === 0,
+          15_000,
+          '다음 Esc로 시트가 닫혀야 한다',
+        );
+      },
+    );
+  }
 });
 
 // 이 PC의 Windows 설정을 바꾸므로 CI에서만 돈다.

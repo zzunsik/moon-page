@@ -28,10 +28,13 @@
 
 <!-- 알림은 사용자 색을 어떻게 골라도 읽히게, 시트처럼 정해진 테마의 색으로 그린다. -->
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
+<!-- 덮인 동안 뜬 띠도 시트를 닫으면 읽히게, inert는 role="status"가 아니라 안쪽에 둔다. -->
 <div class="bands" data-theme={activeTheme.base} role="status" aria-atomic="false">
-  {#each alerts.bands as alert (alert)}
-    <AlertBand {alert} onclose={() => alerts.close(alert)} />
-  {/each}
+  <div inert={covered}>
+    {#each alerts.bands as alert (alert)}
+      <AlertBand {alert} onclose={() => alerts.close(alert)} />
+    {/each}
+  </div>
 </div>
 
 <!-- 서재(#35)가 생기면 이 단추는 서재 머리로 옮긴다. -->
