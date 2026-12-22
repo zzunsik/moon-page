@@ -6,6 +6,9 @@ export const screens = [
   { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
   { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
   { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
+  // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
+  { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
+  { name: 'settings-pairs', path: '/app.html?pairs', ready: '버전 9.8.7', press: '설정' },
 ] as const;
 
 export const themes = ['light', 'dark', 'sepia'] as const;
@@ -28,6 +31,10 @@ export async function openScreen(
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('press' in screen) {
+    await page.getByRole('button', { name: screen.press, exact: true }).click();
+    await expect(page.getByRole('heading', { name: '보기 설정' })).toBeVisible();
+  }
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {
     document.documentElement.style.fontSize = `${percent}%`;

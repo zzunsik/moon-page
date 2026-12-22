@@ -102,12 +102,15 @@
   --shadow: 0 12px 40px rgba(80, 60, 30, 0.16);
 }
 
-/* Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). */
+/*
+ * Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). 테마를 따로 정한 안쪽 요소도 같다.
+ * 사용자 색은 요소의 style로 들어오므로 --bg와 --fg는 !important여야 이긴다.
+ */
 @media (forced-colors: active) {
-  :root[data-theme],
+  [data-theme],
   :root:not([data-theme]) {
-    --bg: Canvas;
-    --fg: CanvasText;
+    --bg: Canvas !important;
+    --fg: CanvasText !important;
     --muted: ButtonText;
     --accent: Highlight;
     --accent-fg: HighlightText;

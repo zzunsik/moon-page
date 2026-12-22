@@ -996,7 +996,9 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - [ ] 2021년 이전 Intel 데스크톱 CPU의 SHA 확장 명령 지원 범위(5.1절의 BLAKE3 선택 근거 중 하나).
 - [ ] Tauri IPC로 조각(약 100KB 문자열)을 넘기는 시간과, 조각 상한 약 43K자가 장 경계 넘김 목표(NF-PERF-06)에 맞는지, 더 올려도 되는지(4.1절). 실제 앱 없이 재지 못했다. 이 세션은 앱 창을 띄우지 않았다.
 - [ ] `caretPositionFromPoint`가 다단 컨테이너의 `transform` 안에서 맞는 위치를 주는지(4.4절). 화면 측정 단계에서 확인.
-- [ ] WebView2가 Windows 밝게·어둡게 설정 변화를 `prefers-color-scheme`으로 바로 알리는지(THEME-03). 안 되면 Rust의 창 테마 이벤트를 `AppEvent`로 넘긴다.
+- [x] WebView2가 Windows 밝게·어둡게 설정 변화를 `prefers-color-scheme`으로 바로 알리는지(THEME-03). **알린다**(#34, 2026-12-23). 그래서 Rust의 창 테마 이벤트는 쓰지 않는다.
+  - 실행: CI의 Windows 러너에서 실제 앱을 띄운 채 레지스트리의 `AppsUseLightTheme`을 바꾸고 설정 앱처럼 `WM_SETTINGCHANGE`를 보냈다. 앱을 다시 켜지 않아도 바탕색이 어둡게로, 다시 밝게로 바뀌었다. `tests/smoke/app.test.mjs`가 계속 본다.
+  - 미검증: Windows 11의 설정 앱에서 직접 바꿀 때(#66).
 - [ ] 1,000권 서재의 `library.db`와 하루 사본 크기(12.5).
 - [ ] 같은 작품을 다른 인코딩으로 다시 받는 일이 얼마나 흔한지(12.3).
 - [x] `.cargo/config.toml`의 `TS_RS_EXPORT_DIR`(`relative = true`)로 ts-rs가 `src/lib/ipc/types/`에 쓰는지(3.2절). **쓴다**(#22, 2026-12-22). `cargo nextest run --workspace`가 `src/lib/ipc/types/AppInfo.ts`를 만들었다(macOS). `src-tauri`의 시험 `types_are_exported_to_web_source`가 이 경로를 계속 확인하고, CI에서는 Windows에서 돈다.
@@ -1018,3 +1020,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #43 반영. 3.3 `app_copy_problem_report`의 반환값, 3.5 `retry`의 뜻과 `io`·`db_corrupt`·`db_restore_failed`·`network_unavailable`의 할 일 문장, 8.2 보고서의 로그 상한, 8.3 알림을 받는 곳을 구현에 맞춤.
 - 2026-12-23: #70 반영. 2.3에 `library.rs`, 2.5에 저장소를 뒤 작업으로 여는 것과 열지 못했을 때, 3.3 `settings_*`의 필드 이름과 오류, 3.5 `internal`의 범위, 6.4에 첫 스키마 뒤 체크포인트, 6.6에 `MOON_PAGE_DATA_DIR`과 종료 때 WAL을 합치는 것을 적음.
 - 2026-12-23: #27 반영. 2.2 `scan`이 모든 줄을 디코드하는 이유와 긴 줄 처리, 2.3에 `cache.db` 연결, 2.5에 작업 묶음과 `build_index`, 4.1에 상한을 넘는 문단을 나누는 방법, 글자 경계 맞추기, 빈 조각, `heading` 판정, 6.1에 깨진 `cache.db`를 비우는 방법을 적음.
+- 2026-12-23: #34 반영. 13장의 OS 밝기 변화 항목을 확인함으로 바꿈.
