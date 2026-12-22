@@ -115,7 +115,7 @@ flowchart TB
 
 | 모듈 | 내용 | 근거 |
 |---|---|---|
-| `encoding` | BOM → UTF-16 휴리스틱 → UTF-8 엄격 검사 → chardetng(`kr`). 앞부분이 ASCII뿐이면 표본을 다시 뜬다. 품질 신호(U+FFFD 비율, 한글 비율)를 함께 낸다 | OPEN-06, OPEN-07, [formats §4](formats.md#41-감지-파이프라인-초안) |
+| `encoding` | BOM → UTF-16 휴리스틱 → UTF-8 엄격 검사 → chardetng(`kr`). 답이 EUC-KR이면 힌트 없이도 묻고, 중국어·일본어 증거가 더 많을 때만 바꾼다([formats §4.6](formats.md#46-실패-사례)). 앞부분이 ASCII뿐이면 표본을 다시 뜬다. 품질 신호(U+FFFD 비율, 한글 비율)를 함께 낸다 | OPEN-06, OPEN-07, [formats §4](formats.md#41-감지-파이프라인-초안) |
 | `paragraph` | CRLF·CR → LF, 문단 형태 판정(앞 2,000줄), 하드 랩 풀기 | OPEN-08, [formats §5](formats.md#5-줄바꿈과-문단) |
 | `chapter` | 내장 규칙(look-around 없음), 걸러내기, 규칙 판 번호(`RULES_VERSION`), 장이 거의 없을 때 글자 수 나누기 | NAV-01, NAV-02, [formats §6](formats.md#61-규칙-초안) |
 | `segment` | 바이트 범위를 읽어 문단 목록과 위치 대응표(4.4절)를 만든다 | [4.1](#41-조각), [4.4](#44-읽기-위치-표현과-변환) |
