@@ -20,7 +20,6 @@
   {...rest}
   type="button"
   aria-expanded={open}
-  title={shortcut ? `${label} ${shortcut}` : label}
 >
   {@render icon()}
   {#if showLabel}<span>{label}</span>{/if}
