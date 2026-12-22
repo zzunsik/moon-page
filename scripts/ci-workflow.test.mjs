@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
+import { IMAGE } from './ui-shots.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8').replace(/\r\n/g, '\n');
@@ -62,8 +63,11 @@ const npmRuns = (job) =>
     .filter(Boolean);
 
 describe('검사 명령이 로컬과 CI에서 같다', () => {
-  test('npm run check = check:rust + check:web + test:scripts', () => {
-    assert.equal(scripts.check, 'npm run check:rust && npm run check:web && npm run test:scripts');
+  test('npm run check = check:rust + check:web + test:scripts + 화면 시험 + 연기 시험', () => {
+    assert.equal(
+      scripts.check,
+      'npm run check:rust && npm run check:web && npm run test:scripts && npm run test:ui && npm run test:ui:shots && npm run test:smoke',
+    );
     assert.equal(
       scripts['check:rust'],
       'npm run fmt:check && npm run clippy && npm run test:rust && npm run check:ipc-types',
@@ -84,6 +88,21 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
 
   test('web job은 check:web과 test:scripts를 부른다', () => {
     assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts']);
+  });
+
+  test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
+    assert.deepEqual(npmRuns('ui'), ['test:ui', 'test:ui:shots']);
+    assert.deepEqual(npmRuns('smoke'), ['test:smoke:ci']);
+    assert.equal(scripts['test:smoke:ci'], `${scripts['test:smoke']} --no-build`);
+  });
+
+  test('스크린샷을 찍는 이미지와 Playwright의 버전이 같다', () => {
+    const { devDependencies } = JSON.parse(read('package.json'));
+    const version = /^mcr\.microsoft\.com\/playwright:v([\d.]+)-noble@sha256:[0-9a-f]{64}$/.exec(
+      IMAGE,
+    )?.[1];
+    assert.equal(version, devDependencies['@playwright/test']);
+    assert.equal(version, devDependencies['playwright-core']);
   });
 
   test('nextest ci 프로필은 재시도를 끈다', () => {
@@ -123,19 +142,18 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
       if (cmd) assert.equal(cmd, scripts[script], `${script}의 명령이 표와 다릅니다`);
     }
 
-    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 rust·web job이 부르는 순서와 같다.
+    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 job들이 부르는 순서와 같다.
     const tableCi = rows.map((r) => {
       const m = /^`([\w-]+)`: `npm run ([\w:-]+)`$/.exec(r[2]);
       assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
       return [m[1], m[2]];
     });
-    const actualCi = [
-      ...npmRuns('rust').map((n) => ['rust', n]),
-      ...npmRuns('web').map((n) => ['web', n]),
-    ];
+    const actualCi = ['rust', 'web', 'ui', 'smoke'].flatMap((job) =>
+      npmRuns(job).map((n) => [job, n]),
+    );
     assert.deepEqual(tableCi, actualCi);
 
-    // 같은 줄의 로컬 스크립트와 CI 스크립트는 같거나, test:rust ↔ test:rust:ci다.
+    // 같은 줄의 로컬 스크립트와 CI 스크립트는 같거나, CI 쪽에 `:ci`가 붙는다.
     for (let i = 0; i < rows.length; i++) {
       const local = tableScripts[i];
       const ci = tableCi[i][1];
@@ -153,6 +171,21 @@ describe('워크플로 규칙', () => {
     const others = Object.keys(all).filter((j) => j !== 'ci-passed');
     assert.deepEqual([...needs].sort(), [...others].sort());
     assert.match(all['ci-passed'], /if: always\(\)/);
+  });
+
+  test('build-plan의 조건으로 건너뛰는 job은 모두 결과를 다시 쓰는 목록에 있다', () => {
+    const skippable = Object.keys(all).filter((job) =>
+      /^ {4}if: needs\.build-plan\.outputs\.run-build == 'true'$/m.test(all[job]),
+    );
+    const names = (text, separator) =>
+      text.split(separator).map((name) => name.replaceAll('"', ''));
+
+    const plan = all['build-plan'];
+    assert.deepEqual(names(/IN\(([^)]*)\)/.exec(plan)[1], ', ').sort(), [...skippable].sort());
+    assert.equal(Number(/jq 'length'\)" = (\d+) \]/.exec(plan)[1]), skippable.length);
+
+    const passed = /^ {14}([\w|-]+)\)$/m.exec(all['ci-passed'])[1];
+    assert.deepEqual(names(passed, '|').sort(), [...skippable].sort());
   });
 
   test('외부 액션은 커밋 SHA로 고정한다', () => {

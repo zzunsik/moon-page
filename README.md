@@ -10,11 +10,13 @@ Tauri와 Rust로 만드는 데스크톱 소설 뷰어입니다.
 
 정식 지원 OS는 Windows뿐입니다([기술 스택 1절](docs/tech-stack.md)).
 
-| 도구          | 버전               | 비고                                                                                                                                     |
-| ------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust (rustup) | 1.100.1            | `rust-toolchain.toml`이 고정한다. rustup만 깔면 처음 빌드할 때 이 버전과 rustfmt·clippy를 받는다                                         |
-| Node.js       | 26.15.0 (`.nvmrc`) | npm 11이 같이 깔린다                                                                                                                     |
-| cargo-nextest | 최신               | `cargo install cargo-nextest --locked` ([공식 문서](https://nexte.st/docs/installation/from-source/)). `--locked` 없이는 설치되지 않는다 |
+| 도구           | 버전               | 비고                                                                                                                                     |
+| -------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust (rustup)  | 1.100.1            | `rust-toolchain.toml`이 고정한다. rustup만 깔면 처음 빌드할 때 이 버전과 rustfmt·clippy를 받는다                                         |
+| Node.js        | 26.15.0 (`.nvmrc`) | npm 11이 같이 깔린다                                                                                                                     |
+| cargo-nextest  | 최신               | `cargo install cargo-nextest --locked` ([공식 문서](https://nexte.st/docs/installation/from-source/)). `--locked` 없이는 설치되지 않는다 |
+| tauri-driver   | 2.2.0              | `cargo install tauri-driver --version 2.2.0 --locked`. 실제 앱 연기 시험에 쓴다. msedgedriver는 시험이 WebView2 버전에 맞춰 받는다       |
+| Docker Desktop | 최신               | 스크린샷 비교에 쓴다. Linux 컨테이너 모드로 켜 둔다. 없으면 그 단계만 건너뛰고 CI가 확인한다                                             |
 
 OS별 의존성은 [Tauri 준비물 문서](https://v2.tauri.app/start/prerequisites/)를 따릅니다.
 
@@ -31,15 +33,22 @@ OS별 의존성은 [Tauri 준비물 문서](https://v2.tauri.app/start/prerequis
 
 ```sh
 npm ci
+npx playwright install --only-shell chromium
 ```
 
-| 할 일                        | 명령                                                             |
-| ---------------------------- | ---------------------------------------------------------------- |
-| 개발 모드로 앱 실행          | `npm run tauri dev`                                              |
-| 디버그 빌드(설치 파일 없이)  | `npm run tauri build -- --debug --no-bundle`                     |
-| 릴리스 빌드(설치 파일 포함)  | `npm run tauri build`                                            |
-| 전체 검사                    | `npm run check`                                                  |
-| 프론트엔드만 브라우저로 보기 | `npm run dev` (IPC가 없어 버전은 "불러오지 못했습니다"로 나온다) |
+둘째 줄은 화면 시험용 브라우저를 받습니다. Playwright 버전이 바뀌면 다시 실행합니다.
+
+| 할 일                            | 명령                                                             |
+| -------------------------------- | ---------------------------------------------------------------- |
+| 개발 모드로 앱 실행              | `npm run tauri dev`                                              |
+| 디버그 빌드(설치 파일 없이)      | `npm run tauri build -- --debug --no-bundle`                     |
+| 릴리스 빌드(설치 파일 포함)      | `npm run tauri build`                                            |
+| 전체 검사                        | `npm run check`                                                  |
+| 화면 시험만                      | `npm run test:ui`                                                |
+| 스크린샷 비교만                  | `npm run test:ui:shots`                                          |
+| 스크린샷 기준 이미지 다시 만들기 | `npm run ui:update-shots`([AGENTS.md](AGENTS.md) "화면 작업")    |
+| 실제 앱 연기 시험만              | `npm run test:smoke`                                             |
+| 프론트엔드만 브라우저로 보기     | `npm run dev` (IPC가 없어 버전은 "불러오지 못했습니다"로 나온다) |
 
 `npm run check`는 아래를 순서대로 돌리고, 하나라도 실패하면 멈춥니다.
 
@@ -54,31 +63,40 @@ npm ci
 9. `vitest run`
 10. `vite build`
 11. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트)
+12. `playwright test` (axe-core 접근성, 키보드, 테마, 글꼴)
+13. `node scripts/ui-shots.mjs` (고정한 Linux 이미지 안의 브라우저로 찍어 기준 이미지와 비교. Docker가 없으면 건너뛴다)
+14. `node scripts/smoke.mjs` (앱을 디버그로 빌드해 띄우고 시작 화면과 IPC를 확인. macOS에서는 건너뛴다)
 
-CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돕니다([AGENTS.md](AGENTS.md) "검사 명령").
+CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돌고, 연기 시험은 `app-build`가 만든 앱을 씁니다([AGENTS.md](AGENTS.md) "검사 명령").
 
 빌드 결과는 저장소 루트의 `target/`에 생깁니다(Cargo 워크스페이스).
 
 ## 구조
 
-| 경로                      | 내용                                           |
-| ------------------------- | ---------------------------------------------- |
-| `src/`                    | 웹 화면(Svelte 5 + TypeScript)                 |
-| `src-tauri/`              | Tauri 앱. IPC 명령과 앱 수명 주기              |
-| `src-tauri/capabilities/` | 웹뷰에 허용하는 권한                           |
-| `Cargo.toml`              | Cargo 워크스페이스                             |
-| `crates/moon-text/`       | 순수 텍스트 처리(인코딩, 문단, 장, 검색, 해시) |
-| `crates/moon-library/`    | 서재 저장, 열기 흐름, 뒤 작업                  |
-| `src/lib/ipc/`            | IPC 명령 래퍼와 Rust에서 만든 타입(`types/`)   |
+| 경로                                    | 내용                                           |
+| --------------------------------------- | ---------------------------------------------- |
+| `src/`                                  | 웹 화면(Svelte 5 + TypeScript)                 |
+| `src-tauri/`                            | Tauri 앱. IPC 명령과 앱 수명 주기              |
+| `src-tauri/capabilities/`               | 웹뷰에 허용하는 권한                           |
+| `Cargo.toml`                            | Cargo 워크스페이스                             |
+| `crates/moon-text/`                     | 순수 텍스트 처리(인코딩, 문단, 장, 검색, 해시) |
+| `crates/moon-library/`                  | 서재 저장, 열기 흐름, 뒤 작업                  |
+| `src/lib/ipc/`                          | IPC 명령 래퍼와 Rust에서 만든 타입(`types/`)   |
+| `src/lib/theme/`, `src/lib/components/` | 디자인 토큰과 테마, 공통 부품                  |
+| `public/`                               | 앱에 넣는 글꼴과 라이선스                      |
+| `tests/ui/`, `tests/smoke/`             | 화면 시험과 기준 이미지, 실제 앱 연기 시험     |
 
 ## 문서
 
 - 작업 계획과 진행 상황: [이슈](https://github.com/zzunsik/moon-page/issues)
 - 작업 규칙(사람과 코딩 에이전트 공통): [AGENTS.md](AGENTS.md)
 - 코드·테스트 규칙: [docs/code-conventions.md](docs/code-conventions.md), [docs/testing.md](docs/testing.md)
+- 화면 검토 기준: [docs/ui.md](docs/ui.md)
 - 조사·설계 문서: [`docs/`](docs/)
 - 보안 문제 제보: [SECURITY.md](SECURITY.md)
 
 ## 라이선스
 
 [MIT](LICENSE)
+
+앱에 넣는 글꼴은 SIL Open Font License 1.1을 따릅니다: [마루 부리](public/licenses/MaruBuri-OFL.txt)(네이버), [Pretendard](public/licenses/Pretendard-OFL.txt)(길형진).

@@ -482,6 +482,50 @@ describe('고정 파일', () => {
   });
 });
 
+describe('화면 시험', () => {
+  const HELPER = 'tests/ui/screens.ts';
+  const helper = `export function check(page) {
+  const errors = [];
+  expect(errors).toEqual([]);
+}
+`;
+
+  test('기준 이미지를 바꾸거나 지우면 위반, 더하면 통과', () => {
+    const base = { 'tests/ui/baseline/a.png': 'old', 'tests/ui/baseline/b.png': 'old' };
+    const { code, out } = run(base, {
+      'tests/ui/baseline/a.png': 'new',
+      'tests/ui/baseline/b.png': null,
+    });
+    assert.equal(code, 1);
+    assert.match(out, /a\.png: 스크린샷 기준 이미지를 바꿨습니다/);
+    assert.match(out, /b\.png: 스크린샷 기준 이미지를 지웠습니다/);
+    assert.equal(run(base, { 'tests/ui/baseline/c.png': 'new' }).code, 0);
+  });
+
+  test('이름에 .test.가 없는 도우미의 expect( 줄을 지워도 위반', () => {
+    const changed = replaced(helper, '  expect(errors).toEqual([]);\n', '');
+    assert.equal(run({ [HELPER]: helper }, { [HELPER]: changed }).code, 1);
+  });
+
+  test('시험용 페이지(tests/ui/pages/)는 보지 않는다', () => {
+    const page = 'tests/ui/pages/app.ts';
+    assert.equal(run({ [page]: helper }, { [page]: '' }).code, 0);
+  });
+
+  for (const line of [
+    'await new AxeBuilder({ page }).disableRules(["color-contrast"]).analyze();',
+    'await new AxeBuilder({ page }).exclude(".panel").analyze();',
+    'test.fixme(true);',
+  ]) {
+    test(`검사를 빼는 줄을 더하면 위반: ${line}`, () => {
+      const changed = replaced(helper, '}\n', `}\n${line}\n`);
+      const { code, out } = run({ [HELPER]: helper }, { [HELPER]: changed });
+      assert.equal(code, 1);
+      assert.match(out, /건너뛰게 하는 줄/);
+    });
+  }
+});
+
 describe('예외 표기', () => {
   const base = { 'src/a.test.ts': TS };
   const head = { 'src/a.test.ts': replaced(TS, '    expect(1 + 1).toBe(2);\n', '') };

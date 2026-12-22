@@ -36,6 +36,10 @@
 - 채널은 `src/lib/ipc/channels.ts`의 `openChannel`로 만든다.
 - `{@html}`을 쓰지 않는다(`eslint.config.js`의 `svelte/no-at-html-tags`).
 - 화면 문구는 `src/lib/strings/ko.ts`에만 두고 `text('키')`로 쓴다. 키 이름 규칙은 그 파일 머리에 있다. `.svelte`에 한글을 직접 쓰면 `src/lib/strings/ko.test.ts`가 실패한다(주석은 괜찮다).
+- 색·글자 크기·간격·모서리는 `src/lib/theme/tokens.css`의 변수를 쓴다. 색 값은 DESIGN.md 3.1절 표와 같아야 한다(`src/lib/theme/tokens.test.ts`).
+- 테마는 `setTheme`으로 바꾼다. `<html data-theme>`을 다른 곳에서 고치지 않는다(`src/lib/theme/theme.ts`).
+- 글꼴 파일은 원 배포처의 것을 고치지 않고 쓴다(`src/lib/theme/fonts.css`, `fonts.test.ts`).
+- 단추, 도구 막대, 슬라이더, 스위치는 `src/lib/components/`의 부품을 쓴다.
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 
 ## scripts/

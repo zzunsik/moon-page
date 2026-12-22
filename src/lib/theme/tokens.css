@@ -1,0 +1,99 @@
+/*
+ * 디자인 토큰. 값은 docs/DESIGN.md 3.1절(색), 4.1·4.3절(글꼴, UI 글자), 5절(간격, 모서리)이다.
+ * 색을 고치면 DESIGN.md의 표도 같은 PR에서 고친다. tokens.test.ts가 둘을 맞대 본다.
+ */
+:root {
+  --font-body: 'MaruBuri', 'Noto Serif KR', 'Batang', serif;
+  --font-ui: 'Pretendard', 'Malgun Gothic', sans-serif;
+
+  /* UI 글자는 rem이다. 글자만 200%로 키워도 함께 커져야 한다(NF-A11Y-11). */
+  --ui-xs: 0.6875rem; /* 11px */
+  --ui-sm: 0.75rem; /* 12px */
+  --ui-md: 0.8125rem; /* 13px */
+  --ui-lg: 0.875rem; /* 14px */
+  --ui-xl: 0.9375rem; /* 15px */
+  --ui-2xl: 1.0625rem; /* 17px */
+  --title-sm: 1.1875rem; /* 19px */
+  --title-md: 1.375rem; /* 22px, 빈 서재 제목 */
+  --title-md-card: 1.5rem; /* 24px, 이어 읽기 카드 제목 */
+  --title-lg: 1.75rem; /* 28px */
+
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+
+  --radius-cover: 3px;
+  --radius-control: 6px;
+  --radius-tile: 8px;
+  --radius-card: 10px;
+  --radius-dialog: 12px;
+}
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #fbf8f1;
+  --fg: #2b2620;
+  --muted: #6e6457;
+  --accent: #9a4a2e;
+  --accent-fg: #fffdf8;
+  --ui: #f3eee3;
+  --panel: #fffdf8;
+  --hover: #efe8da;
+  --line: #e3daca;
+  --scrim: rgba(43, 38, 32, 0.22);
+  --shadow: 0 12px 40px rgba(60, 45, 30, 0.14);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1e1b17;
+  --fg: #ddd4c4;
+  --muted: #a69b88;
+  --accent: #d9925f;
+  --accent-fg: #1e1b17;
+  --ui: #27231f;
+  --panel: #2a2621;
+  --hover: #342e28;
+  --line: #3e372f;
+  --scrim: rgba(0, 0, 0, 0.45);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='sepia'] {
+  color-scheme: light;
+  --bg: #f1e7d0;
+  --fg: #3b2f22;
+  --muted: #6b5a44;
+  --accent: #8a4b22;
+  --accent-fg: #f7efdd;
+  --ui: #e9ddc2;
+  --panel: #f7efdd;
+  --hover: #e5d7b8;
+  --line: #d9c9a8;
+  --scrim: rgba(59, 47, 34, 0.22);
+  --shadow: 0 12px 40px rgba(80, 60, 30, 0.16);
+}
+
+/* Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). */
+@media (forced-colors: active) {
+  :root[data-theme],
+  :root {
+    --bg: Canvas;
+    --fg: CanvasText;
+    --muted: ButtonText;
+    --accent: Highlight;
+    --accent-fg: HighlightText;
+    --ui: Canvas;
+    --panel: Canvas;
+    --hover: Canvas;
+    --line: CanvasText;
+    --shadow: none;
+  }
+}

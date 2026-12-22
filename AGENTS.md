@@ -34,7 +34,7 @@
   - 하는 일
     - 검사 명령을 실행한다.
     - 완료 기준을 항목별로 확인한다.
-    - 실제 앱을 띄워 확인한다. 화면 작업이면 #11의 UI 검토 기준을 따른다.
+    - 실제 앱을 띄워 확인한다. 화면 작업이면 `docs/ui.md`의 검토 기준을 따른다.
     - 테스트 품질을 본다(아래 "테스트").
     - 바뀐 코드와 문서가 모순되지 않는지 본다.
   - 결과는 PR 댓글로 남긴다(아래 "지적 형식").
@@ -61,6 +61,7 @@
 
 - Rust: `tests/` 폴더 아래의 `.rs`, `#[cfg(test)] mod tests;`로 뺀 `tests.rs`, `.rs` 파일 안의 `#[cfg(test)] mod … { }` 블록
 - TypeScript: `src/**/*.test.ts`, `scripts/*.test.mjs`
+- 화면 시험과 연기 시험: `tests/ui/`(기준 이미지 포함), `tests/smoke/`
 - 고정 파일: `tests/fixtures/` 아래(어느 폴더의 `tests/fixtures/`든)
 - 목 응답: `src/lib/ipc/mock/` 아래. 역할별 쓰기 범위에만 해당한다. test-guard는 이 폴더의 변경을 판정하지 않으므로 검증 세션이 diff에서 본다.
 
@@ -146,6 +147,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 설정은 `.github/dependabot.yml`에 있다. cargo, npm, github-actions를 주 1회 확인하고 생태계마다 PR 하나에 모은다. 커밋 접두어는 `chore`다.
 - 보안 업데이트 PR은 이 묶음에 들어가지 않고 따로 온다.
 - Tauri는 Rust 크레이트와 npm 패키지의 부 버전이 다르면 `tauri build`가 실패한다. 부 버전이 오르는 주에는 cargo PR과 npm PR의 `app-build`가 각각 실패할 수 있다. 이때는 두 쪽을 한 PR에서 함께 올린다.
+- Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
 - Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전은 이 설정이 올리지 않는다. 사람이 올린다.
 
 ### Actions
@@ -171,8 +173,15 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
 | eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`       | `web`: `npm run check:web`        |
 | `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
+| 화면 시험: axe-core, 키보드, 테마, 글꼴(`playwright test`)                        | `test:ui`         | `ui`: `npm run test:ui`           |
+| 스크린샷 비교(`node scripts/ui-shots.mjs`)                                        | `test:ui:shots`   | `ui`: `npm run test:ui:shots`     |
+| 실제 앱 연기 시험(`node scripts/smoke.mjs`)                                       | `test:smoke`      | `smoke`: `npm run test:smoke:ci`  |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
+- 로컬에서 건너뛰는 경우가 둘 있다. 건너뛰면 안내 문구를 찍고, CI에서는 건너뛰지 않고 실패한다.
+  - `test:ui:shots`: Docker가 없거나 꺼져 있을 때
+  - `test:smoke`: macOS(tauri-driver가 지원하지 않음)
+- `test:smoke`는 앱을 디버그로 빌드한 뒤 띄운다. CI의 `test:smoke:ci`는 `app-build`가 만든 실행 파일을 쓴다.
 - 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.
 
 ## CI
@@ -181,15 +190,17 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 | job          | 러너                      | 하는 일                                                                                                                  |
 | ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `build-plan` | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`app-build` 결과를 다시 쓰기로 정한다                              |
+| `build-plan` | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`smoke` 결과를 다시 쓰기로 정한다                 |
 | `rust`       | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest. 실제로 돈 테스트 수를 단계 요약에 남기고 nextest가 0개면 실패 |
 | `web`        | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
+| `ui`         | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                           |
 | `app-build`  | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
+| `smoke`      | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 시작 화면, IPC 응답, 묶은 글꼴을 본다                                        |
 | `test-guard` | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
 | `ci-passed`  | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
 
 - 정식 지원 OS가 Windows뿐이라(docs/tech-stack.md 1절) Rust와 앱 빌드는 Windows에서만 돈다. Linux 시스템 의존성(webkit2gtk)은 Linux를 지원하게 되면 더한다.
-- **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
+- **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `build-plan`의 조건으로 건너뛰는 job이면 `build-plan`의 결과 목록·개수와 `ci-passed`의 `case`에도 넣는다. `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
 - **`run`에서 `명령 | tee`를 쓰는 job에는 `defaults.run.shell: bash`를 둔다.** 없으면 `pipefail`이 꺼져 앞 명령의 실패가 가려진다. 값이 정확히 `bash`여야 한다(`bash -l {0}`은 `pipefail`을 켜지 않는다). `echo`로 시작하는 파이프는 예외다. 같은 테스트가 확인한다. 한계: 줄 단위로 `| tee`만 찾는다. `tee`가 아닌 파이프(`npm test | tail` 등)와 `|` 뒤에서 줄을 바꾼 `tee`는 잡지 못하므로 검증 세션이 diff에서 본다.
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
 
@@ -218,11 +229,13 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
   - 테스트를 끄는 속성 추가(바깥 `#[…]`·안쪽 `#![…]` 모두): `#[ignore]`, `#[cfg_attr(…, ignore)]`, 항상 거짓인 `#[cfg(any())]`·`#[cfg(not(all()))]`·`#[cfg(false)]`. 이것도 한 줄 속성만 본다
   - 기존 테스트(테스트 함수, `#[cfg(test)]` 모듈, `mod tests;` 선언)가 있는 파일에서 `cfg`·`cfg_attr`·`ignore`·`should_panic`이 들어간 속성 줄(`#[…]`, `#![…]`)을 더하거나 바꾸기. rustfmt가 정리한 한 줄 속성만 본다. 이 모양이면 파일 안 어디에 있든, 테스트와의 사이에 주석·빈 줄이 있든 위반이다. CI가 Windows에서만 돌므로 `#[cfg(unix)]` 같은 조건으로 테스트가 빠지는 것을 막기 위해서다. 다른 모양은 아래 "한계"에 있다. 제품 코드에 붙이는 것도 걸리므로 의도한 변경이면 예외 표기를 쓴다. 새 파일에는 적용하지 않는다
   - `#[cfg(test)]` 줄을 지우거나 바꾸기
-- TS(`*.test.ts` 등 `.test.`·`.spec.` 파일)
+- TS(`*.test.ts` 등 `.test.`·`.spec.` 파일, `tests/ui/`와 `tests/smoke/`의 모든 TS·JS 파일. 시험용 페이지 `tests/ui/pages/`는 뺀다)
   - `it(`·`test(` 삭제나 본문 줄 변경(끼워 넣기 포함. `if (false) { … }`로 감싸기 등)
   - `expect(`·`assert` 줄 삭제
-  - `.skip`, `.only`, `.todo`, `.fails`, `.skipIf`, `.runIf` 추가(`describe.concurrent.skip`, `it.each([…]).only`처럼 점 표기로 쓴 수식어 체인의 중간·끝 어디든), `xit`·`xtest`·`xdescribe` 추가
+  - `.skip`, `.only`, `.todo`, `.fails`, `.fixme`, `.skipIf`, `.runIf` 추가(`describe.concurrent.skip`, `it.each([…]).only`처럼 점 표기로 쓴 수식어 체인의 중간·끝 어디든), `xit`·`xtest`·`xdescribe` 추가
+  - axe 검사에서 규칙이나 화면 일부를 빼는 `.disableRules(`, `.exclude(` 추가
 - 테스트 고정 파일(`tests/fixtures/`) 변경과 삭제
+- 스크린샷 기준 이미지(`tests/ui/baseline/`) 변경과 삭제
 - 빈 줄과 주석만 있는 줄의 변경은 보지 않는다.
 - 한계: 아래는 판정하지 못한다. 검증 세션이 diff에서 본다.
   - 기존 테스트의 줄을 건드리지 않고 바깥에서 끄는 변경. 예: TS `describe.each([])`·`if (…) describe(…)`로 감싸기, `expect`를 같은 이름의 가짜로 바꾸기, Rust 테스트를 `macro_rules!` 매크로로 감싸 컴파일에서 빼기, 테스트 선택 설정 변경(`.config/nextest.toml`의 `default-filter`, `vite.config.ts`의 `test.exclude`)
@@ -236,12 +249,30 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 예외: 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 PR 본문 줄 맨 앞(목록 기호 `- `는 허용)에 `테스트 기대값 변경: <사유>`를 적는다. 사유를 비우지 않는다. 본문을 고치면 CI가 다시 돌고 사유가 로그와 단계 요약에 남는다.
 
+## 화면 작업
+
+검토 기준과 화면 목록은 `docs/ui.md`에 있다.
+
+- 화면을 새로 만들면 `tests/ui/screens.ts`에 더한다. 그러면 테마 3종 × 글자 100%·200%의 스크린샷 비교와 axe 검사가 함께 돈다. 화면마다 키보드 이동 시험을 쓴다.
+- 기준 이미지(`tests/ui/baseline/`)
+  - 화면을 일부러 바꾼 PR에서만 `npm run ui:update-shots`로 다시 만든다. Docker가 필요하다.
+  - Docker를 쓸 수 없으면 PR을 올려 `ui` job을 실패시키고 `ui-results` 아티팩트의 `-actual.png`를 쓴다.
+  - 다른 방법으로 찍은 이미지는 넣지 않는다. 글꼴이 OS마다 다르게 그려진다.
+  - 바뀐 이미지를 모두 열어 본 뒤 화면 변경과 같은 커밋에 넣는다.
+  - 기존 이미지를 바꾸면 PR 본문에 `테스트 기대값 변경: <사유>`를 적는다(test-guard).
+  - 지어낸 문장과 값만 찍는다.
+- 접근성 예외: axe 위반은 고친다. 고칠 수 없어 규칙이나 화면 일부를 빼야 하면 PR 본문에 근거를 적고 소유자 승인을 받은 뒤 뺀다.
+- 검증 세션이 볼 것
+  - `docs/ui.md`의 체크리스트를 렌더링한 화면과 조작 결과로 판정한다. 시험 통과만으로 판정하지 않는다.
+  - 더하거나 바뀐 기준 이미지를 열어 DESIGN.md와 맞는지 본다.
+  - 새 화면이 `screens.ts`에 있는지, `toHaveScreenshot`의 허용 오차나 axe 태그를 느슨하게 바꾸지 않았는지 본다.
+
 ## 에이전트용 문서
 
 - 소스를 고치기 전: `docs/code-conventions.md`
 - 테스트를 쓰기 전: `docs/testing.md`
 - 구조를 바꾸기 전: `docs/architecture.md`(#10)
-- 화면을 고치기 전: `docs/ui.md`(#11)와 `docs/DESIGN.md`(#9)
+- 화면을 고치기 전: `docs/ui.md`와 `docs/DESIGN.md`(#9)
 
 `code-conventions.md`와 `testing.md`에는 실제로 확인한 규칙만 적고 추측은 적지 않는다.
 
