@@ -3,6 +3,8 @@ import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
 import type { ExternalPage } from './types/ExternalPage';
+import type { FolderProgress } from './types/FolderProgress';
+import type { FolderResult } from './types/FolderResult';
 import type { LibrarySort } from './types/LibrarySort';
 import type { LibraryView } from './types/LibraryView';
 import type { OpenResult } from './types/OpenResult';
@@ -75,6 +77,19 @@ export function libraryUpdateMeta(
  */
 export function libraryPickFiles(): Promise<void> {
   return invoke('library_pick_files');
+}
+
+/**
+ * 폴더를 고르는 창을 띄우고 그 아래의 TXT를 서재에 넣는다. 고르면 `progress`가 바로 한 번 온다.
+ * 고르지 않고 닫으면 `cancelled`로 거절된다. 넣는 도중 취소하면 거절되지 않고 결과가 온다.
+ */
+export function libraryAddFolder(progress: Channel<FolderProgress>): Promise<FolderResult> {
+  return invoke<FolderResult>('library_add_folder', { progress });
+}
+
+/** 폴더 추가를 멈춘다. 결과는 `libraryAddFolder`로 온다. 돌고 있지 않으면 아무 일도 없다. */
+export function libraryCancelFolder(): Promise<void> {
+  return invoke('library_cancel_folder');
 }
 
 /**

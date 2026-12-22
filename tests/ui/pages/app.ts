@@ -3,6 +3,7 @@ import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
 import {
   manyBooks,
+  mockAddFolder,
   mockLibrary,
   mockRelocate,
   mockRemove,
@@ -13,6 +14,7 @@ import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
+import type { FolderProgress } from '../../../src/lib/ipc/types/FolderProgress';
 import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import { themeFromUrl } from './theme-param';
@@ -39,6 +41,10 @@ import { themeFromUrl } from './theme-param';
 // 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// ?folder={…}          폴더 추가에서 고른 폴더(MockFolder의 JSON). 적지 않으면 빈 폴더다
+// &folder_waits=<번째>  그 번째 진행 알림부터, 시험이 창에 folder-go를 보내거나 취소할 때까지 멈춘다
+// &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
+// &library_add_folder=<코드>  폴더를 고르다가 처음 한 번 그 오류로 끝난다
 // ?reader_open=<코드>  책을 처음 한 번 그 오류로 열지 못한다
 // ?choose              어느 책인지 후보를 묻는다
 // 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
@@ -81,6 +87,30 @@ const failOnce = (name: string) => {
 let books = manyBooks(Number(params.get('library')));
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 
+let cancelFolder = () => {};
+async function addFolder(progress: Channel<FolderProgress>) {
+  const waits = Number(params.get('folder_waits') ?? Infinity);
+  const walk = mockAddFolder(JSON.parse(params.get('folder') ?? '{}'));
+  let step = walk.next();
+  for (let count = 0; !step.done; count++) {
+    progress.onmessage(step.value);
+    failOnce('folder_breaks');
+    let cancelled = false;
+    if (count >= waits) {
+      await new Promise<void>((resolve) => {
+        addEventListener('folder-go', () => resolve(), { once: true });
+        cancelFolder = () => {
+          cancelled = true;
+          resolve();
+        };
+      });
+    }
+    step = walk.next(cancelled);
+  }
+  books = manyBooks(books.length + step.value.added);
+  return step.value;
+}
+
 mockIPC((cmd, args) => {
   switch (cmd) {
     case 'app_info':
@@ -104,6 +134,14 @@ mockIPC((cmd, args) => {
     case 'library_pick_files':
       record(cmd);
       failOnce('pick');
+      return null;
+    case 'library_add_folder':
+      record(cmd);
+      failOnce(cmd);
+      return addFolder((args as { progress: Channel<FolderProgress> }).progress);
+    case 'library_cancel_folder':
+      record(cmd);
+      cancelFolder();
       return null;
     case 'reader_open': {
       const { book } = args as { book: number };

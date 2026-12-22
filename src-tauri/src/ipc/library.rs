@@ -1,4 +1,4 @@
-use moon_library::open;
+use moon_library::{intake, open};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -37,6 +37,70 @@ pub struct LibraryItem {
     pub last_opened_at: Option<i64>,
     /// 파일이 하나도 없다. "파일 다시 찾기"를 보인다.
     pub missing: bool,
+}
+
+/// 폴더를 어디까지 훑었는지. 파일 100개마다 온다.
+#[derive(Debug, Clone, Copy, Default, Serialize, TS)]
+#[ts(export)]
+pub struct FolderProgress {
+    /// 본 파일의 수. TXT가 아닌 것도 센다.
+    pub scanned: usize,
+    /// 새로 넣은 책의 수.
+    pub added: usize,
+    /// 이미 있거나 읽을 수 없어 넣지 않은 수.
+    pub skipped: usize,
+}
+
+/// 폴더를 추가한 결과.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[ts(export)]
+pub struct FolderResult {
+    /// 새로 넣은 책의 수. 서재에서 뺐다가 다시 넣은 책도 센다.
+    pub added: usize,
+    /// 이미 서재에 있던 책의 수.
+    pub skipped_existing: usize,
+    /// 비었거나 읽을 수 없어 건너뛴 파일과 폴더의 수.
+    pub skipped_unreadable: usize,
+    /// 다 넣지 못하게 한 상한. 둘 다면 `count`다.
+    pub limit_reached: Option<FolderLimit>,
+    /// 도중에 취소했다. 그때까지 넣은 책은 서재에 남는다.
+    pub cancelled: bool,
+}
+
+/// 폴더 추가의 상한(docs/architecture.md 12.6절).
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FolderLimit {
+    /// 8단계보다 깊은 폴더를 건너뛰었다.
+    Depth,
+    /// 새 책 10,000권에서 멈췄다.
+    Count,
+}
+
+impl From<intake::FolderProgress> for FolderProgress {
+    fn from(progress: intake::FolderProgress) -> Self {
+        Self {
+            scanned: progress.scanned,
+            added: progress.added,
+            skipped: progress.skipped,
+        }
+    }
+}
+
+impl From<intake::FolderIntake> for FolderResult {
+    fn from(intake: intake::FolderIntake) -> Self {
+        Self {
+            added: intake.added,
+            skipped_existing: intake.existing,
+            skipped_unreadable: intake.unreadable,
+            limit_reached: intake.limit.map(|limit| match limit {
+                intake::FolderLimit::Depth => FolderLimit::Depth,
+                intake::FolderLimit::Count => FolderLimit::Count,
+            }),
+            cancelled: intake.cancelled,
+        }
+    }
 }
 
 impl From<open::LibraryView> for LibraryView {

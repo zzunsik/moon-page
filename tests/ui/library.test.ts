@@ -316,10 +316,12 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, '설정')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(button(page, '폴더 추가')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(button(page, '파일 열기')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(page.getByLabel('정렬')).toBeFocused();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
   await expect(cover).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');

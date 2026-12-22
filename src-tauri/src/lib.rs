@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, io};
 
+use commands::library::FolderJob;
 use files::FileRequests;
 use library::{Books, Library, SharedLibrary};
 use lifecycle::Lifecycle;
@@ -39,6 +40,7 @@ pub fn app_version() -> &'static str {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(FileRequests::default())
+        .manage(FolderJob::default())
         // 첫 플러그인이어야 한다. 앱이 이미 떠 있으면 인자를 넘기고 여기서 프로세스를 끝낸다.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             os::focus_window(app);
@@ -60,6 +62,8 @@ pub fn run() {
             commands::library::library_relocate,
             commands::library::library_update_meta,
             commands::library::library_pick_files,
+            commands::library::library_add_folder,
+            commands::library::library_cancel_folder,
             commands::reader::reader_open,
             commands::reader::reader_choose,
             commands::reader::reader_close,

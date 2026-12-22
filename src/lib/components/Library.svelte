@@ -4,6 +4,7 @@
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
   import { files } from '../state/files.svelte';
+  import { folder } from '../state/folder.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
@@ -108,6 +109,7 @@
     {#if items.length > 0 && sort}
       <Select label={text('library.sort')} bind:value={() => sort, setSort} options={sorts} />
       <Button onclick={files.pick}>{text('files.open')}</Button>
+      <Button onclick={folder.add}>{text('folder.add')}</Button>
     {/if}
     <ToolbarButton
       label={text('settings.open')}
@@ -140,7 +142,10 @@
         <span class="moon"><Icon name="moon" size={40} /></span>
         <h2>{text('library.empty.title')}</h2>
         <p>{text('library.empty.note')}</p>
-        <Button kind="primary" onclick={files.pick}>{text('files.open')}</Button>
+        <div class="add">
+          <Button kind="primary" onclick={files.pick}>{text('files.open')}</Button>
+          <Button onclick={folder.add}>{text('folder.add')}</Button>
+        </div>
         <p class="drop">{text('library.empty.drop')}</p>
       </div>
     {:else if library.current}
@@ -292,6 +297,13 @@
     gap: var(--space-12);
     text-align: center;
     word-break: keep-all;
+  }
+
+  .add {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-8);
   }
 
   .moon {

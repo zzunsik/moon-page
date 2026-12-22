@@ -67,6 +67,15 @@ export const ko = {
   'files.existing': '{count}권은 이미 있어 뺐습니다.',
   'files.failed': '{count}개는 열 수 없어 뺐습니다.',
 
+  'folder.add': '폴더 추가',
+  'folder.adding': '폴더에서 TXT 파일을 찾아 넣는 중입니다.',
+  'folder.progress': '파일 {scanned}개를 확인했고 {added}권을 넣었습니다.',
+  'folder.cancelled': '폴더 추가를 멈췄습니다.',
+  'folder.empty': '폴더에 넣을 TXT 파일이 없습니다.',
+  'folder.unreadable': '열 수 없는 파일이나 폴더 {count}개는 건너뛰었습니다.',
+  'folder.limit.depth': '8단계보다 깊은 폴더는 건너뛰었습니다.',
+  'folder.limit.count': '폴더가 커서 10,000권까지만 넣었습니다.',
+
   'reader.back': '서재',
 
   'settings.title': '보기 설정',

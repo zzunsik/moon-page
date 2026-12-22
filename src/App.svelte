@@ -3,6 +3,7 @@
   import DropTarget from './lib/components/DropTarget.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
   import FilesBand from './lib/components/FilesBand.svelte';
+  import FolderBand from './lib/components/FolderBand.svelte';
   import Library from './lib/components/Library.svelte';
   import Reader from './lib/components/Reader.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
@@ -44,6 +45,7 @@
       <AlertBand {alert} onclose={() => alerts.close(alert)} />
     {/each}
     <FilesBand />
+    <FolderBand />
     <UpdateBands />
   </div>
 </div>
