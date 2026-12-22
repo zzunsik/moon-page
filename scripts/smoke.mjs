@@ -25,7 +25,16 @@ function main() {
     const built = node('node_modules/@tauri-apps/cli/tauri.js', 'build', '--debug', '--no-bundle');
     if (built !== 0) return built;
   }
-  return node('--test', 'tests/smoke/app.test.mjs');
+  // 시험용(#85): 전체 20번, 저장소 시험만 60번 되풀이하고 실패를 센다.
+  const failed = [];
+  for (let i = 1; i <= 80; i++) {
+    const only = i > 20 ? ['--test-name-pattern=실제 앱의 저장소'] : [];
+    const code = node('--test', ...only, 'tests/smoke/app.test.mjs');
+    console.log(`TRIAL ${i} ${only.length ? '저장소' : '전체'} exit=${code}`);
+    if (code !== 0) failed.push(i);
+  }
+  console.log(`TRIAL 합계 80번, 실패 ${failed.length}번 [${failed}]`);
+  return failed.length ? 1 : 0;
 }
 
 process.exitCode = main();

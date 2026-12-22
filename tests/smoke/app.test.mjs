@@ -101,6 +101,7 @@ async function waitForInvoke(driver, timeout = 15_000) {
         'return { url: location.href, ready: Boolean(window.__TAURI_INTERNALS__?.invoke) };',
       );
       url = page.url;
+      console.log(`TRIAL-PAGE ready=${page.ready} url=${url}`);
       return page.ready;
     },
     timeout,
