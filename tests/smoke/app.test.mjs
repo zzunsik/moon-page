@@ -7,7 +7,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { By, Key, until } from 'selenium-webdriver';
+import { compileFunction, createContext } from 'node:vm';
+import { By, Key, until, WebDriver } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
 
@@ -91,8 +92,25 @@ describe('지난 실행이 비정상 종료된 실제 앱', () => {
   }
 });
 
+/** 웹뷰가 앱 페이지를 열어 명령을 부를 수 있을 때까지 기다린다. 앱을 띄운 직후에는 빈 페이지일 수 있다. */
+async function waitForInvoke(driver, timeout = 15_000) {
+  let url;
+  await driver.wait(
+    async () => {
+      const page = await driver.executeScript(
+        'return { url: location.href, ready: Boolean(window.__TAURI_INTERNALS__?.invoke) };',
+      );
+      url = page.url;
+      return page.ready;
+    },
+    timeout,
+    () => `앱 페이지가 열리지 않아 window.__TAURI_INTERNALS__.invoke가 없다(주소: ${url})`,
+  );
+}
+
 /** 웹뷰에서 명령을 부르고 `{ value }`나 `{ error }`를 받는다. */
-function invoke(driver, command, args = {}) {
+async function invoke(driver, command, args = {}) {
+  await waitForInvoke(driver);
   return driver.executeAsyncScript(
     `
       const [command, args, done] = arguments;
@@ -103,6 +121,36 @@ function invoke(driver, command, args = {}) {
     args,
   );
 }
+
+describe('앱 페이지가 열리기 전의 invoke', () => {
+  /** 스크립트를 `checks`번 돌린 뒤에 앱 페이지가 열리는 가짜 WebDriver. */
+  function fakeDriver(checks) {
+    const page = createContext({ location: { href: 'about:blank' } });
+    page.window = page;
+    const execute = async (command) => {
+      if (checks-- === 0) {
+        page.location.href = 'http://tauri.localhost/';
+        page.__TAURI_INTERNALS__ = { invoke: async (name, args) => ({ name, args }) };
+      }
+      const { script, args } = command.getParameters();
+      const run = compileFunction(script, [], { parsingContext: page });
+      if (command.getName() === 'executeScript') return run(...args);
+      const result = await new Promise((done) => run(...args, done));
+      return JSON.parse(JSON.stringify(result)); // 실제 드라이버처럼 JSON으로 주고받는다
+    };
+    return new WebDriver('fake', { execute });
+  }
+
+  test('열릴 때까지 기다린 뒤 명령을 부른다', async () => {
+    const result = await invoke(fakeDriver(2), 'settings_get', { key: 1 }).catch(String);
+    assert.deepEqual(result, { value: { name: 'settings_get', args: { key: 1 } } });
+  });
+
+  test('끝까지 열리지 않으면 무엇을 기다렸는지 알린다', async () => {
+    const error = await waitForInvoke(fakeDriver(Infinity), 300).catch(String);
+    assert.match(String(error), /앱 페이지가 열리지 않아 .*invoke가 없다\(주소: about:blank\)/);
+  });
+});
 
 describe('실제 앱의 저장소', () => {
   let dataDir;
