@@ -700,7 +700,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | 정적: capabilities | 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
 | 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`. 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`를 막는다 | `npm run check` |
 | 정적: 의존성 | `cargo tree -e normal -i ureq`의 역의존이 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper`, `ureq`)가 다른 경로로 들어오면 실패 | `npm run check` |
-| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구 후보(#11이 정함): 짧게 열렸다 닫힌 연결도 놓치지 않는 Windows 방화벽 연결 감사 로그(필터링 플랫폼 연결 이벤트) 또는 `pktmon`. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI(#11이 도구를 정함) |
+| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결을 만들었다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
 
 ### 7.6 로그에서 가리기
 
