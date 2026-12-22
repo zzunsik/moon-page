@@ -61,6 +61,20 @@ export const screens = [
     ready: '2권을 넣었습니다.',
   },
   {
+    name: 'folder-adding',
+    path: `/app.html?library=6&folder_waits=2&folder=${encodeURIComponent('{"existing":3,"fresh":1250}')}`,
+    ready: '모든 책',
+    press: '폴더 추가',
+    shows: '파일 200개를 확인했고 197권을 넣었습니다.',
+  },
+  {
+    name: 'folder-added',
+    path: `/app.html?folder=${encodeURIComponent('{"existing":3,"unreadable":1,"fresh":12,"deep":true}')}`,
+    ready: '버전 9.8.7',
+    press: '폴더 추가',
+    shows: '8단계보다 깊은 폴더는 건너뛰었습니다.',
+  },
+  {
     name: 'file-drag',
     path: `/app.html?event=${encodeURIComponent('{"type":"file_drag","over":true}')}`,
     ready: '놓으면 서재에 넣습니다.',
@@ -91,7 +105,9 @@ export async function openScreen(
   if ('press' in screen) {
     await page.getByRole('button', { name: screen.press, exact: true }).click();
     await expect(
-      page.getByRole('heading', { name: 'opens' in screen ? screen.opens : '보기 설정' }),
+      'shows' in screen
+        ? page.getByText(screen.shows)
+        : page.getByRole('heading', { name: 'opens' in screen ? screen.opens : '보기 설정' }),
     ).toBeVisible();
   }
   if ('then' in screen) {
