@@ -1,8 +1,10 @@
 //! 서재 목록, 고치기, 빼기, 다시 찾기.
 
 use std::fs;
+use std::path::Path;
 use std::time::SystemTime;
 
+use icu_normalizer::DecomposingNormalizerBorrowed;
 use rusqlite::params;
 
 use super::{World, byte_of, dump, shown, story};
@@ -41,6 +43,16 @@ impl World {
     fn remove(&self, book: BookId, delete_history: bool) {
         let mut store = self.reader.dbs.store.lock().unwrap();
         store.remove(book, delete_history).unwrap();
+    }
+
+    /// 책의 주 경로의 파일 이름.
+    fn primary(&self, book: BookId) -> String {
+        let path: String = self.sql(|conn| {
+            let sql = "SELECT path FROM book_path WHERE book_id = ?1 AND is_primary = 1";
+            conn.query_row(sql, [book.0], |row| row.get(0)).unwrap()
+        });
+        let name = Path::new(&path).file_name().unwrap();
+        name.to_str().unwrap().to_owned()
     }
 
     /// 앱이 넣은 것처럼 `path_key`를 정규화한다.
@@ -359,4 +371,92 @@ fn unusable_file_changes_nothing() {
     }
 
     assert_eq!(world.dump(), before);
+}
+
+#[test]
+fn title_order_ignores_letter_case_and_unicode_form() {
+    let world = World::new();
+    let sky = DecomposingNormalizerBorrowed::new_nfd()
+        .normalize("하늘")
+        .into_owned();
+    for (number, title) in ["나무", &sky, "banana", "가을", "Cherry", "Apple"]
+        .iter()
+        .enumerate()
+    {
+        let book = world.add(&format!("{number}.txt"), "바람이 불었다.");
+        world.update_meta(book, title, None).unwrap();
+    }
+
+    assert_eq!(
+        world.titles(LibrarySort::Title),
+        ["Apple", "banana", "Cherry", "가을", "나무", &sky],
+        "보이는 제목은 고친 그대로다"
+    );
+}
+
+#[test]
+fn edited_title_is_marked_as_the_users() {
+    let world = World::new();
+    let book = world.add("달.txt", "달이 떴다.");
+    let source = || -> String {
+        world.sql(|conn| {
+            conn.query_row("SELECT title_source FROM book", [], |row| row.get(0))
+                .unwrap()
+        })
+    };
+    assert_eq!(source(), "file_name");
+
+    world.update_meta(book, "달빛", None).unwrap();
+
+    assert_eq!(source(), "user");
+}
+
+/// 권한이 없는 폴더처럼 있는지 알 수 없는 파일은 없다고 하지 않는다. 열 때 까닭을 알린다.
+#[test]
+fn file_that_cannot_be_checked_is_not_missing() {
+    let world = World::new();
+    let book = world.add("달.txt", "달이 떴다.");
+    // 경로에 NUL이 있으면 어느 OS에서나 "없음"이 아닌 오류가 난다.
+    let unknown = "달\0.txt";
+    let error = fs::metadata(unknown).unwrap_err();
+    assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+    world.sql(|conn| {
+        conn.execute("UPDATE book_path SET path = ?1", [unknown])
+            .unwrap()
+    });
+
+    assert!(!world.item(book).missing);
+}
+
+#[test]
+fn found_file_becomes_the_primary_path() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let book = world.known("달.txt", &text, 0);
+    // 옛 파일이 남아 있어도 고른 파일로 연다.
+    world.write("고른 달.txt", &text);
+
+    world
+        .reader
+        .relocate(book, &world.path("고른 달.txt"))
+        .unwrap();
+
+    assert_eq!(world.primary(book), "고른 달.txt");
+}
+
+#[test]
+fn removed_book_that_gives_up_its_file_keeps_another_as_primary() {
+    let world = World::new();
+    let book = world.known("달.txt", &story("달", "하나"), 0);
+    let text = story("별", "둘");
+    let hidden = world.known("별.txt", &text, 10);
+    world.write("별 사본.txt", &text);
+    world.add_path(hidden, "별 사본.txt", false);
+    world.normalize_keys();
+    world.remove(hidden, false);
+
+    world.reader.relocate(book, &world.path("별.txt")).unwrap();
+
+    assert_eq!(world.primary(book), "별.txt");
+    assert_eq!(world.primary(hidden), "별 사본.txt");
 }

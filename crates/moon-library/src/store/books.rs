@@ -213,7 +213,8 @@ pub(crate) enum Identified {
 impl Store {
     /// 파일을 서재에 넣고 그 책과 새로 넣었는지를 돌려준다. 해시는 처음 열 때 한다.
     ///
-    /// 같은 경로가 이미 있으면 책을 늘리지 않는다. 서재에서 뺀 책이었으면 다시 보인다.
+    /// 같은 경로가 이미 있으면 책을 늘리지 않는다. 서재에서 뺀 책이었으면 다시 보이고,
+    /// 새로 넣은 것으로 친다.
     pub(crate) fn add_file(
         &mut self,
         path: &str,
@@ -299,8 +300,11 @@ fn add_file(tx: &Connection, path: &str, stamp: Stamp) -> Result<(BookId, bool),
     if let Some((file, book)) = known {
         // 대체 경로를 골랐어도 고른 파일이 열리게 한다. 캐시 키는 여는 쪽이 견주므로 두어야 한다.
         make_primary(tx, book, file)?;
-        tx.execute("UPDATE book SET removed_at = NULL WHERE id = ?1", [book.0])?;
-        return Ok((book, false));
+        let shown_again = tx.execute(
+            "UPDATE book SET removed_at = NULL WHERE id = ?1 AND removed_at IS NOT NULL",
+            [book.0],
+        )?;
+        return Ok((book, shown_again > 0));
     }
     let (title, author) = file_name::title_and_author(Path::new(path));
     tx.execute(

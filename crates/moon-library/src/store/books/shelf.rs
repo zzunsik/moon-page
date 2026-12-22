@@ -10,6 +10,7 @@ use super::{
     BookId, NOW, PathId, delete_book, find_book, find_position, make_primary, move_file,
     promote_if_needed, work_of,
 };
+use crate::nfc::nfc;
 use crate::redact::Redacted;
 use crate::store::path_key::path_key;
 use crate::store::{LibrarySort, Store, StoreError};
@@ -38,7 +39,8 @@ impl Store {
         // 시각이 같거나 읽은 적이 없으면 나중에 넣은 것이 앞이다. SQLite는 NULL을 가장 작게 본다.
         let order = match sort {
             LibrarySort::Recent => "last_opened_at DESC, added_at DESC, book.id DESC",
-            LibrarySort::Title => "title COLLATE NOCASE, book.id",
+            // 제목은 아래에서 다시 맞춘다. SQLite는 NFC를 모른다.
+            LibrarySort::Title => "book.id",
             LibrarySort::Added => "added_at DESC, book.id DESC",
         };
         let mut statement = self.conn.prepare(&format!(
@@ -69,6 +71,9 @@ impl Store {
                 size: row.get(6)?,
                 paths: path.into_iter().collect(),
             });
+        }
+        if sort == LibrarySort::Title {
+            books.sort_by_cached_key(|row| nfc(row.title.expose()).to_ascii_lowercase());
         }
         Ok(books)
     }

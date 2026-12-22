@@ -6,7 +6,7 @@ import type { AppError } from "./AppError";
  */
 export type AppEvent = { "type": "recovered_from_crash" } | { "type": "ask_update_check" } | { "type": "update_available", version: string, } | { "type": "open_requested", book: number, } | { "type": "files_added", 
 /**
- * 새로 넣은 책의 수.
+ * 새로 넣은 책의 수. 서재에서 뺐다가 다시 넣은 책도 센다.
  */
 added: number, 
 /**

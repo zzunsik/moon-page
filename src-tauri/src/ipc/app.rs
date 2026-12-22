@@ -21,7 +21,7 @@ pub enum AppEvent {
     },
     /// 여러 파일을 골랐다. 서재에 넣기만 하고 열지 않는다.
     FilesAdded {
-        /// 새로 넣은 책의 수.
+        /// 새로 넣은 책의 수. 서재에서 뺐다가 다시 넣은 책도 센다.
         added: usize,
         /// 이미 서재에 있던 책의 수.
         existing: usize,

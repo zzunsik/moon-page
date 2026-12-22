@@ -206,6 +206,42 @@ test.describe('제목과 작가 고치기', () => {
     await expect(page.getByRole('heading', { name: '책 정보' })).toBeHidden();
   });
 
+  test('붙여 넣은 긴 제목을 자르지 않고 알린다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await openInfo(page);
+    const title = page.getByLabel('제목', { exact: true });
+    await title.fill('');
+
+    // fill과 달리 붙여 넣기처럼 입력 칸의 제한을 거친다.
+    await page.keyboard.insertText('🌙'.repeat(520));
+    await expect(title).toHaveValue('🌙'.repeat(520));
+    await page.keyboard.press('Enter');
+
+    await expect(title).toHaveAccessibleDescription('제목과 작가는 500자까지 쓸 수 있습니다.');
+    await expect(page.getByRole('heading', { name: '책 정보' })).toBeVisible();
+  });
+
+  test('작가가 너무 길면 작가 칸에 알린다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await openInfo(page);
+    const title = page.getByLabel('제목', { exact: true });
+    const author = page.getByLabel('작가');
+
+    await author.fill('가'.repeat(501));
+    await button(page, '저장').click();
+
+    await expect(author).toHaveAccessibleDescription('제목과 작가는 500자까지 쓸 수 있습니다.');
+    await expect(author).toHaveAttribute('aria-invalid', 'true');
+    await expect(author).toBeFocused();
+    await expect(title).toHaveAccessibleDescription('');
+    await expect(title).not.toHaveAttribute('aria-invalid');
+
+    await author.fill('가'.repeat(500));
+    await expect(author).toHaveAccessibleDescription('');
+    await button(page, '저장').click();
+    await expect(page.getByRole('heading', { name: '책 정보' })).toBeHidden();
+  });
+
   test('한글을 조합하는 중의 Enter와 Esc는 저장하거나 닫지 않는다', async ({ page }) => {
     await page.goto('/app.html?library=6');
     await openInfo(page);
@@ -375,4 +411,63 @@ test('목록을 불러오지 못하면 알리고 다시 시도할 수 있다', a
   await button(page, '다시 시도').click();
 
   await expect(page.getByRole('listitem')).toHaveCount(6);
+});
+
+test('작가가 길어도 이어 읽기 카드가 창 안에 든다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/app.html?library=6');
+  await openInfo(page);
+  await page.getByLabel('작가').fill('가'.repeat(500));
+  await button(page, '저장').click();
+  const card = page.getByRole('region', { name: '이어 읽기 달빛 정류장' });
+  await expect(card).toContainText('가'.repeat(500));
+
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+
+  expect((await card.boundingBox())?.height).toBeLessThan(600);
+});
+
+// 목이 Rust와 다르게 답하면 화면 시험이 실제 앱에 없는 동작을 보고 통과한다.
+// Rust 쪽 시험은 crates/moon-library/src/open/tests/shelf.rs에 있다.
+test('목 IPC가 Rust와 같은 규칙으로 답한다', async ({ page }) => {
+  await page.goto('/app.html?library=3');
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+  /** 명령을 바로 부르고 오류 코드를 받는다. 성공하면 `null`이다. */
+  const code = (command: string, args: object) =>
+    page.evaluate(
+      async ([command, args]) => {
+        const { invoke } = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args: object) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        try {
+          await invoke(command, args);
+          return null;
+        } catch (error) {
+          return (error as { code: string }).code;
+        }
+      },
+      [command, args] as const,
+    );
+  const update = (book: number, title: string, author: string | null) =>
+    code('library_update_meta', { book, title, author });
+
+  expect(await update(1, '가', '나'.repeat(501))).toBe('input_too_long');
+  expect(await update(1, '가'.repeat(501), null)).toBe('input_too_long');
+  expect(await update(1, ' \t', null)).toBe('invalid_input');
+  expect(await update(99, '가', null)).toBe('invalid_input');
+  expect(await code('library_remove', { book: 99, deleteHistory: false })).toBe('invalid_input');
+  expect(await code('library_relocate', { book: 99 })).toBe('invalid_input');
+
+  expect(await update(1, ` ${'🌙'.repeat(500)} `, `${'나'.repeat(500)} `)).toBeNull();
+  // 자모가 나뉜 제목도 제자리에 오고, 영문은 대소문자를 가리지 않고 한글보다 앞이다.
+  const sky = '하늘'.normalize('NFD');
+  expect(await update(1, ` ${sky} `, '  ')).toBeNull();
+  expect(await update(2, 'banana', null)).toBeNull();
+  expect(await update(3, 'Cherry', null)).toBeNull();
+  await page.getByLabel('정렬').selectOption('제목 순');
+  await expect.poll(() => titles(page)).toEqual(['banana', 'Cherry', sky]);
+  await openInfo(page, sky);
+  await expect(page.getByLabel('작가')).toHaveValue('');
 });

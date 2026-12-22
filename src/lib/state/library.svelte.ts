@@ -5,7 +5,7 @@ import { toAppError } from '../errors';
 import { alerts } from './alerts.svelte';
 
 /** 서재의 화면용 사본. 주인은 Rust의 저장소다. 책을 바꾸면 목록을 다시 받는다. */
-class LibraryState {
+export class LibraryState {
   /** 아직 받지 못했으면 `null`이다. */
   current = $state.raw<LibraryView | null>(null);
   /** 마지막으로 불러오다 실패했는지. */
@@ -13,6 +13,7 @@ class LibraryState {
 
   #sort: LibrarySort = 'recent';
   #latest = 0;
+  #relocating = false;
 
   /** 목록을 받는다. 실패하면 알리고 보이던 목록을 둔다. */
   async load(sort: LibrarySort = this.#sort): Promise<void> {
@@ -60,14 +61,18 @@ class LibraryState {
     return true;
   }
 
-  /** 옮긴 파일을 고르게 한다. 책에 이었는지를 돌려준다. */
+  /** 옮긴 파일을 고르게 한다. 책에 이었는지를 돌려준다. 고르는 창이 이미 떠 있으면 아무것도 하지 않는다. */
   async relocate(book: number): Promise<boolean> {
+    if (this.#relocating) return false;
+    this.#relocating = true;
     try {
       await libraryRelocate(book);
     } catch (reason) {
       const again = () => void this.relocate(book);
       alerts.show(reason, { on: { retry: again, relocate: again } });
       return false;
+    } finally {
+      this.#relocating = false;
     }
     await this.load();
     return true;

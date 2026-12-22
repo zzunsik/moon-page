@@ -26,28 +26,33 @@
   let title = $state(item.title);
   // svelte-ignore state_referenced_locally
   let author = $state(item.author ?? '');
-  let error = $state('');
+  /** 칸 아래에 보일 오류. */
+  let error = $state<{ field: 'title' | 'author'; message: string } | null>(null);
   let saving = $state(false);
   let asking = $state(false);
   let titleInput: HTMLInputElement;
+  let authorInput: HTMLInputElement;
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (saving) return;
     if (!title.trim()) {
-      fail(text('book.title.required'));
+      fail('title', text('book.title.required'));
       return;
     }
     saving = true;
     const result = await library.updateMeta(item.book, title, author);
     saving = false;
     if (result === 'saved') onclose();
-    if (result === 'too_long') fail(text('book.too_long'));
+    // 상한은 Rust가 본다. 어느 칸인지는 알려 주지 않아 여기서 센다.
+    if (result === 'too_long') {
+      fail([...title.trim()].length > 500 ? 'title' : 'author', text('book.too_long'));
+    }
   }
 
-  function fail(message: string) {
-    error = message;
-    titleInput.focus();
+  function fail(field: 'title' | 'author', message: string) {
+    error = { field, message };
+    (field === 'title' ? titleInput : authorInput).focus();
   }
 
   async function remove(deleteHistory: boolean) {
@@ -60,6 +65,10 @@
   }
 </script>
 
+{#snippet problem(message: string)}
+  <p class="error" id="{id}-error"><Icon name="alert" />{message}</p>
+{/snippet}
+
 <SidePanel title={text('book.info')} width={400} {covering} {onclose}>
   <div class="book">
     <Cover book={item.book} title={item.title} author={item.author} size="panel" />
@@ -70,31 +79,33 @@
   </div>
 
   <form onsubmit={save}>
-    <!-- maxlength는 UTF-16 단위로 센다. 이모지 500자도 들어가게 두 배로 두고, 글자 수는 Rust가 본다. -->
+    <!-- maxlength를 두지 않는다. 붙여 넣은 글을 알리지 않고 자르고, 이모지를 두 글자로 센다. -->
     <label for="{id}-title">{text('book.title')}</label>
     <input
       bind:this={titleInput}
       bind:value={title}
       id="{id}-title"
       type="text"
-      maxlength={1000}
       autocomplete="off"
-      aria-invalid={error ? 'true' : undefined}
-      aria-describedby={error ? `${id}-error` : undefined}
+      aria-invalid={error?.field === 'title' ? 'true' : undefined}
+      aria-describedby={error?.field === 'title' ? `${id}-error` : undefined}
       {onkeydown}
-      oninput={() => (error = '')}
+      oninput={() => (error = null)}
     />
-    {#if error}<p class="error" id="{id}-error"><Icon name="alert" />{error}</p>{/if}
+    {#if error?.field === 'title'}{@render problem(error.message)}{/if}
     <label for="{id}-author">{text('book.author')}</label>
     <input
+      bind:this={authorInput}
       bind:value={author}
       id="{id}-author"
       type="text"
-      maxlength={1000}
       autocomplete="off"
+      aria-invalid={error?.field === 'author' ? 'true' : undefined}
+      aria-describedby={error?.field === 'author' ? `${id}-error` : undefined}
       {onkeydown}
-      oninput={() => (error = '')}
+      oninput={() => (error = null)}
     />
+    {#if error?.field === 'author'}{@render problem(error.message)}{/if}
     <div class="save"><Button type="submit" kind="primary">{text('book.save')}</Button></div>
   </form>
 

@@ -166,8 +166,10 @@ fn the_same_path_is_one_book_and_comes_back_when_hidden() {
 
     assert_eq!(again.books.len(), 2, "겹친 책은 한 번만 센다");
     assert_eq!(again.books[0], first.books[0]);
-    assert_eq!(again.added, 1, "새로 넣은 것은 별.txt뿐이다");
+    assert_eq!(again.added, 2, "숨김을 푼 책도 넣은 책이다");
     assert_eq!(folders.books(), ["고친 제목: 달.txt*", "별: 별.txt*"]);
+    let shown = add_files(&dbs, &[&moon, &star]).unwrap();
+    assert_eq!(shown.added, 0, "서재에 보이는 책은 이미 있는 책이다");
 }
 
 #[test]

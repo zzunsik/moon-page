@@ -1,3 +1,4 @@
+import type { ErrorCode } from '../types/ErrorCode';
 import type { LibraryItem } from '../types/LibraryItem';
 import type { LibrarySort } from '../types/LibrarySort';
 import type { LibraryView } from '../types/LibraryView';
@@ -41,7 +42,7 @@ export function manyBooks(count: number): LibraryItem[] {
 export function mockLibrary(books: LibraryItem[], sort: LibrarySort = 'recent'): LibraryView {
   const opened = ({ last_opened_at }: LibraryItem) => last_opened_at ?? 0;
   const items = [...books].sort((a, b) => {
-    if (sort === 'title') return a.title.localeCompare(b.title, 'ko');
+    if (sort === 'title') return byCodePoint(titleKey(a), titleKey(b)) || a.book - b.book;
     if (sort === 'added') return b.book - a.book;
     return opened(b) - opened(a) || b.book - a.book;
   });
@@ -50,4 +51,55 @@ export function mockLibrary(books: LibraryItem[], sort: LibrarySort = 'recent'):
     continue: last && opened(last) ? { item: last, chapter: '제12화 막차가 떠난 뒤' } : null,
     items,
   };
+}
+
+/** Rust의 `Store::shelf`가 제목을 견주는 값. */
+const titleKey = ({ title }: LibraryItem) =>
+  title.normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/** Rust의 문자열 비교처럼 유니코드 순서로 견준다. JS의 `<`는 UTF-16 단위라 이모지의 자리가 다르다. */
+function byCodePoint(a: string, b: string): number {
+  const [left, right] = [[...a], [...b]];
+  const at = left.findIndex((letter, i) => letter !== right[i]);
+  if (at < 0) return left.length - right.length;
+  return (left[at].codePointAt(0) ?? 0) - (right[at]?.codePointAt(0) ?? -1);
+}
+
+function refuse(code: ErrorCode): never {
+  throw { code, retry: false };
+}
+
+function find(books: LibraryItem[], book: number): LibraryItem {
+  return books.find((each) => each.book === book) ?? refuse('invalid_input');
+}
+
+/** Rust의 `str::trim`이 떼는 빈칸. */
+const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+
+/** `library_update_meta`의 목. 바꾼 목록을 돌려주고, Rust가 거절하는 값이면 같은 코드를 던진다. */
+export function mockUpdateMeta(
+  books: LibraryItem[],
+  book: number,
+  title: string,
+  author: string | null,
+): LibraryItem[] {
+  const edited = { title: trim(title), author: trim(author ?? '') || null };
+  if (!edited.title) refuse('invalid_input');
+  if ([edited.title, edited.author ?? ''].some((value) => [...value].length > 500)) {
+    refuse('input_too_long');
+  }
+  const found = find(books, book);
+  return books.map((each) => (each === found ? { ...each, ...edited } : each));
+}
+
+/** `library_remove`의 목. */
+export function mockRemove(books: LibraryItem[], book: number): LibraryItem[] {
+  const found = find(books, book);
+  return books.filter((each) => each !== found);
+}
+
+/** `library_relocate`의 목. 알맞은 파일을 골랐다고 본다. */
+export function mockRelocate(books: LibraryItem[], book: number): LibraryItem[] {
+  const found = find(books, book);
+  return books.map((each) => (each === found ? { ...each, missing: false } : each));
 }

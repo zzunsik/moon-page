@@ -1,7 +1,13 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
-import { manyBooks, mockLibrary } from '../../../src/lib/ipc/mock/library';
+import {
+  manyBooks,
+  mockLibrary,
+  mockRelocate,
+  mockRemove,
+  mockUpdateMeta,
+} from '../../../src/lib/ipc/mock/library';
 import { mockOpenResult } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
@@ -144,22 +150,23 @@ mockIPC((cmd, args) => {
       record(cmd, args);
       failOnce(cmd);
       const { book } = args as { book: number };
-      books = books.map((each) => (each.book === book ? { ...each, missing: false } : each));
+      books = mockRelocate(books, book);
       return null;
     }
     case 'library_remove': {
       record(cmd, args);
       const { book } = args as { book: number };
-      books = books.filter((each) => each.book !== book);
+      books = mockRemove(books, book);
       return null;
     }
     case 'library_update_meta': {
       record(cmd, args);
-      const { book, title, author } = args as { book: number; title: string; author: string };
-      if ([...title].length > 500) throw { code: 'input_too_long', retry: false };
-      books = books.map((each) =>
-        each.book === book ? { ...each, title, author: author || null } : each,
-      );
+      const { book, title, author } = args as {
+        book: number;
+        title: string;
+        author: string | null;
+      };
+      books = mockUpdateMeta(books, book, title, author);
       return null;
     }
     case 'app_copy_problem_report':

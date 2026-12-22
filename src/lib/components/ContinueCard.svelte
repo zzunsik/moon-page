@@ -34,7 +34,7 @@
   <div class="info">
     <p class="label" id="{id}-label">{text('library.continue')}</p>
     <h2 id="{id}-title">{item.title}</h2>
-    {#if place}<p>{place}</p>{/if}
+    {#if place}<p class="place">{place}</p>{/if}
     {#if percent !== null}
       <div class="bar"><i style:width="{percent}%"></i></div>
     {/if}
@@ -104,6 +104,15 @@
     line-height: 1.35;
     overflow-wrap: anywhere;
     word-break: keep-all;
+  }
+
+  /* 작가는 500자까지 쓸 수 있다. 카드가 창보다 길어지지 않게 한다. */
+  .place {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .bar {
