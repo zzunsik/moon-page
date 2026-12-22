@@ -13,7 +13,7 @@ use super::{Databases, OpenError, Reader, Session, SessionId, Sessions, Slot, po
 use crate::store::Position;
 
 /// 위치를 알린 뒤 쓸 때까지. 갑자기 꺼져도 1초보다 많이 잃지 않는다(DATA-02).
-const WRITE_DELAY: Duration = Duration::from_millis(500);
+const WRITE_DELAY: Duration = Duration::from_secs(600);
 
 /// 세션이 기억하는 조각 수. 화면은 보통 넷까지 들고 있다(`docs/architecture.md` 4.3절).
 pub(super) const REMEMBERED: usize = 8;
