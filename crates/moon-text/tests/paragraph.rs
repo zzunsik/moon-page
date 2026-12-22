@@ -2,7 +2,7 @@
 
 mod prose;
 
-use moon_text::paragraph::{Form, Paragraph, Wrap, lines, measure, paragraphs};
+use moon_text::paragraph::{Form, Paragraph, Signals, Wrap, lines, measure, paragraphs};
 use prose::{Prose, wrap_chars, wrap_words};
 
 const CHARS_35: Form = Form::HardWrap(Wrap::Chars { width: 35 });
@@ -289,5 +289,208 @@ fn text_without_words_has_no_paragraphs() {
     for text in ["", "\n\n", " \r\n\u{3000}\r\n"] {
         let form = measure(text).form();
         assert_eq!(paragraphs(text, form), [], "{text:?}에는 문단이 없다");
+    }
+}
+
+#[test]
+fn titles_and_dividers_stand_alone_after_a_full_line() {
+    // 앞 줄이 폭을 꽉 채우고 끝나서 짧은 줄이라는 단서가 없다.
+    let full = "하린은 낡은 등대 아래에서 오래도록 배를 기다렸다.";
+    let width = full.chars().count();
+    let next = "도겸은 물안개 낀 나루터에서 한참 동안 아무 말도 하지 않았다.";
+    let next_wrapped = wrap_chars(next, width);
+    let centered = format!("{}***", " ".repeat(12));
+    for wrap in [Wrap::Chars { width }, Wrap::Words { width }] {
+        for alone in [
+            "***",
+            "* * *",
+            "◆",
+            "─────",
+            "제13화",
+            "13화 달밤",
+            &centered,
+        ] {
+            let text = format!("{full}\n{alone}\n{full}\n");
+            assert_eq!(
+                texts(&paragraphs(&text, Form::HardWrap(wrap))),
+                [full, alone.trim(), full],
+                "{alone:?}는 앞뒤 문단과 떨어져야 한다({wrap:?})"
+            );
+        }
+    }
+    let text = format!("{full}\n제13화\n{next_wrapped}\n");
+    assert_eq!(
+        texts(&paragraphs(&text, Form::HardWrap(Wrap::Chars { width }))),
+        [full, "제13화", next],
+        "제목 뒤의 하드 랩은 그대로 푼다"
+    );
+    for form in [Form::BlankLine, Form::Indent] {
+        let text = format!("\u{3000}{full}\n제13화\n\u{3000}{full}\n***\n\u{3000}{full}\n");
+        assert_eq!(
+            texts(&paragraphs(&text, form)),
+            [full, "제13화", full, "***", full],
+            "{form:?}에서도 떨어진다"
+        );
+    }
+}
+
+#[test]
+fn leftover_marks_of_a_wrapped_sentence_stay_in_the_paragraph() {
+    // 글자 수로 끊으면 닫는 부호나 숫자로 시작하는 말만 다음 줄로 밀릴 수 있다.
+    for paragraph in [
+        "하린은 등대 아래에서 “누가 왔나 보다.”",
+        "하린은 등대 아래에서 누가 왔나 보았다...",
+        "하린이 어젯밤 등대에서 읽은 이야기는 겨우 3화 분량",
+    ] {
+        let length = paragraph.chars().count();
+        for width in [length - 1, length - 2, length - 5] {
+            let text = wrap_chars(paragraph, width);
+            assert_eq!(
+                texts(&paragraphs(&text, Form::HardWrap(Wrap::Chars { width }))),
+                [paragraph],
+                "{width}자에서 끊은 줄은 이어야 한다"
+            );
+        }
+    }
+}
+
+#[test]
+fn divider_after_an_unfinished_line_needs_three_marks() {
+    let full = "하린은 그 등대를 아직도 사랑한다고 썼다";
+    let width = full.chars().count();
+    let read = |line: &str| {
+        let text = format!("{full}\n{line}\n");
+        let found = paragraphs(&text, Form::HardWrap(Wrap::Chars { width }));
+        found.into_iter().map(|one| one.text).collect::<Vec<_>>()
+    };
+    assert_eq!(read("***"), [full, "***"], "부호 셋이면 구분선이다");
+    assert_eq!(
+        read("♥"),
+        [format!("{full}♥")],
+        "부호 하나는 앞줄에서 밀려온 것이다"
+    );
+}
+
+#[test]
+fn title_like_first_line_ends_the_paragraph_only_when_short() {
+    let form = Form::HardWrap(Wrap::Words { width: 25 });
+    let title = "제13화 등대의 밤이 온다";
+    let body = "하린은 문을 열었다.";
+    assert_eq!(
+        texts(&paragraphs(&format!("{title}\n{body}\n"), form)),
+        [title, body],
+        "폭의 절반을 조금 넘는 제목"
+    );
+    let sentence = "외전 원고를 마저 읽던 하린은 문득 창밖의 등대를 보았다.";
+    let wrapped = wrap_words(sentence, 25);
+    assert!(wrapped.contains('\n'), "두 줄이어야 한다: {wrapped}");
+    assert_eq!(
+        texts(&paragraphs(&wrapped, form)),
+        [sentence],
+        "제목처럼 시작한 문단은 끊지 않는다"
+    );
+}
+
+#[test]
+fn indented_lines_start_paragraphs_in_blank_line_form() {
+    // 장면이 바뀔 때만 빈 줄을 넣은 글.
+    let expected = Prose::new(9).paragraphs(1_000);
+    let text: String = expected
+        .chunks(9)
+        .map(|scene| {
+            let lines: String = scene.iter().map(|one| format!("\u{3000}{one}\n")).collect();
+            lines + "\n"
+        })
+        .collect();
+    assert_reads_as(&text, Form::BlankLine, &expected);
+}
+
+#[test]
+fn form_changes_at_the_documented_thresholds() {
+    let plain = Signals {
+        blank: 0.0,
+        indented: 0.0,
+        near_width: 0.0,
+        mid_sentence: 0.0,
+        width: 35,
+        common_length: 35,
+        at_common_length: 1.0,
+    };
+    let cases = [
+        (
+            Signals {
+                blank: 0.1,
+                ..plain
+            },
+            Form::BlankLine,
+        ),
+        (
+            Signals {
+                blank: 0.09,
+                ..plain
+            },
+            Form::LinePerParagraph,
+        ),
+        (
+            Signals {
+                indented: 0.51,
+                ..plain
+            },
+            Form::Indent,
+        ),
+        (
+            Signals {
+                indented: 0.5,
+                ..plain
+            },
+            Form::LinePerParagraph,
+        ),
+        (
+            Signals {
+                near_width: 0.51,
+                mid_sentence: 0.51,
+                ..plain
+            },
+            CHARS_35,
+        ),
+        (
+            Signals {
+                near_width: 0.5,
+                mid_sentence: 1.0,
+                ..plain
+            },
+            Form::LinePerParagraph,
+        ),
+        (
+            Signals {
+                near_width: 1.0,
+                mid_sentence: 0.5,
+                ..plain
+            },
+            Form::LinePerParagraph,
+        ),
+    ];
+    for (signals, form) in cases {
+        assert_eq!(signals.form(), form, "{signals:?}");
+    }
+}
+
+#[test]
+fn joined_line_points_at_its_first_letter() {
+    // 이은 줄의 줄머리 빈칸은 글에서 빠지므로 위치도 그만큼 뒤여야 한다.
+    for lead in ["\t", "      "] {
+        let first = "하린은 낡은 등대 아래에서 젖은 편지를";
+        let text = format!("{first}\n{lead}조심스럽게 펼쳐 읽었다.\n");
+        let found = paragraphs(&text, Form::HardWrap(Wrap::Words { width: 21 }));
+        assert_eq!(
+            texts(&found),
+            [format!("{first} 조심스럽게 펼쳐 읽었다.")],
+            "{lead:?}로 시작하는 줄도 이어진다"
+        );
+        let letter = text.find("조심").expect("둘째 줄이 있다");
+        assert_eq!(
+            found[0].pieces[1].source, letter,
+            "{lead:?} 뒤의 첫 글자를 가리켜야 한다"
+        );
     }
 }

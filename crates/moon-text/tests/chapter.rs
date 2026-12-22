@@ -454,3 +454,436 @@ fn entries_point_at_the_heading_line() {
         "제목은 원문 글자 그대로, 위치는 줄머리다"
     );
 }
+
+/// 제목마다 문단 `count`개를 붙이고, 그 뒤에 `closing`이 주는 끝 표시를 넣은 글.
+fn book_with_closings(
+    titles: &[String],
+    count: usize,
+    separator: &str,
+    closing: impl Fn(usize) -> Option<String>,
+) -> String {
+    let mut prose = Prose::new(72);
+    let mut text = String::new();
+    for (index, title) in titles.iter().enumerate() {
+        let body = prose.paragraphs(count).join(separator);
+        text += &[title, body.as_str()].join(separator);
+        text += separator;
+        if let Some(line) = closing(index) {
+            text += &(line + separator);
+        }
+    }
+    text
+}
+
+fn numbered(unit: &str, numbers: std::ops::RangeInclusive<u32>) -> Vec<String> {
+    numbers.map(|number| format!("{number}{unit}")).collect()
+}
+
+#[test]
+fn closing_marks_do_not_drop_the_next_chapter() {
+    let titles = numbered("화", 1..=40);
+    for separator in ["\n\n", "\n"] {
+        for mark in ["", " 끝", " 完", " - 끝", " 마침", " 완", " 끝.", " (끝)"] {
+            let text = book_with_closings(&titles, 40, separator, |index| {
+                (!mark.is_empty()).then(|| format!("{}{mark}", titles[index]))
+            });
+            assert_eq!(chapters(&text), titles, "끝 표시 {mark:?}, {separator:?}");
+        }
+        let short = numbered("화", 1..=6);
+        let text = book_with_closings(&short, 8, separator, |index| {
+            Some(format!("{} 끝", short[index]))
+        });
+        assert_eq!(chapters(&text), short, "짧은 글, {separator:?}");
+    }
+}
+
+#[test]
+fn volume_closing_marks_keep_every_title() {
+    for unit in ["권", "부", "장"] {
+        let mut titles = Vec::new();
+        for number in 1..=40 {
+            if number % 10 == 1 {
+                titles.push(format!("제{}{unit}", number / 10 + 1));
+            }
+            titles.push(format!("{number}화"));
+        }
+        for separator in ["\n\n", "\n"] {
+            let mut volume = 0;
+            let mut prose = Prose::new(44);
+            let mut text = String::new();
+            for title in &titles {
+                if title.starts_with('제') {
+                    if volume > 0 {
+                        text += &format!("{volume}{unit} 끝{separator}");
+                    }
+                    volume += 1;
+                    text += &format!("{title}{separator}");
+                } else {
+                    let body = prose.paragraphs(20).join(separator);
+                    text += &format!("{title}{separator}{body}{separator}");
+                }
+            }
+            text += &format!("{volume}{unit} 끝{separator}");
+            assert_eq!(titles.len(), 44, "권 4개와 화 40개다");
+            assert_eq!(chapters(&text), titles, "{unit} 끝, {separator:?}");
+        }
+    }
+}
+
+#[test]
+fn unknown_closing_words_do_not_drop_the_next_chapter() {
+    // 끝 표시로 읽지 못한 줄이 있어도 본문이 이어지는 제목은 남는다.
+    let titles = numbered("화", 1..=12);
+    let text = book_with_closings(&titles, 10, "\n\n", |index| {
+        Some(format!("{} 종료", titles[index]))
+    });
+    let found = chapters(&text);
+    for title in &titles {
+        assert!(found.contains(title), "{title}가 빠졌다: {found:?}");
+    }
+}
+
+#[test]
+fn a_chapter_with_one_line_of_text_is_kept() {
+    for separator in ["\n\n", "\n"] {
+        let titles = numbered("화", 1..=8);
+        let text = titles.iter().fold(String::new(), |text, title| {
+            let body = match title.as_str() {
+                "3화" | "5화" | "6화" | "7화" => "휴재합니다.".to_owned(),
+                _ => Prose::new(3).paragraphs(8).join(separator),
+            };
+            text + title + separator + &body + separator
+        });
+        assert_eq!(chapters(&text), titles, "{separator:?}");
+    }
+}
+
+#[test]
+fn closing_marks_are_not_headings_but_titles_about_ends_are() {
+    for line in [
+        "1화 끝",
+        "제1화 끝.",
+        "1권 完",
+        "2부 - 끝 -",
+        "3장 마침",
+        "1부 완",
+        "[3화] 끝",
+        "EP.3 끝",
+        "Chapter 4 - 완",
+        "프롤로그 끝",
+        "외전 3화 끝",
+    ] {
+        assert_eq!(heading(line), None, "{line:?}는 끝 표시다");
+    }
+    for line in [
+        "제1장 바람의 끝",
+        "3화 끝의 시작",
+        "4화 마침표",
+        "외전 1. 여름의 끝",
+        "150화 (완)",
+    ] {
+        assert!(heading(line).is_some(), "{line:?}는 제목이다");
+    }
+}
+
+#[test]
+fn bracketed_closing_mark_is_dropped_only_after_its_own_chapter() {
+    let titles = ["1화 등대", "2화 부두", "3화 (완)"];
+    assert_eq!(chapters(&book(&titles)), titles, "마지막 화의 제목이다");
+    let text = book(&["1화 등대", "1화 등대 끝", "2화 부두", "2화 (完)", "3화"]);
+    assert_eq!(
+        chapters(&text),
+        ["1화 등대", "2화 부두", "3화"],
+        "앞에 나온 화의 끝 표시다"
+    );
+}
+
+#[test]
+fn contents_are_dropped_whole_and_the_real_opening_stays() {
+    let same = |titles: &[&str]| titles.join("\n") + "\n\n" + &book(titles);
+    let volume = ["제1권", "프롤로그", "1화", "2화", "3화"];
+    let cases: [(&str, String, Vec<&str>); 8] = [
+        (
+            "작가의 말로 시작하는 목차",
+            same(&["작가의 말", "프롤로그", "1화", "2화", "3화"]),
+            vec!["작가의 말", "프롤로그", "1화", "2화", "3화"],
+        ),
+        ("권으로 시작하는 목차", same(&volume), volume.to_vec()),
+        (
+            "본문이 목차에 없는 부로 시작",
+            "1화\n2화\n3화\n\n".to_owned() + &book(&["제1부", "1화", "2화", "3화"]),
+            vec!["제1부", "1화", "2화", "3화"],
+        ),
+        (
+            "부 바로 아래에 1화",
+            "1화\n2화\n3화\n\n제1부\n\n".to_owned() + &book(&["1화", "2화", "3화"]),
+            vec!["제1부", "1화", "2화", "3화"],
+        ),
+        (
+            "본문이 목차에 없는 작가의 말로 시작",
+            "1화\n2화\n3화\n\n".to_owned() + &book(&["작가의 말", "1화", "2화", "3화"]),
+            vec!["작가의 말", "1화", "2화", "3화"],
+        ),
+        (
+            "목차 뒤에 제목 없는 글",
+            "1화\n2화\n\n하린이 엮었다.\n\n북쪽 바다에서.\n\n".to_owned() + &book(&["1화", "2화"]),
+            vec!["1화", "2화"],
+        ),
+        (
+            "제목 사이에 빈 줄이 있는 목차",
+            "1화\n\n2화\n\n3화\n\n".to_owned() + &book(&["1화", "2화", "3화"]),
+            vec!["1화", "2화", "3화"],
+        ),
+        (
+            "모르는 형식의 줄이 섞인 목차",
+            "1화\n2화\n#3\n4화\n5화\n\n".to_owned() + &book(&["1화", "2화", "#3", "4화", "5화"]),
+            vec!["1화", "2화", "4화", "5화"],
+        ),
+    ];
+    for (name, text, expected) in cases {
+        assert_eq!(chapters(&text), expected, "{name}");
+    }
+}
+
+#[test]
+fn contents_that_restart_numbers_in_each_volume_are_dropped() {
+    let titles = ["제1권", "1화", "2화", "제2권", "1화", "2화"];
+    let text = titles.join("\n") + "\n\n" + &book(&titles);
+    assert_eq!(chapters(&text), titles, "권마다 1화부터 세는 목차");
+}
+
+#[test]
+fn hard_wrapped_lines_inside_a_paragraph_are_not_headings() {
+    let mut paragraphs = Prose::new(31).paragraphs(60);
+    paragraphs[20] = "커다란 벽에는 하린이 젊은 날에 그린 그림들과 후기 작품이 두 점 걸려 있어서 하린은 오래 그 앞에 서 있었다.".to_owned();
+    paragraphs[40] = "밤마다 바닷가를 돌며 하루에 적어도 반드시 꼭 1회 이상 등불을 살피는 것이 등대지기의 오래된 일이었다.".to_owned();
+    let wrapped: Vec<String> = paragraphs.iter().map(|one| wrap_words(one, 25)).collect();
+    let text = format!("1화\n\n{}\n\n2화\n\n{}\n", wrapped.join("\n\n"), wrapped[0]);
+    assert!(
+        matches!(measure(&text).form(), Form::HardWrap(_)),
+        "하드 랩 시료여야 한다"
+    );
+    for start in ["\n후기 작품이", "\n1회 이상"] {
+        assert!(
+            text.contains(start),
+            "{start:?}가 줄머리에 와야 한다: {} {}",
+            wrapped[20],
+            wrapped[40]
+        );
+    }
+    assert_eq!(
+        chapters(&text),
+        ["1화", "2화"],
+        "문단 중간 줄은 제목이 아니다"
+    );
+}
+
+#[test]
+fn hard_wrapped_book_keeps_titles_below_long_titles() {
+    let mut text = String::from("제1부 바람이 부는 언덕의 등대\n1화\n");
+    let mut prose = Prose::new(17);
+    for title in ["2화", "3화"] {
+        for paragraph in prose.paragraphs(20) {
+            text += &(wrap_chars(&paragraph, 25) + "\n");
+        }
+        text += &format!("{title}\n");
+    }
+    text += &wrap_chars(&prose.paragraph(), 25);
+    assert_eq!(
+        chapters(&text),
+        ["제1부 바람이 부는 언덕의 등대", "1화", "2화", "3화"],
+        "빈 줄 없는 하드 랩의 제목"
+    );
+}
+
+#[test]
+fn numbers_that_keep_skipping_one_are_kept_after_a_gap() {
+    let titles = ["1화", "14화", "16화", "18화", "20화"];
+    assert_eq!(chapters(&book(&titles)), titles, "한 화씩 빠진 파일");
+    let memos = ["4화", "5화", "90화", "92화", "6화", "7화"];
+    assert_eq!(
+        chapters(&book(&memos)),
+        ["4화", "5화", "6화", "7화"],
+        "본문 메모 두 개는 장이 아니다"
+    );
+}
+
+#[test]
+fn short_chapters_before_a_restart_are_kept() {
+    // 2부가 1화부터 다시 세면 한 줄짜리 화가 이어진 모양이 목차와 비슷해진다.
+    let body = Prose::new(5).paragraphs(6).join("\n");
+    let chapter = |title: &str, body: &str| format!("{title}\n{body}\n");
+    let mut text = String::new();
+    for _ in 0..2 {
+        text += &chapter("1화", &body);
+        text += &chapter("2화", "휴재합니다.");
+        text += &chapter("3화", "휴재합니다.");
+    }
+    assert_eq!(
+        chapters(&text),
+        ["1화", "2화", "3화", "1화", "2화", "3화"],
+        "짧은 화와 그 뒤의 1화가 남아야 한다"
+    );
+}
+
+#[test]
+fn a_chapter_without_text_does_not_take_its_volume_title_away() {
+    let text = "제1부\n제1장\n1화\n".to_owned() + &book(&["2화", "3화"]);
+    assert_eq!(
+        chapters(&text),
+        ["제1부", "제1장", "2화", "3화"],
+        "본문이 빈 1화만 빠진다"
+    );
+}
+
+#[test]
+fn contents_with_one_number_are_dropped_when_every_title_repeats() {
+    let titles = ["프롤로그", "1화", "에필로그"];
+    let text = titles.join("\n") + "\n\n" + &book(&titles);
+    assert_eq!(chapters(&text), titles, "번호가 하나뿐인 목차");
+}
+
+#[test]
+fn authors_note_after_contents_is_kept_even_if_another_one_ends_the_book() {
+    let titles = ["작가의 말", "1화", "2화", "3화", "작가의 말"];
+    let text = "1화\n2화\n3화\n\n".to_owned() + &book(&titles);
+    assert_eq!(chapters(&text), titles, "앞뒤의 작가의 말이 모두 남는다");
+}
+
+#[test]
+fn last_title_of_contents_is_told_apart_from_the_opening() {
+    let intro = "하린이 엮었다.\n\n북쪽 바다에서.\n\n";
+    let body = ["1화", "2화", "3화", "후기", "작가의 말"];
+    for (name, contents, titles) in [
+        (
+            "본문과 단위가 다른 목차 뒤에 제목 없는 글",
+            "1장\n2장\n3장\n\n".to_owned() + intro,
+            body.as_slice(),
+        ),
+        (
+            "후기로 끝나는 목차 뒤에 제목 없는 글",
+            "1화\n2화\n3화\n후기\n\n".to_owned() + intro,
+            &body,
+        ),
+        (
+            "작가의 말로 끝나는 목차",
+            "1화\n2화\n3화\n작가의 말\n\n".to_owned(),
+            &body,
+        ),
+        (
+            "한 화를 나눈 제목이 있는 목차",
+            "1화 (1)\n1화 (2)\n2화\n\n".to_owned(),
+            &["1화 (1)", "1화 (2)", "2화"],
+        ),
+    ] {
+        assert_eq!(chapters(&(contents + &book(titles))), titles, "{name}");
+    }
+}
+
+#[test]
+fn closing_marks_are_matched_to_the_title_they_close() {
+    assert_eq!(
+        chapters(&book(&["1화", "외전 등대", "외전 등대 끝", "후기"])),
+        ["1화", "외전 등대", "후기"],
+        "번호 없는 제목의 끝 표시"
+    );
+    let last = ["프롤로그", "1화", "에필로그 (완)"];
+    assert_eq!(chapters(&book(&last)), last, "앞에 없던 제목이다");
+    let split = ["1화 등대", "1화 바람의 끝", "2화"];
+    assert_eq!(
+        chapters(&book(&split)),
+        split,
+        "부제가 다르면 다른 제목이다"
+    );
+}
+
+#[test]
+fn a_title_written_twice_in_a_row_is_not_contents() {
+    let text = "1화\n\n".to_owned() + &book(&["1화 첫눈", "2화"]);
+    assert_eq!(chapters(&text), ["1화", "1화 첫눈", "2화"], "번호가 하나다");
+}
+
+/// 연재본을 옮긴 파일을 흉내 낸 시료: 권마다 목차, 화마다 끝 표시, 연재 공지, 한 줄짜리 화.
+/// 규칙이 모르는 제목 3개(`11`, `- 22 -`, `#33`)도 섞었다. 정답은 줄머리 위치다.
+fn serial_sample(separator: &str) -> (String, Vec<u64>) {
+    let mut prose = Prose::new(2_512);
+    let mut text = String::new();
+    let mut truth = Vec::new();
+    let title = |number: u32| match number {
+        11 => "11".to_owned(),
+        22 => "- 22 -".to_owned(),
+        33 => "#33".to_owned(),
+        _ if number.is_multiple_of(4) => format!("{number}화 부두의 끝"),
+        _ => format!("{number}화"),
+    };
+    for volume in 1..=3_u32 {
+        let chapters = (volume - 1) * 12 + 1..=volume * 12;
+        // 앞의 두 권에는 목차가 있다.
+        if volume < 3 {
+            text += &format!("제{volume}권\n작가의 말\n");
+            for number in chapters.clone() {
+                text += &format!("{}\n", title(number));
+            }
+            text += separator;
+        }
+        for opening in [format!("제{volume}권"), "작가의 말".to_owned()] {
+            truth.push(text.len() as u64);
+            text += &format!("{opening}{separator}");
+        }
+        text += &format!("{}{separator}", prose.paragraphs(3).join(separator));
+        for number in chapters {
+            truth.push(text.len() as u64);
+            text += &format!("{}{separator}", title(number));
+            if number % 9 == 5 {
+                text += &format!("작가 사정으로 한 주 쉽니다.{separator}");
+                continue;
+            }
+            let count = if number % 7 == 0 { 1 } else { 9 };
+            text += &format!("{}{separator}", prose.paragraphs(count).join(separator));
+            let closing = match number % 6 {
+                0 => format!("{number}화 끝"),
+                1 => format!("<{number}화 끝>"),
+                2 => format!("{number}화 (完)"),
+                3 => format!("- {number}화 마침 -"),
+                4 => "다음 화에 계속".to_owned(),
+                _ => format!("제{number}화 - 끝"),
+            };
+            text += &format!("{closing}{separator}");
+            let notice = match number % 5 {
+                0 => "[공지] 다음 주는 쉽니다.",
+                1 => "13화는 금요일 밤에 올라옵니다.",
+                2 => "3권 예약 판매를 시작했습니다.",
+                _ => continue,
+            };
+            text += &format!("{notice}{separator}");
+        }
+        text += &format!("{volume}권 끝{separator}");
+    }
+    for title in ["에필로그", "후기"] {
+        truth.push(text.len() as u64);
+        text += &format!("{title}{separator}{}{separator}", prose.paragraph());
+    }
+    (text, truth)
+}
+
+#[test]
+fn serial_sample_keeps_precision_and_recall() {
+    for separator in ["\n\n", "\n"] {
+        let (text, truth) = serial_sample(separator);
+        assert_eq!(truth.len(), 44, "권 3, 작가의 말 3, 화 36, 에필로그와 후기");
+        let found = toc(&text);
+        assert_eq!(found.kind, TocKind::Chapters, "장이 충분해서 나누지 않는다");
+        let wrong: Vec<_> = found
+            .entries
+            .iter()
+            .filter(|entry| !truth.contains(&entry.offset))
+            .collect();
+        assert!(wrong.is_empty(), "장이 아닌 줄을 잡았다: {wrong:?}");
+        assert_eq!(
+            found.entries.len(),
+            41,
+            "모르는 형식 3개만 놓쳐야 한다: {:?}",
+            found.entries
+        );
+    }
+}

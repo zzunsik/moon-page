@@ -2,10 +2,14 @@
 //!
 //! 규칙과 측정값은 `docs/formats.md` 5장에 있다.
 
+use crate::chapter::heading;
+
 /// 문단 형태를 판정할 때 보는 줄 수. 파일 앞부분만 본다.
 const SAMPLE_LINES: usize = 2_000;
 /// 폭에서 이만큼 짧은 줄까지 "폭 근처"로 본다.
 const NEAR_WIDTH: usize = 3;
+/// 구분선으로 볼 때, 앞 문장이 끝나지 않았어도 받는 부호의 수.
+const CLEAR_DIVIDER: usize = 3;
 /// 이보다 좁으면 하드 랩으로 보지 않는다. 짧은 줄로만 된 시를 잇지 않으려는 것이다.
 const MIN_WRAP_WIDTH: usize = 20;
 
@@ -175,6 +179,10 @@ pub struct Boundaries {
 struct Previous {
     length: usize,
     ends_sentence: bool,
+    /// 문단을 시작한 제목 줄이다.
+    is_title: bool,
+    /// 제목이나 구분선이라 다음 줄과 이어지지 않는다.
+    stands_alone: bool,
 }
 
 impl Boundaries {
@@ -192,22 +200,62 @@ impl Boundaries {
             self.previous = None;
             return false;
         }
-        let current = Previous {
+        if self.form == Form::LinePerParagraph {
+            return true;
+        }
+        let previous = self.previous;
+        let starts = previous.is_none_or(|previous| {
+            previous.stands_alone
+                || match self.form {
+                    Form::HardWrap(wrap) => {
+                        starts_after_indent(line, previous, wrap)
+                            || previous.ends_paragraph(line, wrap)
+                    }
+                    Form::BlankLine | Form::Indent | Form::LinePerParagraph => is_indented(line),
+                }
+        });
+        // 하드 랩에서는 문단의 남은 조각이 제목이나 구분선 모양일 수 있어 앞 문장이 끝났는지 본다.
+        let settled = starts
+            || !matches!(self.form, Form::HardWrap(_))
+            || previous.is_some_and(|previous| previous.ends_sentence || previous.is_title);
+        let marks = divider_marks(line);
+        let is_divider = marks.is_some_and(|marks| settled || marks >= CLEAR_DIVIDER);
+        let is_title = settled && heading(line).is_some();
+        self.previous = Some(Previous {
             length: line.chars().count(),
             ends_sentence: ends_sentence(line),
-        };
-        let Some(previous) = self.previous.replace(current) else {
-            return true;
-        };
+            is_title,
+            stands_alone: is_divider || (is_title && self.ends_line(line)),
+        });
+        starts || is_divider || is_title
+    }
+
+    /// 제목이 이 줄에서 끝나는지 본다. 하드 랩에서 폭에 가까운 줄은 제목처럼 시작한
+    /// 문단의 첫 줄일 수 있어서, 폭보다 눈에 띄게 짧은 줄만 받는다.
+    fn ends_line(&self, line: &str) -> bool {
         match self.form {
-            Form::LinePerParagraph => true,
-            Form::BlankLine => false,
-            Form::Indent => is_indented(line),
-            Form::HardWrap(wrap) => {
-                starts_after_indent(line, previous, wrap) || previous.ends_paragraph(line, wrap)
+            Form::HardWrap(Wrap::Chars { width } | Wrap::Words { width }) => {
+                line.trim().chars().count() * 3 < width * 2
             }
+            Form::BlankLine | Form::Indent | Form::LinePerParagraph => true,
         }
     }
+}
+
+/// 글자 없이 부호로만 된 구분선(`***`, `◆`, `―――`)이면 부호의 수.
+/// 문장 끝의 부호만 다음 줄로 밀린 것(`.”`)은 구분선이 아니다.
+fn divider_marks(line: &str) -> Option<usize> {
+    let marks = || line.chars().filter(|c| !c.is_whitespace());
+    if marks().any(char::is_alphanumeric) {
+        return None;
+    }
+    let count = marks().count();
+    let is_dash = |c| matches!(c, '~' | '―' | '—');
+    let is_punctuation =
+        |c| is_dash(c) || ".,!?…:;\"'“”‘’()[]「」『』〈〉《》【】。、！？：（）".contains(c);
+    let drawn = marks().any(|c| !is_punctuation(c));
+    let dashes = count >= CLEAR_DIVIDER && marks().all(is_dash);
+    (drawn || dashes).then_some(count)
 }
 
 impl Previous {
