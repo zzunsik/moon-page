@@ -141,13 +141,20 @@ fn clean(message: &str) -> String {
 ///
 /// 파일 이름에는 빈칸과 대부분의 문장 부호가 들어갈 수 있어 경로의 끝을 알 수 없다.
 /// 큰따옴표로 감싼 경로는 닫는 따옴표까지, 그 밖에는 메시지 끝까지 가린다.
+///
+/// 글자 바로 뒤에 붙은 `/`는 경로인지 알기 어려워 다 가리지 못한다.
+/// - 한글처럼 영문·숫자가 아닌 글자 뒤: 빈칸 없이 `/`가 한 번 더 나올 때만 가린다. `읽기/쓰기`와
+///   구별할 수 없어 `경로는/달.txt`와 `경로는/내 책/달.txt`는 남는다.
+/// - 영문·숫자 뒤: 가리지 않는다. 패닉 위치(`src-tauri/src/logging.rs`)와 구별할 수 없어
+///   `path/home/달.txt`는 남는다.
 fn hide_paths(message: &str) -> String {
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?s)"(?:[A-Za-z]:[\\/]|\\\\|/)(?:[^"\\]|\\.)*""#).expect("고정된 정규식")
     });
-    // `읽기/쓰기`, `3/5`처럼 글자 뒤에 오는 `/`는 경로로 보지 않는다.
+    // `file:///`의 `e:/`는 드라이브로 보지 않는다.
     static BARE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?s)(?:(?-u:\b)[A-Za-z]:[\\/]|\\\\|\B/\S).*").expect("고정된 정규식")
+        Regex::new(r"(?s)(?:[A-Za-z]:(?:\\|/[^/])|\\\\|\B/\S|(?-u:\B)/[^\s/]+/).*")
+            .expect("고정된 정규식")
     });
     let message = QUOTED.replace_all(message, "\"‹경로›\"");
     BARE.replace(&message, "‹경로›").into_owned()
@@ -281,6 +288,21 @@ mod tests {
                 r#"path: "‹경로›" 다음 ‹경로›"#,
             ),
             ("읽기/쓰기 3/5, 1 / 2", "읽기/쓰기 3/5, 1 / 2"),
+        ] {
+            assert_eq!(clean(message), expected, "입력: {message}");
+        }
+    }
+
+    #[test]
+    fn paths_right_after_letters_are_hidden() {
+        for (message, expected) in [
+            (r"pathC:\책\달.txt", "path‹경로›"),
+            ("pathC:/책/달.txt", "path‹경로›"),
+            (r"path\\server\책\달.txt", "path‹경로›"),
+            ("경로는/home/책/달.txt", "경로는‹경로›"),
+            // 가리지 못하는 모양이다. `읽기/쓰기`, 소스 위치와 구별할 수 없다.
+            ("경로는/달.txt", "경로는/달.txt"),
+            ("src-tauri/src/logging.rs:1", "src-tauri/src/logging.rs:1"),
         ] {
             assert_eq!(clean(message), expected, "입력: {message}");
         }

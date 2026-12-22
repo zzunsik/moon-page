@@ -18,7 +18,7 @@
 - 포맷은 rustfmt 기본값이다. `rustfmt.toml`이 없다.
 - clippy는 기본 린트 묶음을 `-D warnings`로 돌린다. `[lints]`에는 아래의 Cargo 린트 하나만 있다.
 - `moon-text`와 `moon-library`에서는 시험이 아닌 코드에 `unwrap()`을 쓰지 않는다(두 크레이트의 `lib.rs`, `clippy.toml`).
-- 네트워크 API(`std::net`, `ureq`)는 `src-tauri/src/update.rs`에서만 쓰고, 그 파일에만 `#[allow(clippy::disallowed_methods, clippy::disallowed_types)]`를 단다(`clippy.toml`, `scripts/security-check.mjs`). `ureq`를 올리면 `clippy.toml`에 새 함수가 빠지지 않았는지 본다.
+- 네트워크 API(`std::net`, `ureq`)는 `src-tauri/src/update.rs`에서만 쓰고, 그 파일에만 `#[allow(clippy::disallowed_methods, clippy::disallowed_types)]`를 단다. `Cargo.toml`의 `[lints]`에서도 이 린트의 수준을 정하지 않는다(`clippy.toml`, `scripts/security-check.mjs`). `ureq`를 올리면 `clippy.toml`에 새 함수가 빠지지 않았는지 보고, 더한 항목은 `src-tauri/tests/network_lints.rs`에도 적는다.
 - 로그는 `log` 매크로로 남긴다. 경로, 파일 이름, 제목, 작가, 본문, 검색어는 `moon_library::redact::Redacted`로 감싸고, `io::Error`는 `kind()`만 적는다(`src-tauri/src/logging.rs`).
 - 뒤 작업은 `moon_library::jobs::JobRunner`에 맡긴다. 작업이 패닉하면 그 작업의 `join()`만 실패한다(`crates/moon-library/src/jobs.rs`).
 - 공개 함수에는 `///` 문서 주석을 단다. 패닉할 수 있으면 `# Panics` 절을 둔다. 값을 돌려주기만 하는 함수에는 `#[must_use]`를 붙인다(`src-tauri/src/lib.rs`).
@@ -37,7 +37,7 @@
 - 포맷은 Prettier: 작은따옴표, 한 줄 100자, Svelte 플러그인(`.prettierrc.json`). `docs/`와 `.github/`는 손으로 정리한 문서라 Prettier 검사에서 뺀다(`.prettierignore`).
 - 린트는 ESLint flat config: `@eslint/js` 권장, `typescript-eslint` 권장, `eslint-plugin-svelte` 권장, Prettier와 겹치는 규칙 끔(`eslint.config.js`).
 - Rust 명령 호출은 `src/lib/ipc/commands.ts`의 함수로 감싼다. `@tauri-apps/api/core`는 이 파일에서만 가져온다(`eslint.config.js`의 `no-restricted-imports`). `invoke`에는 명령 이름을 문자열로 바로 적는다. Rust 시험이 그 이름을 읽는다.
-- `src/`에서 `fetch`, `XMLHttpRequest`, `WebSocket` 같은 네트워크 API를 쓰지 않는다(`eslint.config.js`의 `no-restricted-globals`, `scripts/eslint-network.test.mjs`).
+- `src/`에서 `fetch`, `XMLHttpRequest`, `WebSocket` 같은 네트워크 API를 쓰지 않는다(`eslint.config.js`의 `no-restricted-globals`, `scripts/eslint-network.test.mjs`). 이 규칙을 `eslint-disable`로 끄면 `scripts/security-check.mjs`가 실패한다.
 - 값이 고정된 `style="…"` 속성을 쓰지 않는다. 배포 CSP 위반으로 기록된다. 클래스나 `style:` 지시어를 쓴다(docs/architecture.md 13장).
 - 채널은 `src/lib/ipc/channels.ts`의 `openChannel`로 만든다.
 - `{@html}`을 쓰지 않는다(`eslint.config.js`의 `svelte/no-at-html-tags`).
@@ -52,7 +52,7 @@
 
 ## scripts/
 
-- CI와 저장소 관리용 Node 스크립트는 `scripts/*.mjs`에 둔다. Node 내장 모듈만 쓴다(`scripts/test-guard.mjs`, `scripts/identifier-scan.mjs`).
+- CI와 저장소 관리용 Node 스크립트는 `scripts/*.mjs`에 둔다. Node 내장 모듈만 쓴다(`scripts/test-guard.mjs`, `scripts/identifier-scan.mjs`). ESLint 설정을 시험하는 `scripts/eslint-network.test.mjs`만 `eslint`를 가져온다.
 - 보안 설정(CSP, capabilities)과 네트워크 크레이트의 정한 값은 `scripts/security-check.mjs`에 있다. 값을 바꾸려면 docs/architecture.md 7장의 결정을 먼저 고친다.
 - 스크립트마다 `scripts/<이름>.test.mjs` 자체 테스트를 두고 `npm run test:scripts`(`node --test`)로 돌린다.
 - 종료 코드: 0 통과, 1 검사 실패, 2 사용법·git 오류. 식별 정보 스캔은 금지어 목록 파일이 없을 때도 push를 막으려고 1을 낸다(`scripts/identifier-scan.mjs`).
