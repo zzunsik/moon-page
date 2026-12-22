@@ -937,8 +937,17 @@ fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
         };
         let stands_alone =
             candidate.blank_before && candidate.blank_after && is_near(MISSED_NUMBERS);
-        let is_expected =
-            number == 1 || last.is_none() || is_near(NEXT_NUMBER) || supported || stands_alone;
+        // `제3부` 바로 아래의 `11화`는 앞에 다른 화가 없어도 장 제목이다.
+        let is_below_part = last_in_series.is_none()
+            && kept.last().is_some_and(|part| {
+                part.heading.is_upper() && part.next_line == Some(candidate.line)
+            });
+        let is_expected = number == 1
+            || is_below_part
+            || last.is_none()
+            || is_near(NEXT_NUMBER)
+            || supported
+            || stands_alone;
         if is_expected || begins_late {
             if !is_expected {
                 late_parts.insert(heading.series());

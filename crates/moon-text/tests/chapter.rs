@@ -1489,3 +1489,32 @@ fn repeated_part_numbers_are_kept_when_they_name_a_chapter() {
         "바로 아래에 장이 있는 부",
     );
 }
+
+#[test]
+fn first_chapter_right_below_a_part_may_begin_late() {
+    let text = "11화\n12화\n13화\n14화\n\n".to_owned()
+        + &book(&["제3부\n\n11화", "3부 후기", "제4부\n\n12화", "13화", "14화"]);
+    let found = chapters(&text.replace("\n\n", "\n"));
+    assert!(
+        found.contains(&"11화".to_owned()),
+        "11화부터 시작하는 책의 첫 화다: {found:?}"
+    );
+    let memos: [(&[&str], &str); 3] = [
+        (
+            &["제3부", "90화", "3부 후기", "1화"],
+            "부 제목 바로 아래가 아니다",
+        ),
+        (
+            &["제3부", "외전\n\n90화", "1화"],
+            "바로 위의 제목이 부가 아니다",
+        ),
+        (
+            &["1화", "2화", "3화", "제2부\n\n90화", "4화"],
+            "앞의 화와 번호가 이어지지 않는다",
+        ),
+    ];
+    for (titles, reason) in memos {
+        let found = chapters(&book(titles).replace("\n\n", "\n"));
+        assert!(!found.contains(&"90화".to_owned()), "{reason}: {found:?}");
+    }
+}
