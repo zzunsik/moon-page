@@ -19,7 +19,10 @@
   let dialog: HTMLDialogElement;
 
   // showModal이 초점을 가두고, Esc로 닫고, 닫으면 초점을 연 곳으로 돌려준다.
-  onMount(() => dialog.showModal());
+  onMount(() => {
+    dialog.showModal();
+    alert.isClosed = () => !dialog.open;
+  });
 
   function act(run: () => void) {
     dialog.close();
