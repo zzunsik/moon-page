@@ -499,6 +499,7 @@ JSON 하나로도 담기는 크기다. 다만 읽기 위치는 자주 바뀌고,
 - Windows만 지원하면 실제 웹뷰가 Chromium 계열이라 Playwright Chromium 결과와 가깝다.
 - Rust 빌드 없이 돌아 빠르다. 기준 이미지가 안정적이다(IPC 응답이 고정).
 - 실제 앱을 띄우는 연기 시험(설치·파일 열기·IPC 연결)이 필요한지, 필요하면 tauri-driver와 `@wdio/tauri-service` 중 무엇을 쓸지는 #11에서 정한다.
+- #11에서 정한 것(2026-12-22): 실제 앱 연기 시험은 tauri-driver + selenium-webdriver로 한다. `@wdio/tauri-service`는 앱 안에 WebDriver 서버를 넣어야 해서 배포본과 다른 앱을 시험하게 된다. 스크린샷은 다이제스트로 고정한 Playwright Linux 이미지 안의 Chromium으로만 찍는다(`scripts/ui-shots.mjs`).
 
 ### 버린 이유
 
