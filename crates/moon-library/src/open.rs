@@ -9,7 +9,7 @@ mod resume;
 mod tests;
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,7 +17,7 @@ use std::thread;
 
 use encoding_rs::Encoding;
 use moon_text::chapter::{Toc, TocKind};
-use moon_text::encoding::{DetectError, detect, read_head};
+use moon_text::encoding::{DetectError, Detection, detect, read_head};
 use moon_text::ident::{Digest, FileHasher, aux_hash};
 use moon_text::scan::Format;
 use moon_text::segment::{Place, Segment, Segments};
@@ -744,16 +744,12 @@ impl Source {
         missing: Vec<PathId>,
     ) -> Result<(Self, File), OpenError<E>> {
         let BookFile { id, path } = file;
-        let mut file = File::open(&path)?;
-        let stamp = Stamp::of(&file.metadata()?)?;
-        let head = read_head(&mut file)?;
-        if head.is_empty() {
-            return Err(OpenError::EmptyFile);
-        }
-        let found = detect(&head, &mut file).map_err(|error| match error {
-            DetectError::NotText => OpenError::NotText,
-            DetectError::Io(error) => OpenError::File(error),
-        })?;
+        let Start {
+            mut file,
+            stamp,
+            head,
+            found,
+        } = Start::read(&path)?;
         let format = Format::read(&mut file, found.encoding, found.bom_len)?;
         let first = Segments::new(&mut file, format, None)?.at(format.start)?;
         let source = Self {
@@ -770,6 +766,40 @@ impl Source {
             missing,
         };
         Ok((source, file))
+    }
+}
+
+/// 연 파일과 그 앞부분에서 알아낸 것.
+pub(crate) struct Start {
+    file: File,
+    pub(crate) stamp: Stamp,
+    head: Vec<u8>,
+    found: Detection,
+}
+
+impl Start {
+    /// 파일을 읽기 전용으로 열어 읽을 수 있는 텍스트인지 본다.
+    pub(crate) fn read<E>(path: &Path) -> Result<Self, OpenError<E>> {
+        // Windows는 폴더를 열면 권한 오류를 내서 먼저 가른다.
+        if !fs::metadata(path)?.is_file() {
+            return Err(OpenError::NotText);
+        }
+        let mut file = File::open(path)?;
+        let stamp = Stamp::of(&file.metadata()?)?;
+        let head = read_head(&mut file)?;
+        if head.is_empty() {
+            return Err(OpenError::EmptyFile);
+        }
+        let found = detect(&head, &mut file).map_err(|error| match error {
+            DetectError::NotText => OpenError::NotText,
+            DetectError::Io(error) => OpenError::File(error),
+        })?;
+        Ok(Self {
+            file,
+            stamp,
+            head,
+            found,
+        })
     }
 }
 

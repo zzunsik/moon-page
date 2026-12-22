@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { Builder, Capabilities } from 'selenium-webdriver';
 import { binaryPaths } from 'selenium-webdriver/common/seleniumManager.js';
 
 const windows = process.platform === 'win32';
-const application = fileURLToPath(
+export const application = fileURLToPath(
   new URL(`../../target/debug/moon-page${windows ? '.exe' : ''}`, import.meta.url),
 );
 
@@ -31,6 +31,22 @@ async function waitForPort(url) {
   throw new Error('tauri-driver가 15초 안에 뜨지 않았습니다.');
 }
 
+function appIsRunning() {
+  const [command, ...args] = windows
+    ? ['tasklist', '/NH', '/FI', 'IMAGENAME eq moon-page.exe']
+    : ['pgrep', '-lx', 'moon-page'];
+  return spawnSync(command, args, { encoding: 'utf8' }).stdout.includes('moon-page');
+}
+
+/** 앱은 하나만 뜬다. 앞의 앱이 남아 있으면 새로 띄운 앱은 그 앱에 인자를 넘기고 바로 끝난다. */
+export async function waitForNoApp() {
+  for (let i = 0; i < 60; i++) {
+    if (!appIsRunning()) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error('Moon Page가 이미 떠 있습니다. 닫고 다시 돌리세요.');
+}
+
 /** 시험용 데이터 폴더를 만든다. */
 export function makeDataDir() {
   return mkdtempSync(join(tmpdir(), 'moon-page-smoke-'));
@@ -47,6 +63,7 @@ export function removeDataDir(dir) {
  * 앱은 이 PC의 실제 데이터 폴더 대신 `dataDir`을 쓴다. 넘기지 않으면 새로 만들고 닫을 때 지운다.
  */
 export async function launchApp(dataDir) {
+  await waitForNoApp();
   const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const args = windows ? ['--native-driver', edgeDriverPath()] : [];
   const tauriDriver = spawn('tauri-driver', args, {

@@ -17,7 +17,7 @@ pub struct Lifecycle {
 impl Lifecycle {
     /// 실행 표시 파일을 만든다. 단일 인스턴스 검사 뒤, DB를 열기 전에 부른다.
     ///
-    /// 단일 인스턴스 검사(#29)가 생기기 전에는 앱을 둘 띄우면 뒤에 뜬 쪽이 비정상 종료로 잘못 안다.
+    /// 검사보다 먼저 부르면 두 번째 실행이 앞 실행의 표시를 보고 비정상 종료로 잘못 안다.
     pub fn start(data_dir: &Path) -> io::Result<Self> {
         fs::create_dir_all(data_dir)?;
         let marker = data_dir.join("running");

@@ -7,10 +7,18 @@
  */
 export const ko = {
   'app.name': 'Moon Page',
-  'start.notice': '읽을 TXT 소설을 여는 기능은 곧 추가됩니다.',
+  'start.notice': 'TXT 파일을 여기로 끌어다 놓거나 "파일 열기"를 누르세요.',
   'start.version.loading': '버전 확인 중',
   'start.version.ready': '버전 {version}',
   'start.version.failed': '버전을 불러오지 못했습니다.',
+
+  'files.open': '파일 열기',
+  'files.drop': '놓으면 서재에 넣습니다.',
+  'files.added': '{count}권을 넣었습니다.',
+  'files.existing': '{count}권은 이미 있어 뺐습니다.',
+  'files.failed': '{count}개는 열 수 없어 뺐습니다.',
+
+  'reader.back': '서재',
 
   'settings.title': '보기 설정',
   'settings.note': '모든 책에 똑같이 적용됩니다.',

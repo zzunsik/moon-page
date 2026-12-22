@@ -10,6 +10,7 @@ use std::time::UNIX_EPOCH;
 use moon_text::ident::Digest;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::path_key::path_key;
 use super::{Store, StoreError};
 use crate::redact::Redacted;
 
@@ -205,6 +206,20 @@ pub(crate) enum Identified {
 }
 
 impl Store {
+    /// 파일을 서재에 넣고 그 책과 새로 넣었는지를 돌려준다. 해시는 처음 열 때 한다.
+    ///
+    /// 같은 경로가 이미 있으면 책을 늘리지 않는다. 서재에서 뺀 책이었으면 다시 보인다.
+    pub(crate) fn add_file(
+        &mut self,
+        path: &str,
+        stamp: Stamp,
+    ) -> Result<(BookId, bool), StoreError> {
+        let tx = self.conn.transaction()?;
+        let added = add_file(&tx, path, stamp)?;
+        tx.commit()?;
+        Ok(added)
+    }
+
     pub(crate) fn has_book(&self, book: BookId) -> Result<bool, StoreError> {
         Ok(find_book(&self.conn, book)?.is_some())
     }
@@ -265,6 +280,37 @@ impl Store {
         tx.commit()?;
         Ok(identified)
     }
+}
+
+fn add_file(tx: &Connection, path: &str, stamp: Stamp) -> Result<(BookId, bool), StoreError> {
+    let key = path_key(path);
+    let known = tx
+        .query_row(
+            "SELECT id, book_id FROM book_path WHERE path_key = ?1",
+            [&key],
+            |row| Ok((PathId(row.get(0)?), BookId(row.get(1)?))),
+        )
+        .optional()?;
+    if let Some((file, book)) = known {
+        // 대체 경로를 골랐어도 고른 파일이 열리게 한다. 캐시 키는 여는 쪽이 견주므로 두어야 한다.
+        make_primary(tx, book, file)?;
+        tx.execute("UPDATE book SET removed_at = NULL WHERE id = ?1", [book.0])?;
+        return Ok((book, false));
+    }
+    let title = Path::new(path).file_stem().unwrap_or_default();
+    tx.execute(
+        &format!(
+            "INSERT INTO book (title, title_source, added_at) VALUES (?1, 'file_name', {NOW})"
+        ),
+        [title.to_string_lossy()],
+    )?;
+    let book = BookId(tx.last_insert_rowid());
+    tx.execute(
+        "INSERT INTO book_path (book_id, path, path_key, size, mtime_ns, is_primary)
+         VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+        params![book.0, path, key, stamp.size, stamp.mtime_ns],
+    )?;
+    Ok((book, true))
 }
 
 pub(super) fn settle(

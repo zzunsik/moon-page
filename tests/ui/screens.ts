@@ -11,6 +11,16 @@ export const screens = [
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
   { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
   { name: 'settings-pairs', path: '/app.html?pairs', ready: '버전 9.8.7', press: '설정' },
+  {
+    name: 'files-added',
+    path: `/app.html?event=${encodeURIComponent('{"type":"files_added","added":2,"existing":1,"failed":1}')}`,
+    ready: '2권을 넣었습니다.',
+  },
+  {
+    name: 'file-drag',
+    path: `/app.html?event=${encodeURIComponent('{"type":"file_drag","over":true}')}`,
+    ready: '놓으면 서재에 넣습니다.',
+  },
 ] as const;
 
 export const themes = ['light', 'dark', 'sepia'] as const;
