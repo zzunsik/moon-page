@@ -7,6 +7,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "app_report_ui_error",
     "app_update_check_now",
     "app_open_external",
+    "reader_open",
+    "reader_choose",
+    "reader_close",
     "settings_get",
     "settings_set",
 ];

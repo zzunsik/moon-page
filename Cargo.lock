@@ -2302,6 +2302,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "criterion",
+ "encoding_rs",
  "moon-text",
  "rusqlite",
  "rusqlite_migration",
@@ -2320,6 +2321,7 @@ dependencies = [
  "moon-library",
  "moon-text",
  "regex",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",

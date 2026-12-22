@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, io};
 
-use library::Library;
+use library::{Books, Library, SharedLibrary};
 use lifecycle::Lifecycle;
 use moon_library::jobs::JobRunner;
 use tauri::{Manager, RunEvent};
@@ -44,6 +44,9 @@ pub fn run() {
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
             commands::app::app_open_external,
+            commands::reader::reader_open,
+            commands::reader::reader_choose,
+            commands::reader::reader_close,
             commands::settings::settings_get,
             commands::settings::settings_set
         ])
@@ -96,7 +99,9 @@ fn start(app: &tauri::App, data_dir: &Path) {
     log_failure("실행 표시 파일을 만들지 못했다", lifecycle);
 
     let library = JobRunner::new().map(|runner| {
-        app.manage(Library::start(data_dir, &runner));
+        let library = Library::start(data_dir, &runner);
+        app.manage(Arc::new(Books::new(SharedLibrary(Arc::clone(&library)))));
+        app.manage(library);
         app.manage(runner);
     });
     log_failure("뒤 작업 스레드를 만들지 못했다", library);

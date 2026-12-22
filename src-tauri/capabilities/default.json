@@ -10,6 +10,9 @@
     "allow-app-report-ui-error",
     "allow-app-update-check-now",
     "allow-app-open-external",
+    "allow-reader-open",
+    "allow-reader-choose",
+    "allow-reader-close",
     "allow-settings-get",
     "allow-settings-set"
   ]

@@ -1341,3 +1341,42 @@ fn opening_a_locked_cache_does_not_clear_it() {
     let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
     assert_eq!(index_count(&cache), 2, "잠겼을 뿐인데 비웠다");
 }
+
+/// 화면이나 열린 책이 지운 줄의 번호를 들고 있을 수 있다.
+#[test]
+fn deleted_numbers_are_not_used_again() {
+    let dir = temp_dir();
+    let store = open(dir.path(), "2026-01-01");
+    for (table, insert) in [
+        (
+            "book",
+            "INSERT INTO book (title, title_source, added_at) VALUES ('달', 'user', 1)",
+        ),
+        (
+            "work",
+            "INSERT INTO work (title, created_at) VALUES ('연작', 1)",
+        ),
+        (
+            "book_path",
+            "INSERT INTO book_path (book_id, path, path_key, is_primary)
+             VALUES ((SELECT max(id) FROM book), 'a', 'a', 1)",
+        ),
+    ] {
+        run_sql(
+            &store.conn,
+            "INSERT INTO book (title, title_source, added_at) VALUES ('별', 'user', 1)",
+        );
+        run_sql(&store.conn, insert);
+        let deleted = store.conn.last_insert_rowid();
+        run_sql(
+            &store.conn,
+            &format!("DELETE FROM {table} WHERE id = {deleted}"),
+        );
+        run_sql(&store.conn, insert);
+
+        assert!(
+            store.conn.last_insert_rowid() > deleted,
+            "{table}가 지운 번호 {deleted}을 다시 썼다"
+        );
+    }
+}

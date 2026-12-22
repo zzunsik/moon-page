@@ -1,8 +1,9 @@
 -- library.db 첫 스키마. 근거: docs/architecture.md 6.2절
 -- 시각은 유닉스 밀리초다. book_path.mtime_ns만 나노초다.
+-- AUTOINCREMENT는 지운 번호를 다시 주지 않게 한다. 화면과 열린 책이 옛 번호를 들고 있을 수 있다.
 
 CREATE TABLE work (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
     -- 외래 키가 아니다. 열기 흐름이 직접 맞춘다(docs/architecture.md 11장).
     last_book_id INTEGER,
@@ -10,7 +11,7 @@ CREATE TABLE work (
 ) STRICT;
 
 CREATE TABLE book (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     -- 처음 열기 전에는 파일 ID와 보조 해시가 없다.
     file_id BLOB UNIQUE,
     aux_hash BLOB,
@@ -33,7 +34,7 @@ CREATE INDEX book_title ON book (title);
 CREATE INDEX book_added_at ON book (added_at);
 
 CREATE TABLE book_path (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id INTEGER NOT NULL REFERENCES book (id) ON DELETE CASCADE,
     path TEXT NOT NULL,
     path_key TEXT NOT NULL UNIQUE,

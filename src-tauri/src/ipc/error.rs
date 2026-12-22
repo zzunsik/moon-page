@@ -1,3 +1,6 @@
+use std::io;
+
+use moon_library::open::OpenError;
 use moon_library::store::StoreError;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -83,6 +86,37 @@ impl From<&StoreError> for AppError {
             StoreError::Sqlite(_) | StoreError::Io(_) => ErrorCode::Internal,
         };
         code.into()
+    }
+}
+
+impl From<OpenError<AppError>> for AppError {
+    fn from(error: OpenError<AppError>) -> Self {
+        let code = match error {
+            // 화면이 옛 번호나 잘못된 번호를 보냈다.
+            OpenError::NoSuchBook | OpenError::NoSuchSession | OpenError::NotCandidate => {
+                ErrorCode::InvalidInput
+            }
+            OpenError::EmptyFile => ErrorCode::EmptyFile,
+            OpenError::NotText => ErrorCode::NotText,
+            OpenError::FileChanged => ErrorCode::FileChanged,
+            OpenError::File(cause) => file_error_code(&cause),
+            OpenError::Store(error) => return error,
+        };
+        code.into()
+    }
+}
+
+/// 원본을 읽지 못한 까닭.
+fn file_error_code(error: &io::Error) -> ErrorCode {
+    // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+    // https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-
+    if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) {
+        return ErrorCode::FileLocked;
+    }
+    match error.kind() {
+        io::ErrorKind::NotFound => ErrorCode::FileNotFound,
+        io::ErrorKind::PermissionDenied => ErrorCode::FilePermission,
+        _ => ErrorCode::Io,
     }
 }
 
