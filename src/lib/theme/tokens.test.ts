@@ -28,8 +28,10 @@ function designTokens() {
   return tokens;
 }
 
-function cssTokens(theme: string) {
-  const body = new RegExp(`\\[data-theme='${theme}'\\] \\{([^}]*)\\}`).exec(css)![1];
+function cssTokens(selector: string) {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, selector).toBeGreaterThan(-1);
+  const body = css.slice(start, css.indexOf('}', start));
   return Object.fromEntries(
     [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [
       name,
@@ -41,5 +43,10 @@ function cssTokens(theme: string) {
 it.each(['light', 'dark', 'sepia'])('%s 색 토큰이 DESIGN.md 3.1절 표와 같다', (theme) => {
   const expected = designTokens()[theme];
   expect(Object.keys(expected)).toHaveLength(11);
-  expect(cssTokens(theme)).toEqual(expected);
+  expect(cssTokens(`[data-theme='${theme}']`)).toEqual(expected);
+});
+
+it('스크립트가 돌기 전 첫 그림의 어둡게 색이 어둡게 테마와 같다', () => {
+  const firstPaint = '@media (prefers-color-scheme: dark) {\n  :root:not([data-theme])';
+  expect(cssTokens(firstPaint)).toEqual(cssTokens("[data-theme='dark']"));
 });
