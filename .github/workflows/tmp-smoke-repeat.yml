@@ -1,0 +1,39 @@
+# 임시(#100). 머지 전에 지운다.
+name: 임시 연기 시험 되풀이
+
+on:
+  push:
+    branches: [fix/100-smoke-relaunch]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  repeat:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+      - run: npm ci
+      # 제품 코드가 develop(dfcd848)과 같으므로 그 실행이 만든 앱을 쓴다.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-windows-latest
+          path: target/debug
+          run-id: 51194869607
+          github-token: ${{ github.token }}
+      - run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+      - run: node tests/smoke/repeat.mjs 30
