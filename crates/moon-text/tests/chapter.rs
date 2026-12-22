@@ -887,3 +887,437 @@ fn serial_sample_keeps_precision_and_recall() {
         );
     }
 }
+
+/// 빈 줄이 있는 판과 없는 판에서 진짜 제목만 모두 나오는지 본다.
+#[track_caller]
+fn assert_chapters(text: &str, expected: &[&str], name: &str) {
+    for separator in ["\n\n", "\n"] {
+        let text = text.replace("\n\n", separator);
+        assert_eq!(chapters(&text), expected, "{name}, {separator:?}");
+    }
+}
+
+#[test]
+fn parts_may_begin_at_two() {
+    let cases: [&[&str]; 6] = [
+        &["1화", "2화", "3화", "제2부", "4화", "5화"],
+        &["1화", "2화", "3화", "제2권", "4화", "5화", "제3권", "6화"],
+        &["1화", "2화", "3화", "2막", "1화", "2화", "3막", "1화"],
+        &["1장", "2장", "3장", "[2부]", "4장", "5장"],
+        &["1화", "2화", "3화", "제2부 겨울", "4화", "제3부 봄", "5화"],
+        // 부 제목을 받은 뒤에도 화 번호는 앞의 화와 견준다.
+        &["30화", "31화", "제2부", "35화", "36화"],
+    ];
+    for titles in cases {
+        assert_chapters(&book(titles), titles, "2부터 시작하는 상위 단위");
+    }
+    let text = book(&["1화", "2화", "3화", "제2부 겨울\n\n4화", "5화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "제2부 겨울", "4화", "5화"],
+        "바로 아래에 장이 있는 부",
+    );
+    let titles = ["1화", "2화", "3화", "제2부", "1화", "2화", "3화"];
+    let text = titles.join("\n") + "\n\n" + &book(&titles);
+    assert_chapters(&text, &titles, "목차에도 2부부터 있는 글");
+}
+
+#[test]
+fn gap_after_a_late_part_is_measured_from_the_last_chapter() {
+    let titles = ["30화", "31화", "제2부", "35화", "38화"];
+    assert_eq!(chapters(&book(&titles)), titles, "빈 줄이 있는 파일");
+}
+
+#[test]
+fn body_lines_about_a_later_part_are_not_parts() {
+    let real = ["1화", "2화", "3화", "4화", "5화"];
+    for line in [
+        "제2부 순서를 맡은 사람은…",
+        "제2부 순서를 맡은 사람은",
+        "제2부 순서를 맡은 사람은...",
+        "2권 표지를 넘기다가,",
+        "제2부 축하 공연",
+        "제20부",
+    ] {
+        let text = book(&["1화", "2화", "3화", line, "4화", "5화"]);
+        assert_chapters(&text, &real, line);
+    }
+    // 다음 장 바로 앞에 있거나 뒤에 3부 이야기가 또 나와도 문장 조각은 제목이 아니다.
+    let text = book(&[
+        "1화",
+        "2화",
+        "3화",
+        "제2부 순서를 맡은 사람은…\n\n4화",
+        "5화",
+    ]);
+    assert_chapters(&text, &real, "다음 장 바로 앞의 문장 조각");
+    let text = book(&[
+        "1화",
+        "2화",
+        "제2부 순서를 맡은 사람은…",
+        "3화",
+        "제3부 순서를 맡은 사람은…",
+        "4화",
+        "5화",
+    ]);
+    assert_chapters(&text, &real, "두 번 나오는 문장 조각");
+}
+
+#[test]
+fn part_titles_survive_contents_and_part_closings() {
+    for word in ["완결", "종료", "후기", "END"] {
+        for restarts in [true, false] {
+            let part = |number: u32| -> Vec<String> {
+                let first = if restarts { 1 } else { number * 5 - 4 };
+                let mut titles = vec![format!("제{number}부")];
+                titles.extend(numbered("화", first..=first + 4));
+                titles
+            };
+            let titles = [part(1), part(2)].concat();
+            let only_chapters: Vec<_> = titles
+                .iter()
+                .filter(|title| title.ends_with('화'))
+                .cloned()
+                .collect();
+            for contents in [Vec::new(), only_chapters, titles.clone()] {
+                let mut text = contents.join("\n") + "\n\n";
+                for number in 1..=2 {
+                    let part = part(number);
+                    let rest: Vec<_> = part[1..].iter().map(String::as_str).collect();
+                    text += &format!("{}\n\n{}{number}부 {word}\n\n", part[0], book(&rest));
+                }
+                for separator in ["\n\n", "\n"] {
+                    let found = chapters(&text.replace("\n\n", separator));
+                    let real: Vec<_> = found
+                        .iter()
+                        .filter(|title| !title.ends_with(word))
+                        .collect();
+                    assert_eq!(
+                        real,
+                        titles.iter().collect::<Vec<_>>(),
+                        "{word}, 다시 셈 {restarts}, 목차 {}줄, {separator:?}",
+                        contents.len()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn first_chapter_after_contents_of_volumes_is_kept() {
+    let titles = ["1화", "2화", "3화", "1화", "2화", "3화"];
+    let text = "1권\n2권\n3권\n\n".to_owned() + &book(&titles);
+    assert_chapters(&text, &titles, "권만 적은 목차");
+}
+
+#[test]
+fn volumes_of_one_line_chapters_are_kept() {
+    let volumes = |unit: &dyn Fn(u32) -> String, count: u32, body: &dyn Fn(u32) -> String| {
+        let titles: Vec<_> = (0..3).flat_map(|_| (1..=count).map(unit)).collect();
+        let text: String = (0..)
+            .zip(&titles)
+            .map(|(index, title)| format!("{title}\n{}\n", body(index)))
+            .collect();
+        (text, titles)
+    };
+    let sentences: Vec<String> = (1..=30).map(|seed| Prose::new(seed).sentence()).collect();
+    let paragraphs: Vec<String> = (1..=30).map(|s| Prose::new(s).paragraph()).collect();
+    let pages: Vec<String> = (1..=30)
+        .map(|seed| Prose::new(seed).paragraphs(40).join(" "))
+        .collect();
+    for (name, bodies) in [
+        ("문장", &sentences),
+        ("문단", &paragraphs),
+        ("긴 줄", &pages),
+    ] {
+        let body = |index: u32| bodies[index as usize].clone();
+        let (text, titles) = volumes(&|number| format!("{number}화"), 6, &body);
+        assert_eq!(chapters(&text), titles, "6화 세 권, 본문이 {name} 하나");
+        let (text, titles) = volumes(&|number| format!("EP.{number}"), 7, &body);
+        assert_eq!(chapters(&text), titles, "EP 세 권, 본문이 {name} 하나");
+        let (text, titles) = volumes(&|number| format!("{number}화"), 10, &body);
+        assert_eq!(chapters(&text), titles, "10화 세 권, 본문이 {name} 하나");
+    }
+}
+
+#[test]
+fn contents_with_subtitles_on_their_own_line_are_dropped() {
+    let plain = ["첫눈", "낡은 등대", "부두의 밤", "돌아온 배"];
+    let mixed = ["첫눈", "등대가 꺼졌다.", "부두의 밤", "배가 돌아왔다."];
+    let sentences = [
+        "눈이 내렸다.",
+        "등대가 꺼졌다.",
+        "밤이 왔다.",
+        "배가 돌아왔다.",
+    ];
+    for subtitles in [plain, mixed, sentences] {
+        let titles = numbered("화", 1..=4);
+        let contents: String = titles
+            .iter()
+            .zip(subtitles)
+            .map(|(title, subtitle)| format!("{title}\n{subtitle}\n"))
+            .collect();
+        let opened: Vec<_> = titles
+            .iter()
+            .zip(subtitles)
+            .map(|(title, subtitle)| format!("{title}\n{subtitle}"))
+            .collect();
+        let opened: Vec<_> = opened.iter().map(String::as_str).collect();
+        assert_eq!(
+            chapters(&(contents + "\n" + &book(&opened))),
+            titles,
+            "부제 {subtitles:?}"
+        );
+    }
+}
+
+#[test]
+fn empty_chapters_do_not_take_the_next_chapter_away() {
+    let text = book(&[
+        "1화",
+        "2화",
+        "3화",
+        "4화",
+        "5화\n\n6화\n\n7화",
+        "8화",
+        "9화",
+        "10화",
+        "11화",
+    ]);
+    assert_chapters(
+        &text,
+        &[
+            "1화", "2화", "3화", "4화", "7화", "8화", "9화", "10화", "11화",
+        ],
+        "본문이 빈 5화와 6화만 빠진다",
+    );
+    let last = book(&["1화", "2화", "3화\n\n4화\n\n5화"]);
+    // 빈 줄도 없으면 2화에서 5화로 건너뛴 줄을 받쳐 줄 단서가 없다(formats.md 6.1절의 한계).
+    assert_eq!(
+        chapters(&last),
+        ["1화", "2화", "5화"],
+        "마지막 화 앞이 빈 글"
+    );
+}
+
+#[test]
+fn contents_split_by_unknown_lines_are_still_dropped() {
+    let contents = "1화\n2화\n3화\n\n둘째 묶음\n\n4화\n5화\n6화\n\n";
+    let titles = ["1화", "2화", "3화", "4화", "5화", "6화"];
+    let text = contents.to_owned() + &book(&titles);
+    assert_chapters(&text, &titles, "번호가 이어지는 목차 두 묶음");
+    let text = "1장\n2장\n3장\n\n둘째 묶음\n\n4장\n5장\n6장\n\n".to_owned() + &book(&titles[..3]);
+    assert_chapters(&text, &titles[..3], "본문과 단위가 다른 목차 두 묶음");
+}
+
+#[test]
+fn last_chapter_named_with_a_closing_word_is_kept() {
+    let mut titles = numbered("화", 1..=19);
+    for last in ["20화 완", "20화 完", "20화. 끝", "외전 완", "제20화 - 마침"] {
+        titles.push(last.to_owned());
+        let expected: Vec<_> = titles.iter().map(String::as_str).collect();
+        assert_chapters(&book(&expected), &expected, last);
+        let text = titles.join("\n") + "\n\n" + &book(&expected);
+        assert_chapters(&text, &expected, "목차가 있는 글");
+        titles.pop();
+    }
+    let titles = ["1화", "2화", "3화 완", "후기"];
+    assert_chapters(&book(&titles), &titles, "뒤에 후기가 있는 글");
+    let titles = ["1화", "2화", "3화 완", "1화", "2화", "3화 완"];
+    assert_chapters(&book(&titles), &titles, "권마다 마지막 화가 있는 글");
+}
+
+#[test]
+fn closing_marks_of_the_last_chapter_are_not_chapters() {
+    let real = ["1화", "2화", "3화"];
+    for mark in ["3화 완", "3화 끝", "외전 완"] {
+        // 끝 표시 뒤에는 본문이 없거나 짧은 인사만 있다.
+        for tail in ["", "읽어 주셔서 고맙습니다.\n\n"] {
+            let text = book(&real) + mark + "\n\n" + tail;
+            assert_chapters(&text, &real, mark);
+        }
+    }
+    let text = book(&["1화", "2화", "3화", "3화 완"]);
+    assert_chapters(&text, &real, "앞에 3화가 있으면 뒤의 글이 길어도 끝 표시다");
+    let text = book(&["1화", "외전", "외전 완"]);
+    assert_chapters(&text, &["1화", "외전"], "앞에 외전이 있다");
+    let text = book(&["1화", "2화", "#3", "3화 끝", "4화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "4화"],
+        "뒤에 다음 화가 있으면 놓친 화의 끝 표시다",
+    );
+}
+
+#[test]
+fn contents_of_a_single_part_are_dropped() {
+    let titles: Vec<_> = (1..=7).map(|number| format!("1부 {number}화")).collect();
+    let expected: Vec<_> = titles.iter().map(String::as_str).collect();
+    let text = titles.join("\n") + "\n\n" + &book(&expected);
+    assert_chapters(&text, &expected, "본문이 바로 이어지는 목차");
+    let intro = "하린이 엮었다.\n\n북쪽 바다에서.\n\n";
+    let text = titles.join("\n") + "\n\n" + intro + &book(&expected);
+    assert_chapters(&text, &expected, "목차 뒤에 제목 없는 글");
+}
+
+#[test]
+fn next_volume_title_right_after_contents_is_kept() {
+    let text = "제1권\n1화\n2화\n3화\n\n".to_owned() + &book(&["제2권", "4화", "5화"]);
+    assert_chapters(
+        &text,
+        &["제2권", "4화", "5화"],
+        "앞 권의 목차 뒤에 본문이 바로 이어지는 2권",
+    );
+}
+
+#[test]
+fn contents_of_a_later_volume_are_dropped_whole() {
+    let first = ["1화", "2화", "3화"];
+    // 앞 권의 마지막 화가 비어 있으면 뒤 권의 목차가 바로 붙는다.
+    let second = ["제2권", "1화", "2화", "3화"];
+    let text = book(&first) + "4화\n1권 후기\n" + &second.join("\n") + "\n\n" + &book(&second);
+    let found = chapters(&text);
+    let titles = |name: &str| found.iter().filter(|title| *title == name).count();
+    assert_eq!(titles("제2권"), 1, "본문의 제2권만 남는다: {found:?}");
+    assert_eq!(titles("1화"), 2, "권마다 1화가 하나씩이다: {found:?}");
+
+    let last = ["4화", "5화", "6화 완", "후기"];
+    let text = book(&first) + &last.join("\n") + "\n\n" + &book(&last);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "4화", "5화", "6화 완", "후기"],
+        "마지막 권의 목차에도 6화 완이 있다",
+    );
+}
+
+#[test]
+fn part_title_is_kept_after_a_body_line_about_the_part() {
+    let text = book(&[
+        "1화",
+        "제2부 축하 공연",
+        "2화",
+        "3화",
+        "제2부 겨울\n\n4화",
+        "5화",
+    ]);
+    let found = chapters(&text);
+    assert!(
+        found.contains(&"제2부 겨울".to_owned()),
+        "바로 아래에 4화가 있는 진짜 제목이다: {found:?}"
+    );
+    let text = book(&[
+        "1화",
+        "2화",
+        "3화",
+        "제2부 겨울",
+        "4화",
+        "제2부 순서를 맡은 사람은…",
+        "5화",
+        "제3부 봄",
+        "6화",
+    ]);
+    assert_chapters(
+        &text,
+        &[
+            "1화",
+            "2화",
+            "3화",
+            "제2부 겨울",
+            "4화",
+            "5화",
+            "제3부 봄",
+            "6화",
+        ],
+        "제2부와 제3부 사이의 문장 조각",
+    );
+}
+
+#[test]
+fn empty_chapters_before_the_last_one_named_with_a_closing_word() {
+    let text = book(&["1화", "2화", "3화", "4화\n\n5화\n\n6화 완"]);
+    assert_eq!(
+        chapters(&text),
+        ["1화", "2화", "3화", "6화 완"],
+        "본문이 빈 4화와 5화만 빠진다"
+    );
+}
+
+#[test]
+fn contents_part_with_another_subtitle_is_dropped() {
+    let contents = "1화\n2화\n3화\n제2부\n1화\n2화\n3화\n\n";
+    let titles = ["1화", "2화", "3화", "제2부 겨울\n\n1화", "2화", "3화"];
+    assert_chapters(
+        &(contents.to_owned() + &book(&titles)),
+        &["1화", "2화", "3화", "제2부 겨울", "1화", "2화", "3화"],
+        "본문에만 부제가 있는 부",
+    );
+}
+
+#[test]
+fn one_long_line_tells_short_chapters_from_contents() {
+    let long = format!("{} 하고 하린이 물었다", "거기 누구 있어요? ".repeat(5));
+    let bodies = ["어서 와!", long.as_str(), "가자!", "그래!"];
+    let titles = numbered("화", 1..=4);
+    let volume = |shift: usize| -> String {
+        let bodies = bodies.iter().cycle().skip(shift);
+        let pairs = titles.iter().zip(bodies);
+        pairs
+            .map(|(title, body)| format!("{title}\n{body}\n"))
+            .collect()
+    };
+    let text = volume(0) + &volume(1);
+    assert_eq!(
+        chapters(&text),
+        [titles.clone(), titles].concat(),
+        "문장으로 끝나지 않는 한 줄짜리 화"
+    );
+}
+
+#[test]
+fn contents_of_a_later_volume_before_an_introduction_are_dropped() {
+    let text = book(&["1화", "2화", "3화"])
+        + "4화\n5화\n6화\n\n하린이 엮었다.\n\n"
+        + &book(&["4화", "5화", "6화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "4화", "5화", "6화"],
+        "앞 번호와 이어지지만 뒤에서 다시 나오는 목차",
+    );
+}
+
+#[test]
+fn empty_chapters_at_the_start_do_not_take_the_next_chapter_away() {
+    let text = book(&["1화\n\n2화\n\n3화", "4화", "5화"]);
+    assert_chapters(&text, &["3화", "4화", "5화"], "본문이 빈 1화와 2화");
+}
+
+#[test]
+fn closing_words_that_do_not_name_the_last_chapter_are_dropped() {
+    let text = book(&["1화", "외전 1. 여름", "외전 완"]);
+    assert_chapters(&text, &["1화", "외전 1. 여름"], "부제가 있는 외전의 끝");
+    let text = book(&["제1부", "1화", "2화", "2부 완"]);
+    assert_chapters(&text, &["제1부", "1화", "2화"], "놓친 2부의 끝 표시");
+    let text = book(&["1화", "2화", "3화", "9화 끝"]);
+    assert_chapters(&text, &["1화", "2화", "3화"], "번호가 이어지지 않는 메모");
+    let text = book(&["1화", "2화"])
+        + "하린은 문을 열었다.\n3화 끝\n"
+        + &Prose::new(9).paragraphs(4).join("\n\n");
+    assert_eq!(
+        chapters(&text),
+        ["1화", "2화"],
+        "문단 중간의 줄은 목차가 가리킬 수 없다"
+    );
+}
+
+#[test]
+fn notice_right_above_the_next_part_is_not_a_part() {
+    let text = book(&["1화", "2화", "3화", "제2부", "4화", "5화"])
+        + "2부 완결\n\n"
+        + &book(&["제3부", "6화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "제2부", "4화", "5화", "제3부", "6화"],
+        "제2부부터 시작한 글의 2부 완결",
+    );
+}
