@@ -18,6 +18,8 @@ export const ko = {
   'settings.loading': '설정을 불러오는 중입니다.',
   'settings.failed': '설정을 불러오지 못했습니다.',
   'settings.theme': '테마',
+  'settings.app': '앱',
+  'settings.update': '업데이트 확인',
 
   'theme.light': '밝게',
   'theme.dark': '어둡게',

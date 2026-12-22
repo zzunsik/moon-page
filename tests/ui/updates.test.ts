@@ -97,3 +97,92 @@ test('띠의 단추에 2px 강조색 포커스 표시가 보인다', async ({ pa
     await expect(page.locator(':focus')).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');
   }
 });
+
+test.describe('설정 시트의 업데이트 확인', () => {
+  const toggle = (page: Page) => page.getByRole('switch', { name: '업데이트 확인' });
+  const openSheet = (page: Page) => button(page, '설정').click();
+  const closeSheet = async (page: Page) => {
+    await page.keyboard.press('Escape');
+    await expect(toggle(page)).toHaveCount(0);
+  };
+
+  test('끄면 저장만 하고, 다시 열어도 꺼져 있다', async ({ page }) => {
+    await open(page, '');
+    await openSheet(page);
+    await expect(toggle(page)).toBeChecked();
+
+    await toggle(page).focus();
+    await page.keyboard.press('Space');
+    await expect(toggle(page)).not.toBeChecked();
+    expect(await calls(page)).toEqual([saved(false)]);
+
+    await closeSheet(page);
+    await openSheet(page);
+    await expect(toggle(page)).not.toBeChecked();
+  });
+
+  test('이미 답한 뒤에는 켜고 끄기를 되풀이해도 확인하지 않는다', async ({ page }) => {
+    await open(page, `settings=${JSON.stringify({ 'update.enabled': false })}`);
+    await openSheet(page);
+    for (let i = 0; i < 3; i++) await toggle(page).click();
+
+    await expect(toggle(page)).toBeChecked();
+    await expect.poll(() => calls(page)).toEqual([saved(true), saved(false), saved(true)]);
+  });
+
+  for (const [answer, on] of [
+    ['확인하기', true],
+    ['확인하지 않기', false],
+  ] as const) {
+    test(`질문에 답한 값이 보인다: ${answer}`, async ({ page }) => {
+      await open(page, 'ask_update');
+      await openSheet(page);
+      await expect(toggle(page), '답하기 전에는 확인하지 않는다').not.toBeChecked();
+
+      await button(page, answer).click();
+      await expect(question(page)).toHaveCount(0);
+      await expect(toggle(page)).toBeChecked({ checked: on });
+      await closeSheet(page);
+      await openSheet(page);
+      await expect(toggle(page)).toBeChecked({ checked: on });
+    });
+  }
+
+  test('질문이 떠 있을 때 켜면 질문이 사라지고 한 번 확인한다', async ({ page }) => {
+    await open(page, 'ask_update');
+    await openSheet(page);
+    await toggle(page).click();
+
+    await expect(question(page)).toHaveCount(0);
+    await expect(available(page)).toBeVisible();
+    await expect(toggle(page)).toBeChecked();
+    expect(await calls(page)).toEqual([saved(true), ['app_update_check_now']]);
+  });
+
+  test('저장하지 못하면 알리고 스위치와 질문이 그대로다', async ({ page }) => {
+    await open(page, 'ask_update&settings_set_once=internal');
+    await openSheet(page);
+    await toggle(page).click();
+    await expect(page.getByRole('dialog')).toHaveAccessibleName('예상하지 못한 문제가 생겼습니다.');
+    await page.keyboard.press('Escape');
+
+    await expect(toggle(page)).not.toBeChecked();
+    await expect(question(page)).toBeVisible();
+    expect(await calls(page)).toEqual([saved(true)]);
+  });
+
+  test('시트가 덮는 동안 질문 띠로 초점이 가지 않는다', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await open(page, 'ask_update');
+    await openSheet(page);
+    await expect(question(page)).toBeVisible();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator('.band :focus')).toHaveCount(0);
+    }
+
+    await closeSheet(page);
+    await button(page, '확인하지 않기').focus();
+    await expect(button(page, '확인하지 않기')).toBeFocused();
+  });
+});
