@@ -2316,6 +2316,7 @@ dependencies = [
 name = "moon-page"
 version = "0.1.0"
 dependencies = [
+ "log",
  "moon-library",
  "regex",
  "serde",
@@ -2325,6 +2326,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
+ "time",
  "ts-rs",
  "ureq",
 ]

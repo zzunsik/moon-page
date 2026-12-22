@@ -171,6 +171,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`          | `rust`: `npm run clippy`          |
 | `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`    |
 | `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
+| `node scripts/security-check.mjs`                                                 | `check:security`  | `rust`: `npm run check:security`  |
 | eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`       | `web`: `npm run check:web`        |
 | `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
 | 화면 시험: axe-core, 키보드, 테마, 글꼴(`playwright test`)                        | `test:ui`         | `ui`: `npm run test:ui`           |
@@ -191,7 +192,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | job          | 러너                      | 하는 일                                                                                                                  |
 | ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `build-plan` | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`smoke` 결과를 다시 쓰기로 정한다                 |
-| `rust`       | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest. 실제로 돈 테스트 수를 단계 요약에 남기고 nextest가 0개면 실패 |
+| `rust`       | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패 |
 | `web`        | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
 | `ui`         | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                           |
 | `app-build`  | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
