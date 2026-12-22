@@ -1,0 +1,225 @@
+<!-- 스크롤 모드(docs/architecture.md 4.3절). 조각을 세로로 잇고, 화면에서 먼 것은 뺀다. -->
+<script lang="ts">
+  import { onDestroy, tick, untrack } from 'svelte';
+  import type { Segment } from '../ipc/types/Segment';
+  import type { SegmentAt } from '../ipc/types/SegmentAt';
+  import {
+    farSegments,
+    nearEdges,
+    screenStep,
+    type Direction,
+    type Scroll,
+    type Size,
+  } from '../reader/layout';
+  import { firstPlace, rectAt } from '../reader/places';
+  import Article from './Article.svelte';
+
+  interface Props {
+    start: SegmentAt;
+    box: Size;
+    /** 줄 하나의 높이(px). */
+    line: number;
+    /** 바뀌면 글을 다시 배치한 것이다. */
+    typo: unknown;
+    /** 글을 읽는 화면의 이름. */
+    label: string;
+    load: (from: number, direction: Direction) => Promise<Segment | null>;
+    onmove: (at: SegmentAt) => void;
+    onerror: (reason: unknown, retry: () => void) => void;
+  }
+
+  let { start, box, line, typo, label, load, onmove, onerror }: Props = $props();
+
+  /** 스크롤이 이만큼 멈추면 위치를 저장한다(docs/architecture.md 4.4절). */
+  const STILL_MS = 150;
+
+  let segments = $state.raw([untrack(() => start.segment)]);
+  /** 창이나 글자 크기가 바뀌어도 맨 위에 있어야 하는 글자. 독자가 움직일 때만 바뀐다. */
+  let anchor: SegmentAt = untrack(() => start);
+  /** 독자가 움직이기 전이면 우리가 맞춰 둔 스크롤 값. */
+  let pinned: number | null = null;
+  /** 책의 처음과 끝에 닿았는지. */
+  const ended = { prev: false, next: false };
+  let filling = false;
+  let still: ReturnType<typeof setTimeout> | undefined;
+  let alive = true;
+  let scroller: HTMLElement;
+
+  const articles = () => [...scroller.querySelectorAll<HTMLElement>('[data-seg]')];
+  const articleOf = ({ start }: Segment) =>
+    scroller.querySelector<HTMLElement>(`[data-seg="${start}"]`);
+
+  /** `anchor`가 있는 줄을 맨 위에 둔다. 아래 글이 모자라면 조각을 더 붙인 뒤 다시 부른다. */
+  function pin() {
+    const article = articleOf(anchor.segment);
+    const rect = article && rectAt(article, anchor);
+    if (!rect) return;
+    const lineTop = (rect.top + rect.bottom - line) / 2;
+    scroller.scrollTop += Math.floor(lineTop - scroller.getBoundingClientRect().top);
+    pinned = scroller.scrollTop;
+  }
+
+  $effect(() => {
+    void [box.width, box.height, typo];
+    untrack(() => {
+      pin();
+      void fill();
+    });
+  });
+
+  onDestroy(() => {
+    alive = false;
+    clearTimeout(still);
+  });
+
+  const measure = (): Scroll => ({
+    top: scroller.scrollTop,
+    view: scroller.clientHeight,
+    heights: articles().map((article) => article.offsetHeight),
+  });
+
+  /** 조각을 바꾸되 보이는 글을 그 자리에 둔다. */
+  async function replace(next: Segment[]) {
+    const kept = next.find((segment) => segments.includes(segment))!;
+    const before = articleOf(kept)!.getBoundingClientRect().top;
+    // 맨 위에서는 브라우저가 자리를 지켜 주지 않는다(CSS 스크롤 고정).
+    const atTop = scroller.scrollTop === 0;
+    segments = next;
+    await tick();
+    if (!alive) return;
+    if (pinned !== null) pin();
+    else if (atTop) scroller.scrollTop += articleOf(kept)!.getBoundingClientRect().top - before;
+  }
+
+  async function fill() {
+    if (filling) return;
+    filling = true;
+    try {
+      while (alive) {
+        const near = nearEdges(measure());
+        const direction =
+          near.next && !ended.next ? 'next' : near.prev && !ended.prev ? 'prev' : null;
+        if (!direction) break;
+        const from = direction === 'next' ? segments.at(-1)!.end : segments[0].start;
+        const segment = await load(from, direction);
+        if (!alive) return;
+        if (segment) {
+          await replace(direction === 'next' ? [...segments, segment] : [segment, ...segments]);
+          await trim();
+        } else {
+          ended[direction] = true;
+        }
+      }
+    } catch (reason) {
+      if (alive) onerror(reason, () => void fill());
+    } finally {
+      filling = false;
+    }
+  }
+
+  async function trim() {
+    if (!alive) return;
+    const far = farSegments(measure());
+    if (far.prev + far.next === 0) return;
+    if (far.prev > 0) ended.prev = false;
+    if (far.next > 0) ended.next = false;
+    await replace(segments.slice(far.prev, segments.length - far.next));
+  }
+
+  function onscroll() {
+    // 화면에서 뺀 뒤에도 올 수 있다.
+    if (!alive) return;
+    if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
+    pinned = null;
+    void fill();
+    clearTimeout(still);
+    still = setTimeout(report, STILL_MS);
+  }
+
+  /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸기 전에 부른다. */
+  export function flush(): void {
+    if (still !== undefined) report();
+  }
+
+  function report() {
+    clearTimeout(still);
+    still = undefined;
+    const all = articles();
+    const box = scroller.getBoundingClientRect();
+    const column = all[0]?.getBoundingClientRect();
+    if (!column) return;
+    const found = firstPlace(
+      new DOMRect(column.left, box.top, column.width, box.height),
+      (y) => all.find((article) => article.getBoundingClientRect().bottom > y) ?? null,
+      line / 2,
+    );
+    const segment =
+      found && segments.find(({ start }) => String(start) === found.article.dataset.seg);
+    if (!segment) return;
+    anchor = { segment, ...found.place };
+    onmove(anchor);
+  }
+
+  export function turn(direction: Direction): void {
+    const step = screenStep(scroller.clientHeight, line);
+    scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
+  }
+
+  /** 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
+  export function shows({ segment, para, ch }: SegmentAt): boolean {
+    const paragraph = scroller.querySelector<HTMLElement>(
+      `[data-b="${segment.paragraphs[para]?.b}"]`,
+    );
+    const article = paragraph?.closest('[data-seg]');
+    const rect = article && rectAt(article, { para: Number(paragraph!.dataset.p), ch });
+    if (!rect) return false;
+    const { top, bottom } = scroller.getBoundingClientRect();
+    return rect.bottom > top && rect.top < bottom;
+  }
+</script>
+
+<svelte:document
+  {@attach () => {
+    // 글꼴이 늦게 오면 줄이 달라진다.
+    document.fonts.addEventListener('loadingdone', pin);
+    return () => document.fonts.removeEventListener('loadingdone', pin);
+  }}
+/>
+
+<!-- 키보드로도 스크롤하게 초점을 받는다(WCAG 2.1.1). -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+  class="scroller"
+  bind:this={scroller}
+  {onscroll}
+  tabindex="0"
+  role="region"
+  aria-label={label}
+  style:height="{box.height}px"
+>
+  <div class="column" style:width="{box.width}px">
+    {#each segments as segment (segment.start)}
+      <article data-seg={segment.start}><Article {segment} /></article>
+    {/each}
+  </div>
+</div>
+
+<style>
+  .scroller {
+    overflow: hidden auto;
+    width: 100%;
+  }
+
+  .scroller:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .column {
+    margin: 0 auto;
+  }
+
+  /* 바깥 여백이 겹치면 조각의 높이를 더해도 전체 높이가 되지 않는다. */
+  article {
+    display: flow-root;
+  }
+</style>

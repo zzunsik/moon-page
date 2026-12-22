@@ -49,6 +49,8 @@
 - 설정은 `settings.current`에서 읽고 `settings.save`로 바꾼다. 실패를 알리고 되돌리는 일은 `save`가 한다(`src/lib/state/settings.svelte.ts`).
 - 글꼴 파일은 원 배포처의 것을 고치지 않고 쓴다(`src/lib/theme/fonts.css`, `fonts.test.ts`).
 - 잡은 오류는 `alerts.show(오류, { on, background })`로 알린다. 주 단추가 할 일은 `on`으로 넘기고, 뒤에서 하던 일의 오류는 `background: true`로 띠에 보인다(`src/lib/state/alerts.svelte.ts`).
+- 화면은 `view.openBook(책)`과 `view.showLibrary()`로 바꾼다. 지금 화면은 `view.current`에서 읽는다(`src/lib/state/view.svelte.ts`).
+- 끝난 일을 알릴 때는 `toasts.show`를 쓴다. 행동 단추(`action`)가 있거나 `stays`면 닫을 때까지 남는다(`src/lib/state/toasts.svelte.ts`).
 - 단추, 도구 막대, 슬라이더, 스위치, 고르기 상자는 `src/lib/components/`의 부품을 쓴다.
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 

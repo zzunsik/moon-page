@@ -1,11 +1,16 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import { mockBook, mockCandidates } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
+import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
+import type { Direction } from '../../../src/lib/ipc/types/Direction';
+import type { SeekTo } from '../../../src/lib/ipc/types/SeekTo';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
+import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
 
 // 주소로 상태를 고른다.
@@ -23,6 +28,15 @@ import { themeFromUrl } from './theme-param';
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
+// ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
+// &at=<바이트>         읽던 위치
+// &choose             어느 책에서 이어 읽을지 묻는다
+// &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
+// &slow=<밀리초>       조각을 늦게 준다
+// ?reader_open=<코드>, ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에 적는다. 시험이 창에 book-event 이벤트를
+// 보내면(detail이 BookEvent) 책의 채널로 넘긴다
+// change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
 // 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -42,7 +56,7 @@ if (params.has('pairs')) {
 
 function failIfAsked(command: string) {
   const code = params.get(command);
-  if (code) throw { code, retry: false };
+  if (code) throw { code, retry: code === 'file_locked' };
 }
 
 const calls: unknown[] = [];
@@ -57,7 +71,24 @@ const failOnce = (name: string) => {
   if (code) throw { code, retry: code === 'network_unavailable' };
 };
 
-mockIPC((cmd, args) => {
+const book = mockBook(params.get('book') ?? 'short', Number(params.get('at') ?? 0));
+let bookEvents: Channel<BookEvent> | undefined;
+let session = 0;
+const reads: unknown[] = [];
+const recordRead = (...read: unknown[]) => {
+  reads.push(read);
+  document.documentElement.dataset.reads = JSON.stringify(reads);
+};
+addEventListener('book-event', (event) => {
+  bookEvents?.onmessage((event as CustomEvent<BookEvent>).detail);
+});
+
+addEventListener('recover', () => {
+  params.delete('reader_open');
+  params.delete('reader_segment');
+});
+
+mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
       return mockAppInfo;
@@ -94,6 +125,37 @@ mockIPC((cmd, args) => {
     case 'app_copy_problem_report':
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
+    case 'reader_open': {
+      session += 1;
+      recordRead('open', (args as { book: number }).book);
+      failIfAsked(cmd);
+      bookEvents = (args as { events: Channel<BookEvent> }).events;
+      const early = params.get('book_event');
+      if (early) bookEvents.onmessage(JSON.parse(early));
+      return params.has('choose')
+        ? { type: 'choose', session, candidates: mockCandidates }
+        : { type: 'ready', ...book.ready(session) };
+    }
+    case 'reader_choose':
+      recordRead('choose', (args as { pick: number | null }).pick);
+      return book.ready(session);
+    case 'reader_segment': {
+      const { from, dir } = args as { from: number; dir: Direction };
+      await new Promise((resolve) => setTimeout(resolve, Number(params.get('slow') ?? 0)));
+      failIfAsked(cmd);
+      return book.segment(from, dir);
+    }
+    case 'reader_seek':
+      return book.seek((args as { to: SeekTo }).to);
+    case 'reader_save_position': {
+      const { at } = args as { at: ViewPos };
+      book.save(at);
+      recordRead('save', at);
+      return null;
+    }
+    case 'reader_close':
+      recordRead('close');
+      return null;
     default:
       throw new Error(`예상하지 못한 명령: ${cmd}`);
   }
@@ -106,6 +168,16 @@ const asked = params.has('later')
 
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
+
+const { settings } = await import('../../../src/lib/state/settings.svelte');
+addEventListener('change-settings', (event) => {
+  settings.preview((event as CustomEvent<Partial<Settings>>).detail);
+});
+
+if (params.has('book')) {
+  const { view } = await import('../../../src/lib/state/view.svelte');
+  view.openBook(1);
+}
 
 const code = params.get('error');
 if (code) {

@@ -11,6 +11,19 @@ export const screens = [
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
   { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
   { name: 'settings-pairs', path: '/app.html?pairs', ready: '버전 9.8.7', press: '설정' },
+  // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
+  { name: 'reader-page', path: '/app.html?book=short', ready: '1번째 정류장' },
+  {
+    name: 'reader-scroll',
+    path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
+    ready: '2번째 정류장',
+  },
+  {
+    name: 'reader-edition',
+    path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
+    ready: '내용이 바뀐 새 판일 수 있습니다.',
+  },
+  { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
 ] as const;
 
 export const themes = ['light', 'dark', 'sepia'] as const;

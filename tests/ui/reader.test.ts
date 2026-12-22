@@ -1,0 +1,439 @@
+import type { Page } from '@playwright/test';
+import { mockBook } from '../../src/lib/ipc/mock/reader';
+import type { Settings } from '../../src/lib/ipc/types/Settings';
+import type { ViewPos } from '../../src/lib/ipc/types/ViewPos';
+import { contrast } from '../../src/lib/theme/contrast';
+import { expect, test } from './screens';
+
+type Read = ['open', number] | ['close'] | ['choose', number | null] | ['save', ViewPos];
+
+async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
+  const saved = encodeURIComponent(JSON.stringify(settings));
+  await page.goto(`/app.html?book=${query}&settings=${saved}`);
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+const reads = (page: Page) =>
+  page.evaluate(() => JSON.parse(document.documentElement.dataset.reads ?? '[]') as Read[]);
+const lastSaved = async (page: Page) =>
+  (await reads(page)).filter(([name]) => name === 'save').at(-1);
+const send = (page: Page, detail: unknown) =>
+  page.evaluate((detail) => dispatchEvent(new CustomEvent('book-event', { detail })), detail);
+
+/** 화면에 온전히 보이는 글자를 차례대로 이은 것과, 위아래나 옆이 잘린 글자. */
+const visible = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+    let text = '';
+    const cut: string[] = [];
+    const range = document.createRange();
+    for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (getComputedStyle(paragraph).visibility === 'hidden') continue;
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        for (let i = 0; i < node.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const [rect] = range.getClientRects();
+          if (!rect?.width || !node.data[i].trim()) continue;
+          const middle = (rect.left + rect.right) / 2;
+          if (middle < view.left || middle > view.right) continue;
+          if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
+          text += node.data[i];
+          const inside =
+            rect.top >= view.top - 1 &&
+            rect.bottom <= view.bottom + 1 &&
+            rect.left >= view.left - 1 &&
+            rect.right <= view.right + 1;
+          if (!inside) cut.push(node.data[i]);
+        }
+      }
+    }
+    return { text, cut: cut.join('') };
+  });
+
+/** 책에 한 번만 나오는 글과 그 원본 위치. 문장은 되풀이되므로 번호가 든 곳을 쓴다. */
+function landmark(segment: number, para: number) {
+  const { b, t } = mockBook('short').segments[segment].paragraphs[para];
+  const found = /\. \d+번째 밤/.exec(t)!;
+  const at = b + new TextEncoder().encode(t.slice(0, found.index)).length;
+  return { at, sentence: found[0].replace(/\s/g, '') };
+}
+
+const plain = (shape: string) =>
+  mockBook(shape)
+    .segments.flatMap(({ paragraphs }) => paragraphs.map(({ t }) => t))
+    .join('')
+    .replace(/\s/g, '');
+
+/** 지금 편 쪽. 조각과 그 안의 위치다. */
+const spot = (page: Page) =>
+  page
+    .locator('.clip:not(.hidden) article')
+    .evaluate((article: HTMLElement) => `${article.dataset.seg} ${article.style.transform}`);
+
+const first = async (page: Page, length = 12) => (await visible(page)).text.slice(0, length);
+
+for (const shape of ['short', 'long', 'tiny']) {
+  for (const size of [19, 32]) {
+    test(`페이지 모드에서 처음부터 끝까지 넘기면 글자가 빠지거나 겹치거나 잘리지 않는다: ${shape}, ${size}px`, async ({
+      page,
+    }) => {
+      await openBook(page, shape, { 'typo.size': size });
+      const expected = plain(shape);
+
+      let read = '';
+      for (let turns = 0; turns < 300 && read.length < expected.length; turns += 1) {
+        const { text, cut } = await visible(page);
+        expect(cut, `${turns}번 넘긴 쪽에서 잘린 글자`).toBe('');
+        expect(text, `${turns}번 넘긴 쪽이 비었다`).not.toBe('');
+        read += text;
+        const before = await spot(page);
+        await page.keyboard.press('PageDown');
+        if (read.length < expected.length) {
+          await expect.poll(() => spot(page)).not.toBe(before);
+        }
+      }
+      expect(read).toBe(expected);
+
+      // 책 끝에서 더 넘겨도 마지막 쪽에 머문다.
+      const last = await visible(page);
+      await page.keyboard.press('PageDown');
+      expect(await visible(page)).toEqual(last);
+
+      // 처음까지 거꾸로 넘겨도 같다.
+      let back = last.text;
+      for (let turns = 0; turns < 300 && back.length < expected.length; turns += 1) {
+        const before = await spot(page);
+        await page.keyboard.press('PageUp');
+        await expect.poll(() => spot(page)).not.toBe(before);
+        back = (await visible(page)).text + back;
+      }
+      expect(back).toBe(expected);
+    });
+  }
+}
+
+test('나뉜 긴 문단의 뒤쪽은 새 문단처럼 들여쓰지 않는다', async ({ page }) => {
+  const continued = mockBook('long').segments.find((segment) => segment.continued)!;
+  await openBook(page, `long&at=${continued.start}`);
+  const indent = (para: number) =>
+    page
+      .locator(`[data-seg="${continued.start}"] [data-p="${para}"]`)
+      .evaluate((element) => getComputedStyle(element).textIndent);
+  expect(await indent(0)).toBe('0px');
+  expect(await indent(1)).toBe('19px');
+});
+
+test('키 지도의 키로 넘기고, 넘길 때마다 첫 글자의 위치를 저장한다', async ({ page }) => {
+  await openBook(page, 'short');
+  const starts = [await first(page)];
+
+  for (const key of ['ArrowRight', 'ArrowDown', 'Space', 'PageDown']) {
+    await page.keyboard.press(key);
+    const start = await first(page);
+    expect(starts, key).not.toContain(start);
+    starts.push(start);
+
+    const [, at] = (await lastSaved(page)) as ['save', ViewPos];
+    const text = mockBook('short').segments.find(({ start }) => start === at.seg)!.paragraphs;
+    const rest = text.slice(at.para).map(({ t }) => t);
+    const from = [rest[0].slice(at.ch), ...rest.slice(1)].join('').replace(/\s/g, '');
+    expect(from.slice(0, 12), key).toBe(start);
+  }
+
+  for (const key of ['ArrowLeft', 'ArrowUp', 'Shift+Space', 'PageUp']) {
+    starts.pop();
+    await page.keyboard.press(key);
+    expect(await first(page), key).toBe(starts.at(-1));
+  }
+});
+
+test('다음 조각이 늦게 와도 넘김을 잃지 않는다', async ({ page }) => {
+  await openBook(page, 'tiny&slow=300');
+  await expect.poll(() => first(page, 3)).toBe('제1화');
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => first(page, 3)).toBe('제2화');
+});
+
+for (const mode of ['page', 'scroll'] as const) {
+  test(`글자 크기와 창 크기를 바꿔도 읽던 글자가 보인다: ${mode}`, async ({ page }) => {
+    const { at, sentence } = landmark(1, 12);
+    await openBook(page, `short&at=${at}`, { 'reader.mode': mode });
+    await expect.poll(async () => (await visible(page)).text).toContain(sentence);
+
+    for (const [width, height] of [
+      [800, 600],
+      [1500, 900],
+      [960, 720],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(async () => (await visible(page)).text, { message: `${width}×${height}` })
+        .toContain(sentence);
+    }
+    for (const change of [
+      { 'typo.size': 30 },
+      { 'typo.margin': 'wide', 'typo.paragraph_spacing': 1.5 },
+      { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.align': 'left' },
+    ]) {
+      await page.evaluate(
+        (detail) => dispatchEvent(new CustomEvent('change-settings', { detail })),
+        change,
+      );
+      await expect
+        .poll(async () => (await visible(page)).text, { message: JSON.stringify(change) })
+        .toContain(sentence);
+      if (mode === 'page') expect((await visible(page)).cut).toBe('');
+    }
+    // 독자가 넘기지 않았으면 저장된 위치도 그대로다.
+    expect(await lastSaved(page)).toBeUndefined();
+  });
+}
+
+test('Ctrl+M으로 모드를 바꿔도 같은 글자가 첫 줄에 있다', async ({ page }) => {
+  await openBook(page, 'short');
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('PageDown');
+  const start = await first(page);
+
+  await page.keyboard.press('Control+m');
+  await expect(page.locator('.scroller')).toBeVisible();
+  expect(await first(page)).toBe(start);
+
+  await page.keyboard.press('Control+m');
+  await expect(page.locator('.view')).toBeVisible();
+  expect(await first(page)).toBe(start);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.saved))
+    .toBe('{"reader.mode":"page"}');
+});
+
+test('스크롤로 끝까지 가도 글이 이어지고, 붙이거나 뺄 때 보이는 줄이 움직이지 않는다', async ({
+  page,
+}) => {
+  test.slow();
+  await openBook(page, 'full', { 'reader.mode': 'scroll' });
+  const { segments } = mockBook('full');
+
+  /** 프레임마다 맨 위 문단의 자리와 스크롤 값을 견줘, 스크롤하지 않은 만큼 움직인 거리를 잰다. */
+  const walk = (step: number) =>
+    page.evaluate(async (step) => {
+      const scroller = document.querySelector('.scroller')!;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      let jump = 0;
+      let most = 0;
+      const seen = new Set<string>();
+      let still = 0;
+      while (still < 30) {
+        const top = scroller.getBoundingClientRect().top;
+        const mark = [...document.querySelectorAll<HTMLElement>('[data-b]')].find(
+          (each) => each.getBoundingClientRect().bottom > top,
+        )!;
+        const byte = mark.dataset.b!;
+        const before = mark.getBoundingClientRect().top;
+        const from = scroller.scrollTop;
+        scroller.scrollBy({ top: step, behavior: 'instant' });
+        const moved = scroller.scrollTop - from;
+        await frame();
+        await frame();
+        const after = document.querySelector(`[data-b="${byte}"]`)!.getBoundingClientRect().top;
+        jump = Math.max(jump, Math.abs(before - after - moved));
+        const now = [...document.querySelectorAll<HTMLElement>('[data-seg]')];
+        most = Math.max(most, now.length);
+        for (const each of now) seen.add(each.dataset.seg!);
+        still = moved === 0 ? still + 1 : 0;
+      }
+      return { jump, most, seen: seen.size };
+    }, step);
+
+  const down = await walk(1900);
+  expect(down.jump, '내려갈 때 줄이 움직인 px').toBeLessThanOrEqual(1);
+  expect(down.most).toBeLessThanOrEqual(4);
+  expect(down.seen).toBe(segments.length);
+
+  const up = await walk(-1900);
+  expect(up.jump, '올라갈 때 줄이 움직인 px').toBeLessThanOrEqual(1);
+  expect(up.most).toBeLessThanOrEqual(4);
+  expect(await first(page, 3)).toBe('제1화');
+});
+
+test('스크롤 모드의 글은 원문과 같은 차례로 한 번씩만 있다', async ({ page }) => {
+  await openBook(page, 'tiny', { 'reader.mode': 'scroll' });
+  // 짧은 장은 화면 두 개 높이가 찰 때까지 여럿을 붙인다.
+  await expect.poll(() => page.locator('[data-seg]').count()).toBeGreaterThan(4);
+  const text = (await page.locator('.column').innerText()).replace(/\s/g, '');
+  expect(text).toBe(plain('tiny').slice(0, text.length));
+});
+
+test('스크롤 모드에서 키로 넘기면 앞 화면의 마지막 줄부터 보이고, 멈춘 뒤에 위치를 저장한다', async ({
+  page,
+}) => {
+  await openBook(page, 'short', { 'reader.mode': 'scroll' });
+  const before = await visible(page);
+
+  await page.keyboard.press('PageDown');
+  expect(await lastSaved(page), '멈추기 전').toBeUndefined();
+  const start = await first(page, 6);
+  expect(before.text).toContain(start);
+  expect(before.text.indexOf(start)).toBeGreaterThan(before.text.length / 2);
+  await expect.poll(() => lastSaved(page)).toBeDefined();
+});
+
+test('스크롤이 멈추기 전에 모드를 바꾸거나 나가도 보던 곳이 남는다', async ({ page }) => {
+  await openBook(page, 'short', { 'reader.mode': 'scroll' });
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+  // 화면을 넘긴 바로 뒤, 멈춘 것으로 보기 전이다.
+  const start = await page.evaluate(() => {
+    const press = (init: KeyboardEventInit) =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    press({ key: 'PageDown' });
+    document.querySelector('.scroller')!.dispatchEvent(new Event('scroll'));
+    press({ key: 'm', code: 'KeyM', ctrlKey: true });
+    return document.documentElement.dataset.reads;
+  });
+  const saved = await lastSaved(page);
+  expect(saved, start).toBeDefined();
+  const [, at] = saved as ['save', ViewPos];
+  expect(at.para).toBeGreaterThan(0);
+  await expect(page.locator('.view')).toBeVisible();
+  const { t } = mockBook('short').segments.find(({ start }) => start === at.seg)!.paragraphs[
+    at.para
+  ];
+  expect((await visible(page)).text).toContain(t.slice(at.ch).replace(/\s/g, '').slice(0, 8));
+});
+
+test('서재로 나가면 마지막 위치를 저장한 뒤 닫는다', async ({ page }) => {
+  await openBook(page, 'short');
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Control+w');
+
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'close']);
+});
+
+test('파일이 바뀌면 다시 열고, 닫은 뒤에 연다', async ({ page }) => {
+  await openBook(page, 'short');
+  await page.keyboard.press('PageDown');
+  const start = await first(page);
+  await send(page, { type: 'file_changed' });
+  await expect(page.getByText('읽는 동안 파일이 바뀌었습니다.')).toBeVisible();
+
+  // 대화 상자가 떠 있는 동안에는 뒤의 책을 넘기지 않는다.
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Control+m');
+  expect(await first(page)).toBe(start);
+  await expect(page.locator('.view')).toBeVisible();
+
+  await page.getByRole('button', { name: '다시 열기' }).click();
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'close', 'open']);
+  await expect.poll(() => first(page)).toBe(start);
+});
+
+test('새 판이면 알리고, 처음으로 갈 수 있다', async ({ page }) => {
+  const { b } = mockBook('short').segments[1].paragraphs[5];
+  const event = { type: 'identity', kind: 'new_edition', book: 1, saved_byte: null };
+  await openBook(page, `short&at=${b}&book_event=${JSON.stringify(event)}`);
+
+  await expect(page.getByText('내용이 바뀐 새 판일 수 있습니다.')).toBeVisible();
+  await page.getByRole('button', { name: '처음부터' }).click();
+  await expect.poll(() => first(page, 3)).toBe('제1화');
+  await expect(page.getByText('내용이 바뀐 새 판일 수 있습니다.')).toBeHidden();
+  expect(await lastSaved(page)).toEqual(['save', { seg: 0, para: 0, ch: 0 }]);
+});
+
+test('합친 책의 읽던 곳이 다를 때만 갈 수 있게 한다', async ({ page }) => {
+  await openBook(page, 'short');
+  const merged = (saved_byte: number) =>
+    send(page, { type: 'identity', kind: 'merged', book: 1, saved_byte });
+  const { segments } = mockBook('short');
+
+  await merged(segments[0].paragraphs[1].b);
+  const { at, sentence } = landmark(2, 9);
+  await merged(at);
+
+  await expect(page.getByRole('button', { name: '읽던 곳으로' })).toHaveCount(1);
+  await page.getByRole('button', { name: '읽던 곳으로' }).click();
+  await expect.poll(async () => (await visible(page)).text).toContain(sentence);
+  await expect(page.getByRole('button', { name: '읽던 곳으로' })).toHaveCount(0);
+});
+
+test('작품에서 한 권이 빠지면 닫을 때까지 알린다', async ({ page }) => {
+  await page.clock.install();
+  await openBook(page, 'short');
+  await send(page, {
+    type: 'left_work',
+    work: 1,
+    work_title: '정류장 연작',
+    title: '달빛 정류장(사본)',
+    book: 1,
+    kept_in: 2,
+    kept_in_title: '밤의 이야기',
+  });
+  const toast = page.getByText('작품 "정류장 연작"에서 "달빛 정류장(사본)" 한 권이 빠졌고');
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(60_000);
+  await expect(toast).toBeVisible();
+  await page.getByRole('button', { name: '닫기' }).click();
+  await expect(toast).toBeHidden();
+});
+
+test('후보에서 고른 책을 열고, 그만두면 서재로 돌아간다', async ({ page }) => {
+  await page.goto('/app.html?book=short&choose');
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await expect(
+    page.getByRole('radio', { name: /42% · .*2024.* · 달빛 정류장\.txt/ }),
+  ).toBeChecked();
+  await page.getByText('새 책으로 넣기').click();
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect.poll(() => first(page, 3)).toBe('제1화');
+  expect(await reads(page)).toEqual([
+    ['open', 1],
+    ['choose', null],
+  ]);
+
+  await page.goto('/app.html?book=short&choose');
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await expect.poll(() => reads(page)).toEqual([['open', 1], ['close']]);
+});
+
+test('열지 못하면 서재에서 알린다', async ({ page }) => {
+  await page.goto('/app.html?book=short&reader_open=file_locked');
+  await expect(page.getByText('다른 프로그램이 파일을 쓰고 있습니다.')).toBeVisible();
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+});
+
+test('다음 조각을 읽지 못하면 넘길 때 알리고, 다시 시도하면 넘어간다', async ({ page }) => {
+  await openBook(page, 'tiny&reader_segment=file_locked');
+  // 미리 받다가 실패한 것은 알리지 않는다.
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.keyboard.press('PageDown');
+  await expect(page.getByText('다른 프로그램이 파일을 쓰고 있습니다.')).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event('recover')));
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect.poll(() => first(page, 3)).toBe('제2화');
+});
+
+test('사용자 색에서도 흐린 글자가 읽힌다', async ({ page }) => {
+  await openBook(page, 'short', {
+    'theme.name': 'custom',
+    'theme.follow_os': false,
+    'theme.custom': { background: '#777777', text: '#000000' },
+  });
+  // 검정도 4.69:1이라 정해진 테마의 흐린 글자색은 4.5:1을 넘지 못한다.
+  const color = await page
+    .locator('h2 .number')
+    .first()
+    .evaluate((element) => getComputedStyle(element).color);
+  const hex = color.match(/\d+/g)!.map((each) => Number(each).toString(16).padStart(2, '0'));
+  expect(contrast(`#${hex.join('')}`, '#777777')).toBeGreaterThanOrEqual(4.5);
+});

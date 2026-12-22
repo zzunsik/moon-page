@@ -2,6 +2,7 @@
   import AlertBand from './lib/components/AlertBand.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
   import Icon from './lib/components/Icon.svelte';
+  import Reader from './lib/components/Reader.svelte';
   import SettingsSheet from './lib/components/SettingsSheet.svelte';
   import ToolbarButton from './lib/components/ToolbarButton.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
@@ -9,6 +10,7 @@
   import { alerts } from './lib/state/alerts.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
+  import { view } from './lib/state/view.svelte';
   import { text } from './lib/strings/ko';
   import { setTheme } from './lib/theme/theme';
 
@@ -18,7 +20,7 @@
   let windowWidth = $state(window.innerWidth);
   // 작은 창에서는 시트가 본문을 덮는다(docs/DESIGN.md 6.1절).
   const covering = $derived(windowWidth < 960);
-  const covered = $derived(settingsOpen && covering);
+  const covered = $derived(settingsOpen && covering && view.current.name === 'library');
 
   $effect(() => {
     if (settings.current) setTheme(settings.current);
@@ -39,36 +41,43 @@
   </div>
 </div>
 
-<!-- 서재(#35)가 생기면 이 단추는 서재 머리로 옮긴다. -->
-<header inert={covered}>
-  <ToolbarButton
-    label={text('settings.open')}
-    open={settingsOpen}
-    onclick={() => (settingsOpen = !settingsOpen)}
-  >
-    {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
-  </ToolbarButton>
-</header>
+{#if view.current.name === 'reader'}
+  <!-- 책을 바꾸면 화면도 새로 만든다. 같은 책을 다시 열 때도 그렇다. -->
+  {#key view.current}
+    <Reader bookId={view.current.bookId} />
+  {/key}
+{:else}
+  <!-- 서재(#35)가 생기면 이 단추는 서재 머리로 옮긴다. -->
+  <header inert={covered}>
+    <ToolbarButton
+      label={text('settings.open')}
+      open={settingsOpen}
+      onclick={() => (settingsOpen = !settingsOpen)}
+    >
+      {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
+    </ToolbarButton>
+  </header>
 
-<div class="body" class:covering>
-  {#if settingsOpen}
-    {#if covering}<div class="scrim"></div>{/if}
-    <SettingsSheet {covering} onclose={() => (settingsOpen = false)} />
-  {/if}
-  <main inert={covered}>
-    <h1>{text('app.name')}</h1>
-    <p>{text('start.notice')}</p>
-    <p class="version" aria-live="polite">
-      {#await info}
-        {text('start.version.loading')}
-      {:then { version }}
-        {text('start.version.ready', { version })}
-      {:catch}
-        {text('start.version.failed')}
-      {/await}
-    </p>
-  </main>
-</div>
+  <div class="body" class:covering>
+    {#if settingsOpen}
+      {#if covering}<div class="scrim"></div>{/if}
+      <SettingsSheet {covering} onclose={() => (settingsOpen = false)} />
+    {/if}
+    <main inert={covered}>
+      <h1>{text('app.name')}</h1>
+      <p>{text('start.notice')}</p>
+      <p class="version" aria-live="polite">
+        {#await info}
+          {text('start.version.loading')}
+        {:then { version }}
+          {text('start.version.ready', { version })}
+        {:catch}
+          {text('start.version.failed')}
+        {/await}
+      </p>
+    </main>
+  </div>
+{/if}
 
 <!-- 앞의 것 하나만 보인다. close 이벤트는 다음 알림이 뜬 뒤에 오므로 onclose를 그 알림에 묶는다. -->
 <div data-theme={activeTheme.base}>

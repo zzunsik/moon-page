@@ -1,0 +1,160 @@
+<!-- 읽기 화면(docs/DESIGN.md 7.1절). 도구 막대와 진행 정보는 #32, 2단은 #31이 더한다. -->
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { belongsToControl, shortcut, turnKey } from '../reader/keys';
+  import { OpenBook } from '../reader/book.svelte';
+  import { defaultTypo, margins, textBox, type Typo } from '../reader/layout';
+  import { settings } from '../state/settings.svelte';
+  import { view } from '../state/view.svelte';
+  import { text } from '../strings/ko';
+  import CandidateDialog from './CandidateDialog.svelte';
+  import PageView from './PageView.svelte';
+  import ScrollView from './ScrollView.svelte';
+  import ToastBar from './ToastBar.svelte';
+
+  let { bookId }: { bookId: number } = $props();
+
+  let width = $state(0);
+  let height = $state(0);
+  let content = $state<PageView | ScrollView>();
+
+  const book = untrack(
+    () =>
+      new OpenBook({
+        book: bookId,
+        reopen: () => view.openBook(bookId),
+        leave: () => view.showLibrary(),
+        shows: (at) => content?.shows(at) ?? false,
+      }),
+  );
+  onDestroy(() => book.close());
+
+  const typo = $derived<Typo>(settings.current ?? defaultTypo);
+  const mode = $derived(settings.current?.['reader.mode'] ?? 'page');
+  const box = $derived(textBox({ width, height }, typo));
+  const margin = $derived(margins[typo['typo.margin']]);
+  const line = $derived(typo['typo.size'] * typo['typo.line_height']);
+
+  // 사용자 글꼴은 #33이 더한다. 그때까지는 기본 글꼴로 보인다.
+  const font = $derived(
+    typo['typo.font'] === 'malgun_gothic' ? "'Malgun Gothic', sans-serif" : 'var(--font-body)',
+  );
+
+  function onkeydown(event: KeyboardEvent) {
+    // 한글을 조합하는 중이거나 대화 상자가 떠 있으면 읽기 화면의 키가 아니다.
+    if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) {
+      return;
+    }
+    const command = shortcut(event);
+    if (command) {
+      event.preventDefault();
+      if (event.repeat) return;
+      content?.flush();
+      if (command === 'library') view.showLibrary();
+      else changeMode();
+      return;
+    }
+    const direction = turnKey(event);
+    if (!direction || !content || belongsToControl(event.target, event.key)) return;
+    event.preventDefault();
+    void content.turn(direction);
+  }
+
+  function changeMode() {
+    const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
+    // 저장을 기다리지 않고 바로 바꾼다.
+    settings.preview(change);
+    void settings.save(change);
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<main
+  class="reader"
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+  style:padding-top="{margin.top}px"
+  style:font-family={font}
+  style:font-size="{typo['typo.size']}px"
+  style:line-height="{line}px"
+  style:text-align={typo['typo.align']}
+  style:--indent={typo['typo.indent'] ? '1em' : '0'}
+  style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
+>
+  {#if book.ready && book.at && height > 0}
+    {@const Content = mode === 'page' ? PageView : ScrollView}
+    <h1>{book.ready.title}</h1>
+    {#key book.jumps}
+      <Content
+        bind:this={content}
+        start={book.at}
+        {box}
+        {line}
+        {typo}
+        label={text('reader.body')}
+        load={(from, direction) => book.segment(from, direction)}
+        onmove={(at) => book.moved(at)}
+        onerror={(reason, retry) => book.failed(reason, retry)}
+      />
+    {/key}
+  {:else if !book.candidates}
+    <p class="opening" role="status">{text('reader.opening')}</p>
+  {/if}
+</main>
+
+{#if book.candidates}
+  <CandidateDialog
+    candidates={book.candidates}
+    onpick={(pick) => void book.choose(pick)}
+    oncancel={() => view.showLibrary()}
+  />
+{/if}
+
+<ToastBar />
+
+<style>
+  /* 본문은 창 안에 들어맞아야 한다. 알림 띠가 뜨면 그만큼 줄어든다. */
+  :global(#app:has(> .reader)) {
+    height: 100vh;
+  }
+
+  .reader {
+    position: relative;
+    display: flex;
+    overflow: hidden;
+    box-sizing: border-box;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    line-break: strict;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  /* 화면에는 #32의 도구 막대가 제목을 보인다. */
+  h1 {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 보통은 바로 열린다. 늦을 때만 보여 깜박이지 않게 한다. */
+  .opening {
+    margin: auto;
+    animation: late 0s 400ms backwards;
+    color: var(--muted);
+    font: var(--ui-lg) var(--font-ui);
+  }
+
+  @keyframes late {
+    from {
+      visibility: hidden;
+    }
+  }
+</style>
