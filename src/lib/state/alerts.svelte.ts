@@ -9,6 +9,8 @@ export interface Alert {
   action?: string;
   /** 주 단추. `report`는 문제 보고서 복사, `null`은 없음이다. */
   primary: { label: string; run: () => void } | 'report' | null;
+  /** 화면에서 이미 닫혔는지. 띄운 대화 상자가 채운다. 아직 띄우지 않았으면 없다. */
+  isClosed?: () => boolean;
 }
 
 interface ShowOptions {
@@ -59,8 +61,10 @@ class Alerts {
   }
 
   #add(place: 'dialogs' | 'bands', alert: Alert): boolean {
-    if (this[place].some(({ id }) => id === alert.id)) return false;
-    this[place] = [...this[place], alert];
+    // 대화 상자의 close 이벤트는 닫힌 뒤에 늦게 온다. 그 사이의 알림은 떠 있는 것으로 세지 않는다.
+    const open = this[place].filter((each) => !each.isClosed?.());
+    if (open.some(({ id }) => id === alert.id)) return false;
+    this[place] = [...open, alert];
     return true;
   }
 }

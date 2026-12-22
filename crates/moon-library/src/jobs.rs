@@ -1,9 +1,10 @@
 //! 뒤 작업 실행. 작업의 패닉은 그 작업만 실패시킨다(docs/architecture.md 2.5절, 8.3절).
 //!
-//! 취소, 진행률, 책별 규칙은 구현 이슈(#27)가 더한다.
+//! 취소할 수 있는 작업은 [`JobGroup`]에 맡긴다.
 
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -46,17 +47,72 @@ impl JobRunner {
         &self,
         job: impl FnOnce() -> T + Send + 'static,
     ) -> JobHandle<T> {
-        let (sender, result) = mpsc::channel();
-        // 패닉한 작업이 쥐던 값은 함께 버려진다. 나눠 쓰는 값은 Mutex가 오염(poison)으로 알린다.
-        let job = move || {
-            let outcome = catch_unwind(AssertUnwindSafe(job)).map_err(|_| JobPanicked);
-            // 핸들을 버렸으면 받을 곳이 없다.
-            let _ = sender.send(outcome);
-        };
-        // 작업 스레드는 실행기가 있는 동안 끝나지 않는다. 끝났더라도 join이 실패로 알린다.
-        let _ = self.queue.send(Box::new(job));
-        JobHandle { result }
+        enqueue(&self.queue, job)
     }
+
+    /// 함께 취소할 작업의 묶음을 만든다. 책을 열 때 하나 만들어 그 책의 작업을 모두 맡긴다.
+    #[must_use]
+    pub fn group(&self) -> JobGroup {
+        JobGroup {
+            queue: self.queue.clone(),
+            cancel: Cancel::default(),
+        }
+    }
+}
+
+/// 함께 취소되는 작업들. 버리면 아직 끝나지 않은 작업이 모두 취소된다.
+///
+/// 취소는 표시만 한다. 작업이 블록마다 [`Cancel::is_cancelled`]를 보고 스스로 멈춘다.
+/// 대기 중이던 작업도 시작은 하므로 처음에도 본다.
+pub struct JobGroup {
+    queue: Sender<Job>,
+    cancel: Cancel,
+}
+
+/// 작업이 보는 취소 표시.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    /// 멈춰야 하는지 본다.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        // 표시 하나만 주고받고 다른 값의 순서에 기대지 않는다.
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl JobGroup {
+    /// 이 묶음의 작업으로 맡긴다. 순서와 결과는 [`JobRunner::spawn`]과 같다.
+    pub fn spawn<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Cancel) -> T + Send + 'static,
+    ) -> JobHandle<T> {
+        let cancel = self.cancel.clone();
+        enqueue(&self.queue, move || job(&cancel))
+    }
+}
+
+impl Drop for JobGroup {
+    fn drop(&mut self) {
+        self.cancel.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn enqueue<T: Send + 'static>(
+    queue: &Sender<Job>,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> JobHandle<T> {
+    let (sender, result) = mpsc::channel();
+    // 패닉한 작업이 쥐던 값은 함께 버려진다. 나눠 쓰는 값은 Mutex가 오염(poison)으로 알린다.
+    let job = move || {
+        let outcome = catch_unwind(AssertUnwindSafe(job)).map_err(|_| JobPanicked);
+        // 핸들을 버렸으면 받을 곳이 없다.
+        let _ = sender.send(outcome);
+    };
+    // 작업 스레드는 실행기가 있는 동안 끝나지 않는다. 끝났더라도 join이 실패로 알린다.
+    let _ = queue.send(Box::new(job));
+    JobHandle { result }
 }
 
 fn work(jobs: &Mutex<Receiver<Job>>) {

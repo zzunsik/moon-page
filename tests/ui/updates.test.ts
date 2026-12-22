@@ -45,7 +45,7 @@ test('끄기를 고르면 저장만 하고 확인하지 않는다', async ({ pag
 });
 
 test('답을 저장하지 못하면 알리고, 질문이 남아 다시 답할 수 있다', async ({ page }) => {
-  await open(page, 'ask_update&settings_set=internal');
+  await open(page, 'ask_update&settings_set_once=internal');
   await button(page, '확인하기').click();
   await expect(page.getByRole('dialog')).toHaveAccessibleName('예상하지 못한 문제가 생겼습니다.');
   expect(await calls(page)).toEqual([saved(true)]);

@@ -209,6 +209,21 @@ fn short_verse_is_not_hard_wrapped() {
 }
 
 #[test]
+fn single_line_is_not_hard_wrapped() {
+    // 문장부호 없이 끝나는 긴 줄. 견줄 다른 줄이 없어 폭을 알 수 없다.
+    let line = "바람이 언덕을 넘어 마을로 내려오는 동안 ".repeat(3);
+    for text in [line.clone(), format!("\n\n{line}\n\n")] {
+        let form = measure(&text).form();
+        assert!(!matches!(form, Form::HardWrap(_)), "{form:?}: {text:?}");
+    }
+    let two = format!("{line}\n{line}\n");
+    assert!(
+        matches!(measure(&two).form(), Form::HardWrap(_)),
+        "두 줄부터는 지금처럼 판정한다"
+    );
+}
+
+#[test]
 fn sentences_of_equal_length_are_not_hard_wrapped() {
     let text = "하린은 낡은 등대 아래에서 발소리를 들었다.\n".repeat(50);
     assert_eq!(

@@ -20,7 +20,7 @@
 - `moon-text`와 `moon-library`에서는 시험이 아닌 코드에 `unwrap()`을 쓰지 않는다(두 크레이트의 `lib.rs`, `clippy.toml`).
 - 네트워크 API(`std::net`, `ureq`)는 `src-tauri/src/update.rs`에서만 쓰고, 그 파일에만 `#[allow(clippy::disallowed_methods, clippy::disallowed_types)]`를 단다. `Cargo.toml`의 `[lints]`에서도 이 린트의 수준을 정하지 않는다(`clippy.toml`, `scripts/security-check.mjs`). `ureq`를 올리면 `clippy.toml`에 새 함수가 빠지지 않았는지 보고, 더한 항목은 `src-tauri/tests/network_lints.rs`에도 적는다.
 - 로그는 `log` 매크로로 남긴다. 경로, 파일 이름, 제목, 작가, 본문, 검색어는 `moon_library::redact::Redacted`로 감싸고, `io::Error`는 `kind()`만 적는다(`src-tauri/src/logging.rs`).
-- 뒤 작업은 `moon_library::jobs::JobRunner`에 맡긴다. 작업이 패닉하면 그 작업의 `join()`만 실패한다(`crates/moon-library/src/jobs.rs`).
+- 뒤 작업은 `moon_library::jobs::JobRunner`에 맡긴다. 책에 딸린 작업은 그 책의 `JobGroup`에 맡기고 블록마다 `Cancel`을 본다. 작업이 패닉하면 그 작업의 `join()`만 실패한다(`crates/moon-library/src/jobs.rs`).
 - 공개 함수에는 `///` 문서 주석을 단다. 패닉할 수 있으면 `# Panics` 절을 둔다. 값을 돌려주기만 하는 함수에는 `#[must_use]`를 붙인다(`src-tauri/src/lib.rs`).
 - 문서 주석의 예제(doctest)는 `cargo test --doc`으로 돈다(`npm run test:rust`).
 - 라이브러리 크레이트 이름은 바이너리와 겹치지 않게 `_lib`를 붙인다: `moon_page_lib`(`src-tauri/Cargo.toml`).
@@ -44,10 +44,11 @@
 - 화면 문구는 `src/lib/strings/ko.ts`에만 두고 `text('키')`로 쓴다. 키 이름 규칙은 그 파일 머리에 있다. `.svelte`에 한글을 직접 쓰면 `src/lib/strings/ko.test.ts`가 실패한다(주석은 괜찮다).
 - 색·글자 크기·간격·모서리는 `src/lib/theme/tokens.css`의 변수를 쓴다. 색 값은 DESIGN.md 3.1절 표와 같아야 한다(`src/lib/theme/tokens.test.ts`).
 - 어둡게 색은 `tokens.css`의 두 곳(`[data-theme='dark']`, 스크립트가 돌기 전 첫 그림용 미디어 쿼리)에 있다. 함께 고친다. 어긋나면 `tokens.test.ts`가 실패한다.
-- 테마는 `setTheme`으로 바꾼다. `<html data-theme>`을 다른 곳에서 고치지 않는다(`src/lib/theme/theme.ts`).
+- 테마는 `setTheme`으로 바꾼다. `<html data-theme>`을 다른 곳에서 고치지 않는다(`src/lib/theme/theme.ts`). 지금 보이는 테마는 `activeTheme`에서 읽는다(`src/lib/state/theme.svelte.ts`). 본문이 아닌 패널과 대화 상자에는 `data-theme={activeTheme.base}`를 붙여 사용자 색에서도 읽히게 한다(`src/App.svelte`).
+- 설정은 `settings.current`에서 읽고 `settings.save`로 바꾼다. 실패를 알리고 되돌리는 일은 `save`가 한다(`src/lib/state/settings.svelte.ts`).
 - 글꼴 파일은 원 배포처의 것을 고치지 않고 쓴다(`src/lib/theme/fonts.css`, `fonts.test.ts`).
 - 잡은 오류는 `alerts.show(오류, { on, background })`로 알린다. 주 단추가 할 일은 `on`으로 넘기고, 뒤에서 하던 일의 오류는 `background: true`로 띠에 보인다(`src/lib/state/alerts.svelte.ts`).
-- 단추, 도구 막대, 슬라이더, 스위치는 `src/lib/components/`의 부품을 쓴다.
+- 단추, 도구 막대, 슬라이더, 스위치, 고르기 상자는 `src/lib/components/`의 부품을 쓴다.
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 
 ## scripts/

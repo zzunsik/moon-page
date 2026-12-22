@@ -2,12 +2,13 @@
 // 문구를 src/lib/strings/ko.ts에서 가져와 목이 아닌 화면이 실제로 뜨는지 본다.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { By, until } from 'selenium-webdriver';
+import { compileFunction, createContext } from 'node:vm';
+import { By, Key, until, WebDriver } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
 
@@ -91,8 +92,25 @@ describe('지난 실행이 비정상 종료된 실제 앱', () => {
   }
 });
 
+/** 웹뷰가 앱 페이지를 열어 명령을 부를 수 있을 때까지 기다린다. 앱을 띄운 직후에는 빈 페이지일 수 있다. */
+async function waitForInvoke(driver, timeout = 15_000) {
+  let url;
+  await driver.wait(
+    async () => {
+      const page = await driver.executeScript(
+        'return { url: location.href, ready: Boolean(window.__TAURI_INTERNALS__?.invoke) };',
+      );
+      url = page.url;
+      return page.ready;
+    },
+    timeout,
+    () => `앱 페이지가 열리지 않아 window.__TAURI_INTERNALS__.invoke가 없다(주소: ${url})`,
+  );
+}
+
 /** 웹뷰에서 명령을 부르고 `{ value }`나 `{ error }`를 받는다. */
-function invoke(driver, command, args = {}) {
+async function invoke(driver, command, args = {}) {
+  await waitForInvoke(driver);
   return driver.executeAsyncScript(
     `
       const [command, args, done] = arguments;
@@ -103,6 +121,36 @@ function invoke(driver, command, args = {}) {
     args,
   );
 }
+
+describe('앱 페이지가 열리기 전의 invoke', () => {
+  /** 스크립트를 `checks`번 돌린 뒤에 앱 페이지가 열리는 가짜 WebDriver. */
+  function fakeDriver(checks) {
+    const page = createContext({ location: { href: 'about:blank' } });
+    page.window = page;
+    const execute = async (command) => {
+      if (checks-- === 0) {
+        page.location.href = 'http://tauri.localhost/';
+        page.__TAURI_INTERNALS__ = { invoke: async (name, args) => ({ name, args }) };
+      }
+      const { script, args } = command.getParameters();
+      const run = compileFunction(script, [], { parsingContext: page });
+      if (command.getName() === 'executeScript') return run(...args);
+      const result = await new Promise((done) => run(...args, done));
+      return JSON.parse(JSON.stringify(result)); // 실제 드라이버처럼 JSON으로 주고받는다
+    };
+    return new WebDriver('fake', { execute });
+  }
+
+  test('열릴 때까지 기다린 뒤 명령을 부른다', async () => {
+    const result = await invoke(fakeDriver(2), 'settings_get', { key: 1 }).catch(String);
+    assert.deepEqual(result, { value: { name: 'settings_get', args: { key: 1 } } });
+  });
+
+  test('끝까지 열리지 않으면 무엇을 기다렸는지 알린다', async () => {
+    const error = await waitForInvoke(fakeDriver(Infinity), 300).catch(String);
+    assert.match(String(error), /앱 페이지가 열리지 않아 .*invoke가 없다\(주소: about:blank\)/);
+  });
+});
 
 describe('실제 앱의 저장소', () => {
   let dataDir;
@@ -198,3 +246,148 @@ describe('더 새 스키마의 DB로 켠 실제 앱', () => {
     assert.deepEqual(readFileSync(join(dataDir, 'library.db')), before, 'DB를 건드렸다');
   });
 });
+
+/** 화면 바탕색이 바뀌기를 기다린다. */
+async function waitForBackground(driver, expected, message) {
+  const read = () =>
+    driver.executeScript('return getComputedStyle(document.documentElement).backgroundColor');
+  await driver
+    .wait(async () => (await read()) === expected, 15_000)
+    .catch(async () => assert.equal(await read(), expected, message));
+}
+
+// docs/DESIGN.md 3.1절의 --bg
+const lightBackground = 'rgb(251, 248, 241)';
+const darkBackground = 'rgb(30, 27, 23)';
+
+describe('실제 앱의 테마', () => {
+  let dataDir;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+  });
+  after(() => removeDataDir(dataDir));
+  afterEach(() => app?.close());
+
+  test('시작할 때 저장소 오류가 있으면 화면에 알린다', async () => {
+    const broken = makeDataDir();
+    const db = new DatabaseSync(join(broken, 'library.db'));
+    db.exec('PRAGMA user_version = 99');
+    db.close();
+    try {
+      app = await launchApp(broken);
+      const title = await app.driver.wait(
+        until.elementLocated(By.css('dialog[open] h2')),
+        15_000,
+        '오류 대화 상자가 뜨지 않았다',
+      );
+      assert.equal(await title.getText(), text('error.db_newer.title'));
+    } finally {
+      await app?.close();
+      app = undefined;
+      removeDataDir(broken);
+    }
+  });
+
+  test('설정 시트에서 고른 테마로 다시 켜진다', async () => {
+    app = await launchApp(dataDir);
+    const button = By.css(`button[aria-label="${text('settings.open')}"]`);
+    await (await app.driver.wait(until.elementLocated(button), 15_000)).click();
+    const sepia = By.css('input[type="radio"][value="sepia"]');
+    await (await app.driver.wait(until.elementLocated(sepia), 15_000)).click();
+    const sepiaBackground = 'rgb(241, 231, 208)';
+    await waitForBackground(app.driver, sepiaBackground, '고른 테마가 화면에 적용되지 않았다');
+    await app.close();
+
+    app = await launchApp(dataDir);
+    await waitForBackground(app.driver, sepiaBackground, '다시 켜니 고른 테마가 아니다');
+  });
+
+  // 펼친 목록과 색 고르기 창은 웹뷰가 그린다. Windows의 WebView2에서만 확인한다.
+  for (const [name, selector] of [
+    ['고르기 상자의 목록', 'aside select'],
+    ['색 고르기 창', 'aside input[type="color"]'],
+  ]) {
+    test(
+      `${name}에서 누른 Esc는 설정 시트를 닫지 않는다`,
+      { skip: process.platform !== 'win32' },
+      async () => {
+        app = await launchApp();
+        const { driver } = app;
+        const button = By.css(`button[aria-label="${text('settings.open')}"]`);
+        await driver.wait(until.elementLocated(button), 15_000);
+        // OS를 따르며 밝을 때와 어두울 때 모두 사용자 색을 쓰면 두 컨트롤이 함께 보인다.
+        const { error } = await invoke(driver, 'settings_set', {
+          patch: { 'theme.light_pair': 'custom', 'theme.dark_pair': 'custom' },
+        });
+        assert.equal(error, undefined);
+        await driver.navigate().refresh();
+        await (await driver.wait(until.elementLocated(button), 15_000)).click();
+        const control = await driver.wait(until.elementLocated(By.css(selector)), 15_000);
+        const sheets = async () => (await driver.findElements(By.css('aside'))).length;
+
+        await control.click();
+        // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
+        await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.sleep(500);
+        assert.equal(await sheets(), 1, '열린 것만 닫혀야 하는데 시트까지 닫혔다');
+
+        await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.wait(
+          async () => (await sheets()) === 0,
+          15_000,
+          '다음 Esc로 시트가 닫혀야 한다',
+        );
+      },
+    );
+  }
+});
+
+// 이 PC의 Windows 설정을 바꾸므로 CI에서만 돈다.
+describe(
+  'Windows의 앱 밝기 설정',
+  { skip: !(process.env.CI && process.platform === 'win32') },
+  () => {
+    const key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+    let original;
+    let app;
+
+    const powershell = (script) =>
+      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        encoding: 'utf8',
+      }).trim();
+
+    /** 설정 앱처럼 레지스트리 값을 바꾸고 모든 창에 알린다. */
+    const setLightApps = (value) =>
+      powershell(`
+        $ErrorActionPreference = 'Stop'
+        New-ItemProperty -Path '${key}' -Name AppsUseLightTheme -Value ${value} -PropertyType DWord -Force | Out-Null
+        $native = Add-Type -Name Native -Namespace Moon -PassThru -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);'
+        $result = [IntPtr]::Zero
+        $native::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref]$result) | Out-Null
+      `);
+
+    before(() => {
+      powershell(`if (-not (Test-Path '${key}')) { New-Item -Path '${key}' -Force | Out-Null }`);
+      original = powershell(
+        `(Get-ItemProperty -Path '${key}' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme`,
+      );
+      setLightApps(1);
+    });
+    after(async () => {
+      await app?.close();
+      setLightApps(original || 1);
+    });
+
+    test('바꾸면 앱을 다시 켜지 않아도 테마가 바뀐다', async () => {
+      app = await launchApp();
+      await waitForBackground(app.driver, lightBackground, '밝게로 시작하지 않았다');
+      setLightApps(0);
+      await waitForBackground(app.driver, darkBackground, '어둡게로 바뀌지 않았다');
+      setLightApps(1);
+      await waitForBackground(app.driver, lightBackground, '밝게로 돌아오지 않았다');
+    });
+  },
+);
