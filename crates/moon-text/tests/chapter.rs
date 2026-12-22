@@ -1321,3 +1321,171 @@ fn notice_right_above_the_next_part_is_not_a_part() {
         "제2부부터 시작한 글의 2부 완결",
     );
 }
+
+/// `2부 1화`, `2부 2화`처럼 앞말 뒤에 화 번호를 붙인 제목들.
+fn nested(prefix: &str, numbers: std::ops::RangeInclusive<u32>) -> Vec<String> {
+    numbers
+        .map(|number| format!("{prefix} {number}화"))
+        .collect()
+}
+
+#[test]
+fn chapters_numbered_inside_a_later_part_are_kept() {
+    let subtitled = (1..=20).map(|n| format!("제2부 {n}화 바람 {n}")).collect();
+    let cases: [Vec<String>; 9] = [
+        nested("2부", 1..=20),
+        nested("3권", 1..=20),
+        subtitled,
+        nested("[2부]", 1..=12),
+        [vec!["프롤로그".to_owned()], nested("2부", 1..=20)].concat(),
+        [numbered("화", 1..=2), nested("2부", 1..=10)].concat(),
+        [nested("2부", 1..=20), nested("3부", 1..=20)].concat(),
+        [
+            numbered("화", 1..=30),
+            nested("2부", 1..=20),
+            nested("3부", 1..=20),
+        ]
+        .concat(),
+        ["상", "중", "하"]
+            .map(|name| format!("제2권 {name}"))
+            .into(),
+    ];
+    for titles in cases {
+        let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+        assert_chapters(&book(&titles), &titles, titles[titles.len() - 1]);
+    }
+}
+
+#[test]
+fn contents_of_a_single_later_part_are_dropped() {
+    let titles = nested("2부", 1..=7);
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    let text = titles.join("\n") + "\n\n" + &book(&titles);
+    assert_chapters(&text, &titles, "2부만 담은 파일의 목차");
+}
+
+#[test]
+fn chapters_numbered_inside_the_last_part_are_kept() {
+    for part in [
+        nested("2부", 1..=20),
+        nested("2부", 31..=50),
+        nested("제3권 -", 1..=5),
+    ] {
+        let titles = [numbered("화", 1..=30), part].concat();
+        let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+        assert_chapters(&book(&titles), &titles, titles[30]);
+    }
+    let text = book(&["1화", "2화", "3화", "2부 1화", "4화", "2부 2화", "5화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "4화", "5화"],
+        "사이에 다른 장이 있으면 본문의 메모다",
+    );
+    let text = book(&["1화", "2화", "3화", "2부 7화", "2부 3화", "4화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "4화"],
+        "안쪽 번호가 이어지지 않으면 본문의 메모다",
+    );
+}
+
+#[test]
+fn halves_of_a_part_that_begins_at_two_are_kept() {
+    let titles = [
+        "1화",
+        "2화",
+        "3화",
+        "제2권 상",
+        "4화",
+        "제2권 중",
+        "5화",
+        "제2권 (하)",
+        "6화",
+        "제3권",
+        "7화",
+    ];
+    assert_chapters(&book(&titles), &titles, "3화 뒤에 나오는 2권 상·중·하");
+}
+
+#[test]
+fn part_subtitles_that_end_like_a_fragment_are_kept() {
+    let mut titles = vec!["제2권 밤을 걷는".to_owned()];
+    titles.extend(numbered("화", 11..=20));
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    assert_chapters(&book(&titles), &titles, "2권만 담은 파일");
+    let titles = ["제2권 그리고…", "11화", "12화"];
+    assert_chapters(&book(&titles), &titles, "말줄임으로 끝나는 첫 제목");
+    let titles = ["1화", "2화", "제2부 밤을 걷는", "3화", "4화"];
+    assert_chapters(&book(&titles), &titles, "번호가 이어지는 부");
+    let text = book(&["1화", "2화", "제2부 그리고…\n\n3화", "4화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "제2부 그리고…", "3화", "4화"],
+        "바로 아래에 장이 있는 부",
+    );
+    let titles = ["1화", "2화", "3화", "제2부 그리고…", "제3부 봄"];
+    assert_chapters(&book(&titles), &titles, "다음 부가 바로 이어지는 부");
+}
+
+#[test]
+fn bare_part_title_may_be_written_again() {
+    let titles = ["1화", "2화", "3화", "제2부", "4화", "제2부", "5화"];
+    assert_chapters(&book(&titles), &titles, "번호만 있는 제2부가 두 번");
+}
+
+#[test]
+fn part_title_written_twice_in_a_row_leaves_one() {
+    let text = book(&[
+        "1화",
+        "2화",
+        "3화",
+        "제2부 겨울",
+        "제2부 겨울",
+        "4화",
+        "제3부 봄",
+        "5화",
+    ]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "제2부 겨울", "4화", "제3부 봄", "5화"],
+        "표지와 본문에 같은 부 제목이 있는 글",
+    );
+}
+
+#[test]
+fn notices_about_a_later_part_are_not_parts() {
+    for notice in ["2부 완결", "2부 후기", "제2부 축하 공연"] {
+        let text = book(&["1화", "2화", "3화", "제2부", "4화", "5화", notice, "6화"]);
+        assert_chapters(
+            &text,
+            &["1화", "2화", "3화", "제2부", "4화", "5화", "6화"],
+            notice,
+        );
+    }
+}
+
+#[test]
+fn short_lines_that_only_look_like_a_later_part_are_dropped() {
+    let real = ["1화", "2화", "3화", "4화", "5화"];
+    for line in ["제2부 순서를 맡은 사람은", "제2부 순서를", "2권 표지는"] {
+        let above = format!("{line}\n\n4화");
+        let text = book(&["1화", "2화", "3화", &above, "5화"]);
+        assert_chapters(&text, &real, line);
+    }
+    let text = book(&["1화", "2화", "3화", "2장", "4화", "5화"]);
+    assert_chapters(&text, &real, "장을 묶지 않는 단위");
+    let text = book(&["1화", "2화", "3화", "2부 1화", "40부 2화", "4화", "5화"]);
+    assert_chapters(&text, &real, "부 번호가 다르면 안쪽 번호가 이어져도 메모다");
+}
+
+#[test]
+fn repeated_part_numbers_are_kept_when_they_name_a_chapter() {
+    let titles = ["2부 1화", "2부 2화", "2부 에필로그"];
+    assert_chapters(&book(&titles), &titles, "2부만 담은 파일의 에필로그");
+    let text = book(&["1화", "2화", "3화", "제2부", "4화", "제2부 겨울\n\n5화"]);
+    assert_chapters(
+        &text,
+        &["1화", "2화", "3화", "제2부", "4화", "제2부 겨울", "5화"],
+        "바로 아래에 장이 있는 부",
+    );
+}

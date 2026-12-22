@@ -127,9 +127,17 @@ static CLOSING_TAIL: LazyLock<Regex> = LazyLock::new(|| {
     .expect("내장 규칙은 올바른 정규식이다")
 });
 
-/// 번호 뒤의 글이 문장 조각으로 끝나는 줄: `제2부 순서를 맡은 사람은…`
-static FRAGMENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:…|\.\.|,|[은는를])$").expect("내장 규칙은 올바른 정규식이다"));
+/// 번호 뒤의 글이 끊긴 문장으로 끝나는 줄: `제2부 순서를 맡은 사람은…`
+static CUT_OFF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:…|\.\.|,)$").expect("내장 규칙은 올바른 정규식이다"));
+
+/// 부제 앞에 다시 번호나 상·중·하가 있는 제목: `2부 1화`, `제2권 (상)`
+static INNER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^[\s.:·\-–—(\[]*(?:(?:제\s*)?(?<number>[0-9]{1,5})\s*[화장편회부권막]?|[상중하][권편]?)(?:$|[\s.:·\-–—()\[\]])",
+    )
+    .expect("내장 규칙은 올바른 정규식이다")
+});
 
 /// 줄 하나가 장 제목 모양인지 본다. `1화 끝` 같은 끝 표시는 제목이 아니다. 앞뒤 줄을 보는 걸러내기는 [`TocBuilder`]가 한다.
 ///
@@ -778,6 +786,21 @@ impl Candidate {
         self.entry.title.split_whitespace().next().unwrap_or("")
     }
 
+    /// 부제의 번호. `2부 1화`의 1이다. 장을 묶는 단위의 제목에서만 찾는다.
+    fn inner_number(&self) -> Option<u32> {
+        if !self.heading.is_upper() {
+            return None;
+        }
+        let captures = INNER.captures(&self.subtitle)?;
+        captures.name("number")?.as_str().parse().ok()
+    }
+
+    /// 부제가 조사로 끝난다. 문장 조각(`제2부 순서를 맡은 사람은`)일 수도, 제목
+    /// (`제2권 밤을 걷는`)일 수도 있다.
+    fn ends_with_particle(&self) -> bool {
+        self.subtitle.ends_with(['은', '는', '를'])
+    }
+
     fn opens_book(&self) -> bool {
         ["작가의", "프롤로그", "서장", "Prologue"]
             .iter()
@@ -806,22 +829,42 @@ impl Heading {
     }
 }
 
+/// 제목마다 같은 단위에서 뒤에 처음 나오는 다른 번호. 제목마다 뒤를 훑으면 큰 파일에서
+/// 멈춘 것처럼 느려지므로 뒤에서부터 한 번에 구한다.
+fn next_other_numbers(candidates: &[Candidate]) -> Vec<Option<u32>> {
+    // 바로 뒤의 번호와, 그 번호와 다른 다음 번호.
+    let mut upcoming: HashMap<Series, (u32, Option<u32>)> = HashMap::new();
+    let mut found = vec![None; candidates.len()];
+    for (one, found) in candidates.iter().zip(&mut found).rev() {
+        let Some(number) = one.heading.number else {
+            continue;
+        };
+        let other = upcoming
+            .get(&one.heading.series())
+            .and_then(|&(next, after)| if next == number { after } else { Some(next) });
+        upcoming.insert(one.heading.series(), (number, other));
+        *found = other;
+    }
+    found
+}
+
 /// 번호 순서에서 벗어난 제목을 뺀다. 한 번 놓친 뒤의 장까지 잃지 않도록,
 /// 다음 번호가 이어지거나 따로 떨어진 줄이면 받는다. 한 화씩 빠진 파일(`14, 16, 18`)은
 /// 번호 셋이 이어질 때만 받는다. 둘이면 본문의 메모와 가를 수 없다.
 fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
-    let numbered: Vec<Heading> = candidates
+    let numbered: Vec<(Heading, Option<u32>)> = candidates
         .iter()
-        .map(|one| one.heading)
-        .filter(|heading| heading.number.is_some())
+        .filter(|one| one.heading.number.is_some())
+        .map(|one| (one.heading, one.inner_number()))
         .collect();
+    let part_after = next_other_numbers(&candidates);
     let mut rest = numbered.as_slice();
     // 단위마다 마지막으로 받은 제목. 방금 받은 것이 맨 뒤에 있다.
     let mut latest: Vec<Heading> = Vec::new();
-    // `제2부`부터 시작한 단위.
+    // 앞 번호 없이 `begins_late`로만 받은 부의 단위.
     let mut late_parts: HashSet<Series> = HashSet::new();
-    let mut kept = Vec::new();
-    for candidate in candidates {
+    let mut kept: Vec<Candidate> = Vec::new();
+    for (candidate, part_after) in candidates.into_iter().zip(part_after) {
         let heading = candidate.heading;
         let Some(number) = heading.number else {
             kept.push(candidate);
@@ -830,66 +873,74 @@ fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
         rest = rest.get(1..).unwrap_or_default();
         let last = latest.last();
         let last_in_series = latest.iter().find(|one| one.same_series(&heading));
-        let advance = |from: Option<&Heading>| {
-            from.and_then(|one| one.number)
-                .and_then(|from| number.checked_sub(from))
-        };
-        // 첫 부의 제목이 없는 글은 `제2부`부터 나온다. 본문 속 문장 조각을 잡지 않게
-        // 번호만 있거나, 아래의 장이나 뒤의 `제3부`가 받쳐 줄 때만 받는다.
-        let is_late_part = heading.is_upper() && number > 1 && last_in_series.is_none();
-        if is_late_part && FRAGMENT.is_match(&candidate.subtitle) {
-            continue;
-        }
+        let advance = |from: &Heading| number.checked_sub(from.number?);
+
         let is_bare = !candidate.subtitle.contains(char::is_alphanumeric);
         let opens_chapter = candidate.next_line.is_some();
-        if late_parts.contains(&heading.series())
-            && last_in_series.is_some_and(|one| one.number == Some(number))
-        {
-            // 권마다 붙은 목차의 `제2부`가 남아 있으면 바로 뒤의 본문 것으로 바꾼다.
-            if kept
+        let is_first_part = heading.is_upper() && last_in_series.is_none();
+        let is_cut_off = is_first_part && CUT_OFF.is_match(&candidate.subtitle);
+        let repeats_late_part = late_parts.contains(&heading.series())
+            && last_in_series.is_some_and(|one| one.number == Some(number));
+        // 권마다 붙은 목차의 `제2부`가 남아 있으면 바로 뒤의 본문 것으로 바꾼다.
+        let replaces = repeats_late_part
+            && kept
                 .last()
-                .is_some_and(|before: &Candidate| before.written() == candidate.written())
-            {
-                kept.pop();
-            } else if !is_bare && !opens_chapter {
-                // `제2부`를 받았다고 뒤의 `2부 완결`까지 받지는 않는다.
-                continue;
-            }
+                .is_some_and(|before| before.written() == candidate.written());
+        if replaces {
+            kept.pop();
         }
-        let begins_at_two = is_late_part
-            && number == 2
-            && (is_bare
-                || opens_chapter
-                || rest
-                    .iter()
-                    .find(|next| next.same_series(&heading) && next.number != Some(2))
-                    .is_some_and(|next| next.number == Some(3)));
-        let follows = |from| advance(from).is_some_and(|step| step <= NEXT_NUMBER);
+        // `제2부`를 앞 번호 없이 받았다고 뒤의 `2부 완결`까지 이어진 번호로 보지는 않는다.
+        let is_notice = repeats_late_part
+            && !(replaces || is_bare || opens_chapter || INNER.is_match(&candidate.subtitle));
+        // `2화` 뒤의 `제2부 순서를 맡은 사람은…`은 단위가 달라 번호가 우연히 이어진 것이다.
+        let is_coincidence = is_cut_off && !opens_chapter;
+        let is_near = |limit: u32| {
+            [last, last_in_series]
+                .into_iter()
+                .flatten()
+                .filter(|from| {
+                    if from.same_series(&heading) {
+                        !is_notice
+                    } else {
+                        !is_coincidence
+                    }
+                })
+                .any(|from| advance(from).is_some_and(|step| step <= limit))
+        };
+
+        // 첫 부의 제목이 없는 글은 `제2부`부터 나온다. 본문 속 문장 조각을 잡지 않게
+        // 번호만 있거나, 아래의 장이나 뒤의 `제3부`가 받쳐 줄 때만 받는다.
+        let begins_at_two = || {
+            number == 2
+                && !is_cut_off
+                && !candidate.ends_with_particle()
+                && (is_bare || opens_chapter || part_after == Some(3))
+        };
+        // `2부 1화` 바로 다음 제목이 `2부 2화`면 장 제목이다.
+        let inner_follows = || {
+            let inner = candidate.inner_number()?;
+            let (next, next_inner) = rest.first()?;
+            Some(*next == heading && *next_inner == Some(inner + 1))
+        };
+        let begins_late = is_first_part && (begins_at_two() || inner_follows().unwrap_or(false));
+
         let skips = |from: &Heading, to: &Heading| {
             from.step_to(to)
                 .is_some_and(|step| (1..=NEXT_NUMBER).contains(&step))
         };
         let supported = match rest {
-            [next, ..] if heading.step_to(next) == Some(1) => true,
-            [next, after, ..] => {
-                advance(last).is_some() && skips(&heading, next) && skips(next, after)
+            [(next, _), ..] if heading.step_to(next) == Some(1) => true,
+            [(next, _), (after, _), ..] => {
+                last.and_then(advance).is_some() && skips(&heading, next) && skips(next, after)
             }
             _ => false,
         };
-        let stands_alone = candidate.blank_before
-            && candidate.blank_after
-            && [last, last_in_series]
-                .into_iter()
-                .any(|from| advance(from).is_some_and(|step| step <= MISSED_NUMBERS));
-        if number == 1
-            || last.is_none()
-            || follows(last)
-            || follows(last_in_series)
-            || begins_at_two
-            || supported
-            || stands_alone
-        {
-            if is_late_part {
+        let stands_alone =
+            candidate.blank_before && candidate.blank_after && is_near(MISSED_NUMBERS);
+        let is_expected =
+            number == 1 || last.is_none() || is_near(NEXT_NUMBER) || supported || stands_alone;
+        if is_expected || begins_late {
+            if !is_expected {
                 late_parts.insert(heading.series());
             }
             latest.retain(|one| !one.same_series(&heading));
