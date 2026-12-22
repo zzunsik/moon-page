@@ -10,7 +10,7 @@ export class SettingsState {
   failed = $state(false);
 
   #saved: Settings | null = null;
-  #last: Promise<void> = Promise.resolve();
+  #last: Promise<unknown> = Promise.resolve();
 
   /** 저장된 설정을 읽는다. 시작할 때 한 번 부른다. 실패하면 알린다. */
   async load(): Promise<void> {
@@ -29,20 +29,24 @@ export class SettingsState {
 
   /**
    * 저장하고, 돌아온 값을 화면에 적용한다. 실패하면 알리고 마지막으로 저장된 값으로 돌아간다.
+   * 저장했는지를 돌려준다.
    *
    * 앞의 저장이 끝난 뒤에 보낸다. 응답 순서가 뒤바뀌면 옛 설정이 화면에 남는다.
    */
-  save(patch: SettingsPatch): Promise<void> {
-    this.#last = this.#last.then(async () => {
+  save(patch: SettingsPatch): Promise<boolean> {
+    const saved = this.#last.then(async () => {
       try {
         this.#accept(await settingsSet(patch));
+        return true;
       } catch (reason) {
         // 새 객체로 바꿔야 먼저 움직인 컨트롤도 저장된 값으로 돌아간다.
         this.current = this.#saved && { ...this.#saved };
         alerts.show(reason);
+        return false;
       }
     });
-    return this.#last;
+    this.#last = saved;
+    return saved;
   }
 
   #accept(settings: Settings): void {

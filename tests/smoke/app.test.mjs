@@ -186,6 +186,41 @@ describe('실제 앱의 저장소', () => {
   });
 });
 
+describe('업데이트 확인을 묻는 실제 앱', () => {
+  let dataDir;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+  });
+  after(() => removeDataDir(dataDir));
+  afterEach(() => app?.close());
+
+  const question = By.xpath(`//p[text()='${text('update.ask.title')}']`);
+
+  // 켜기는 누르지 않는다. 실제 GitHub에 요청한다.
+  test('첫 실행에 묻고, 끄기를 고르면 저장한다', async () => {
+    app = await launchApp(dataDir);
+    const asked = await app.driver.wait(until.elementLocated(question), 15_000);
+    const unanswered = await invoke(app.driver, 'app_update_check_now');
+    assert.deepEqual(unanswered, { value: { type: 'off' } }, '답하기 전에 확인했다');
+
+    await app.driver.findElement(By.xpath(`//button[.='${text('update.ask.no')}']`)).click();
+    await app.driver.wait(until.stalenessOf(asked), 15_000, '답했는데 질문이 남았다');
+    const { value } = await invoke(app.driver, 'settings_get');
+    assert.equal(value?.['update.enabled'], false);
+  });
+
+  test('다시 켜면 묻지 않고 꺼진 채로 있다', async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+    const off = await invoke(app.driver, 'app_update_check_now');
+    assert.deepEqual(off, { value: { type: 'off' } });
+    // 질문은 저장소를 연 직후에 온다. 앞의 명령이 끝났으면 이미 열렸으므로 조금만 더 기다린다.
+    await app.driver.sleep(2_000);
+    assert.deepEqual(await app.driver.findElements(question), []);
+  });
+});
+
 describe('더 새 스키마의 DB로 켠 실제 앱', () => {
   let dataDir;
   let app;

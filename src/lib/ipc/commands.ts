@@ -1,8 +1,10 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
+import type { ExternalPage } from './types/ExternalPage';
 import type { ProblemReport } from './types/ProblemReport';
 import type { UiErrorCode } from './types/UiErrorCode';
+import type { UpdateStatus } from './types/UpdateStatus';
 import type { Settings } from './types/Settings';
 
 // `@tauri-apps/api/core`는 이 파일에서만 가져온다(ESLint가 막는다). 채널은 channels.ts가 쓴다.
@@ -26,6 +28,16 @@ export function appCopyProblemReport(): Promise<ProblemReport> {
 /** 웹뷰에서 난 오류의 종류를 로그에 남긴다. 예외 문구에는 본문이 섞일 수 있어 보내지 않는다. */
 export function appReportUiError(code: UiErrorCode): Promise<void> {
   return invoke('app_report_ui_error', { code });
+}
+
+/** 간격과 상관없이 바로 업데이트를 확인한다. 실패하면 `network_unavailable`로 거절된다. */
+export function appUpdateCheckNow(): Promise<UpdateStatus> {
+  return invoke<UpdateStatus>('app_update_check_now');
+}
+
+/** 앱이 정한 페이지를 시스템 브라우저로 연다. 주소는 Rust에 있다. */
+export function appOpenExternal(target: ExternalPage): Promise<void> {
+  return invoke('app_open_external', { target });
 }
 
 /** 바꿀 설정만 담는다. `null`은 기본값으로 되돌린다. */

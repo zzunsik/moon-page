@@ -1,13 +1,41 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// 앱이 웹뷰로 보내는 알림. `app_subscribe`의 채널로 보낸다(docs/architecture.md 3.4절).
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum AppEvent {
     /// 지난 실행이 비정상 종료됐다.
     RecoveredFromCrash,
+    /// 업데이트 확인을 할지 아직 고르지 않았다. 웹뷰가 묻는다.
+    AskUpdateCheck,
+    /// 시작할 때 확인해 보니 새 버전이 있다.
+    UpdateAvailable { version: String },
+}
+
+/// 업데이트를 바로 확인한 결과.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum UpdateStatus {
+    /// 새 버전이 있다.
+    Available { version: String },
+    /// 새 버전이 없다. 아직 낸 릴리스가 없을 때도 이것이다.
+    UpToDate,
+    /// GitHub가 요청 횟수를 제한해 알 수 없다. 오류로 알리지 않는다.
+    RateLimited,
+    /// 사용자가 껐거나 아직 고르지 않아 확인하지 않았다.
+    Off,
+}
+
+/// 시스템 브라우저로 여는 페이지. 주소는 Rust에 고정하고 웹뷰는 이름만 넘긴다.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExternalPage {
+    /// 가장 새 릴리스.
+    Releases,
 }
 
 /// 앱 정보 화면에 보일 값.

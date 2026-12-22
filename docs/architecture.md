@@ -268,9 +268,9 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid` | TYPO-03, 7.3절 |
 | `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
-| `app_update_check_now` | 없음 | `UpdateStatus` | `network_unavailable` | APP-02 |
+| `app_update_check_now` | 없음 | `UpdateStatus { type: "available", version } \| up_to_date \| rate_limited \| off`. 간격과 상관없이 바로 확인한다. 꺼져 있거나 첫 실행 질문에 답하기 전이면 요청하지 않고 `off`다 | `network_unavailable`, `db_*` | APP-02 |
 | `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
-| `app_open_external` | `target: "releases" \| "new_issue" \| "repository"` | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | — | NF-SEC-09 |
+| `app_open_external` | `target: "releases"`(`new_issue`, `repository`는 쓰는 이슈가 더한다) | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | `internal` | NF-SEC-09 |
 | `app_open_data_folder` | 없음 | 없음 | — | DATA-06 |
 | `app_report_ui_error` | `code: UiErrorCode` | 없음. 코드만 로그에 남긴다(문자열 메시지를 받지 않음) | — | APP-03, NF-SEC-07 |
 
@@ -290,7 +290,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
-| | `UpdateAvailable { version }` | 업데이트 확인 결과 |
+| | `AskUpdateCheck` | 업데이트 확인을 할지 아직 답하지 않았을 때(시작할 때마다) |
+| | `UpdateAvailable { version }` | 시작할 때 한 업데이트 확인에서 새 버전을 찾았을 때. 바로 확인한 결과는 `app_update_check_now`가 돌려준다 |
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
 
 ### 3.5 오류 코드와 사용자 문구
@@ -571,7 +572,7 @@ flowchart TD
 | `bookmark` | `id` PK, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
 | `font` | `id` PK, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
-| `app_state` | `key` TEXT PK, `value` TEXT | 마지막 업데이트 확인 시각, 첫 실행 안내 표시 여부. 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
+| `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 첫 실행 안내 표시 여부. 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
 
 `cache.db`
 
@@ -719,9 +720,12 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 | 곳 | 주소 | 누가 | 언제 | 보내는 것 | 끄는 법 |
 |---|---|---|---|---|---|
-| 업데이트 확인 | `https://api.github.com/repos/zzunsik/moon-page/releases/latest` | Rust(`src-tauri/src/update.rs`, `ureq` 3.6.0, MIT OR Apache-2.0, rustls) | 시작 후 마지막 확인이 24시간 넘었을 때 한 번, 또는 "지금 확인" | `GET`, `User-Agent: moon-page/<버전>`(GitHub API가 요구), 그 밖의 식별 정보 없음. 제한 시간 10초. 실패해도 조용히 넘어가고 코드만 로그 | 설정의 업데이트 확인 끄기(첫 실행 때 묻고 기본은 켬) |
+| 업데이트 확인 | `https://api.github.com/repos/zzunsik/moon-page/releases/latest` | Rust(`src-tauri/src/update.rs`, `ureq` 3.6.0, MIT OR Apache-2.0, rustls) | 시작 후 마지막 확인이 24시간 넘었을 때 한 번, 또는 "지금 확인" | `GET`, `User-Agent: moon-page/<버전>`(GitHub API가 요구), 그 밖의 식별 정보 없음. 제한 시간 10초. 다른 주소로 넘기는 응답은 따라가지 않는다. 시작할 때 한 확인은 실패해도 조용히 넘어가고 종류만 로그 | 설정의 업데이트 확인 끄기(첫 실행 때 묻고 기본은 켬) |
 | 시스템 브라우저로 여는 주소 | 릴리스 페이지, 새 이슈 쓰기 페이지, 저장소 | 사용자 브라우저 | 사용자가 누를 때 | 앱은 연결하지 않는다 | — |
 
+- 첫 실행 질문에 답하기 전에는 요청하지 않는다. `settings_set`으로 `update.enabled`를 고르면 답한 것이고, `null`(기본값으로 되돌리기)은 답이 아니다. 기본값과 같은 설정은 저장하지 않으므로(6.3절) 답했는지는 `app_state`에 따로 둔다.
+- 확인한 시각은 요청하기 전에 남긴다. 실패해도 그날은 다시 요청하지 않아, 앱을 여러 번 켜도 하루 한 번을 넘지 않는다. "지금 확인"과 첫 실행 질문의 [확인하기]는 간격을 보지 않는다.
+- 릴리스가 없는 것(404)은 새 버전이 없는 것으로, 요청 제한(403·429)은 알 수 없는 것으로 본다. 둘 다 오류로 알리지 않는다. 시험판과 버전 모양이 아닌 태그는 알리지 않는다.
 - 업데이트 확인이 꺼져 있으면 앱 프로세스는 네트워크를 쓰지 않는다(NF-SEC-02). 예외가 될 수 있는 것은 WebView2 런타임 자체의 통신이다. Tauri는 WebView2에 기본으로 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`을 넘긴다고 알려져 있다(확인 필요). 연결 기록 시험(아래)에서 남는 통신이 있으면 `additionalBrowserArgs`로 끈다.
 
 확인 방법(NF-SEC-02)

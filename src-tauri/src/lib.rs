@@ -7,6 +7,7 @@ mod lifecycle;
 mod logging;
 mod os;
 mod report;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,6 +42,8 @@ pub fn run() {
             commands::app::app_subscribe,
             commands::app::app_copy_problem_report,
             commands::app::app_report_ui_error,
+            commands::app::app_update_check_now,
+            commands::app::app_open_external,
             commands::settings::settings_get,
             commands::settings::settings_set
         ])

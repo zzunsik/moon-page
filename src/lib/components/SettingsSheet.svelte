@@ -1,11 +1,12 @@
 <!--
-  오른쪽 설정 시트(docs/DESIGN.md 7.3절). 지금은 테마 구역만 있다. 나머지 구역은 #33이 .sections에 더한다.
+  오른쪽 설정 시트(docs/DESIGN.md 7.3절). 지금은 테마와 앱 구역만 있다. 나머지 구역은 #33이 .sections에 더한다.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
+  import AppSection from './AppSection.svelte';
   import Icon from './Icon.svelte';
   import ThemeSection from './ThemeSection.svelte';
 
@@ -53,6 +54,7 @@
   <div class="sections">
     {#if settings.current}
       <ThemeSection current={settings.current} />
+      <AppSection current={settings.current} />
     {:else}
       <p>{text(settings.failed ? 'settings.failed' : 'settings.loading')}</p>
     {/if}
@@ -107,5 +109,11 @@
 
   .sections {
     padding: var(--space-16) var(--space-20);
+  }
+
+  .sections > :global(section + section) {
+    margin-top: var(--space-16);
+    padding-top: var(--space-16);
+    border-top: 1px solid var(--line);
   }
 </style>

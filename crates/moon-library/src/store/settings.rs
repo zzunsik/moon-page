@@ -5,7 +5,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Store, StoreError};
+use super::{Store, StoreError, app_state};
 
 /// 읽기 방식(READ-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,7 +229,8 @@ impl Store {
 
     /// `patch`에 있는 키만 바꾸고 설정 전체를 돌려준다. 값이 `null`이면 기본값으로 되돌린다.
     ///
-    /// 기본값과 같은 값은 저장하지 않고 키를 지운다.
+    /// 기본값과 같은 값은 저장하지 않고 키를 지운다. 그래서 `update.enabled`를 고른 것은 `app_state`에
+    /// 따로 적는다. 기본값으로 되돌리는 것(`null`)은 업데이트 확인에 답한 것이 아니다.
     ///
     /// # Errors
     ///
@@ -257,6 +258,12 @@ impl Store {
                     params![key, values[key].to_string()],
                 )?;
             }
+        }
+        if patch
+            .get("update.enabled")
+            .is_some_and(|value| !value.is_null())
+        {
+            app_state::write(&tx, app_state::UPDATE_ANSWERED, "true")?;
         }
         tx.commit()?;
         Ok(settings)
