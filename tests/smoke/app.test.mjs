@@ -48,4 +48,8 @@ describe('실제 앱', () => {
     );
     await app.capture('start');
   });
+
+  test('시험용: 화면을 찍은 뒤 일부러 실패한다', () => {
+    assert.equal('실패', '성공');
+  });
 });
