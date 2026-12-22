@@ -1,0 +1,377 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use moon_library::jobs::JobRunner;
+use moon_library::open::{Event, Opened, SessionId};
+use moon_library::store::{BookId, Pick};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
+
+use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, ReadyBook};
+use crate::library::Books;
+
+/// 책을 읽던 곳에서 연다. 어느 책인지 모르면 후보를 돌려준다.
+#[tauri::command]
+pub async fn reader_open(
+    app: AppHandle,
+    book: i64,
+    events: Channel<BookEvent>,
+) -> Result<OpenResult, AppError> {
+    with_books(app, move |books, jobs| {
+        open(books, jobs, BookId(book), events)
+    })
+    .await
+}
+
+/// 후보 가운데 읽을 책을 고른다. `null`은 "새 책"이다.
+#[tauri::command]
+pub async fn reader_choose(
+    app: AppHandle,
+    session: u64,
+    pick: Option<i64>,
+) -> Result<ReadyBook, AppError> {
+    with_books(app, move |books, jobs| {
+        choose(books, jobs, SessionId(session), pick)
+    })
+    .await
+}
+
+/// 책을 닫고 끝나지 않은 뒤 작업을 취소한다.
+#[tauri::command]
+pub async fn reader_close(app: AppHandle, session: u64) -> Result<(), AppError> {
+    with_books(app, move |books, _| {
+        books.close(SessionId(session));
+        Ok(())
+    })
+    .await
+}
+
+/// 창이 멈추지 않게 블로킹 스레드에서 돈다.
+async fn with_books<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&Arc<Books>, &JobRunner) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        // 데이터 폴더를 찾지 못한 실행에는 둘 다 없다.
+        let states = app
+            .try_state::<Arc<Books>>()
+            .zip(app.try_state::<JobRunner>());
+        let (books, jobs) = states.ok_or(ErrorCode::Internal)?;
+        work(&books, &jobs)
+    });
+    result
+        .await
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
+}
+
+fn open(
+    books: &Arc<Books>,
+    jobs: &JobRunner,
+    book: BookId,
+    events: Channel<BookEvent>,
+) -> Result<OpenResult, AppError> {
+    let started = Instant::now();
+    let opened = books.open(jobs, book, move |event| send(book, &events, event));
+    match &opened {
+        Ok(Opened::Ready(ready)) => log::info!(
+            "책 {}을 {}로 열었다: {} {}ms",
+            book.0,
+            ready.book.0,
+            ready.encoding.name(),
+            started.elapsed().as_millis()
+        ),
+        Ok(Opened::Choose { candidates, .. }) => {
+            log::info!("책 {}의 후보가 {}권이다", book.0, candidates.len());
+        }
+        Err(_) => {}
+    }
+    opened
+        .map(Into::into)
+        .map_err(|error| log_failure(&format!("책 {}을 열지 못했다", book.0), error.into()))
+}
+
+fn choose(
+    books: &Arc<Books>,
+    jobs: &JobRunner,
+    session: SessionId,
+    pick: Option<i64>,
+) -> Result<ReadyBook, AppError> {
+    let pick = pick.map_or(Pick::New, |book| Pick::Book(BookId(book)));
+    books
+        .choose(jobs, session, pick)
+        .map(Into::into)
+        .map_err(|error| log_failure("고른 책을 열지 못했다", error.into()))
+}
+
+/// 알림을 웹뷰로 보낸다. `book`은 열라고 한 책이고 로그에만 쓴다.
+fn send(book: BookId, events: &Channel<BookEvent>, event: Event<AppError>) {
+    let event = BookEvent::from(event);
+    match &event {
+        BookEvent::Identity { kind, book: to, .. } => {
+            log::info!("책 {}의 전체 해시: {kind:?} {to}", book.0);
+        }
+        BookEvent::FileChanged => log::warn!("책 {}의 원본이 바뀌었다", book.0),
+        BookEvent::JobFailed { code } => {
+            log::error!("책 {}의 뒤 작업이 실패했다: {code:?}", book.0);
+        }
+        // 진행률은 잦아서 남기지 않는다. 작품 알림에는 제목이 있다.
+        _ => {}
+    }
+    // 웹뷰가 닫혔으면 받을 곳이 없다.
+    let _ = events.send(event);
+}
+
+/// 원인에는 경로가 섞일 수 있어 코드만 적는다.
+fn log_failure(what: &str, error: AppError) -> AppError {
+    log::warn!("{what}: {:?}", error.code);
+    error
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::sync::mpsc::{self, Receiver};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use moon_library::jobs::JobRunner;
+    use moon_library::open::{Reader, SessionId};
+    use moon_library::store::BookId;
+    use rusqlite::Connection;
+    use serde_json::{Value, json, to_value};
+    use tauri::ipc::{Channel, InvokeResponseBody};
+
+    use super::{choose, open};
+    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult};
+    use crate::library::{Books, Library, SharedLibrary};
+    use crate::logging;
+
+    const TEXT: &str = "제1화 MARKER-TITLE\n\nMARKER-TEXT 바람이 불었다.\n\n제2화\n\n비가 왔다.\n";
+
+    struct App {
+        dir: tempfile::TempDir,
+        library: Arc<Library>,
+        books: Arc<Books>,
+        jobs: JobRunner,
+    }
+
+    impl App {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let library = Arc::new(Library::new(dir.path()));
+            library.with(|_| Ok(())).unwrap();
+            Self {
+                books: Arc::new(Reader::new(SharedLibrary(Arc::clone(&library)))),
+                library,
+                dir,
+                jobs: JobRunner::new().unwrap(),
+            }
+        }
+
+        fn sql(&self, sql: &str) {
+            let conn = Connection::open(self.dir.path().join("library.db")).unwrap();
+            conn.execute_batch(sql).unwrap();
+        }
+
+        /// 폴더 추가처럼 넣는다. 번호는 `id`다.
+        fn add(&self, id: i64, name: &str, text: &str) {
+            let path = self.dir.path().join(name);
+            fs::write(&path, text).unwrap();
+            let path = path.to_str().unwrap().replace('\'', "''");
+            self.sql(&format!(
+                "INSERT INTO book (id, title, title_source, added_at)
+                 VALUES ({id}, 'MARKER-NAME {id}', 'file_name', 1);
+                 INSERT INTO book_path (book_id, path, path_key, is_primary)
+                 VALUES ({id}, '{path}', '{path}', 1);"
+            ));
+        }
+
+        fn open(&self, id: i64) -> (Result<OpenResult, AppError>, Receiver<Value>) {
+            let (sender, received) = mpsc::channel();
+            let sender = Mutex::new(sender);
+            let events: Channel<BookEvent> = Channel::new(move |body| {
+                let InvokeResponseBody::Json(json) = body else {
+                    panic!("JSON이 아니다");
+                };
+                let _ = sender
+                    .lock()
+                    .unwrap()
+                    .send(serde_json::from_str(&json).unwrap());
+                Ok(())
+            });
+            let opened = open(&self.books, &self.jobs, BookId(id), events);
+            (opened, received)
+        }
+    }
+
+    /// `last`까지 온 알림. 진행률은 뺀다.
+    fn events_until(received: &Receiver<Value>, last: &str) -> Vec<Value> {
+        let mut events = Vec::new();
+        loop {
+            let event = received.recv_timeout(Duration::from_secs(30)).unwrap();
+            let kind = event["type"].clone();
+            if kind != "index_progress" {
+                events.push(event);
+            }
+            if kind == last {
+                return events;
+            }
+        }
+    }
+
+    #[test]
+    fn opened_book_reaches_the_webview() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+
+        let (opened, received) = app.open(1);
+
+        assert_eq!(
+            to_value(opened.unwrap()).unwrap(),
+            json!({
+                "type": "ready", "session": 1, "book": 1, "title": "MARKER-NAME 1",
+                "encoding": "UTF-8",
+                "start": {
+                    "segment": {
+                        "start": 0, "end": TEXT.len(), "chapter": null,
+                        "paragraphs": [
+                            { "b": 0, "t": "제1화 MARKER-TITLE", "heading": true },
+                            { "b": 22, "t": "MARKER-TEXT 바람이 불었다." },
+                            { "b": 56, "t": "제2화", "heading": true },
+                            { "b": 65, "t": "비가 왔다." },
+                        ],
+                    },
+                    "para": 0, "ch": 0,
+                },
+            })
+        );
+        assert_eq!(
+            events_until(&received, "index_ready"),
+            [
+                json!({ "type": "identity", "kind": "same", "book": 1, "saved_byte": null }),
+                json!({ "type": "index_ready", "toc_kind": "chapters" }),
+            ]
+        );
+    }
+
+    /// 앞이 같은 책 셋. 1과 2는 읽던 책이고 3은 2의 사본이다. 2는 작품 1, 3은 작품 2에 있다.
+    fn app_with_candidates() -> App {
+        let app = App::new();
+        app.add(2, "별.txt", TEXT);
+        let (_, received) = app.open(2);
+        events_until(&received, "index_ready");
+        app.add(1, "달.txt", "다른 글");
+        app.sql(
+            "INSERT INTO work (id, title, created_at) VALUES (1, 'MARKER-WORK 1', 1), (2, 'MARKER-WORK 2', 1);
+             UPDATE book SET work_id = 1 WHERE id = 2;
+             UPDATE reading_position SET byte = 56, anchor = '' WHERE book_id = 2;
+             UPDATE book SET aux_hash = (SELECT aux_hash FROM book WHERE id = 2) WHERE id = 1;
+             UPDATE book SET last_opened_at = 5 WHERE id = 2;",
+        );
+        app.add(3, "사본.txt", TEXT);
+        app.sql("UPDATE book SET work_id = 2 WHERE id = 3;");
+        app
+    }
+
+    #[test]
+    fn choice_and_merge_reach_the_webview() {
+        let app = app_with_candidates();
+
+        let (opened, received) = app.open(3);
+
+        assert_eq!(
+            to_value(opened.unwrap()).unwrap(),
+            json!({
+                "type": "choose", "session": 2,
+                "candidates": [
+                    {
+                        "book": 2, "title": "MARKER-NAME 2", "author": null, "file_name": "별.txt",
+                        "byte": 56, "size": TEXT.len(), "last_opened_at": 5,
+                    },
+                    {
+                        "book": 1, "title": "MARKER-NAME 1", "author": null, "file_name": "달.txt",
+                        "byte": null, "size": null, "last_opened_at": null,
+                    },
+                ],
+            })
+        );
+        let wrong = choose(&app.books, &app.jobs, SessionId(2), Some(3)).unwrap_err();
+        assert_eq!(wrong.code, ErrorCode::InvalidInput);
+
+        let ready = choose(&app.books, &app.jobs, SessionId(2), None).unwrap();
+
+        assert_eq!((ready.session, ready.book), (3, 3));
+        assert_eq!(
+            events_until(&received, "index_ready"),
+            [
+                json!({
+                    "type": "left_work", "work": 2, "work_title": "MARKER-WORK 2",
+                    "title": "MARKER-NAME 3", "book": 2, "kept_in": 1,
+                    "kept_in_title": "MARKER-WORK 1",
+                }),
+                json!({ "type": "identity", "kind": "merged", "book": 2, "saved_byte": 56 }),
+                json!({ "type": "index_ready", "toc_kind": "chapters" }),
+            ]
+        );
+    }
+
+    #[test]
+    fn open_failures_become_error_codes() {
+        let app = App::new();
+        app.add(1, "없음.txt", TEXT);
+        fs::remove_file(app.dir.path().join("없음.txt")).unwrap();
+        app.add(2, "빈 파일.txt", "");
+        app.add(3, "그림.txt", "\u{1}\0\0\0\u{2}\0가");
+        for (book, code) in [
+            (1, ErrorCode::FileNotFound),
+            (2, ErrorCode::EmptyFile),
+            (3, ErrorCode::NotText),
+            (4, ErrorCode::InvalidInput),
+        ] {
+            assert_eq!(app.open(book).0.unwrap_err(), code.into(), "책 {book}");
+        }
+        app.library.close();
+        assert_eq!(app.open(1).0.unwrap_err().code, ErrorCode::Internal);
+    }
+
+    /// 전역 로거를 쓴다. nextest는 시험마다 프로세스를 나눠 `logging`의 시험과 겹치지 않는다.
+    #[test]
+    fn opening_and_indexing_leave_no_private_values_in_the_log() {
+        let logs = tempfile::tempdir().unwrap();
+        logging::init(logs.path()).unwrap();
+        let app = app_with_candidates();
+        // 임시 폴더의 이름까지 볼 수 있게 폴더 이름도 표지로 쓴다.
+        let folder = app.dir.path().file_name().unwrap().to_str().unwrap();
+
+        let (_, received) = app.open(3);
+        choose(&app.books, &app.jobs, SessionId(2), None).unwrap();
+        events_until(&received, "index_ready");
+        app.add(4, "MARKER-PATH.txt", "MARKER-TEXT 하나뿐인 글");
+        let (_, received) = app.open(4);
+        events_until(&received, "index_ready");
+        fs::remove_file(app.dir.path().join("MARKER-PATH.txt")).unwrap();
+        assert!(app.open(4).0.is_err());
+        // 여는 것은 되지만 뒤 작업이 저장소에 쓰지 못한다.
+        app.add(5, "MARKER-FAIL.txt", "MARKER-TEXT 저장하지 못할 글");
+        app.sql(
+            "CREATE TRIGGER fail BEFORE UPDATE OF file_id ON book
+             BEGIN SELECT RAISE(ABORT, 'MARKER-SQL'); END;",
+        );
+        let (_, received) = app.open(5);
+        events_until(&received, "job_failed");
+
+        let log = fs::read_to_string(Path::new(logs.path()).join("moon-page.log")).unwrap();
+        for private in ["MARKER", folder, ".txt"] {
+            assert!(!log.contains(private), "로그에 {private}가 남았다:\n{log}");
+        }
+        for kept in [
+            "책 3의 후보가 2권이다",
+            "책 3의 전체 해시: Merged 2",
+            "책 4을 열지 못했다: FileNotFound",
+            "책 5의 뒤 작업이 실패했다: Internal",
+        ] {
+            assert!(log.contains(kept), "로그에 {kept:?}가 없다:\n{log}");
+        }
+    }
+}

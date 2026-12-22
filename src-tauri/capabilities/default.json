@@ -8,6 +8,9 @@
     "allow-app-subscribe",
     "allow-app-copy-problem-report",
     "allow-app-report-ui-error",
+    "allow-reader-open",
+    "allow-reader-choose",
+    "allow-reader-close",
     "allow-settings-get",
     "allow-settings-set"
   ]

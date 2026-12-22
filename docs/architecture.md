@@ -130,7 +130,7 @@ flowchart TB
 - `commands/`: 화면별 명령 파일(`library.rs`, `reader.rs`, `settings.rs`, `app.rs`). 명령 하나는 "인자 검사 → `moon-library` 호출 → IPC 타입으로 바꿈" 세 줄 안팎이다. 판단 로직을 두지 않는다
 - `ipc/`: IPC 타입과 오류 코드(`#[derive(Serialize, TS)]`)
 - `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 단일 인스턴스로 넘어온 파일, 끌어다 놓기, 창 상태 저장·복원(APP-05), 닫을 때 위치 저장
-- `library.rs`: 앱이 쓰는 저장소(`Library`). `library.db`와 `cache.db`를 시작할 때 뒤 작업으로 열고 종료할 때 닫는다. 명령은 `with_store`로, 장 색인은 `with_cache`로 쓴다(2.5절). 둘은 따로 잠근다
+- `library.rs`: 앱이 쓰는 저장소(`Library`)와 열린 책(`Books`). `library.db`와 `cache.db`를 시작할 때 뒤 작업으로 열고 종료할 때 닫는다. 명령은 `with_store`로, 장 색인은 `with_cache`로 쓴다(2.5절). 둘은 따로 잠근다
 - `os.rs`: 대화상자, 클립보드, 외부 링크, 데이터 폴더 열기
 - `update.rs`: 업데이트 확인. 네트워크 코드는 이 파일에만 둔다(7.5절)
 - `logging.rs`: 로그 파일, 가리기, 패닉 훅
@@ -240,8 +240,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `reader_open` | `book: BookId, events: Channel<BookEvent>` | `OpenResult`: `Ready { session, book, title, encoding, start: SegmentAt }` 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
-| `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4) | — | READ-04 (3) |
+| `reader_open` | `book: BookId, events: Channel<BookEvent>` | `OpenResult`: `Ready { session, book, title, encoding, start: SegmentAt }` 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4). 성공하면 새 `session`을 받는다. 실패하면 그대로 두어 다시 고를 수 있다 | `file_changed`(고르는 사이에 파일이 바뀌었거나 다른 책으로 갔다. 다시 연다), `invalid_input`(후보가 아닌 책) | READ-04 (3) |
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
 | `reader_save_position` | `session, at: ViewPos` | 없음. Rust는 메모리에 두고 1초 안에 DB에 쓴다 | — | DATA-02, READ-01 |
@@ -249,7 +249,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `reader_encoding_preview` | `session` | `EncodingPreview[]`(후보마다 첫 몇 줄) | — | OPEN-07 |
 | `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
 | `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt` | — | OPEN-08, TYPO-08 |
-| `reader_close` | `session` | 없음(위치를 바로 쓴다) | — | DATA-02 |
+| `reader_close` | `session` | 없음(위치를 바로 쓴다). 끝나지 않은 뒤 작업은 취소한다. `Choose`에서 고르지 않고 그만둘 때도 부른다 | — | DATA-02 |
 | `search_start` | `session, query: string, results: Channel<SearchEvent>` | `SearchId` | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어) | SEARCH-01, SEARCH-02 |
 | `search_cancel` | `search: SearchId` | 없음 | — | SEARCH-02 |
 | `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }` | — | MARK-01 |
@@ -282,16 +282,19 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 |---|---|---|
 | `BookEvent` | `IndexProgress { done_bytes, total_bytes }` | 색인 중 1MB마다(최대 초당 10번) |
 | | `IndexReady { toc_kind }` | 색인 완료. 웹뷰는 `reader_toc`로 목차를 받는다 |
-| | `Identity { kind: "same" \| "new_edition" \| "merged", book: BookId }` | 전체 해시 완료(5.2절 표 2). `new_edition`이면 알림을 띄운다(OPEN-11). `merged`면 `book`이 새 세션의 책이고, 웹뷰는 이후 북마크·위치를 그 책 것으로 본다 |
+| | `Identity { kind: "same" \| "new_edition" \| "merged", book: BookId, saved_byte: number \| null }` | 전체 해시 완료(5.2절 표 2). `new_edition`이면 알림을 띄운다(OPEN-11). `merged`면 `book`이 새 세션의 책이고, 웹뷰는 이후 북마크·위치를 그 책 것으로 본다. `saved_byte`는 `merged`일 때 그 책의 읽던 위치다. 위치를 새로 저장하면 DB의 값은 덮이므로 "이 책의 읽던 곳으로"는 이 값으로 간다 |
+| | `LeftWork { work, work_title, title, book, kept_in, kept_in_title }` | 책을 합치면서 작품 `work`에서 `title` 한 권이 빠졌을 때(5.2절). 남은 책 `book`은 작품 `kept_in`에 있다. 웹뷰는 이 값으로 사용자에게 알린다 |
 | | `EncodingSuspect { quality }` | 깨짐이 의심될 때(OPEN-07 배너) |
 | | `FileChanged` | 읽는 중 원본이 바뀌었을 때(5.4절) |
-| | `JobFailed { code }` | 색인 작업이 실패했을 때. 본문 읽기는 계속된다 |
+| | `JobFailed { code }` | 색인이나 전체 해시 작업이 실패했을 때. 본문 읽기는 계속된다 |
 | `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
 | | `UpdateAvailable { version }` | 업데이트 확인 결과 |
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
+
+`BookEvent`는 `reader_open`·`reader_choose`의 응답보다 먼저 올 수 있다. `Identity`가 왔으면 응답의 `book`이 아니라 `Identity.book`이 세션의 책이다. 같은 책을 연 다른 세션이 먼저 합쳤으면 `same`이면서 `book`이 바뀌어 올 수도 있다.
 
 ### 3.5 오류 코드와 사용자 문구
 
@@ -392,6 +395,7 @@ type Segment = {
 - Rust가 `Ready`를 돌려줄 때(`reader_open`이 바로 열 때, 또는 `Choose` 뒤 `reader_choose`) 세션의 책(5.2절의 S. 넘긴 책이 아니라 실제로 읽는 책)에 위치 줄(`reading_position`)이 없으면 `Ready.start`의 위치로 만든다. 웹뷰가 첫 화면을 그린 순간은 Rust가 따로 알지 못하므로 `Ready`를 시점으로 삼는다. 넘기기 전에 닫아도 위치 줄이 남아 다음에 열 때 5.2절 (1)을 탄다.
 - 쪽을 넘기거나 스크롤이 멈추면(150ms) `reader_save_position`을 부른다. Rust는 마지막 값을 메모리에 두고 1초 안에 DB에 쓴다. 책을 닫거나 창을 닫을 때는 바로 쓴다. 갑자기 꺼져도 잃는 것은 마지막 1초 안의 넘김뿐이다(DATA-02).
 - 위치와 함께 그 자리부터 40자 정도의 **앵커 글**을 저장한다. 새 판(OPEN-11)에서 앞부분이 조금 바뀌어 바이트가 어긋났을 때, 저장된 바이트 앞뒤 64KB에서 앵커 글을 찾아 위치를 바로잡는 데 쓴다. 못 찾으면 저장된 바이트를 그대로 쓴다.
+  - 책을 열 때마다 저장된 바이트의 글이 앵커 글과 같은지 본다. 이미 읽은 조각과 견주므로 추가로 읽지 않는다. 다를 때만 찾고, 여럿이면 가장 가까운 곳을 쓴다. 위치 줄은 다음에 위치를 저장할 때 바뀐다. 앵커 글은 `moon_library::open::position_at`으로 만든다.
 
 ### 4.5 대용량과 메모리 상한
 
@@ -408,7 +412,7 @@ type Segment = {
 
 결정
 - 해시 함수는 **BLAKE3**(`blake3` 1.8.9, CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception)다. 출력 32바이트를 BLOB으로 저장한다.
-- **전체 해시(파일 ID)** 는 색인 작업(`scan`)이 1MB 블록을 읽을 때 함께 넣는다. 첫 화면용으로 읽은 앞 64KB는 메모리에 있는 것을 먼저 넣고, 나머지는 색인이 읽는 대로 넣는다. 추가 읽기가 없다([formats §10]).
+- **전체 해시(파일 ID)** 는 색인 작업(`scan`)이 1MB 블록을 읽을 때 함께 넣는다. 색인이 파일을 처음부터 읽으므로 첫 화면용으로 읽은 앞 64KB도 색인이 읽은 것을 넣는다. 해시만을 위한 추가 읽기가 없다([formats §10]).
 - **보조 해시** 는 파일 앞 64KB(파일이 더 작으면 전체)의 BLAKE3다. 열 때 인코딩 감지용으로 어차피 앞 64KB를 읽으므로 그 버퍼로 구한다. 해시 입력은 **원본 바이트**다(v1). 결정(소유자, 2026-12-16): [12.3](#123-aux-hash-input--보조-해시의-입력) A. 디코드·정규화한 본문으로 구하는 방법은 이후로 미룬다.
 - 캐시 키가 같으면 전체 해시를 다시 하지 않는다. 캐시된 장 색인이 있으면 색인도 다시 만들지 않는다(OPEN-10).
 
@@ -465,8 +469,13 @@ flowchart TD
 - **S가 O와 다르면, S가 정해지는 순간 P를 S로 옮긴다.** P의 `book_path` 줄을 새로 넣지 않고 그 줄의 `book_id`만 S로 바꾼다. P는 S의 주 경로가 되고, S의 예전 주 경로는 대체 경로가 된다(12.2 A). 이때 P의 캐시 키는 비운다. 전체 해시가 끝나기 전에 닫혀도 다음에 S를 열면 B가 "아니오"라 다시 확인하게 하려는 것이다.
 - 그때 O는 열어 본 기록이 있는지에 따라 다르다. 기록이 없으면 O 줄을 지운다. 위치·북마크·파일 ID가 없어 잃는 것이 없다. 고친 제목과 작품 소속은 12.2 A대로 S 것을 남기고, S가 작품에 들어 있지 않으면 O의 작품 자리를 S가 잇는다. 기록이 있으면 O는 기록을 그대로 두고 P만 잃는다. 다른 경로가 없으면 "파일 없음"(LIB-08)이 된다.
 - S가 서재에서 숨긴 책(`removed_at`, 6.2절)이면 숨김을 푼다.
+- 합치거나 연 책을 지워 작품에서 한 권이 빠지면 알린다(소유자, 2026-12-23). S가 이미 **다른** 작품에 있을 때다. `LeftWork`(3.4절)를 보낸다. S가 작품에 없으면 자리를 잇고, 같은 작품에 있으면 그 권이 그대로 있으므로 알리지 않는다. F-1에서 S를 Y에 합칠 때도 같다.
+- S가 정해지면 S가 든 작품의 `work.last_book_id`를 S로 쓴다. 지운 책을 가리키던 값은 남은 책으로 바꾸고, 남은 책이 그 작품에 없으면 비운다.
+- 주 경로의 파일이 없으면 파일이 있는 대체 경로를 P로 하고 주 경로로 올린다. 주 경로를 잃은 책(1-3·1-4의 O, F-2의 S)도 대체 경로가 있으면 하나를 올린다.
 - 위치 줄은 S에만 만든다. O가 S와 다르면 O에는 만들지 않는다. 그래서 다른 책으로 열린 O가 나중에 열어 본 기록을 얻는 일이 없다.
-- Rust는 `Ready`를 돌려줄 때 S의 원래 위치 줄(바이트, 앵커 글. 없었으면 "없음")을 세션에 들고 있다. 전체 해시가 F-2(이 파일이 다른 책 Y의 것)로 끝나면 이 값으로 S의 위치 줄을 되돌린다. 세션 동안 `reader_save_position`이 S에 쓴 위치는 Y의 파일 오프셋이라 S에 남기지 않는다.
+- Rust는 `Ready`를 돌려줄 때 S의 원래 위치 줄(바이트, 앵커 글. 없었으면 "없음")을 세션에 들고 있다. 전체 해시가 F-2(이 파일이 다른 책 Y의 것)로 끝나면 이 값으로 S의 위치 줄을 되돌린다. 세션 동안 `reader_save_position`이 S에 쓴 위치는 Y의 파일 오프셋이라 S에 남기지 않는다. 마지막 읽은 때, 숨김, S가 든 작품의 `last_book_id`도 되돌린다. S가 O의 작품 자리를 이었으면 그 자리는 Y로 넘긴다. Y에 위치 줄이 없으면 S에 쓴 위치를 Y에 적는다.
+- 표 1과 표 2의 갈래는 각각 트랜잭션 하나로 바꾼다. 도중에 실패하거나 꺼지면 그 갈래를 시작하기 전 그대로다.
+- 세션이 여럿일 수 있다. S를 합치면 S나 P를 읽던 다른 세션의 책도 Y로 바꾼다. 지운 책의 번호로 다시 열면 남은 책을 연다(앱을 켠 동안). 전체 해시가 끝났을 때 P가 이미 다른 책으로 갔으면 아무것도 바꾸지 않는다.
 - 다른 경로의 캐시 키: S에 파일 ID가 없던 채로 전체 해시가 끝나면(F-1·F-5) S의 P가 아닌 경로는 이번에 확인되지 않은 것이다. 폴더 추가나 파일 고르기 때 적은 크기·수정 시각(LIB-04)이 남아 있을 수 있으므로 그 경로들의 캐시 키를 비운다. 그 경로로 열면 B가 "아니오"라 보조 해시와 전체 해시로 다시 확인한다(F-3 또는 F-4).
 - 캐시 키(크기, 수정 시각)는 전체 해시가 끝날 때(표 2)만 새 값으로 쓴다. 그 전에 닫히면 저장된 값이 지금 파일과 다르거나 비어 있어, 다음 열기에서 B가 "아니오"가 되고 뒤 작업이 다시 돈다. (1)로 열었는데 S에 파일 ID가 없을 때도 뒤 작업이 돈다.
 - F는 위에서부터 차례로 본다. 파일 ID를 쓰기 전에 S가 아닌 책 Y에 같은 값이 있는지부터 본다(`file_id` UNIQUE).
@@ -494,7 +503,7 @@ flowchart TD
 
 - 1-2·1-5의 P는 캐시 키를 옛 값으로 둔다. 전체 해시가 끝나기 전에 닫히면 다음 열기도 B가 "아니오"라 다시 확인한다.
 - 1-4는 [READ-04] (4)의 "새 책"이다(예: 같은 이름으로 다른 인코딩 판을 다시 받음). 보조 해시를 원본 바이트로 구하므로(12.3 A) v1에서 다른 인코딩 판은 이 줄로 온다. 2-1·2-4는 폴더로 넣고 처음 여는 책 대부분이 오는 곳이고, 넣은 뒤 처음 열기 전에 연재분이 붙었어도 마찬가지다.
-- 2-2·2-3에서 지우는 O는 열어 본 기록이 없는 항목이지만, 고친 제목과 작품 소속은 있을 수 있다. 위 규칙대로 S 것을 남기고, S가 작품에 없으면 O의 작품 자리를 S가 잇는다. S가 이미 다른 작품에 있으면 O가 있던 작품에서 한 권이 빠진다. 이것을 알릴지는 #28에서 정한다(11장).
+- 2-2·2-3에서 지우는 O는 열어 본 기록이 없는 항목이지만, 고친 제목과 작품 소속은 있을 수 있다. 위 규칙대로 S 것을 남기고, S가 작품에 없으면 O의 작품 자리를 S가 잇는다. S가 이미 다른 작품에 있으면 O가 있던 작품에서 한 권이 빠지고, `LeftWork`로 알린다.
 - 2-2·2-3이 9.6의 대표 경우다. 옮긴 파일을 파일 고르기로 넣으면 `library_pick_files`가 새 경로로 O를 만들고, O는 보조 해시로 원래 책 X를 찾는다. X로 열리고 O 줄은 그 자리에서 없어진다.
 
 표 2. 전체 해시가 끝났을 때(S 기준, 위에서부터)
@@ -741,7 +750,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 로그 줄에는 시각, 수준, 모듈, 오류 코드, `BookId`(DB 번호), 크기, 걸린 시간, 인코딩 이름만 쓴다.
 - 경로·제목·본문을 담는 값은 `moon_library::redact::Redacted<T>`로 감싼다. `Display`와 `Debug`가 `‹가림›`을 출력한다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
 - 운영체제 오류(`io::Error`)는 `ErrorKind`만 남긴다. Windows 오류 문구에 경로가 들어갈 수 있기 때문이다.
-- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. 흐름이 아직 없어 #23에서는 `src-tauri/src/logging.rs`의 시험이 오류와 작업 패닉으로 같은 것을 본다. 흐름을 만드는 이슈가 흐름 시험을 더한다.
+- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. `src-tauri/src/logging.rs`의 시험은 오류와 작업 패닉으로, `src-tauri/src/commands/reader.rs`의 시험은 열기·색인·실패 흐름으로 본다. 검색은 #40이 더한다.
 - 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절). 파일 이름에 빈칸이 들어갈 수 있어, 큰따옴표로 감싼 경로가 아니면 메시지 끝까지 가린다. 실수로 찍은 `io::Error`에도 듣게 모든 로그 메시지에 똑같이 한다.
 - 의존성이 남기는 로그는 내용을 통제할 수 없어 기록하지 않는다. `moon_page_lib`, `moon_library`, `moon_text`의 로그만 쓴다.
 
@@ -863,13 +872,13 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 로그·패닉: `logging.rs`, 가림 타입, 표지 문자열 시험(7.6절), 실행 표시 파일(8.3절).
 - 확인할 것: 7.2절의 `Channel` 권한, 7.3절의 Svelte `style` 처리와 `FontFace(ArrayBuffer)`, 13장의 나머지 중 세팅에서 확인할 수 있는 것.
 - 열기 흐름 시험: 5.2 표 1·2의 각 갈래를 단위 시험 표로 옮긴다(갈래마다 `book` 줄·`path_key`·위치 줄·카드 결과를 단언). F-4 뒤 뺀 옛 판 경로를 다시 넣어 여는 경우(5.2절 F-4의 알려진 한계)도 넣는다. 문서의 갈래 점검은 읽고 따진 것이라 시험으로 굳힌다.
-- 구현 때 처리(PR #19 4회차 검증 참고, 문서에서는 고치지 않음):
+- 구현 때 처리(PR #19 4회차 검증 참고). **#28에서 처리함**(5.2절 규칙, `crates/moon-library/src/open/tests.rs`):
   - 표 1의 2-5 "P의 캐시 키"는 열어 본 기록 있음이면 "바뀜", 없음이면 "그대로·바뀜"으로 나눠 시험한다.
   - 주 경로 파일이 없고 대체 경로만 있을 때: 있는 대체 경로를 주 경로(`is_primary`)로 올리고 그것을 P로 한다(캐시 키 비교도 그 경로로). 1-3·1-4·F-2에서 주 경로를 잃은 책도 같다.
   - S가 정해지면 S가 속한 작품의 `work.last_book_id`를 S로 쓰고, 지운 O를 가리키던 값도 S로 바꾼다(2-2·2-3, `last_book_id`는 FK가 아님).
 - 구현 때 처리(PR #21 검증 참고, 설계 결정이 필요해 해당 이슈로 넘김):
   - #26(DB·백업): 하루 사본과 마이그레이션의 순서. **정함**(2026-12-23): 마이그레이션 전에 만들고, 마이그레이션 전 사본은 따로 둔다(6.6절).
-  - #28(열기 흐름): 2-2·2-3에서 S가 이미 다른 작품에 있어 O가 있던 작품에서 한 권이 빠질 때 사용자에게 알릴지 정한다(5.2절 표 1 메모).
+  - #28(열기 흐름): 2-2·2-3에서 S가 이미 다른 작품에 있어 O가 있던 작품에서 한 권이 빠질 때 사용자에게 알릴지. **정함**(2026-12-23): 알린다. `LeftWork`를 보내고(3.4절) 화면은 #30·#35가 만든다.
 - 라이선스 고지(APP-04): 릴리스 빌드 때 Rust(`cargo-about` 후보)와 웹 번들 의존성의 고지를 정적 파일로 만들어 앱 자원(`'self'`)으로 넣는다. 도구는 #12가 정하고, 앱 정보 화면은 그 파일을 보인다.
 
 ## 12. 결정 항목
@@ -1021,3 +1030,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #70 반영. 2.3에 `library.rs`, 2.5에 저장소를 뒤 작업으로 여는 것과 열지 못했을 때, 3.3 `settings_*`의 필드 이름과 오류, 3.5 `internal`의 범위, 6.4에 첫 스키마 뒤 체크포인트, 6.6에 `MOON_PAGE_DATA_DIR`과 종료 때 WAL을 합치는 것을 적음.
 - 2026-12-23: #27 반영. 2.2 `scan`이 모든 줄을 디코드하는 이유와 긴 줄 처리, 2.3에 `cache.db` 연결, 2.5에 작업 묶음과 `build_index`, 4.1에 상한을 넘는 문단을 나누는 방법, 글자 경계 맞추기, 빈 조각, `heading` 판정, 6.1에 깨진 `cache.db`를 비우는 방법을 적음.
 - 2026-12-23: #34 반영. 13장의 OS 밝기 변화 항목을 확인함으로 바꿈.
+- 2026-12-23: #28 반영. 3.3 `reader_open`·`reader_choose`·`reader_close`의 결과와 오류, 3.4에 `Identity.saved_byte`, `LeftWork`와 알림이 오는 순서, 4.4에 앵커 글을 견주는 때, 5.1에 앞 64KB를 해시하는 방법, 5.2에 작품·주 경로·트랜잭션·여러 세션의 규칙과 F-2에서 되돌리는 것, 7.6에 흐름의 표지 시험을 적음. 11장의 #28 항목을 정함으로 바꿈.

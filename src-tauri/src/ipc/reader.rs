@@ -1,16 +1,106 @@
 use moon_library::index::Progress;
-use moon_text::chapter;
+use moon_library::open::{Event, Identity, Opened, Ready};
+use moon_library::redact::Redacted;
+use moon_library::store;
+use moon_text::{chapter, segment};
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::ErrorCode;
+use super::{AppError, ErrorCode};
 
-/// 열린 책의 뒤 작업이 웹뷰로 보내는 알림. `reader_open`의 채널로 보낸다(docs/architecture.md 3.4절).
+/// `reader_open`의 결과.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum OpenResult {
+    Ready(ReadyBook),
+    /// 후보가 여럿이다. `reader_choose`로 고를 때까지 서재는 그대로다.
+    Choose {
+        #[ts(type = "number")]
+        session: u64,
+        candidates: Vec<Candidate>,
+    },
+}
+
+/// 바로 읽을 수 있는 책.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ReadyBook {
+    #[ts(type = "number")]
+    pub session: u64,
+    /// 세션의 책. 열라고 한 책과 다를 수 있다.
+    #[ts(type = "number")]
+    pub book: i64,
+    pub title: String,
+    pub encoding: String,
+    pub start: SegmentAt,
+}
+
+/// 조각과 그 안의 자리.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SegmentAt {
+    pub segment: Segment,
+    /// 조각 안 문단 번호.
+    pub para: usize,
+    /// 문단 안 글자 위치(UTF-16 단위).
+    pub ch: usize,
+}
+
+/// 원본의 바이트 범위 하나를 문단으로 나눈 것(docs/architecture.md 4.1절).
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Segment {
+    #[ts(type = "number")]
+    pub start: u64,
+    #[ts(type = "number")]
+    pub end: u64,
+    /// 목차에서 몇 번째인지. 색인 전이거나 첫 장보다 앞이면 `null`이다.
+    pub chapter: Option<usize>,
+    pub paragraphs: Vec<Paragraph>,
+}
+
+/// 문단. 조각마다 수백 개라 이름을 줄였다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Paragraph {
+    /// 첫 글자의 원본 바이트.
+    #[ts(type = "number")]
+    pub b: u64,
+    /// 글.
+    pub t: String,
+    /// 장 제목일 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub heading: Option<bool>,
+}
+
+/// 어느 책에서 이어 읽을지 물을 때 보일 후보. 최근에 읽은 것부터 온다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Candidate {
+    #[ts(type = "number")]
+    pub book: i64,
+    pub title: String,
+    pub author: Option<String>,
+    /// 경로를 모두 잃은 책이면 `null`이다.
+    pub file_name: Option<String>,
+    /// 읽던 위치(원본 바이트).
+    #[ts(type = "number | null")]
+    pub byte: Option<u64>,
+    /// 파일 크기. 아직 확인하지 않은 파일이면 `null`이다.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    /// 유닉스 밀리초.
+    #[ts(type = "number | null")]
+    pub last_opened_at: Option<i64>,
+}
+
+/// 열린 책이 웹뷰로 보내는 알림. `reader_open`의 채널로 보낸다(docs/architecture.md 3.4절).
+/// `reader_open`이나 `reader_choose`의 응답보다 먼저 올 수 있다.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
-// 보내는 명령(`reader_open`, #28)이 들어오면 지운다.
-#[allow(dead_code)]
 pub enum BookEvent {
     /// 장 색인을 만드는 중이다.
     IndexProgress {
@@ -21,8 +111,47 @@ pub enum BookEvent {
     },
     /// 장 색인이 끝났다. 목차는 `reader_toc`로 받는다.
     IndexReady { toc_kind: TocKind },
+    /// 전체 해시가 끝났다. `book`이 이제부터 세션의 책이다.
+    Identity {
+        kind: IdentityKind,
+        #[ts(type = "number")]
+        book: i64,
+        /// `merged`일 때 `book`의 읽던 위치. 화면은 그대로 두므로 돌아갈 곳을 알린다.
+        #[ts(type = "number | null")]
+        saved_byte: Option<u64>,
+    },
+    /// 같은 파일이 이미 다른 작품에 있어 작품에서 한 권이 빠졌다.
+    LeftWork {
+        /// 한 권이 빠진 작품.
+        #[ts(type = "number")]
+        work: i64,
+        work_title: String,
+        /// 빠진 책의 제목.
+        title: String,
+        /// 남은 책과 그 책이 든 작품.
+        #[ts(type = "number")]
+        book: i64,
+        #[ts(type = "number")]
+        kept_in: i64,
+        kept_in_title: String,
+    },
+    /// 원본이 바뀌었다. 다시 열어야 한다.
+    FileChanged,
     /// 뒤 작업이 실패했다. 본문은 계속 읽을 수 있다.
     JobFailed { code: ErrorCode },
+}
+
+/// 전체 해시로 알아낸 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum IdentityKind {
+    /// 같은 파일이다. 알리지 않는다.
+    Same,
+    /// 같은 작품의 새 판일 수 있다.
+    NewEdition,
+    /// 다른 책의 파일이라 그 책으로 합쳤다.
+    Merged,
 }
 
 /// 목차가 장인지, 글자 수로 나눈 부분인지.
@@ -32,6 +161,111 @@ pub enum BookEvent {
 pub enum TocKind {
     Chapters,
     Parts,
+}
+
+impl From<Opened> for OpenResult {
+    fn from(opened: Opened) -> Self {
+        match opened {
+            Opened::Ready(ready) => Self::Ready((*ready).into()),
+            Opened::Choose {
+                session,
+                candidates,
+            } => Self::Choose {
+                session: session.0,
+                candidates: candidates.into_iter().map(Into::into).collect(),
+            },
+        }
+    }
+}
+
+impl From<Ready> for ReadyBook {
+    fn from(ready: Ready) -> Self {
+        Self {
+            session: ready.session.0,
+            book: ready.book.0,
+            title: text(&ready.title),
+            encoding: ready.encoding.name().to_owned(),
+            start: SegmentAt {
+                segment: ready.segment.into(),
+                para: ready.place.paragraph,
+                ch: ready.place.unit,
+            },
+        }
+    }
+}
+
+impl From<segment::Segment> for Segment {
+    fn from(segment: segment::Segment) -> Self {
+        let paragraphs = segment.paragraphs.into_iter().map(|one| Paragraph {
+            b: one.byte,
+            t: one.text,
+            heading: one.heading.then_some(true),
+        });
+        Self {
+            start: segment.range.start,
+            end: segment.range.end,
+            chapter: segment.chapter,
+            paragraphs: paragraphs.collect(),
+        }
+    }
+}
+
+impl From<store::Candidate> for Candidate {
+    fn from(candidate: store::Candidate) -> Self {
+        Self {
+            book: candidate.book.0,
+            title: text(&candidate.title),
+            author: candidate.author.as_ref().map(text),
+            file_name: candidate.file_name.as_ref().map(text),
+            byte: candidate.byte,
+            size: candidate.size,
+            last_opened_at: candidate.last_opened_at,
+        }
+    }
+}
+
+/// 화면에 보일 값이라 가림을 벗긴다.
+fn text(value: &Redacted<String>) -> String {
+    value.expose().clone()
+}
+
+impl From<Event<AppError>> for BookEvent {
+    fn from(event: Event<AppError>) -> Self {
+        match event {
+            Event::IndexProgress(progress) => progress.into(),
+            Event::IndexReady(kind) => Self::IndexReady {
+                toc_kind: kind.into(),
+            },
+            Event::Identity(identity) => identity.into(),
+            Event::LeftWork(left) => Self::LeftWork {
+                work: left.work.0,
+                work_title: text(&left.work_title),
+                title: text(&left.title),
+                book: left.book.0,
+                kept_in: left.kept_in.0,
+                kept_in_title: text(&left.kept_in_title),
+            },
+            Event::FileChanged => Self::FileChanged,
+            Event::JobFailed(error) => Self::JobFailed {
+                code: error.map_or(ErrorCode::Internal, |error| AppError::from(error).code),
+            },
+        }
+    }
+}
+
+impl From<Identity> for BookEvent {
+    fn from(identity: Identity) -> Self {
+        let (kind, book, saved_byte) = match identity {
+            Identity::Same { book } => (IdentityKind::Same, book, None),
+            Identity::NewEdition { book } => (IdentityKind::NewEdition, book, None),
+            Identity::Merged { book, saved_byte } => (IdentityKind::Merged, book, Some(saved_byte)),
+        };
+        Self::Identity {
+            kind,
+            book: book.0,
+            saved_byte,
+        }
+    }
 }
 
 impl From<Progress> for BookEvent {

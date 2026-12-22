@@ -231,7 +231,8 @@ mod tests {
         source: io::Error,
     }
 
-    /// 로거와 패닉 훅은 프로세스에 하나라 `init`을 부르는 시험은 이것뿐이다.
+    /// 로거와 패닉 훅은 프로세스에 하나다. `init`을 부르는 시험은 이것과 `commands::reader`의 것뿐이고
+    /// nextest가 프로세스를 나눠 돌린다.
     #[test]
     fn log_file_has_no_private_values() {
         let dir = tempfile::tempdir().unwrap();

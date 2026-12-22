@@ -4,6 +4,7 @@
 //! 근거: `docs/architecture.md` 6장
 
 mod backup;
+mod books;
 mod cache;
 mod error;
 mod migrate;
@@ -17,6 +18,8 @@ use std::{fs, io, path::Path};
 use rusqlite::{Connection, config::DbConfig};
 
 pub use backup::{DailyBackup, Day};
+pub(crate) use books::{Before, BookFile, Hashed, Identified, Opening, PathId, Seat, Settled};
+pub use books::{BookId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};
 pub use cache::{Cache, IndexKey};
 pub use error::StoreError;
 pub use settings::{
@@ -84,6 +87,12 @@ impl Store {
             conn,
             daily_backup: DailyBackup::new(data_dir),
         })
+    }
+
+    /// 시험이 줄을 직접 넣고 본다.
+    #[cfg(test)]
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
     }
 
     /// 하루 사본을 만드는 일. 자기 연결을 쓰므로 뒤 작업 스레드로 넘겨 돌린다.

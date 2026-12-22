@@ -29,5 +29,9 @@ name = "encoding"
 harness = false
 
 [[bench]]
+name = "ident"
+harness = false
+
+[[bench]]
 name = "reading"
 harness = false

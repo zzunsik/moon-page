@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use moon_library::jobs::JobRunner;
+use moon_library::open::{Databases, Reader};
 use moon_library::store::{Cache, Day, Store, StoreError};
 use moon_text::chapter::RULES_VERSION;
 use tauri::{AppHandle, Manager};
@@ -82,6 +83,30 @@ impl Library {
 
     fn lock(&self) -> MutexGuard<'_, Option<Result<Store, AppError>>> {
         lock(&self.store)
+    }
+}
+
+/// 열린 책들. 앱에 하나다.
+pub type Books = Reader<SharedLibrary>;
+
+/// 열린 책과 뒤 작업이 함께 쓰는 저장소.
+pub struct SharedLibrary(pub Arc<Library>);
+
+impl Databases for SharedLibrary {
+    type Error = AppError;
+
+    fn with_store<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T, StoreError>,
+    ) -> Result<T, AppError> {
+        self.0.with(work)
+    }
+
+    fn with_cache<T>(
+        &self,
+        work: impl FnOnce(&mut Cache) -> Result<T, StoreError>,
+    ) -> Result<T, AppError> {
+        self.0.with_cache(work)
     }
 }
 

@@ -1,7 +1,10 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
+import type { BookEvent } from './types/BookEvent';
+import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
+import type { ReadyBook } from './types/ReadyBook';
 import type { UiErrorCode } from './types/UiErrorCode';
 import type { Settings } from './types/Settings';
 
@@ -26,6 +29,26 @@ export function appCopyProblemReport(): Promise<ProblemReport> {
 /** 웹뷰에서 난 오류의 종류를 로그에 남긴다. 예외 문구에는 본문이 섞일 수 있어 보내지 않는다. */
 export function appReportUiError(code: UiErrorCode): Promise<void> {
   return invoke('app_report_ui_error', { code });
+}
+
+/**
+ * 책을 읽던 곳에서 연다. 같은 파일을 읽던 다른 책이 있으면 그 책으로 열린다. 어느 책인지 모르면
+ * `choose`가 오고, `readerChoose`로 고를 때까지 서재는 그대로다.
+ *
+ * `events`의 알림은 이 응답보다 먼저 올 수 있다. `identity`가 왔으면 그 `book`이 세션의 책이다.
+ */
+export function readerOpen(book: number, events: Channel<BookEvent>): Promise<OpenResult> {
+  return invoke<OpenResult>('reader_open', { book, events });
+}
+
+/** `choose`로 받은 후보에서 고른다. `null`은 "새 책"이다. 알림은 `readerOpen`의 채널로 온다. */
+export function readerChoose(session: number, pick: number | null): Promise<ReadyBook> {
+  return invoke<ReadyBook>('reader_choose', { session, pick });
+}
+
+/** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 고르지 않고 그만둘 때도 부른다. */
+export function readerClose(session: number): Promise<void> {
+  return invoke('reader_close', { session });
 }
 
 /** 바꿀 설정만 담는다. `null`은 기본값으로 되돌린다. */

@@ -30,7 +30,9 @@
 - 단위 테스트는 같은 파일 끝의 `#[cfg(test)] mod tests { use super::…; }`에 둔다(`src-tauri/src/lib.rs`).
 - 단언에는 실패했을 때 무엇이 틀렸는지 알 수 있는 메시지를 붙인다: `assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다")`(`src-tauri/src/lib.rs`).
 - `src-tauri/tests/network_lints.rs`는 돌릴 시험이 없는 파일이다. `#[expect]`로 `clippy.toml`의 네트워크 금지가 살아 있는지 clippy가 본다.
-- 로거와 패닉 훅은 프로세스에 하나다. `logging::init`을 부르는 시험은 하나만 둔다(`src-tauri/src/logging.rs`).
+- 로거와 패닉 훅은 프로세스에 하나다. `logging::init`을 부르는 시험은 nextest가 프로세스를 나눠 돌릴 때만 서로 겹치지 않는다. 로그 가림을 보는 두 곳(`src-tauri/src/logging.rs`, `src-tauri/src/commands/reader.rs`)에만 둔다.
+- 뒤 작업이 끝나기 전의 상태는 작업 스레드를 붙잡아 두고 본다. 시간을 재거나 잠들어 기다리지 않는다(`crates/moon-library/src/open/tests.rs`의 `hold_jobs`).
+- 같은 파일을 잇달아 고치는 시험은 수정 시각을 직접 정한다. 파일 시스템의 시각이 성기면 두 번 쓴 파일의 시각이 같을 수 있다(같은 파일의 `write`).
 - 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
 - 소설 본문이 필요한 시험은 `crates/moon-text/tests/common/`의 생성기로 돌 때 만든다. seed가 같으면 결과가 같다. 벤치(`crates/moon-text/benches/`)도 `#[path]`로 같은 생성기를 쓴다.
 
