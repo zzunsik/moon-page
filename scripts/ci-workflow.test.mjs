@@ -2,6 +2,7 @@
 // - 로컬 검사 명령(npm run check)과 CI가 부르는 명령이 같다
 // - 모든 job이 ci-passed의 needs에 있다
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
+// - 파이프로 명령을 잇는 job은 shell: bash(pipefail)로 돈다(#54)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
@@ -172,5 +173,233 @@ describe('워크플로 규칙', () => {
   test('시크릿을 쓰지 않는다(식별 정보 스캔은 로컬 pre-push 훅)', () => {
     assert.ok(!ci.includes('secrets.'), 'ci.yml이 시크릿을 씁니다');
     assert.ok(!('identifier-scan' in all), 'CI에 식별 정보 스캔 job이 있습니다');
+  });
+});
+
+/**
+ * 셸 스크립트에서 `|` 바로 왼쪽에 있는 명령들. `||`, 따옴표·주석 안의 `|`, `case` 패턴의 `|`는 파이프가 아니다.
+ * `$( )`와 백틱 안은 따옴표로 감싸도 셸이 실행하므로 들여다본다. here-document는 구분하지 않는다.
+ */
+function pipedCommands(script) {
+  const found = [];
+  let i = 0;
+
+  // `$(`, `$((`, 백틱이면 끝까지 읽고 true. 큰따옴표 안팎에서 함께 쓴다.
+  function expansion() {
+    if (script.startsWith('$((', i)) {
+      const end = script.indexOf('))', i);
+      i = end < 0 ? script.length : end + 2;
+    } else if (script.startsWith('$(', i)) {
+      i += 2;
+      commands(')');
+    } else if (script[i] === '`') {
+      i += 1;
+      commands('`');
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  function commands(close) {
+    let left = ''; // 지금 읽는 명령
+    let inCase = 0;
+    let pattern = false; // case 패턴 자리
+    while (i < script.length) {
+      const c = script[i];
+      const start = i;
+      if (c === close && !pattern) {
+        i += 1;
+        return;
+      }
+      if (c === '\\') {
+        i += 2;
+      } else if (c === "'") {
+        const end = script.indexOf("'", i + 1);
+        i = end < 0 ? script.length : end + 1;
+      } else if (c === '"') {
+        i += 1;
+        while (i < script.length && script[i] !== '"') {
+          if (script[i] === '\\') i += 2;
+          else if (!expansion()) i += 1;
+        }
+        i += 1;
+      } else if (expansion()) {
+        // 읽은 만큼 아래에서 left에 더한다
+      } else if (c === '#' && /(^|[\s;&|()])$/.test(script.slice(0, i))) {
+        while (i < script.length && script[i] !== '\n') i += 1;
+        continue;
+      } else if (pattern) {
+        i += 1;
+        if (c === ')') {
+          pattern = false;
+          left = '';
+          continue;
+        }
+        if (/^\s*esac$/.test(left + c) && !/\w/.test(script[i] ?? '')) {
+          pattern = false;
+          inCase -= 1;
+        }
+      } else if (c === '(') {
+        i += 1;
+        commands(')');
+      } else if (c === '|' && script[i + 1] !== '|' && script[i - 1] !== '>') {
+        found.push(left.trim());
+        left = '';
+        i += script[i + 1] === '&' ? 2 : 1;
+        continue;
+      } else if (/[;&|\n]/.test(c) && !/[<>]/.test(script[i - 1] ?? '') && script[i + 1] !== '>') {
+        i += script[i + 1] === c && c !== '\n' ? 2 : 1;
+        if (/^\s*esac\b/.test(left)) inCase -= 1;
+        if (inCase > 0 && script.slice(start, i) === ';;') pattern = true;
+        left = '';
+        continue;
+      } else {
+        i += 1;
+        if (/(^|\s)case\s[^]*\sin$/.test(left + c) && /\s/.test(script[i] ?? '')) {
+          inCase += 1;
+          pattern = true;
+          left = '';
+          continue;
+        }
+      }
+      left += script.slice(start, i);
+    }
+  }
+
+  commands(null);
+  return found;
+}
+
+/** job 본문의 step별 `run` 스크립트와 `shell`. */
+function runSteps(body) {
+  const lines = body.split('\n');
+  const steps = [];
+  let step = null;
+  let dash = null;
+  for (let i = lines.findIndex((l) => /^\s*steps:\s*$/.test(l)) + 1; i < lines.length; i++) {
+    const item = /^(\s*)- /.exec(lines[i]);
+    if (item && (dash === null || item[1].length === dash)) {
+      dash = item[1].length;
+      step = {};
+      steps.push(step);
+    }
+    // step의 키는 `- ` 다음 열에 있다. 더 깊은 줄은 블록 내용이나 env 값이다.
+    const m = /^(?:\s*- |\s*)(run|shell):\s*(.*)$/.exec(lines[i]);
+    if (!m || !step || lines[i].indexOf(`${m[1]}:`) !== dash + 2) continue;
+    let value = m[2];
+    if (m[1] === 'run') {
+      const rest = [];
+      while (
+        i + 1 < lines.length &&
+        (!lines[i + 1].trim() || /^\s*/.exec(lines[i + 1])[0].length > dash + 2)
+      )
+        rest.push(lines[++i]);
+      // `run: |`, `|-`, `>` 등은 YAML 블록 표기다.
+      value = [/^[|>][-+\d]*\s*(#.*)?$/.test(value) ? '' : value, ...rest].join('\n').trim();
+    }
+    // 값 전체를 감싼 YAML 따옴표는 셸 따옴표가 아니다.
+    step[m[1]] = /^(["'])([^]*)\1$/.exec(value)?.[2] ?? value.trim();
+  }
+  return steps.filter((s) => s.run !== undefined);
+}
+
+/**
+ * pipefail이 꺼진 step에서 실패가 가려질 수 있는 파이프 왼쪽 명령들.
+ * GitHub Actions는 `shell: bash`를 적어야만 pipefail을 켠다(적지 않으면 `bash -e`):
+ * https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell
+ * echo는 가려질 실패가 없어 허용한다(`echo "$JSON" | jq …`).
+ */
+function hiddenFailures(body) {
+  const jobShell = /^ {4}defaults:\n {6}run:\n(?: {8}.*\n)*? {8}shell: *(\S+)/m.exec(body)?.[1];
+  return runSteps(body)
+    .filter((s) => (s.shell ?? jobShell)?.split(/\s+#/)[0] !== 'bash')
+    .flatMap((s) => pipedCommands(s.run))
+    .filter((c) => !/^(?:(?:[{!]|if|then|else|elif|while|until|do)\s+)*echo(?=\s|$)/.test(c));
+}
+
+describe('파이프가 앞 명령의 실패를 가리지 않는다', () => {
+  const job = (steps, defaults = '') =>
+    `    runs-on: ubuntu-latest\n${defaults}    steps:\n      - uses: a/b@c\n${steps}\n`;
+  const bashDefault = '    defaults:\n      run:\n        shell: bash\n';
+
+  test('ci.yml에서 파이프를 쓰는 job은 shell: bash다', () => {
+    const bad = Object.entries(all)
+      .map(([name, body]) => [name, hiddenFailures(body)])
+      .filter(([, cmds]) => cmds.length > 0);
+    assert.deepEqual(bad, [], 'shell: bash(pipefail) 없이 파이프를 쓰는 job이 있습니다');
+  });
+
+  test('shell이 없거나 bash가 아니면 파이프 왼쪽 명령을 위반으로 본다', () => {
+    const run = '      - run: npm test 2>&1 | tee log';
+    assert.deepEqual(hiddenFailures(job(run)), ['npm test 2>&1']);
+    assert.deepEqual(hiddenFailures(job(`${run}\n        shell: sh`)), ['npm test 2>&1']);
+    assert.deepEqual(hiddenFailures(job(`${run}\n        shell: sh`, bashDefault)), [
+      'npm test 2>&1',
+    ]);
+    assert.deepEqual(hiddenFailures(job('      - run: "npm test | tee log"')), ['npm test']);
+    // 다른 step의 shell: bash는 이 step에 적용되지 않는다.
+    assert.deepEqual(hiddenFailures(job(`${run}\n      - run: ls\n        shell: bash`)), [
+      'npm test 2>&1',
+    ]);
+  });
+
+  test('job 기본값이나 step의 shell: bash면 통과한다', () => {
+    const run = '      - name: 테스트\n        run: npm test | tee log';
+    assert.deepEqual(hiddenFailures(job(run, bashDefault)), []);
+    assert.deepEqual(hiddenFailures(job(`${run}\n        shell: bash`)), []);
+    assert.deepEqual(
+      hiddenFailures(job(`      - shell: bash\n        run: npm test | tee log`)),
+      [],
+    );
+  });
+
+  test('여러 줄 run 블록의 파이프를 찾고 블록 표기는 파이프로 보지 않는다', () => {
+    for (const mark of ['|', '|-', '>', '>-']) {
+      const block = (cmd) => job(`      - run: ${mark}\n          ls\n          ${cmd}`);
+      assert.deepEqual(hiddenFailures(block('npm ci')), [], `run: ${mark}`);
+      assert.equal(hiddenFailures(block('npm test | tee log')).length, 1, `run: ${mark}`);
+    }
+  });
+
+  test('파이프가 아닌 |를 구분한다', () => {
+    for (const script of [
+      'npm test || true',
+      `grep -E 'a|b' x`,
+      'gh api x --jq ".a | .b"',
+      'echo a \\| b',
+      'ls # a | b',
+      'npm test >| log',
+      'case "$x" in\n  a|b) ls ;;\n  c|d) ls ;;\nesac',
+      'echo $((1 | 2))',
+    ])
+      assert.deepEqual(pipedCommands(script), [], script);
+  });
+
+  test('파이프 왼쪽 명령을 찾는다', () => {
+    for (const [script, expected] of [
+      ['npm test |& tee log', ['npm test']],
+      ['npm test \\\n  | tee log', ['npm test \\\n ']],
+      ['a || b | c', ['b']],
+      ['a | b | c', ['a', 'b']],
+      ['x="$(npm test | tail -n 1)"', ['npm test']],
+      ['x=`npm test | tail -n 1`', ['npm test']],
+      ['case "$x" in\n  a|b) npm test | tee log ;;\nesac\nls | wc', ['npm test', 'ls']],
+      ['{ npm test; } | tee log', ['}']],
+      ['(npm test) | tee log', ['(npm test)']],
+    ])
+      assert.deepEqual(
+        pipedCommands(script).map((c) => c.trim()),
+        expected.map((c) => c.trim()),
+        script,
+      );
+  });
+
+  test('echo만 pipefail 없이 파이프에 쓸 수 있다', () => {
+    const run = (cmd) => job(`      - run: ${cmd}`);
+    assert.deepEqual(hiddenFailures(run('echo "$X" | jq .')), []);
+    assert.deepEqual(hiddenFailures(run('if echo "$X" | grep -q a; then ls; fi')), []);
+    assert.deepEqual(hiddenFailures(run('echo "$X" | jq . | tee log')), ['jq .']);
+    assert.deepEqual(hiddenFailures(run('echo-all | tee log')), ['echo-all']);
   });
 });
