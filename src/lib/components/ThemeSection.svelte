@@ -228,6 +228,7 @@
 
   .row {
     display: flex;
+    align-self: stretch;
     min-height: 34px;
     align-items: center;
     gap: var(--space-12);
@@ -250,6 +251,7 @@
     box-sizing: border-box;
     width: 48px;
     height: 28px;
+    flex: none;
     padding: 2px;
     border: 1px solid var(--muted);
     border-radius: var(--radius-control);

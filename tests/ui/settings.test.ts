@@ -200,6 +200,8 @@ test('대비 테마에서는 사용자 색보다 시스템 색이 이긴다', as
   await expect(html(page)).toHaveCSS('background-color', system.canvas);
   const tile = page.locator('label', { has: theme(page, '사용자 색') });
   await expect(tile).toHaveCSS('border-top-color', system.highlight);
+  // 타일은 forced-color-adjust를 끄므로 브라우저가 색을 바꿔 주지 않는다. 토큰이 시스템 색이어야 한다.
+  await expect(tile.getByText('가', { exact: true })).toHaveCSS('background-color', system.canvas);
 });
 
 test.describe('키보드', () => {
