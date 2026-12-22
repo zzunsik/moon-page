@@ -12,7 +12,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
 use rusqlite::{Connection, config::DbConfig};
 
@@ -25,6 +25,9 @@ pub use settings::{
 };
 
 const LIBRARY_FILE: &str = "library.db";
+
+/// SQLite 파일 머리말의 길이. https://sqlite.org/fileformat2.html#the_database_header
+const HEADER_LEN: u64 = 100;
 
 /// `library.db`를 쓰는 연결 하나.
 #[derive(Debug)]
@@ -41,8 +44,9 @@ impl Store {
     /// # Errors
     ///
     /// - [`StoreError::Newer`]: 앱보다 새 스키마다. 파일은 그대로다.
-    /// - [`StoreError::Corrupt`]: DB가 깨졌다. 파일은 그대로다.
+    /// - [`StoreError::Corrupt`]: DB가 깨졌거나, 사본이나 WAL이 있는데 DB가 비었거나 없다. 파일은 그대로다.
     /// - [`StoreError::MigrationFailed`]: 스키마를 올리지 못해 이전 상태로 되돌렸다.
+    /// - [`StoreError::RestoreFailed`]: 스키마를 올리지 못했고 되돌리지도 못했다.
     /// - 그 밖의 파일·DB 오류
     pub fn open(data_dir: &Path, today: &Day) -> Result<Self, StoreError> {
         Self::open_with(data_dir, today, migrate::MIGRATIONS)
@@ -50,6 +54,8 @@ impl Store {
 
     fn open_with(data_dir: &Path, today: &Day, migrations: &[&str]) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir)?;
+        // SQLite는 없는 파일과 0바이트 파일을 새 DB로 열고 남은 WAL을 지운다. 그래서 열기 전에 본다.
+        check_file(data_dir)?;
         let mut conn = Connection::open(data_dir.join(LIBRARY_FILE))?;
 
         // 검사가 끝나기 전에 닫히면 남아 있던 WAL도 본 파일에 합치지 않는다.
@@ -57,6 +63,9 @@ impl Store {
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         let version = migrate::check_version(&conn, migrations)?;
         quick_check(&conn)?;
+        if is_empty(&conn)? && backup::any_copy(data_dir)? {
+            return Err(StoreError::Corrupt);
+        }
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
 
         set_wal(&conn)?;
@@ -78,6 +87,39 @@ impl Store {
     pub fn daily_backup(&self) -> DailyBackup {
         self.daily_backup.clone()
     }
+}
+
+/// 내용을 잃은 `library.db`를 새 DB로 열지 않게 막는다.
+///
+/// 새 DB로 열면 빈 DB의 하루 사본이 좋은 사본을 밀어낸다. 사본은 빈 DB에서 만들지 않으므로,
+/// 사본이 있는데 DB가 없거나 비었으면 데이터를 잃은 것이다. 사본도 WAL도 없으면 첫 실행이거나
+/// 첫 실행이 파일을 만들다 꺼진 것이다.
+fn check_file(data_dir: &Path) -> Result<(), StoreError> {
+    let lost = match file_len(&data_dir.join(LIBRARY_FILE))? {
+        0 => file_len(&data_dir.join("library.db-wal"))? > 0 || backup::any_copy(data_dir)?,
+        len => len < HEADER_LEN,
+    };
+    if lost {
+        Err(StoreError::Corrupt)
+    } else {
+        Ok(())
+    }
+}
+
+/// 파일 크기. 없으면 0이다.
+fn file_len(path: &Path) -> io::Result<u64> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error),
+    }
+}
+
+/// 표가 하나도 없는 DB인지 본다.
+fn is_empty(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT count(*) = 0 FROM sqlite_schema", [], |row| {
+        row.get(0)
+    })
 }
 
 fn set_wal(conn: &Connection) -> rusqlite::Result<()> {

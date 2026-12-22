@@ -2,6 +2,9 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::Duration,
 };
 
 use rusqlite::Connection;
@@ -10,8 +13,8 @@ use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 use super::{
-    Cache, CustomTheme, Day, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError,
-    migrate::MIGRATIONS,
+    Cache, CustomTheme, Day, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError, backup,
+    migrate::{self, MIGRATIONS},
 };
 
 const ADD_COLUMN: &str = "ALTER TABLE book ADD COLUMN note TEXT;";
@@ -252,6 +255,147 @@ fn file_that_is_not_a_database_is_corrupt() {
     assert!(matches!(result, Err(StoreError::Corrupt)), "{result:?}");
 }
 
+// 사라진 DB: 새 저장소로 열면 빈 DB의 사본이 좋은 사본을 밀어낸다
+
+/// 폴더 안 파일의 이름과 내용. SQLite가 읽기만 해도 만드는 `-shm`과 빈 `-wal`은 뺀다.
+fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    file_names(dir)
+        .into_iter()
+        .filter(|name| dir.join(name).is_file())
+        .map(|name| {
+            let bytes = fs::read(dir.join(&name)).expect("읽지 못했다");
+            (name, bytes)
+        })
+        .filter(|(name, bytes)| {
+            !name.ends_with("-shm") && !(name.ends_with("-wal") && bytes.is_empty())
+        })
+        .collect()
+}
+
+/// 책 한 권이 든 저장소와 하루 사본 3개.
+fn dir_with_copies() -> TempDir {
+    let dir = temp_dir();
+    let store = open(dir.path(), "2026-01-01");
+    add_book(&store.conn, "달빛 서재");
+    for today in ["2026-01-01", "2026-01-02", "2026-01-03"] {
+        store
+            .daily_backup()
+            .run(&day(today))
+            .expect("사본을 만들지 못했다");
+    }
+    drop(store);
+    dir
+}
+
+/// 열기를 거절하고, 데이터 폴더와 사본을 하나도 바꾸지 않아야 한다.
+fn assert_refused_untouched(dir: &Path, case: &str) {
+    let backups = dir.join("backups");
+    let copies = || backups.exists().then(|| contents(&backups));
+    let before = (contents(dir), copies());
+
+    let result = Store::open(dir, &day("2026-01-04"));
+
+    assert!(
+        matches!(result, Err(StoreError::Corrupt)),
+        "{case}: {result:?}"
+    );
+    assert!(
+        (contents(dir), copies()) == before,
+        "{case}: 파일을 건드렸다"
+    );
+}
+
+#[test]
+fn lost_database_with_copies_is_refused() {
+    let dir = dir_with_copies();
+    let path = dir.path().join(LIBRARY_FILE);
+
+    fs::write(&path, "").expect("쓰지 못했다");
+    assert_refused_untouched(dir.path(), "0바이트");
+
+    fs::remove_file(&path).expect("지우지 못했다");
+    assert_refused_untouched(dir.path(), "없는 파일");
+
+    // WAL에만 있던 내용을 잃으면 머리말만 있는 정상 DB가 남는다.
+    connect(&path)
+        .pragma_update(None, "journal_mode", "WAL")
+        .expect("빈 DB를 만들지 못했다");
+    assert_refused_untouched(dir.path(), "빈 DB");
+}
+
+#[test]
+fn migration_copy_alone_also_marks_a_lost_database() {
+    let dir = temp_dir();
+    let backups = dir.path().join("backups");
+    fs::create_dir(&backups).expect("폴더를 만들지 못했다");
+    fs::write(backups.join("library-before-v2-2025-03-01.db"), "사본").expect("쓰지 못했다");
+
+    assert_refused_untouched(dir.path(), "마이그레이션 전 사본");
+}
+
+#[test]
+fn file_shorter_than_the_header_is_corrupt_without_copies() {
+    for length in [1, 99] {
+        let dir = temp_dir();
+        let header = &b"SQLite format 3\0".repeat(7)[..length];
+        fs::write(dir.path().join(LIBRARY_FILE), header).expect("쓰지 못했다");
+
+        assert_refused_untouched(dir.path(), &format!("{length}바이트"));
+    }
+}
+
+#[test]
+fn wal_without_its_database_is_refused() {
+    let source = temp_dir();
+    let store = open(source.path(), "2026-01-01");
+    add_book(&store.conn, "달빛 서재");
+    let dir = temp_dir();
+    let wal = "library.db-wal";
+    fs::copy(source.path().join(wal), dir.path().join(wal)).expect("복사하지 못했다");
+
+    assert_refused_untouched(dir.path(), "없는 파일");
+
+    fs::write(dir.path().join(LIBRARY_FILE), "").expect("쓰지 못했다");
+    assert_refused_untouched(dir.path(), "0바이트");
+}
+
+#[test]
+fn first_run_that_was_cut_short_opens() {
+    let dir = temp_dir();
+    // 파일만 만들고 꺼진 상태. 빈 WAL, 빈 사본 폴더, 쓰다 만 사본은 데이터가 아니다.
+    fs::write(dir.path().join(LIBRARY_FILE), "").expect("쓰지 못했다");
+    fs::write(dir.path().join("library.db-wal"), "").expect("쓰지 못했다");
+    let backups = dir.path().join("backups");
+    fs::create_dir(&backups).expect("폴더를 만들지 못했다");
+    fs::write(backups.join("library-daily-2026-01-01.tmp"), "").expect("쓰지 못했다");
+    drop(open(dir.path(), "2026-01-01"));
+
+    // 머리말만 쓰고 꺼진 상태.
+    let dir = temp_dir();
+    connect(&dir.path().join(LIBRARY_FILE))
+        .pragma_update(None, "journal_mode", "WAL")
+        .expect("빈 DB를 만들지 못했다");
+    let store = open(dir.path(), "2026-01-01");
+    assert_eq!(
+        query_int(&store.conn, "PRAGMA user_version"),
+        schema_version()
+    );
+}
+
+#[test]
+fn daily_copy_of_a_database_emptied_after_opening_is_refused() {
+    let dir = dir_with_copies();
+    let backups = dir.path().join("backups");
+    let before = contents(&backups);
+    let daily_backup = open(dir.path(), "2026-01-04").daily_backup();
+    fs::write(dir.path().join(LIBRARY_FILE), "").expect("쓰지 못했다");
+
+    let result = daily_backup.run(&day("2026-01-04"));
+
+    assert!(matches!(result, Err(StoreError::Corrupt)), "{result:?}");
+    assert!(contents(&backups) == before, "사본이 바뀌었다");
+}
+
 // 마이그레이션
 
 fn upgrade(dir: &Path, today: &str, added: &[&'static str]) -> Result<Store, StoreError> {
@@ -314,6 +458,117 @@ fn failed_migration_is_restored_from_the_copy() {
         0,
         "앞 단계의 스키마 변경이 남았다"
     );
+}
+
+/// 중간에 커밋한 뒤 실패하는 SQL. 트랜잭션만으로는 되돌아가지 않는다.
+const COMMITS_THEN_FAILS: &str = "DELETE FROM book; COMMIT; SELECT * FROM no_such_table;";
+
+#[test]
+fn restore_failure_is_reported_only_when_something_was_committed() {
+    let dir = temp_dir();
+    add_book(&open(dir.path(), "2026-01-01").conn, "달빛 서재");
+    let mut conn = connect(&dir.path().join(LIBRARY_FILE));
+    let missing_copy = dir.path().join("no-such-copy.db");
+    let mut apply = |sql| {
+        let migrations = [MIGRATIONS, &[sql]].concat();
+        migrate::apply(&mut conn, Some(&missing_copy), &migrations)
+    };
+
+    let rolled_back = apply("DELETE FROM book; SELECT * FROM no_such_table;");
+    assert!(
+        matches!(rolled_back, Err(StoreError::MigrationFailed(_))),
+        "트랜잭션이 되돌렸으면 사본이 필요 없다: {rolled_back:?}"
+    );
+    let committed = apply(COMMITS_THEN_FAILS);
+    assert!(
+        matches!(committed, Err(StoreError::RestoreFailed { .. })),
+        "{committed:?}"
+    );
+}
+
+#[test]
+fn first_migration_copy_of_the_day_is_not_overwritten() {
+    let dir = temp_dir();
+    let path = dir.path().join(LIBRARY_FILE);
+    add_book(&open(dir.path(), "2026-01-01").conn, "달빛 서재");
+    let backups = dir.path().join("backups");
+    let first = format!("library-before-v{}-2026-01-02.db", MIGRATIONS.len() + 1);
+    let second = first.replace(".db", "-2.db");
+
+    let fail = || {
+        let result = upgrade(dir.path(), "2026-01-02", &[COMMITS_THEN_FAILS]);
+        assert!(
+            matches!(result, Err(StoreError::MigrationFailed(_))),
+            "{result:?}"
+        );
+    };
+    fail();
+    // 되돌리기 전에 꺼져 책을 잃은 상태로 같은 날 두 번 더 연다.
+    run_sql(&connect(&path), "DELETE FROM book;");
+    fail();
+    add_book(&connect(&path), "새 책");
+    fail();
+
+    assert_eq!(
+        books(&connect(&backups.join(&first))),
+        [("달빛 서재".to_owned(), 4096)],
+        "그날 첫 사본을 덮어썼다"
+    );
+    assert_eq!(
+        file_names(&backups),
+        [
+            second.as_str(),
+            first.as_str(),
+            "library-daily-2026-01-02.db"
+        ]
+    );
+    // 되돌릴 때는 옛 사본이 아니라 방금 만든 사본을 쓴다.
+    let now = [("새 책".to_owned(), 4096)];
+    assert_eq!(books(&connect(&backups.join(&second))), now);
+    assert_eq!(books(&connect(&path)), now);
+}
+
+#[test]
+fn migrations_do_not_control_transactions() {
+    for (name, text) in migration_files() {
+        let code: String = text
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .to_uppercase();
+        for statement in code.split(';') {
+            let first = statement.split_whitespace().next().unwrap_or_default();
+            assert!(
+                !["BEGIN", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE"].contains(&first),
+                "{name}: {first}을 쓰면 실패했을 때 트랜잭션으로 되돌리지 못한다"
+            );
+        }
+    }
+}
+
+#[test]
+fn restore_gives_up_when_the_database_stays_locked() {
+    let dir = temp_dir();
+    let path = dir.path().join(LIBRARY_FILE);
+    let store = open(dir.path(), "2026-01-01");
+    add_book(&store.conn, "달빛 서재");
+    store
+        .daily_backup()
+        .run(&day("2026-01-01"))
+        .expect("사본을 만들지 못했다");
+    let copy = dir.path().join("backups/library-daily-2026-01-01.db");
+    run_sql(&store.conn, "BEGIN IMMEDIATE;");
+
+    // 끝없이 기다리면 시험도 멈추므로 다른 스레드에서 돌린다.
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let result = backup::restore(&mut connect(&path), &copy);
+        sender.send(result.map_err(|error| error.sqlite_error_code()))
+    });
+    let result = receiver.recv_timeout(Duration::from_secs(30));
+
+    assert_eq!(result, Ok(Err(Some(rusqlite::ErrorCode::DatabaseBusy))));
 }
 
 #[test]
@@ -401,6 +656,43 @@ fn copy_just_made_survives_a_clock_set_back() {
     );
 }
 
+#[test]
+fn copies_from_the_future_are_removed_first() {
+    let dir = temp_dir();
+    let backups = dir.path().join("backups");
+    let mut kept = Vec::new();
+    for today in [
+        "2030-01-01",
+        "2030-01-02",
+        "2026-01-02",
+        "2026-01-03",
+        "2026-01-04",
+        "2026-01-05",
+    ] {
+        open(dir.path(), today)
+            .daily_backup()
+            .run(&day(today))
+            .expect("사본을 만들지 못했다");
+        kept.push(
+            file_names(&backups)
+                .iter()
+                .map(|name| name.replace("library-daily-", "").replace(".db", ""))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    }
+
+    assert_eq!(
+        kept[2..],
+        [
+            "2026-01-02 2030-01-01 2030-01-02",
+            "2026-01-02 2026-01-03 2030-01-02",
+            "2026-01-02 2026-01-03 2026-01-04",
+            "2026-01-03 2026-01-04 2026-01-05",
+        ]
+    );
+}
+
 // 하루 사본
 
 #[test]
@@ -452,6 +744,63 @@ fn daily_copy_has_changes_still_in_the_wal() {
     assert_eq!(file_names(&backups), ["library-daily-2026-01-01.db"]);
     let copy = connect(&backups.join("library-daily-2026-01-01.db"));
     assert_eq!(books(&copy), [("달빛 서재".to_owned(), 4096)]);
+}
+
+#[test]
+fn leftovers_of_unfinished_copies_are_removed() {
+    let dir = temp_dir();
+    let store = open(dir.path(), "2026-01-01");
+    let backups = dir.path().join("backups");
+    fs::create_dir(&backups).expect("폴더를 만들지 못했다");
+    for name in [
+        "library-daily-2025-01-01.tmp",
+        "library-daily-2025-01-01.tmp-journal",
+        "library-before-v1-2025-01-01.tmp",
+        "library-before-v1-2025-01-01-2.tmp-wal",
+        "library-daily-내 메모.tmp",
+        "메모.tmp",
+    ] {
+        fs::write(backups.join(name), "쓰다 만 것").expect("쓰지 못했다");
+    }
+
+    store
+        .daily_backup()
+        .run(&day("2026-01-01"))
+        .expect("사본을 만들지 못했다");
+
+    assert_eq!(
+        file_names(&backups),
+        [
+            "library-daily-2026-01-01.db",
+            "library-daily-내 메모.tmp",
+            "메모.tmp"
+        ]
+    );
+}
+
+#[test]
+fn failed_copy_leaves_no_unfinished_file() {
+    let dir = temp_dir();
+    drop(open(dir.path(), "2026-01-01"));
+    // 사본 이름을 폴더가 차지해 마지막 이름 바꾸기가 실패한다.
+    let first = format!("library-before-v{}-2026-01-02.db", MIGRATIONS.len() + 1);
+    let second = first.replace(".db", "-2.db");
+    let backups = dir.path().join("backups");
+    for name in [&first, &second] {
+        fs::create_dir_all(backups.join(name).join("폴더")).expect("폴더를 만들지 못했다");
+    }
+
+    let result = upgrade(dir.path(), "2026-01-02", &[ADD_COLUMN]);
+
+    assert!(matches!(result, Err(StoreError::Io(_))), "{result:?}");
+    assert_eq!(
+        file_names(&backups),
+        [
+            second.as_str(),
+            first.as_str(),
+            "library-daily-2026-01-02.db"
+        ]
+    );
 }
 
 #[test]
@@ -551,8 +900,11 @@ fn invalid_patch_changes_nothing() {
         json!({ "no.such.key": 1 }),
         json!({ "typo.size": 13 }),
         json!({ "typo.size": 33 }),
+        json!({ "typo.line_height": 1.3 }),
         json!({ "typo.line_height": 2.5 }),
         json!({ "typo.paragraph_spacing": -0.25 }),
+        json!({ "typo.paragraph_spacing": 1.75 }),
+        json!({ "typo.max_line": 29 }),
         json!({ "typo.max_line": 51 }),
         json!({ "theme.name": "neon" }),
         json!({ "theme.custom": { "background": "red", "text": "#000000" } }),

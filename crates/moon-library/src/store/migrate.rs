@@ -8,6 +8,7 @@ use rusqlite_migration::{M, Migrations};
 use super::{
     StoreError,
     backup::{self, Day},
+    is_empty,
 };
 
 /// 순서가 곧 스키마 판 번호다. 머지된 파일은 고치지 않고 새 파일을 끝에 더한다.
@@ -45,6 +46,19 @@ pub(super) fn run(
             today,
         )?)
     };
+    apply(conn, copy.as_deref(), migrations)
+}
+
+/// 마이그레이션을 적용한다. `copy`는 적용 전 사본이고, 빈 DB면 없다.
+pub(super) fn apply(
+    conn: &mut Connection,
+    copy: Option<&Path>,
+    migrations: &[&str],
+) -> Result<(), StoreError> {
+    // 커밋된 것이 있는지 다른 연결로 본다.
+    let watcher = conn.path().map(Connection::open).transpose()?;
+    let version = || watcher.as_ref().and_then(|conn| data_version(conn).ok());
+    let before = version();
 
     // 켜 두면 표를 다시 만드는 마이그레이션의 DROP TABLE이 딸린 줄까지 지운다.
     // 대신 마이그레이션마다 외래 키를 검사한다. https://sqlite.org/lang_altertable.html#otheralter
@@ -58,9 +72,13 @@ pub(super) fn run(
     };
     let migration = Box::new(migration);
 
-    // 트랜잭션이 되돌리지만, SQL이 중간에 커밋했을 수도 있어 사본으로 한 번 더 되돌린다.
+    // 보통은 트랜잭션이 되돌린다. SQL이 중간에 커밋했을 때만 사본으로 되돌린다.
+    // 디스크가 모자라 실패했으면 사본도 쓸 수 없으므로, 바뀐 것이 없는데 되돌리려 하지 않는다.
+    // 바뀌었는지 알 수 없으면 되돌린다.
+    let unchanged = before.is_some() && version() == before;
     if let Some(copy) = copy
-        && let Err(restore) = backup::restore(conn, &copy)
+        && !unchanged
+        && let Err(restore) = backup::restore(conn, copy)
     {
         return Err(StoreError::RestoreFailed {
             migration,
@@ -70,8 +88,7 @@ pub(super) fn run(
     Err(StoreError::MigrationFailed(migration))
 }
 
-fn is_empty(conn: &Connection) -> rusqlite::Result<bool> {
-    conn.query_row("SELECT count(*) = 0 FROM sqlite_schema", [], |row| {
-        row.get(0)
-    })
+/// 다른 연결이 커밋할 때마다 바뀌는 값. https://sqlite.org/pragma.html#pragma_data_version
+fn data_version(watcher: &Connection) -> rusqlite::Result<i64> {
+    watcher.query_row("PRAGMA data_version", [], |row| row.get(0))
 }

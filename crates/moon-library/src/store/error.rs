@@ -8,13 +8,13 @@ pub enum StoreError {
     /// DB 스키마가 앱보다 새것이다(`db_newer`).
     #[error("더 새 버전의 앱에서 만든 DB다")]
     Newer,
-    /// DB가 깨졌다(`db_corrupt`).
+    /// DB가 깨졌거나 내용을 잃었다(`db_corrupt`).
     #[error("DB가 손상되었다")]
     Corrupt,
     /// 마이그레이션에 실패해 이전 상태로 되돌렸다(`db_migration_failed`).
     #[error("마이그레이션에 실패해 이전 상태로 되돌렸다")]
     MigrationFailed(#[source] Box<rusqlite_migration::Error>),
-    /// 마이그레이션에 실패했고 되돌리지도 못했다. 사본은 `backups` 폴더에 남아 있다.
+    /// 마이그레이션에 실패했고 되돌리지도 못했다(`db_restore_failed`). 사본은 `backups` 폴더에 남아 있다.
     #[error("마이그레이션에 실패했고 사본으로 되돌리지 못했다")]
     RestoreFailed {
         migration: Box<rusqlite_migration::Error>,
