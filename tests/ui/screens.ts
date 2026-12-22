@@ -10,7 +10,14 @@ export const screens = [
   { name: 'update-band', path: '/app.html?update=9.9.0', ready: '새로운 9.9.0 버전이 있습니다.' },
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
   { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
-  { name: 'settings-pairs', path: '/app.html?pairs', ready: '버전 9.8.7', press: '설정' },
+  // 시트가 창보다 길면 안에서 스크롤돼 아래쪽이 그림에서 잘린다. 다 들어가는 높이로 본다.
+  {
+    name: 'settings-pairs',
+    path: '/app.html?pairs',
+    ready: '버전 9.8.7',
+    press: '설정',
+    height: 1200,
+  },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
   { name: 'library-missing', path: '/app.html?library=6&missing', ready: '모든 책' },
@@ -48,6 +55,7 @@ export async function openScreen(
   screen: (typeof screens)[number],
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
+  if ('height' in screen) await page.setViewportSize({ width: 960, height: screen.height });
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();

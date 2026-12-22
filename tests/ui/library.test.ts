@@ -276,6 +276,27 @@ test('한참 내린 곳에서 책 정보를 열어도 보던 자리에 패널이
   await expect(info).toBeInViewport();
 });
 
+test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에서 끝까지 볼 수 있다', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.goto('/app.html?library=1000&pairs');
+  await button(page, '설정').click();
+  // 가장 작은 창에서 글자를 200%로 키우면 시트가 창보다 길다. 머리가 지나가면 시트가 창 높이를 다 쓴다.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+    scrollTo(0, 400);
+  });
+  const last = page.getByRole('switch', { name: '업데이트 확인' });
+  await expect(last).not.toBeInViewport();
+
+  await page.mouse.move(800, 300);
+  await page.mouse.wheel(0, 600);
+
+  await expect(last).toBeInViewport();
+  expect(await page.evaluate(() => scrollY)).toBe(400);
+});
+
 for (const name of ['설정', '달빛 정류장 책 정보']) {
   test(`작은 창에서 패널이 열리면 본문을 쓸 수 없다: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 600 });
