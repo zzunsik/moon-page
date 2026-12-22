@@ -709,9 +709,9 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 | 층 | 검사 | 언제 |
 |---|---|---|
-| 정적: CSP | `scripts/security-check.mjs`가 `tauri.conf.json`의 `app.security` 전체를 정한 값(7.3절)과 맞대 본다. 한 글자라도 다르거나 설정이 늘면 실패한다. `http:`·`https:`·`ws:` 출처는 둘뿐이다: `connect-src`의 `http://ipc.localhost`(Windows IPC, 7.3절·#18 값), `devCsp`의 `ws://localhost:1420`(개발 서버). `withGlobalTauri`, 창의 `url`, 덮어쓰는 설정 파일도 본다 | `npm run check` |
+| 정적: CSP | `scripts/security-check.mjs`가 `tauri.conf.json`의 `app.security` 전체를 정한 값(7.3절)과 맞대 본다. 한 글자라도 다르거나 설정이 늘면 실패한다. `http:`·`https:`·`ws:` 출처는 둘뿐이다: `connect-src`의 `http://ipc.localhost`(Windows IPC, 7.3절·#18 값), `devCsp`의 `ws://localhost:1420`(개발 서버). `withGlobalTauri`, 창의 `url`, `build.frontendDist`, `build.devUrl`, 덮어쓰는 설정 파일도 본다 | `npm run check` |
 | 정적: capabilities | 같은 스크립트가 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
-| 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`(다른 파일의 `#[allow]`는 `scripts/security-check.mjs`가 잡는다). 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` 등을 `src/`에서 막는다 | `npm run check` |
+| 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`(다른 파일의 `#[allow]`와 `Cargo.toml`의 `[lints]`는 `scripts/security-check.mjs`가 잡는다). 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` 등을 `src/`에서 막는다. 규칙을 끄는 `eslint-disable`은 같은 스크립트가 잡는다 | `npm run check` |
 | 정적: 의존성 | 같은 스크립트가 Windows 기준 `cargo tree --edges normal`에서 `ureq`를 의존하는 크레이트가 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper` 등)가 들어오면 실패. Tauri는 모바일에서만 `reqwest`를 쓴다 | `npm run check` |
 | 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결, 이 컴퓨터 안의 `::1:80`으로 가는 연결 2건을 만들었다. 이 컴퓨터 안의 연결을 "0건"에 셀지는 #47에서 정한다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
 

@@ -12,7 +12,9 @@ disallowed-types = [
 ]
 disallowed-methods = [
     { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "이름 풀이도 네트워크를 쓴다" },
+    { path = "ureq::RequestExt::with_default_agent", reason = "네트워크는 update.rs에서만 쓴다" },
     { path = "ureq::agent", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::config::Config::new_agent", reason = "네트워크는 update.rs에서만 쓴다" },
     { path = "ureq::connect", reason = "네트워크는 update.rs에서만 쓴다" },
     { path = "ureq::delete", reason = "네트워크는 update.rs에서만 쓴다" },
     { path = "ureq::get", reason = "네트워크는 update.rs에서만 쓴다" },
