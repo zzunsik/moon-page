@@ -64,6 +64,7 @@
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
+- 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다.
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`).
 

@@ -3,6 +3,7 @@ import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
+import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import { themeFromUrl } from './theme-param';
@@ -18,6 +19,11 @@ import { themeFromUrl } from './theme-param';
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
+// ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
+// &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
+// &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
+// ?update=<버전>       시작할 때 새 버전을 찾았다
+// 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -39,22 +45,45 @@ function failIfAsked(command: string) {
   if (code) throw { code, retry: false };
 }
 
+const calls: unknown[] = [];
+const record = (...call: unknown[]) => {
+  calls.push(call);
+  document.documentElement.dataset.calls = JSON.stringify(calls);
+};
+/** 주소에 `이름=<코드>`가 있으면 처음 한 번 그 오류로 실패한다. */
+const failOnce = (name: string) => {
+  const code = params.get(name);
+  params.delete(name);
+  if (code) throw { code, retry: code === 'network_unavailable' };
+};
+
 mockIPC((cmd, args) => {
   switch (cmd) {
     case 'app_info':
       return mockAppInfo;
-    case 'app_subscribe':
-      if (params.has('recovered')) {
-        const { events } = args as { events: Channel<AppEvent> };
-        events.onmessage({ type: 'recovered_from_crash' });
-      }
+    case 'app_subscribe': {
+      const { events } = args as { events: Channel<AppEvent> };
+      if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
+      if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
+      const version = params.get('update');
+      if (version) events.onmessage({ type: 'update_available', version });
+      return null;
+    }
+    case 'app_update_check_now':
+      record(cmd);
+      failOnce('update_check');
+      return mockUpdateStatus;
+    case 'app_open_external':
+      record(cmd, args);
       return null;
     case 'settings_get':
       failIfAsked(cmd);
       return stored;
     case 'settings_set': {
-      failIfAsked(cmd);
       const { patch } = args as { patch: SettingsPatch };
+      if ('update.enabled' in patch) record(cmd, patch);
+      failIfAsked(cmd);
+      failOnce('settings_set_once');
       for (const [key, value] of Object.entries(patch)) {
         stored = { ...stored, [key]: value ?? mockSettings[key as keyof Settings] };
       }

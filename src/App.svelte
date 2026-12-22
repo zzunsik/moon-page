@@ -4,6 +4,7 @@
   import Icon from './lib/components/Icon.svelte';
   import SettingsSheet from './lib/components/SettingsSheet.svelte';
   import ToolbarButton from './lib/components/ToolbarButton.svelte';
+  import UpdateBands from './lib/components/UpdateBands.svelte';
   import { appInfo } from './lib/ipc/commands';
   import { alerts } from './lib/state/alerts.svelte';
   import { settings } from './lib/state/settings.svelte';
@@ -34,6 +35,7 @@
     {#each alerts.bands as alert (alert)}
       <AlertBand {alert} onclose={() => alerts.close(alert)} />
     {/each}
+    <UpdateBands />
   </div>
 </div>
 

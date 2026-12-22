@@ -2322,6 +2322,7 @@ dependencies = [
  "moon-text",
  "regex",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

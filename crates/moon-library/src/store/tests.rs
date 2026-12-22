@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 use super::{
     Cache, CustomTheme, Day, IndexKey, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError,
-    backup,
+    UpdateCheck, backup,
     migrate::{self, MIGRATIONS},
 };
 
@@ -996,6 +996,75 @@ fn unknown_and_broken_rows_fall_back_to_defaults() {
     };
     assert_eq!(loaded.settings, expected);
     assert_eq!(loaded.invalid_keys, ["typo.line_height", "typo.size"]);
+}
+
+// 업데이트 확인
+
+fn update_check(store: &Store) -> UpdateCheck {
+    store
+        .update_check()
+        .expect("업데이트 확인 여부를 읽지 못했다")
+}
+
+#[test]
+fn choosing_update_enabled_is_the_answer_and_survives_reopen() {
+    for (enabled, expected) in [
+        (true, UpdateCheck::On { last: None }),
+        (false, UpdateCheck::Off),
+    ] {
+        let dir = temp_dir();
+        let mut store = open(dir.path(), "2026-01-01");
+        assert_eq!(update_check(&store), UpdateCheck::Unanswered, "첫 실행이다");
+
+        store
+            .update_settings(&patch(json!({ "update.enabled": enabled })))
+            .expect("저장하지 못했다");
+        drop(store);
+
+        let store = open(dir.path(), "2026-01-01");
+        assert_eq!(update_check(&store), expected, "update.enabled = {enabled}");
+    }
+}
+
+#[test]
+fn other_changes_do_not_answer_for_the_user() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+
+    for change in [
+        json!({ "typo.size": 22 }),
+        // 전체 되돌리기
+        json!({ "typo.size": null, "update.enabled": null }),
+    ] {
+        store
+            .update_settings(&patch(change.clone()))
+            .expect("저장하지 못했다");
+        assert_eq!(update_check(&store), UpdateCheck::Unanswered, "{change}");
+    }
+    store
+        .update_settings(&patch(json!({ "update.enabled": false, "typo.size": 0 })))
+        .expect_err("글자 크기가 범위 밖이다");
+    assert_eq!(
+        update_check(&store),
+        UpdateCheck::Unanswered,
+        "거절된 변경이다"
+    );
+}
+
+#[test]
+fn last_update_check_is_replaced_and_survives_reopen() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    store
+        .update_settings(&patch(json!({ "update.enabled": true })))
+        .expect("저장하지 못했다");
+    for now in [1_000, 2_000] {
+        store.record_update_check(now).expect("적지 못했다");
+    }
+    drop(store);
+
+    let store = open(dir.path(), "2026-01-01");
+    assert_eq!(update_check(&store), UpdateCheck::On { last: Some(2_000) });
 }
 
 // cache.db

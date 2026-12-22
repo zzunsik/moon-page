@@ -3,6 +3,7 @@
 //! `library.db`는 사용자 데이터, `cache.db`는 다시 만들 수 있는 장 색인이다.
 //! 근거: `docs/architecture.md` 6장
 
+mod app_state;
 mod backup;
 mod books;
 mod cache;
@@ -17,6 +18,7 @@ use std::{fs, io, path::Path};
 
 use rusqlite::{Connection, config::DbConfig};
 
+pub use app_state::UpdateCheck;
 pub use backup::{DailyBackup, Day};
 pub(crate) use books::{Before, BookFile, Hashed, Identified, Opening, PathId, Seat, Settled};
 pub use books::{BookId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};

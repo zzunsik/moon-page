@@ -9,7 +9,7 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-// 코드를 쓰는 이슈(#29, #33, #40, #42, #70)가 다 들어오면 지운다.
+// 코드를 쓰는 이슈(#29, #33, #40)가 다 들어오면 지운다.
 #[allow(dead_code)]
 pub enum ErrorCode {
     /// 원본이 없다.

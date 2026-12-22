@@ -3,4 +3,4 @@
 /**
  * 앱이 웹뷰로 보내는 알림. `app_subscribe`의 채널로 보낸다(docs/architecture.md 3.4절).
  */
-export type AppEvent = { "type": "recovered_from_crash" };
+export type AppEvent = { "type": "recovered_from_crash" } | { "type": "ask_update_check" } | { "type": "update_available", version: string, };

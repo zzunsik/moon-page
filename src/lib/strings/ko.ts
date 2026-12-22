@@ -18,6 +18,8 @@ export const ko = {
   'settings.loading': '설정을 불러오는 중입니다.',
   'settings.failed': '설정을 불러오지 못했습니다.',
   'settings.theme': '테마',
+  'settings.app': '앱',
+  'settings.update': '업데이트 확인',
 
   'theme.light': '밝게',
   'theme.dark': '어둡게',
@@ -47,6 +49,14 @@ export const ko = {
   'report.failed': '문제 보고서를 복사하지 못했습니다. 다시 시도하세요.',
 
   'recovered.title': '지난번에 앱이 예기치 않게 종료되었습니다.',
+
+  'update.ask.title': '업데이트 확인을 할까요?',
+  'update.ask.note':
+    '하루 한 번 GitHub에서 새 버전이 있는지 확인합니다. 앱 이름과 버전 말고는 보내지 않습니다.',
+  'update.ask.yes': '확인하기',
+  'update.ask.no': '확인하지 않기',
+  'update.available': '새로운 {version} 버전이 있습니다.',
+  'update.open': '내려받기 페이지 열기',
 
   'error.file_not_found.title': '파일을 찾을 수 없습니다.',
   'error.file_not_found.action': '옮겼다면 "파일 다시 찾기"를 누르세요.',

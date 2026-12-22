@@ -10,7 +10,7 @@ mod error;
 mod reader;
 mod settings;
 
-pub use app::{AppEvent, AppInfo, ProblemReport};
+pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use reader::{BookEvent, OpenResult, ReadyBook};
 pub use settings::Settings;

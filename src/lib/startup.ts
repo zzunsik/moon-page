@@ -3,6 +3,7 @@ import { appReportUiError, appSubscribe } from './ipc/commands';
 import type { AppEvent } from './ipc/types/AppEvent';
 import type { UiErrorCode } from './ipc/types/UiErrorCode';
 import { alerts } from './state/alerts.svelte';
+import { updates } from './state/updates.svelte';
 
 /** 어디서도 잡지 않은 예외를 알리고 종류만 로그에 남긴다. 시작할 때 한 번 부른다. */
 export function watchUiErrors(): void {
@@ -22,8 +23,18 @@ export function watchUiErrors(): void {
 
 /** 앱이 보내는 알림을 받는다. 시작할 때 한 번 부른다. */
 export function listenAppEvents(): void {
-  const { channel } = openChannel<AppEvent>(({ type }) => {
-    if (type === 'recovered_from_crash') alerts.showRecovered();
+  const { channel } = openChannel<AppEvent>((event) => {
+    switch (event.type) {
+      case 'recovered_from_crash':
+        alerts.showRecovered();
+        break;
+      case 'ask_update_check':
+        updates.asking = true;
+        break;
+      case 'update_available':
+        updates.available = event.version;
+        break;
+    }
   });
   void appSubscribe(channel);
 }

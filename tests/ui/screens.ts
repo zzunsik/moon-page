@@ -6,6 +6,8 @@ export const screens = [
   { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
   { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
   { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
+  { name: 'update-question', path: '/app.html?ask_update', ready: '업데이트 확인을 할까요?' },
+  { name: 'update-band', path: '/app.html?update=9.9.0', ready: '새로운 9.9.0 버전이 있습니다.' },
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
   { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
   { name: 'settings-pairs', path: '/app.html?pairs', ready: '버전 9.8.7', press: '설정' },
