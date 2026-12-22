@@ -8,6 +8,7 @@
 
 pub mod file_name;
 pub mod index;
+pub mod intake;
 pub mod jobs;
 pub mod open;
 pub mod redact;

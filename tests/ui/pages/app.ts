@@ -2,6 +2,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
 import { manyBooks, mockLibrary } from '../../../src/lib/ipc/mock/library';
+import { mockOpenResult } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
@@ -30,6 +31,11 @@ import { themeFromUrl } from './theme-param';
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // 책을 열거나 서재를 바꾼 것도 아래처럼 적는다
 // 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
+// ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// ?reader_open=<코드>  책을 처음 한 번 그 오류로 열지 못한다
+// ?choose              어느 책인지 후보를 묻는다
+// 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -51,6 +57,9 @@ function failIfAsked(command: string) {
   if (code) throw { code, retry: false };
 }
 
+/** Rust가 `retry: true`로 주는 코드. */
+const retryable = ['file_permission', 'file_locked', 'io', 'network_unavailable'];
+
 const calls: unknown[] = [];
 const record = (...call: unknown[]) => {
   calls.push(call);
@@ -60,7 +69,7 @@ const record = (...call: unknown[]) => {
 const failOnce = (name: string) => {
   const code = params.get(name);
   params.delete(name);
-  if (code) throw { code, retry: code === 'network_unavailable' };
+  if (code) throw { code, retry: retryable.includes(code) };
 };
 
 let books = manyBooks(Number(params.get('library')));
@@ -76,8 +85,36 @@ mockIPC((cmd, args) => {
       if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
       const version = params.get('update');
       if (version) events.onmessage({ type: 'update_available', version });
+      const send = (event: AppEvent) => {
+        // 넣은 책은 서재 목록에도 들어 있다.
+        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
+        events.onmessage(event);
+      };
+      const event = params.get('event');
+      if (event) send(JSON.parse(event) as AppEvent);
+      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
       return null;
     }
+    case 'library_pick_files':
+      record(cmd);
+      failOnce('pick');
+      return null;
+    case 'reader_open': {
+      const { book } = args as { book: number };
+      record(cmd, book);
+      failOnce('reader_open');
+      // 연 책은 서재에서 마지막으로 읽은 책이 된다.
+      books = books.map((each) =>
+        each.book === book ? { ...each, last_opened_at: Date.now() } : each,
+      );
+      return params.has('choose') ? { type: 'choose', session: 5, candidates: [] } : mockOpenResult;
+    }
+    case 'reader_choose':
+      record(cmd, args);
+      return mockOpenResult;
+    case 'reader_close':
+      record(cmd, args);
+      return null;
     case 'app_update_check_now':
       record(cmd);
       failOnce('update_check');
@@ -141,13 +178,6 @@ const asked = params.has('later')
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
 
-const { view } = await import('../../../src/lib/state/view.svelte');
-const openBook = view.openBook.bind(view);
-view.openBook = (book) => {
-  record('open_book', book);
-  openBook(book);
-};
-
 const code = params.get('error');
 if (code) {
   const { alerts } = await import('../../../src/lib/state/alerts.svelte');
@@ -163,7 +193,7 @@ if (code) {
     alerts.show(
       {
         code,
-        retry: ['file_permission', 'file_locked', 'io', 'network_unavailable'].includes(code),
+        retry: retryable.includes(code),
       },
       {
         on: {

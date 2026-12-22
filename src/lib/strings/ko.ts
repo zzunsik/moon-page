@@ -31,6 +31,7 @@ export const ko = {
   'library.relocate.book': '{title} 다시 찾기',
   'library.empty.title': '아직 서재에 책이 없습니다',
   'library.empty.note': 'TXT 파일을 열면 서재에 들어가고, 다음에 열 때 읽던 곳에서 이어집니다.',
+  'library.empty.drop': 'TXT 파일을 여기로 끌어다 놓으세요.',
 
   'book.info': '책 정보',
   'book.info.of': '{title} 책 정보',
@@ -59,6 +60,14 @@ export const ko = {
   'when.time.afternoon': '오후',
   'when.time.evening': '저녁',
   'when.time.night': '밤',
+
+  'files.open': '파일 열기',
+  'files.drop': '놓으면 서재에 넣습니다.',
+  'files.added': '{count}권을 넣었습니다.',
+  'files.existing': '{count}권은 이미 있어 뺐습니다.',
+  'files.failed': '{count}개는 열 수 없어 뺐습니다.',
+
+  'reader.back': '서재',
 
   'settings.title': '보기 설정',
   'settings.note': '모든 책에 똑같이 적용됩니다.',

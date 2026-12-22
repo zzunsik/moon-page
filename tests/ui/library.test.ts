@@ -17,6 +17,45 @@ test('책이 없으면 빈 서재를 안내한다', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '아직 서재에 책이 없습니다' })).toBeVisible();
   await expect(page.getByText('모든 책')).toBeHidden();
   await expect(page.getByLabel('정렬')).toBeHidden();
+  await expect(page.getByText('TXT 파일을 여기로 끌어다 놓으세요.')).toBeVisible();
+  await button(page, '파일 열기').click();
+  await expect.poll(() => calls(page)).toEqual([['library_pick_files']]);
+});
+
+test('책이 있으면 머리의 단추로 파일을 연다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await button(page, '파일 열기').click();
+  await expect.poll(() => calls(page)).toEqual([['library_pick_files']]);
+});
+
+test('여러 파일을 넣으면 서재에 바로 보인다', async ({ page }) => {
+  await page.goto('/app.html');
+  await expect(page.getByRole('heading', { name: '아직 서재에 책이 없습니다' })).toBeVisible();
+
+  await page.evaluate(() => {
+    const detail = { type: 'files_added', added: 2, existing: 0, failed: 0 };
+    window.dispatchEvent(new CustomEvent('app-event', { detail }));
+  });
+
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+});
+
+test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await button(page, '별을 세는 밤 새 책').click();
+  await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
+
+  await button(page, '서재').click();
+
+  await expect(page.getByRole('region', { name: '이어 읽기 별을 세는 밤' })).toBeVisible();
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
+  expect(await calls(page)).toEqual([
+    ['reader_open', 4],
+    ['reader_close', { session: 1 }],
+    ['reader_open', 4],
+  ]);
 });
 
 test('책 1,000권을 그린다', async ({ page }) => {
@@ -38,7 +77,7 @@ test('서재를 열고 Enter를 누르면 마지막으로 읽은 책을 이어 �
 
   await page.keyboard.press('Enter');
 
-  expect(await calls(page)).toEqual([['open_book', 2]]);
+  expect(await calls(page)).toEqual([['reader_open', 2]]);
 });
 
 test('표지를 누르면 그 책을 연다', async ({ page }) => {
@@ -46,7 +85,7 @@ test('표지를 누르면 그 책을 연다', async ({ page }) => {
 
   await button(page, '별을 세는 밤 새 책').click();
 
-  expect(await calls(page)).toEqual([['open_book', 4]]);
+  expect(await calls(page)).toEqual([['reader_open', 4]]);
 });
 
 test('책마다 읽은 만큼과 때를 보인다', async ({ page }) => {
@@ -241,8 +280,10 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, '설정')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(button(page, '파일 열기')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(page.getByLabel('정렬')).toBeFocused();
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
   await expect(cover).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');

@@ -4,7 +4,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::{Databases, OpenError, Reader, TextFile};
+use super::{Databases, OpenError, Reader, Start};
+use moon_text::ident::aux_hash;
+
 use crate::redact::Redacted;
 use crate::store::{BookId, LibrarySort, ShelfRow};
 
@@ -73,9 +75,10 @@ impl<D: Databases> Reader<D> {
     ///
     /// 읽을 수 없거나 텍스트가 아닌 파일, 서재에 있는 다른 책의 파일이면 오류고, 아무 줄도 바꾸지 않는다.
     pub fn relocate(&self, book: BookId, path: &Path) -> Result<(), OpenError<D::Error>> {
-        let file = TextFile::open(path)?;
+        let start = Start::read(path)?;
+        let aux = aux_hash(&start.head);
         self.with_store(|store| {
-            if let Some(absorbed) = store.relocate(book, path, &file.aux)? {
+            if let Some(absorbed) = store.relocate(book, path, &aux)? {
                 // 화면이 아직 옛 번호를 들고 있을 수 있다.
                 self.sessions().replaced.insert(absorbed, book);
             }

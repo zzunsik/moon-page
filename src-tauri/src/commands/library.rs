@@ -2,17 +2,30 @@ use std::path::Path;
 use std::sync::Arc;
 
 use moon_library::store::{BookId, LibrarySort};
-use tauri::{AppHandle, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri::AppHandle;
 
 use super::reader::{log_failure, with_books};
 use crate::ipc::{AppError, ErrorCode, LibraryView};
 use crate::library::{Books, with_store};
+use crate::{files, os};
 
 /// 서재의 책과 이어 읽기 카드를 돌려준다.
 #[tauri::command]
 pub async fn library_list(app: AppHandle, sort: LibrarySort) -> Result<LibraryView, AppError> {
     with_books(app, move |books, _| list(books, sort)).await
+}
+
+/// 파일 열기 대화상자를 띄운다. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 알린다.
+#[tauri::command]
+pub async fn library_pick_files(app: AppHandle) -> Result<(), AppError> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let paths = os::pick_texts(&app).ok_or(ErrorCode::Cancelled)?;
+        files::open(&app, paths);
+        Ok(())
+    });
+    picked
+        .await
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
 }
 
 /// 책을 서재에서 뺀다. 원본 파일은 지우지 않는다.
@@ -32,19 +45,11 @@ pub async fn library_remove(
 
 /// 옮긴 파일을 고르게 하고 책에 잇는다. 고르지 않으면 `cancelled`다.
 #[tauri::command]
-pub async fn library_relocate(
-    app: AppHandle,
-    window: WebviewWindow,
-    book: i64,
-) -> Result<(), AppError> {
-    let dialog = app.dialog().file().set_parent(&window);
+pub async fn library_relocate(app: AppHandle, book: i64) -> Result<(), AppError> {
+    let dialog = app.clone();
     // 블로킹 스레드에서 대화 상자를 기다린다. 경로는 웹뷰로 보내지 않는다.
     with_books(app, move |books, _| {
-        let picked = dialog
-            .add_filter("TXT", &["txt"])
-            .blocking_pick_file()
-            .ok_or(ErrorCode::Cancelled)?;
-        let path = picked.into_path().map_err(|_| ErrorCode::Internal)?;
+        let path = os::pick_text(&dialog).ok_or(ErrorCode::Cancelled)?;
         relocate(books, BookId(book), &path)
     })
     .await

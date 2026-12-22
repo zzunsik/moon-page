@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
+  import { files } from '../state/files.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
@@ -45,7 +46,7 @@
   );
 
   $effect(() => {
-    if (sort) void library.load(sort);
+    if (sort) void library.load(sort).then(focusContinue);
   });
 
   $effect(() => {
@@ -55,11 +56,12 @@
 
   // 서재를 열면 Enter로 이어 읽게 한다(LIB-02). 그사이 사용자가 옮긴 초점은 빼앗지 않는다.
   let focused = false;
-  $effect(() => {
-    if (focused || !library.current) return;
+  async function focusContinue() {
+    if (focused) return;
     focused = true;
+    await tick();
     if (document.activeElement === document.body) focus(`${id}-continue`);
-  });
+  }
 
   function focus(element: string) {
     document.getElementById(element)?.focus();
@@ -105,6 +107,7 @@
   <div class="tools">
     {#if items.length > 0 && sort}
       <Select label={text('library.sort')} bind:value={() => sort, setSort} options={sorts} />
+      <Button onclick={files.pick}>{text('files.open')}</Button>
     {/if}
     <ToolbarButton
       label={text('settings.open')}
@@ -137,6 +140,8 @@
         <span class="moon"><Icon name="moon" size={40} /></span>
         <h2>{text('library.empty.title')}</h2>
         <p>{text('library.empty.note')}</p>
+        <Button kind="primary" onclick={files.pick}>{text('files.open')}</Button>
+        <p class="drop">{text('library.empty.drop')}</p>
       </div>
     {:else if library.current}
       {#if library.current.continue}
@@ -304,6 +309,13 @@
     margin: 0;
     color: var(--muted);
     font-size: var(--ui-lg);
+  }
+
+  .drop {
+    padding: var(--space-16) var(--space-24);
+    border: 1px dashed var(--muted);
+    border-radius: var(--radius-control);
+    font-size: var(--ui-md);
   }
 
   footer {

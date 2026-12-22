@@ -11,6 +11,7 @@ use super::{
     promote_if_needed, work_of,
 };
 use crate::redact::Redacted;
+use crate::store::path_key::path_key;
 use crate::store::{LibrarySort, Store, StoreError};
 
 /// 제목과 작가의 상한. 유니코드 문자 수다(docs/architecture.md 12.6절).
@@ -225,47 +226,4 @@ fn take_file(
 /// 열어 본 기록(docs/architecture.md 5.2절).
 fn has_record(tx: &Connection, book: BookId, has_id: bool) -> Result<bool, StoreError> {
     Ok(has_id || find_position(tx, book)?.is_some())
-}
-
-/// 같은 경로인지 견주는 값. 규칙은 docs/architecture.md 6.2절의 `path_key`다.
-pub(crate) fn path_key(path: &str) -> String {
-    let path = path.replace('/', "\\");
-    let (prefix, rest) = if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-        (r"\\", share)
-    } else if let Some(plain) = path.strip_prefix(r"\\?\") {
-        ("", plain)
-    } else if let Some(share) = path.strip_prefix(r"\\") {
-        (r"\\", share)
-    } else {
-        ("", path.as_str())
-    };
-    let root = if prefix.is_empty() && rest.starts_with('\\') {
-        r"\"
-    } else {
-        prefix
-    };
-    let parts: Vec<&str> = rest.split('\\').filter(|part| !part.is_empty()).collect();
-    format!("{root}{}", parts.join("\\")).to_lowercase()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::path_key;
-
-    #[test]
-    fn path_key_is_the_same_for_the_same_windows_path() {
-        for (path, key) in [
-            (r"C:\소설\A.TXT", r"c:\소설\a.txt"),
-            (r"\\?\C:\소설\a.txt", r"c:\소설\a.txt"),
-            (r"c:/소설//a.txt", r"c:\소설\a.txt"),
-            (r"C:\소설\", r"c:\소설"),
-            (r"\\Server\Share\a.txt", r"\\server\share\a.txt"),
-            (r"\\?\UNC\server\share\a.txt", r"\\server\share\a.txt"),
-            // UNC가 아닌 루트 경로와 섞이지 않는다.
-            (r"\server\share\a.txt", r"\server\share\a.txt"),
-            ("/home/moon/A.txt", r"\home\moon\a.txt"),
-        ] {
-            assert_eq!(path_key(path), key, "{path}");
-        }
-    }
 }

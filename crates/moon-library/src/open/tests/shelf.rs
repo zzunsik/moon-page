@@ -7,7 +7,8 @@ use rusqlite::params;
 
 use super::{World, byte_of, dump, shown, story};
 use crate::open::{Identity, LibraryItem, LibraryView, OpenError};
-use crate::store::{BookId, LibrarySort, StoreError, path_key};
+use crate::store::path_key::path_key;
+use crate::store::{BookId, LibrarySort, StoreError};
 
 impl World {
     fn library(&self, sort: LibrarySort) -> LibraryView {

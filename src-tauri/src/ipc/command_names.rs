@@ -11,6 +11,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "library_remove",
     "library_relocate",
     "library_update_meta",
+    "library_pick_files",
     "reader_open",
     "reader_choose",
     "reader_close",
