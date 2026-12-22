@@ -124,6 +124,102 @@ for (const when of ['sync', 'microtask']) {
   });
 }
 
+/**
+ * 대화 상자가 닫히자마자, close 이벤트가 오기 전에 같은 오류가 다시 나게 한다.
+ *
+ * open 속성이 빠진 것을 보는 MutationObserver는 close 이벤트보다 먼저 불린다.
+ */
+const failAgainOnClose = (page: Page) =>
+  page.evaluate(() => {
+    const dialog = document.querySelector('dialog')!;
+    const order: string[] = [];
+    dialog.addEventListener('close', () => order.push('close'));
+    new MutationObserver((_, observer) => {
+      observer.disconnect();
+      order.push('again');
+      const select = document.querySelector('select')!;
+      select.value = 'sepia';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      setTimeout(() => (document.documentElement.dataset.order = order.join()), 50);
+    }).observe(dialog, { attributeFilter: ['open'] });
+  });
+
+/** 대화 상자 안의 단추. 설정 시트에도 [닫기]가 있다. */
+const dialogButton = (page: Page, name: string) =>
+  page.getByRole('dialog').getByRole('button', { name, exact: true });
+
+/** 설정을 저장하지 못해 대화 상자가 뜬 화면. */
+async function failToSave(page: Page, code: string) {
+  await open(page, `settings={}&settings_set=${code}`);
+  await button(page, '설정').click();
+  await page.getByLabel('밝을 때').selectOption('세피아');
+  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+for (const [how, code, close] of [
+  ['Esc', 'internal', (page: Page) => page.keyboard.press('Escape')],
+  ['닫기', 'internal', (page: Page) => dialogButton(page, '닫기').click()],
+  ['주 단추인 닫기', 'file_locked', (page: Page) => page.keyboard.press('Enter')],
+  [
+    'dialog.close()',
+    'internal',
+    (page: Page) => page.evaluate(() => document.querySelector('dialog')!.close()),
+  ],
+] as const) {
+  test(`닫은 직후 같은 오류가 다시 나면 다시 뜬다: ${how}`, async ({ page }) => {
+    await failToSave(page, code);
+    const primary = dialogButton(page, code === 'internal' ? '문제 보고서 복사' : '닫기');
+    await expect(primary).toBeFocused();
+    await failAgainOnClose(page);
+    await close(page);
+    await expect(page.locator('html')).toHaveAttribute('data-order', /^again/);
+
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(primary).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+}
+
+test('떠 있는 동안 같은 오류가 다시 나도 하나만 뜬다', async ({ page }) => {
+  await failToSave(page, 'internal');
+  await dialogButton(page, '문제 보고서 복사').click();
+  const copied = page.getByRole('dialog').getByText('복사했습니다.');
+  await expect(copied).toBeVisible();
+  await page.getByLabel('밝을 때').evaluate((select: HTMLSelectElement) => {
+    select.value = 'sepia';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle(page);
+
+  // 새 대화 상자로 바뀌면 복사 결과가 사라진다.
+  await expect(copied).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await settle(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('닫은 직후 같은 오류가 다시 나도 먼저 기다리던 오류부터 뜬다', async ({ page }) => {
+  await open(page, 'settings={}&settings_set=file_locked&error=file_locked&next=internal&later');
+  await button(page, '설정').click();
+  await page.evaluate(() => dispatchEvent(new Event('show-error')));
+  await expect(button(page, '다시 시도')).toBeFocused();
+  await failAgainOnClose(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('html')).toHaveAttribute('data-order', /^again/);
+
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('예상하지 못한 문제가 생겼습니다.');
+  await expect(button(page, '문제 보고서 복사')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveAccessibleName(
+    '다른 프로그램이 파일을 쓰고 있습니다.',
+  );
+  await expect(dialogButton(page, '닫기')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 for (const [result, message] of [
   ['ok', '복사했습니다. 내용을 확인하고 열린 페이지에 붙여 넣으세요.'],
   ['copied_only', '복사했지만 페이지를 열지 못했습니다.'],
