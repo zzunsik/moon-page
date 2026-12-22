@@ -27,5 +27,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/vitest-setup.ts'],
     include: ['src/**/*.test.ts'],
+    // CI에서는 실제로 돈 테스트 수를 세려고 JUnit도 쓴다(.github/workflows/ci.yml "테스트 수").
+    reporters: process.env.CI ? ['default', 'junit'] : ['default'],
+    outputFile: { junit: './test-results/vitest-junit.xml' },
   },
 });

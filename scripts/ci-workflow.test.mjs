@@ -1,0 +1,176 @@
+// CI 설정이 AGENTS.md의 규칙과 맞는지 본다(#4).
+// - 로컬 검사 명령(npm run check)과 CI가 부르는 명령이 같다
+// - 모든 job이 ci-passed의 needs에 있다
+// - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
+// 실행: node --test scripts/ci-workflow.test.mjs
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8').replace(/\r\n/g, '\n');
+const ci = read('.github/workflows/ci.yml');
+const scripts = JSON.parse(read('package.json')).scripts;
+const agents = read('AGENTS.md');
+
+/** ci.yml의 jobs 아래 job별 본문. 들여쓰기 두 칸 키를 job 이름으로 본다. */
+function jobs() {
+  const lines = ci.slice(ci.indexOf('\njobs:\n') + 7).split('\n');
+  const out = {};
+  let name = null;
+  for (const line of lines) {
+    const m = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (m) {
+      name = m[1];
+      out[name] = '';
+    } else if (name && (line.startsWith('   ') || line.trim() === '' || line.startsWith('  #'))) {
+      out[name] += line + '\n';
+    } else if (/^\S/.test(line)) {
+      break;
+    }
+  }
+  return out;
+}
+
+/** job 본문의 `run:` 명령 줄(한 줄짜리와 여러 줄 블록). 주석은 뺀다. */
+function runCommands(body) {
+  const cmds = [];
+  const lines = body.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    if (m[2] && m[2] !== '|') {
+      cmds.push(m[2]);
+      continue;
+    }
+    const indent = m[1].length;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].trim() === '') continue;
+      if (lines[j].length - lines[j].trimStart().length <= indent) break;
+      if (!lines[j].trim().startsWith('#')) cmds.push(lines[j].trim());
+    }
+  }
+  return cmds;
+}
+
+const all = jobs();
+const npmRuns = (job) =>
+  runCommands(all[job])
+    .map((c) => /^npm run ([\w:-]+)/.exec(c)?.[1])
+    .filter(Boolean);
+
+describe('검사 명령이 로컬과 CI에서 같다', () => {
+  test('npm run check = check:rust + check:web + test:scripts', () => {
+    assert.equal(scripts.check, 'npm run check:rust && npm run check:web && npm run test:scripts');
+    assert.equal(scripts['check:rust'], 'npm run fmt:check && npm run clippy && npm run test:rust');
+  });
+
+  test('rust job은 check:rust의 단계를 같은 순서로 부르고 테스트만 ci 프로필을 쓴다', () => {
+    assert.deepEqual(npmRuns('rust'), ['fmt:check', 'clippy', 'test:rust:ci']);
+  });
+
+  test('test:rust:ci는 test:rust에 --profile ci만 더한 것이다', () => {
+    assert.equal(
+      scripts['test:rust:ci'],
+      scripts['test:rust'].replace('--locked --retries 0', '--locked --profile ci --retries 0'),
+    );
+    assert.match(scripts['test:rust:ci'], /cargo nextest run .*--profile ci --retries 0/);
+  });
+
+  test('web job은 check:web과 test:scripts를 부른다', () => {
+    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts']);
+  });
+
+  test('nextest ci 프로필은 재시도를 끈다', () => {
+    const nextest = read('.config/nextest.toml');
+    const ciProfile = nextest.slice(nextest.indexOf('[profile.ci]'));
+    assert.match(ciProfile, /^retries = 0$/m);
+  });
+
+  test('AGENTS.md "검사 명령" 표가 package.json·ci.yml과 같다', () => {
+    // 표의 줄: | 단계 | npm 스크립트 | CI job·단계 |
+    const section = agents.slice(
+      agents.indexOf('## 검사 명령'),
+      agents.indexOf('\n## ', agents.indexOf('## 검사 명령') + 1),
+    );
+    const rows = section
+      .split('\n')
+      .filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l))
+      .slice(1) // 머리줄
+      .map((l) =>
+        l
+          .split('|')
+          .slice(1, -1)
+          .map((c) => c.trim()),
+      );
+    assert.ok(rows.length > 0, '검사 명령 표가 없습니다');
+    const tick = (c) => /^`([^`]+)`$/.exec(c)?.[1];
+
+    // 둘째 열의 스크립트를 차례로 늘어놓으면 npm run check가 부르는 순서와 같다.
+    // check:rust는 펼쳐 적고 check:web은 한 줄로 적는다.
+    const names = (script) => scripts[script].split(' && ').map((x) => x.replace(/^npm run /, ''));
+    const expected = names('check').flatMap((n) => (n === 'check:rust' ? names(n) : [n]));
+    const tableScripts = rows.map((r) => tick(r[1]));
+    assert.deepEqual(tableScripts, expected);
+
+    // 첫째 열이 명령 하나뿐이면 그 스크립트의 실제 명령과 같다.
+    for (const [cmd, script] of rows.map((r) => [tick(r[0]), tick(r[1])])) {
+      if (cmd) assert.equal(cmd, scripts[script], `${script}의 명령이 표와 다릅니다`);
+    }
+
+    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 rust·web job이 부르는 순서와 같다.
+    const tableCi = rows.map((r) => {
+      const m = /^`([\w-]+)`: `npm run ([\w:-]+)`$/.exec(r[2]);
+      assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
+      return [m[1], m[2]];
+    });
+    const actualCi = [
+      ...npmRuns('rust').map((n) => ['rust', n]),
+      ...npmRuns('web').map((n) => ['web', n]),
+    ];
+    assert.deepEqual(tableCi, actualCi);
+
+    // 같은 줄의 로컬 스크립트와 CI 스크립트는 같거나, test:rust ↔ test:rust:ci다.
+    for (let i = 0; i < rows.length; i++) {
+      const local = tableScripts[i];
+      const ci = tableCi[i][1];
+      assert.ok(ci === local || ci === `${local}:ci`, `${local}와 ${ci}가 대응하지 않습니다`);
+    }
+  });
+});
+
+describe('워크플로 규칙', () => {
+  test('ci-passed의 needs에 다른 job이 모두 있다', () => {
+    const needs = /needs:\s*\[([^\]]*)\]/
+      .exec(all['ci-passed'])[1]
+      .split(',')
+      .map((s) => s.trim());
+    const others = Object.keys(all).filter((j) => j !== 'ci-passed');
+    assert.deepEqual([...needs].sort(), [...others].sort());
+    assert.match(all['ci-passed'], /if: always\(\)/);
+  });
+
+  test('외부 액션은 커밋 SHA로 고정한다', () => {
+    const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+    assert.ok(uses.length > 0);
+    for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, `${u}가 SHA로 고정되지 않았습니다`);
+  });
+
+  test('pull_request_target을 쓰지 않고 기본 권한은 contents: read다', () => {
+    const code = ci
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    assert.ok(
+      !code.includes('pull_request_target'),
+      '주석이 아닌 곳에 pull_request_target이 있습니다',
+    );
+    assert.match(ci, /^permissions:\n {2}contents: read\n\n/m);
+  });
+
+  test('시크릿을 쓰지 않는다(식별 정보 스캔은 로컬 pre-push 훅)', () => {
+    assert.ok(!ci.includes('secrets.'), 'ci.yml이 시크릿을 씁니다');
+    assert.ok(!('identifier-scan' in all), 'CI에 식별 정보 스캔 job이 있습니다');
+  });
+});

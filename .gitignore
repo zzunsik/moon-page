@@ -19,6 +19,7 @@ src-tauri/WixTools/
 
 # 빌드·테스트 부산물
 coverage/
+test-results/
 *.log
 *.tmp
 

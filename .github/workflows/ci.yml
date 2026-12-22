@@ -1,0 +1,282 @@
+name: CI
+
+# 규칙은 AGENTS.md "CI"에 있다. job을 더하면 ci-passed의 needs에도 넣는다(scripts/ci-workflow.test.mjs가 확인).
+
+on:
+  pull_request:
+    # 기본(opened, synchronize, reopened)에 더해 본문·라벨이 바뀌어도 test-guard를 다시 돌린다.
+    # 이때는 같은 커밋의 rust·web·app-build 결과를 다시 쓰고 건너뛴다(build-plan).
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [develop, main]
+
+# 공개 저장소다. 기본은 읽기 권한만 주고 시크릿을 쓰지 않는다. pull_request_target은 쓰지 않는다.
+# 식별 정보 스캔은 push하면 이미 공개되므로 CI가 아니라 로컬 pre-push 훅에서 한다(AGENTS.md "식별 정보 스캔").
+permissions:
+  contents: read
+
+concurrency:
+  # PR의 모든 activity는 같은 번호로 묶어 이전 PR 검사만 취소한다.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 빌드·테스트 job(rust, web, app-build)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이 그대로이므로
+  # 같은 head 커밋에서 세 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
+  build-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run-build: ${{ steps.plan.outputs.run-build }}
+      reused: ${{ steps.plan.outputs.reused }}
+    steps:
+      - name: 빌드를 돌릴지 정하기
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BASE_CHANGED: ${{ github.event.changes.base != null }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          build() { echo "빌드를 돌립니다: $1"; echo "run-build=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          case "$EVENT:$ACTION" in
+            pull_request:edited|pull_request:labeled|pull_request:unlabeled) ;;
+            *) build "$EVENT $ACTION 이벤트" ;;
+          esac
+          [ "$BASE_CHANGED" != "true" ] || build "base 브랜치가 바뀌었습니다"
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&status=completed&per_page=50" \
+            --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || build "이전 run을 조회하지 못했습니다"
+          for id in $runs; do
+            reused=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
+              [.jobs[] | {name: (.name | sub(" [(].*$"; "")), conclusion}
+                | select(.name == "rust" or .name == "web" or .name == "app-build")
+                | select(.conclusion == "success" or .conclusion == "failure")]
+              | group_by(.name)
+              | map({(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
+              | add // {}') || continue
+            if [ "$(echo "$reused" | jq 'length')" = 3 ]; then
+              echo "같은 커밋 $HEAD_SHA 의 결과 $reused 를 다시 씁니다: https://github.com/$REPO/actions/runs/$id"
+              { echo "run-build=false"; echo "reused=$(echo "$reused" | jq -c .)"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          build "같은 커밋에서 끝난 빌드 결과가 없습니다"
+
+  # Rust 검사. 정식 지원 OS(Windows)에서 돈다(docs/tech-stack.md 1절).
+  # 검사 명령은 npm 스크립트를 그대로 부른다. 로컬 test:rust와 다른 점은 nextest 프로필(ci)뿐이다.
+  rust:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # rust-toolchain.toml의 버전과 구성 요소를 깐다. 캐시 키가 rustc 버전을 쓰므로 캐시보다 먼저 한다.
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      # 빌드 결과는 캐시하지만 테스트는 nextest가 매번 돌린다.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-nextest@0.9.154
+
+      - name: cargo fmt --check
+        run: npm run fmt:check
+
+      - name: cargo clippy
+        run: npm run clippy
+
+      # --profile ci --retries 0: NEXTEST_RETRIES나 테스트별 overrides가 재시도를 다시 켜지 못하게 한다.
+      - name: 테스트(nextest, doctest)
+        run: npm run test:rust:ci 2>&1 | tee "$RUNNER_TEMP/rust-test.log"
+
+      # 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest 결과가 없거나 0개면 실패한다.
+      - name: 테스트 수
+        if: success() || failure()
+        run: |
+          junit=target/nextest/ci/junit.xml
+          tests=$(grep -o '<testsuites [^>]*' "$junit" 2>/dev/null | grep -o ' tests="[0-9]*"' | grep -o '[0-9]*' || true)
+          failures=$(grep -o '<testsuites [^>]*' "$junit" 2>/dev/null | grep -o ' failures="[0-9]*"' | grep -o '[0-9]*' || true)
+          doc=$(grep -o 'test result: [a-zA-Z]*\. [0-9]* passed' "$RUNNER_TEMP/rust-test.log" 2>/dev/null | grep -o '[0-9]* passed' | awk '{s+=$1} END {print s+0}')
+          {
+            echo "### Rust 테스트"
+            echo "| 종류 | 테스트 | 실패 |"
+            echo "|---|---|---|"
+            echo "| nextest | ${tests:-없음} | ${failures:-없음} |"
+            echo "| doctest(통과) | $doc | |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${tests:-0}" -gt 0 ] || { echo "실행된 nextest 테스트가 없습니다."; exit 1; }
+
+      - name: JUnit 결과 올리기
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-junit
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  # 프론트엔드 검사와 scripts/ 자체 테스트. 운영체제에 묶이지 않아 Linux에서 돈다.
+  web:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      # eslint, prettier --check, svelte-check, vitest run, vite build. CI에서는 vitest가 JUnit도 쓴다(vite.config.ts).
+      - name: 프론트엔드 검사
+        run: npm run check:web
+
+      - name: scripts 자체 테스트
+        run: npm run test:scripts 2>&1 | tee "$RUNNER_TEMP/scripts-test.log"
+
+      - name: 테스트 수
+        if: success() || failure()
+        run: |
+          junit=test-results/vitest-junit.xml
+          vitest=$(grep -o '<testsuites [^>]*' "$junit" 2>/dev/null | grep -o ' tests="[0-9]*"' | grep -o '[0-9]*' || true)
+          scripts=$(grep -E '^(ℹ|#) tests [0-9]+' "$RUNNER_TEMP/scripts-test.log" 2>/dev/null | tail -n 1 | grep -o '[0-9]*$' || true)
+          {
+            echo "### 웹·scripts 테스트"
+            echo "| 종류 | 테스트 |"
+            echo "|---|---|"
+            echo "| vitest | ${vitest:-없음} |"
+            echo "| node --test(scripts) | ${scripts:-없음} |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${vitest:-0}" -gt 0 ] || { echo "실행된 vitest 테스트가 없습니다."; exit 1; }
+          [ "${scripts:-0}" -gt 0 ] || { echo "실행된 scripts 테스트가 없습니다."; exit 1; }
+
+  # 번들(설치 파일) 없는 디버그 앱 빌드. 지원 OS 매트릭스 = Windows 하나.
+  app-build:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    strategy:
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 디버그 빌드(번들 없음)
+        run: npm run tauri build -- --debug --no-bundle
+
+      - name: 실행 파일 확인
+        run: ls -l target/debug/moon-page.exe
+
+  # 기존 테스트를 지우거나 약하게 바꾸지 않았는지 본다. PR에서만 판정한다.
+  # 판정 스크립트 자체 테스트는 web job의 test:scripts에서 돈다.
+  test-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # PR 본문은 이 단계에서 API로 현재 값을 읽는다. 이전 run을 다시 돌려도 지금 본문을 본다.
+      # 읽지 못하면 이벤트 페이로드(PR_BODY)를 쓴다. 본문은 env로만 넘기고 스크립트에 끼워 넣지 않는다.
+      - name: 기존 테스트 삭제·약화 검사
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pr_json="$RUNNER_TEMP/pr.json"
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$pr_json" || { echo "PR을 API로 읽지 못해 이벤트 값을 씁니다."; rm -f "$pr_json"; }
+          node scripts/test-guard.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$pr_json"
+
+      - name: push는 판정하지 않음
+        if: github.event_name != 'pull_request'
+        run: echo "push 이벤트는 비교할 PR이 없어 판정하지 않습니다." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
+  ci-passed:
+    if: always()
+    needs: [build-plan, rust, web, app-build, test-guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 모든 CI job 성공 확인
+        # rust·web·app-build는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_BUILD: ${{ needs.build-plan.outputs.run-build }}
+          REUSED: ${{ needs.build-plan.outputs.reused }}
+        run: |
+          fail=0
+          reused="${REUSED:-}"
+          [ -n "$reused" ] || reused='{}'
+          for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
+            result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
+            case "$job" in
+              rust|web|app-build)
+                if [ "$result" = skipped ] && [ "$RUN_BUILD" = false ]; then
+                  result=$(echo "$reused" | jq -r --arg j "$job" '.[$j] // "missing"')
+                  echo "$job: 같은 커밋의 이전 결과 $result"
+                else
+                  echo "$job: $result"
+                fi ;;
+              *) echo "$job: $result" ;;
+            esac
+            [ "$result" = success ] || fail=1
+          done
+          [ "$fail" = 0 ] || { echo "성공하지 않은 job이 있습니다."; exit 1; }

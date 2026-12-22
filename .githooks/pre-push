@@ -1,0 +1,5 @@
+#!/bin/sh
+# 식별 정보 스캔(#4): push할 커밋의 더한 줄·파일 경로·커밋 메시지에서 금지어를 찾고, 있으면 push를 막는다.
+# npm install/ci(prepare)가 core.hooksPath를 .githooks로 맞춰 모든 워크트리에 적용한다.
+# 규칙과 금지어 목록 파일 위치: AGENTS.md "식별 정보 스캔".
+exec node "$(dirname "$0")/../scripts/identifier-scan.mjs" --pre-push "$@"
