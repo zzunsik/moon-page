@@ -2,13 +2,18 @@ import { invoke, type Channel } from '@tauri-apps/api/core';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
+import type { Direction } from './types/Direction';
 import type { ExternalPage } from './types/ExternalPage';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
 import type { ReadyBook } from './types/ReadyBook';
+import type { SeekTo } from './types/SeekTo';
+import type { Segment } from './types/Segment';
+import type { SegmentAt } from './types/SegmentAt';
 import type { UiErrorCode } from './types/UiErrorCode';
 import type { UpdateStatus } from './types/UpdateStatus';
 import type { Settings } from './types/Settings';
+import type { ViewPos } from './types/ViewPos';
 
 // `@tauri-apps/api/core`는 이 파일에서만 가져온다(ESLint가 막는다). 채널은 channels.ts가 쓴다.
 export { Channel } from '@tauri-apps/api/core';
@@ -58,7 +63,26 @@ export function readerChoose(session: number, pick: number | null): Promise<Read
   return invoke<ReadyBook>('reader_choose', { session, pick });
 }
 
-/** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 고르지 않고 그만둘 때도 부른다. */
+/** `from`에서 이어지는 조각. 앞으로는 조각의 `end`, 뒤로는 `start`를 넘긴다. 책의 끝이면 `null`이다. */
+export function readerSegment(
+  session: number,
+  from: number,
+  dir: Direction,
+): Promise<Segment | null> {
+  return invoke<Segment | null>('reader_segment', { session, from, dir });
+}
+
+/** 옮겨 갈 곳의 조각과 자리. 장 색인이 끝나기 전에 장으로 가면 `index_pending`으로 거절된다. */
+export function readerSeek(session: number, to: SeekTo): Promise<SegmentAt> {
+  return invoke<SegmentAt>('reader_seek', { session, to });
+}
+
+/** 읽던 위치를 저장한다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을 보낸다. */
+export function readerSavePosition(session: number, at: ViewPos): Promise<void> {
+  return invoke('reader_save_position', { session, at });
+}
+
+/** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */
 export function readerClose(session: number): Promise<void> {
   return invoke('reader_close', { session });
 }

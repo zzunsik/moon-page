@@ -46,6 +46,9 @@ pub fn run() {
             commands::app::app_open_external,
             commands::reader::reader_open,
             commands::reader::reader_choose,
+            commands::reader::reader_segment,
+            commands::reader::reader_seek,
+            commands::reader::reader_save_position,
             commands::reader::reader_close,
             commands::settings::settings_get,
             commands::settings::settings_set
@@ -62,8 +65,8 @@ pub fn run() {
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
             // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
-            if let Some(library) = app.try_state::<Arc<Library>>() {
-                library.close();
+            if let Some(books) = app.try_state::<Arc<Books>>() {
+                library::close(&books);
             }
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {
                 log_failure("실행 표시 파일을 지우지 못했다", lifecycle.finish());

@@ -4,11 +4,12 @@
 //! 뒤 작업에 태우고, 끝나면 같은 파일인지 새 판인지 다른 책과 합칠 것인지 정한다.
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
+mod position;
 mod resume;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -76,6 +77,11 @@ pub enum OpenError<E> {
     NoSuchSession,
     #[error("고른 책이 후보가 아니다")]
     NotCandidate,
+    #[error("조각이나 장에 없는 자리다")]
+    NoSuchPlace,
+    /// 장 색인이 끝나야 할 수 있다.
+    #[error("장 색인이 끝나지 않았다")]
+    IndexPending,
     #[error("빈 파일이다")]
     EmptyFile,
     #[error("텍스트 파일이 아니다")]
@@ -154,6 +160,17 @@ pub enum Direction {
     Prev,
 }
 
+/// 옮겨 갈 곳.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// 목차에서 몇 번째 장인지.
+    Chapter(usize),
+    /// 원본 바이트.
+    Byte(u64),
+    Start,
+    End,
+}
+
 type Events<E> = Arc<dyn Fn(Event<E>) + Send + Sync>;
 
 /// 책을 열고 열린 책을 들고 있는다.
@@ -173,6 +190,8 @@ struct Sessions<E> {
     slots: HashMap<SessionId, Slot<E>>,
     /// 합치면서 지운 책 → 남은 책. 화면이 아직 옛 번호를 들고 있을 수 있다.
     replaced: HashMap<BookId, BookId>,
+    /// 읽던 위치를 곧 쓰기로 했다.
+    write_scheduled: bool,
 }
 
 enum Slot<E> {
@@ -189,6 +208,12 @@ struct Session<E> {
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
     before: Option<Before>,
+    /// `book`의 파일인 것을 확인했다. 그 전에는 읽던 위치를 저장소에 쓰지 않는다.
+    confirmed: bool,
+    /// 화면이 알렸고 아직 쓰지 않은 위치.
+    unsaved: Option<Position>,
+    /// 최근에 화면으로 보낸 조각. 화면의 자리를 원본 바이트로 바꿀 때 쓴다.
+    sent: VecDeque<Segment>,
     events: Events<E>,
     /// 버리면 뒤 작업이 취소된다.
     jobs: JobGroup,
@@ -213,6 +238,13 @@ struct Source {
     aux: Digest,
     start: Position,
     missing: Vec<PathId>,
+}
+
+/// 읽는 중인 원본.
+struct Reading {
+    stamp: Stamp,
+    format: Format,
+    toc: Option<Arc<Toc>>,
 }
 
 /// 뒤 작업이 읽을 파일.
@@ -257,11 +289,21 @@ impl<E> Sessions<E> {
             {
                 session.book = into;
                 session.before = None;
+                session.unsaved = None;
             }
         }
         if deleted {
             self.replaced.insert(book, into);
         }
+    }
+}
+
+impl<E> Session<E> {
+    fn remember(&mut self, segment: Segment) {
+        if self.sent.len() == position::REMEMBERED {
+            self.sent.pop_front();
+        }
+        self.sent.push_back(segment);
     }
 }
 
@@ -274,8 +316,14 @@ impl<D: Databases> Reader<D> {
                 last_id: 0,
                 slots: HashMap::new(),
                 replaced: HashMap::new(),
+                write_scheduled: false,
             }),
         }
+    }
+
+    #[must_use]
+    pub fn databases(&self) -> &D {
+        &self.dbs
     }
 
     /// 책을 연다. 전체 해시와 색인은 `jobs`에 맡기고 기다리지 않는다.
@@ -347,9 +395,16 @@ impl<D: Databases> Reader<D> {
         Err(error)
     }
 
-    /// 책을 닫는다. 끝나지 않은 뒤 작업은 취소되고 아무것도 저장하지 않는다.
+    /// 책을 닫는다. 읽던 위치는 바로 쓰고, 끝나지 않은 뒤 작업은 취소한다.
+    ///
+    /// 어느 책의 파일인지 확인하기 전이면 위치를 버린다. 쓰지 못하면 저장소가 로그에 남긴다.
     pub fn close(&self, session: SessionId) {
-        self.sessions().slots.remove(&session);
+        let closed = self.sessions().slots.remove(&session);
+        if let Some(Slot::Reading(session)) = closed
+            && let Some(position) = session.writable()
+        {
+            let _ = self.with_store(|store| store.save_position(session.book, position));
+        }
     }
 
     /// 지금 세션의 책. 합치면 바뀐다.
@@ -372,29 +427,89 @@ impl<D: Databases> Reader<D> {
         from: u64,
         direction: Direction,
     ) -> Result<Option<Segment>, OpenError<D::Error>> {
-        let (path, stamp, format, toc, events) = {
-            let sessions = self.sessions();
-            let Some(Slot::Reading(session)) = sessions.slots.get(&session) else {
-                return Err(OpenError::NoSuchSession);
+        let segment = self.read(session, |segments, _| {
+            Ok(match direction {
+                Direction::Next => segments.next(from)?,
+                Direction::Prev => segments.prev(from)?,
+            })
+        })?;
+        if let Some(segment) = &segment {
+            self.reading(session, |session| session.remember(segment.clone()))?;
+        }
+        Ok(segment)
+    }
+
+    /// `to`가 있는 조각과 그 안의 자리.
+    ///
+    /// # Errors
+    ///
+    /// 색인이 끝나기 전의 장이면 [`OpenError::IndexPending`]이다. 나머지는 [`Reader::segment`]와 같다.
+    pub fn seek(
+        &self,
+        session: SessionId,
+        to: Target,
+    ) -> Result<(Segment, Place), OpenError<D::Error>> {
+        let (segment, byte) = self.read(session, |segments, source| {
+            let start = source.format.start;
+            let byte = match to {
+                Target::Chapter(chapter) => {
+                    let toc = source.toc.as_deref().ok_or(OpenError::IndexPending)?;
+                    let entry = toc.entries.get(chapter).ok_or(OpenError::NoSuchPlace)?;
+                    entry.offset
+                }
+                Target::Byte(byte) => byte,
+                Target::Start => start,
+                Target::End => {
+                    let end = u64::try_from(source.stamp.size).unwrap_or(start);
+                    if let Some(last) = segments.prev(end)? {
+                        let byte = last.range.end;
+                        return Ok((last, byte));
+                    }
+                    start
+                }
             };
-            (
-                session.path.clone(),
-                session.stamp,
-                session.format,
-                session.toc.clone(),
-                Arc::clone(&session.events),
-            )
-        };
+            Ok((segments.at(byte)?, byte))
+        })?;
+        // 빈 줄뿐인 자리면 옆 조각이 온다.
+        let inside = byte.clamp(segment.range.start, segment.range.end);
+        let place = segment.place_of(inside).unwrap_or(resume::FIRST);
+        self.reading(session, |session| session.remember(segment.clone()))?;
+        Ok((segment, place))
+    }
+
+    /// 읽는 중인 세션으로 일을 한다.
+    fn reading<T>(
+        &self,
+        session: SessionId,
+        work: impl FnOnce(&mut Session<D::Error>) -> T,
+    ) -> Result<T, OpenError<D::Error>> {
+        match self.sessions().slots.get_mut(&session) {
+            Some(Slot::Reading(session)) => Ok(work(session)),
+            _ => Err(OpenError::NoSuchSession),
+        }
+    }
+
+    /// 세션의 원본을 읽는다. 읽는 동안에는 아무것도 잠그지 않는다.
+    fn read<T>(
+        &self,
+        session: SessionId,
+        work: impl FnOnce(&mut Segments<'_, File>, &Reading) -> Result<T, OpenError<D::Error>>,
+    ) -> Result<T, OpenError<D::Error>> {
+        let (path, source, events) = self.reading(session, |session| {
+            let source = Reading {
+                stamp: session.stamp,
+                format: session.format,
+                toc: session.toc.clone(),
+            };
+            (session.path.clone(), source, Arc::clone(&session.events))
+        })?;
         let mut file = File::open(&path)?;
-        if Stamp::of(&file.metadata()?)? != stamp {
+        if Stamp::of(&file.metadata()?)? != source.stamp {
             events(Event::FileChanged);
             return Err(OpenError::FileChanged);
         }
-        let mut segments = Segments::new(&mut file, format, toc.as_deref())?;
-        Ok(match direction {
-            Direction::Next => segments.next(from)?,
-            Direction::Prev => segments.prev(from)?,
-        })
+        let mut segments = Segments::new(&mut file, source.format, source.toc.as_deref())?;
+        work(&mut segments, &source)
     }
 
     fn sessions(&self) -> MutexGuard<'_, Sessions<D::Error>> {
@@ -466,7 +581,8 @@ impl<D: Databases> Reader<D> {
                 };
                 Ok(Some(match settled {
                     Settled::Seat(seat) => {
-                        let session = self.register(source, &seat, toc, group, events);
+                        let first = segment.clone();
+                        let session = self.register(source, &seat, first, toc, group, events);
                         Ok((session, seat))
                     }
                     other => Err(other),
@@ -502,6 +618,7 @@ impl<D: Databases> Reader<D> {
         &self,
         source: &Source,
         seat: &Seat,
+        first: Segment,
         toc: Option<Arc<Toc>>,
         jobs: JobGroup,
         events: &Events<D::Error>,
@@ -522,6 +639,9 @@ impl<D: Databases> Reader<D> {
             format: source.format,
             toc,
             before: Some(before),
+            confirmed: seat.verified.is_some(),
+            unsaved: None,
+            sent: VecDeque::from([first]),
             events: Arc::clone(events),
             jobs,
         }));
@@ -609,6 +729,8 @@ impl<D: Databases> Reader<D> {
             let Some(identified) = self.identify(task, full, cancel)? else {
                 return Ok(());
             };
+            // 확인하는 동안 읽은 위치를 이제 쓴다. 쓰지 못하면 다음 위치와 함께 다시 쓴다.
+            let _ = self.flush();
             self.report(task.session, identified, events);
         }
         let file_id = full.as_ref().map(Digest::as_bytes);
@@ -654,11 +776,15 @@ impl<D: Databases> Reader<D> {
             };
             let file = session.file;
             let book = store.owner(file)?.unwrap_or(session.book);
-            let before = if book == session.book {
+            let mut before = if book == session.book {
                 session.before.clone()
             } else {
                 sessions.before(book, file)
             };
+            let unsaved = session.unsaved.clone().filter(|_| book == session.book);
+            if let Some(before) = &mut before {
+                before.read_to.clone_from(&unsaved);
+            }
             let identified = store.identify(&Hashed {
                 book,
                 file,
@@ -671,6 +797,8 @@ impl<D: Databases> Reader<D> {
             if let Some(Slot::Reading(session)) = sessions.slots.get_mut(&task.session) {
                 session.book = book;
                 session.before = None;
+                session.confirmed = true;
+                session.unsaved = unsaved;
             }
             if let Identified::Merged { into, deleted, .. } = &identified {
                 sessions.redirect(book, file, *into, *deleted);

@@ -4,15 +4,15 @@
 //! 넣어 모든 틈을 본다. 되풀이하는 시험은 순서를 정하지 않고 스레드로 겹치게 연다.
 
 use std::fs;
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, mpsc};
 use std::thread;
 
 use moon_text::ident::aux_hash;
 use rusqlite::params;
 
 use super::{
-    Events, Gap, Identity, OpenError, Opened, Ready, World, appended_with_two_candidates, byte_of,
-    fresh_with_two_candidates, shown, story,
+    Events, Gap, Identity, OpenError, Opened, Ready, STUCK, World, appended_with_two_candidates,
+    byte_of, fresh_with_two_candidates, shown, story,
 };
 use crate::open::Slot;
 use crate::store::{BookId, Pick};
@@ -147,6 +147,40 @@ fn undone_choice_in_any_gap_of_another_open_moves_that_session_too() {
         assert_eq!(world.reader.book(second.session), Some(shown), "{case}");
         world.assert_sessions_follow_their_files(&case);
         assert_eq!(world.books(), MERGED, "{case}");
+    }
+}
+
+/// 해시가 끝나면 세션의 책을 다시 맞추므로, 그 전에 다른 책을 가리킨 것은 끝난 뒤에 봐서는 모른다.
+/// 그사이 저장한 위치가 다른 책으로 가지 않게 두 번째 세션의 해시를 막아 둔 채로 본다.
+#[test]
+fn session_follows_a_merge_in_any_gap_before_its_own_hash() {
+    for gap in 0.. {
+        let (world, [moon, _, fresh]) = fresh_with_two_candidates();
+        let held = world.hold_jobs();
+        let (session, _, events) = world.open_choosing(fresh);
+        world.choose(session, Pick::New);
+        let jobs = world.jobs.group();
+        let (hold, held_again) = mpsc::channel();
+        world.at_gap(gap, move || {
+            drop(held);
+            assert!(matches!(events.identity(), Identity::Merged { .. }), "F-1");
+            for _ in 0..2 {
+                let (release, held) = mpsc::channel::<()>();
+                jobs.spawn(move |_| held.recv_timeout(STUCK).is_err());
+                hold.send(release).unwrap();
+            }
+        });
+
+        let (second, _events) = world.open(fresh);
+
+        if world.gap_is_left() {
+            assert!(gap > 1, "끼워 넣은 틈이 모자라다: {gap}");
+            break;
+        }
+        let case = format!("틈 {gap}");
+        assert_eq!(world.reader.book(second.session), Some(moon), "{case}");
+        world.assert_sessions_follow_their_files(&case);
+        drop(held_again);
     }
 }
 

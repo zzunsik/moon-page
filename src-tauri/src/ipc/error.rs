@@ -93,9 +93,11 @@ impl From<OpenError<AppError>> for AppError {
     fn from(error: OpenError<AppError>) -> Self {
         let code = match error {
             // 화면이 옛 번호나 잘못된 번호를 보냈다.
-            OpenError::NoSuchBook | OpenError::NoSuchSession | OpenError::NotCandidate => {
-                ErrorCode::InvalidInput
-            }
+            OpenError::NoSuchBook
+            | OpenError::NoSuchSession
+            | OpenError::NotCandidate
+            | OpenError::NoSuchPlace => ErrorCode::InvalidInput,
+            OpenError::IndexPending => ErrorCode::IndexPending,
             OpenError::EmptyFile => ErrorCode::EmptyFile,
             OpenError::NotText => ErrorCode::NotText,
             OpenError::FileChanged => ErrorCode::FileChanged,

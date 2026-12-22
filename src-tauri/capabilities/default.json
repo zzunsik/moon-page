@@ -12,6 +12,9 @@
     "allow-app-open-external",
     "allow-reader-open",
     "allow-reader-choose",
+    "allow-reader-segment",
+    "allow-reader-seek",
+    "allow-reader-save-position",
     "allow-reader-close",
     "allow-settings-get",
     "allow-settings-set"

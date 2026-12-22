@@ -7,7 +7,10 @@ use moon_library::store::{BookId, Pick};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, ReadyBook};
+use crate::ipc::{
+    AppError, BookEvent, Direction, ErrorCode, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt,
+    ViewPos,
+};
 use crate::library::Books;
 
 /// 책을 읽던 곳에서 연다. 어느 책인지 모르면 후보를 돌려준다.
@@ -36,7 +39,51 @@ pub async fn reader_choose(
     .await
 }
 
-/// 책을 닫고 끝나지 않은 뒤 작업을 취소한다.
+/// `from`에서 이어지는 조각. 책의 끝이나 처음이면 `null`이다.
+#[tauri::command]
+pub async fn reader_segment(
+    app: AppHandle,
+    session: u64,
+    from: u64,
+    dir: Direction,
+) -> Result<Option<Segment>, AppError> {
+    with_books(app, move |books, _| {
+        let segment = books.segment(SessionId(session), from, dir.into());
+        segment
+            .map(|segment| segment.map(Into::into))
+            .map_err(|error| log_failure("조각을 읽지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 장, 바이트, 책의 처음이나 끝이 있는 조각.
+#[tauri::command]
+pub async fn reader_seek(app: AppHandle, session: u64, to: SeekTo) -> Result<SegmentAt, AppError> {
+    with_books(app, move |books, _| {
+        let found = books.seek(SessionId(session), to.into());
+        found
+            .map(Into::into)
+            .map_err(|error| log_failure("옮겨 가지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 읽던 위치를 저장한다. 메모리에 두고 1초 안에 쓴다.
+#[tauri::command]
+pub async fn reader_save_position(
+    app: AppHandle,
+    session: u64,
+    at: ViewPos,
+) -> Result<(), AppError> {
+    with_books(app, move |books, _| {
+        books
+            .save_position(SessionId(session), at.seg, at.place())
+            .map_err(|error| log_failure("위치를 저장하지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다.
 #[tauri::command]
 pub async fn reader_close(app: AppHandle, session: u64) -> Result<(), AppError> {
     with_books(app, move |books, _| {
@@ -143,8 +190,8 @@ mod tests {
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     use super::{choose, open};
-    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult};
-    use crate::library::{Books, Library, SharedLibrary};
+    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, ViewPos};
+    use crate::library::{self, Books, Library, SharedLibrary};
     use crate::logging;
 
     const TEXT: &str = "제1화 MARKER-TITLE\n\nMARKER-TEXT 바람이 불었다.\n\n제2화\n\n비가 왔다.\n";
@@ -314,6 +361,28 @@ mod tests {
                 json!({ "type": "index_ready", "toc_kind": "chapters" }),
             ]
         );
+    }
+
+    #[test]
+    fn quitting_writes_the_position_before_the_store_closes() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        let (opened, received) = app.open(1);
+        assert!(opened.is_ok());
+        events_until(&received, "index_ready");
+        let at: ViewPos = serde_json::from_value(json!({ "seg": 0, "para": 3, "ch": 3 })).unwrap();
+        app.books
+            .save_position(SessionId(1), at.seg, at.place())
+            .unwrap();
+
+        library::close(&app.books);
+
+        let conn = Connection::open(app.dir.path().join("library.db")).unwrap();
+        let sql = "SELECT byte, anchor FROM reading_position";
+        let saved = conn.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)));
+        // "비가 "는 7바이트다.
+        assert_eq!(saved.unwrap(), (72_i64, "왔다.".to_owned()));
+        assert!(app.library.with(|_| Ok(())).is_err(), "저장소를 닫는다");
     }
 
     #[test]

@@ -163,6 +163,8 @@ pub(crate) struct Before {
     took_seat: bool,
     /// 열어 본 기록이 있는 책을 골랐다. 다른 책의 파일이었어도 합쳐서 지우지 않는다.
     chosen_with_record: bool,
+    /// 연 뒤에 읽은 곳. 아직 쓰지 않았고, 합칠 책에 위치가 없으면 이것을 적는다.
+    pub read_to: Option<Position>,
 }
 
 #[derive(Clone)]
@@ -256,6 +258,18 @@ impl Store {
         }
         tx.commit()?;
         Ok(Some(settled))
+    }
+
+    /// 읽던 위치를 적는다. 그사이 서재에서 없어진 책이면 아무것도 하지 않는다.
+    pub(crate) fn save_position(
+        &self,
+        book: BookId,
+        position: &Position,
+    ) -> Result<(), StoreError> {
+        if self.has_book(book)? {
+            write_position(&self.conn, book, position, None)?;
+        }
+        Ok(())
     }
 
     /// 표 2. 전체 해시로 책을 확인하고 합치거나 파일 ID를 적는다.
@@ -450,7 +464,7 @@ fn merge(tx: &Connection, hashed: &Hashed<'_>, into: BookId) -> Result<Identifie
         [book.0, into.0],
     )?;
     let left_work = hand_over_work(tx, book, into)?;
-    let saved_byte = keep_or_copy_position(tx, book, into)?;
+    let saved_byte = keep_or_copy_position(tx, hashed, into)?;
     delete_book(tx, book)?;
     become_current(tx, hashed, into)?;
     Ok(Identified::Merged {
@@ -470,7 +484,7 @@ fn return_file(
     let book = hashed.book;
     delete_missing(tx, into, hashed)?;
     move_file(tx, hashed.file, into)?;
-    let saved_byte = keep_or_copy_position(tx, book, into)?;
+    let saved_byte = keep_or_copy_position(tx, hashed, into)?;
     let mut left_work = None;
     if let Some(before) = hashed.before {
         if before.took_seat {
@@ -787,12 +801,21 @@ fn write_position(
     Ok(())
 }
 
-/// Y(`into`)의 위치를 그대로 두고, 없을 때만 S의 것을 옮겨 적는다. Y의 읽던 위치를 돌려준다.
-fn keep_or_copy_position(tx: &Connection, book: BookId, into: BookId) -> Result<u64, StoreError> {
+/// Y(`into`)의 위치를 그대로 두고, 없을 때만 지금 읽는 위치나 S의 것을 적는다.
+/// Y의 읽던 위치를 돌려준다.
+fn keep_or_copy_position(
+    tx: &Connection,
+    hashed: &Hashed<'_>,
+    into: BookId,
+) -> Result<u64, StoreError> {
     if let Some(kept) = find_position(tx, into)? {
         return Ok(kept.position.byte);
     }
-    let Some(row) = find_position(tx, book)? else {
+    if let Some(position) = hashed.before.and_then(|before| before.read_to.as_ref()) {
+        write_position(tx, into, position, None)?;
+        return Ok(position.byte);
+    }
+    let Some(row) = find_position(tx, hashed.book)? else {
         return Ok(0);
     };
     write_position(tx, into, &row.position, Some(row.updated_at))?;
@@ -813,6 +836,7 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         work_last_book,
         took_seat: false,
         chosen_with_record: false,
+        read_to: None,
     })
 }
 
