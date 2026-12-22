@@ -11,7 +11,9 @@ const application = fileURLToPath(
 
 /** 설치된 WebView2 런타임과 버전이 같은 msedgedriver를 찾거나 받는다. */
 function edgeDriverPath() {
-  return binaryPaths(['--browser', 'webview2', '--output', 'json']).driverPath;
+  // PATH에 있는 드라이버(GitHub 러너)는 Edge 버전이라 WebView2와 다를 수 있다. 사용 통계는 보내지 않는다.
+  const args = ['--browser', 'webview2', '--skip-driver-in-path', '--avoid-stats'];
+  return binaryPaths([...args, '--output', 'json']).driverPath;
 }
 
 async function waitForPort(url) {
