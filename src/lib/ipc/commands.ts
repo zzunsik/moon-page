@@ -3,6 +3,7 @@ import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { ProblemReport } from './types/ProblemReport';
 import type { UiErrorCode } from './types/UiErrorCode';
+import type { Settings } from './types/Settings';
 
 // `@tauri-apps/api/core`는 이 파일에서만 가져온다(ESLint가 막는다). 채널은 channels.ts가 쓴다.
 export { Channel } from '@tauri-apps/api/core';
@@ -25,4 +26,17 @@ export function appCopyProblemReport(): Promise<ProblemReport> {
 /** 웹뷰에서 난 오류의 종류를 로그에 남긴다. 예외 문구에는 본문이 섞일 수 있어 보내지 않는다. */
 export function appReportUiError(code: UiErrorCode): Promise<void> {
   return invoke('app_report_ui_error', { code });
+}
+
+/** 바꿀 설정만 담는다. `null`은 기본값으로 되돌린다. */
+export type SettingsPatch = { [Key in keyof Settings]?: Settings[Key] | null };
+
+/** 기본값을 채운 설정 전체를 받는다. 저장소를 열지 못했으면 `db_*` 코드의 `AppError`로 거절된다. */
+export function settingsGet(): Promise<Settings> {
+  return invoke<Settings>('settings_get');
+}
+
+/** 설정을 바꾸고 바뀐 뒤의 전체를 받는다. 하나라도 잘못됐으면 아무것도 바꾸지 않고 거절된다. */
+export function settingsSet(patch: SettingsPatch): Promise<Settings> {
+  return invoke<Settings>('settings_set', { patch });
 }

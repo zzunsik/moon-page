@@ -5,4 +5,6 @@ pub const COMMAND_NAMES: &[&str] = &[
     "app_subscribe",
     "app_copy_problem_report",
     "app_report_ui_error",
+    "settings_get",
+    "settings_set",
 ];

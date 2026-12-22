@@ -1,3 +1,4 @@
+use moon_library::store::StoreError;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -67,6 +68,21 @@ impl From<ErrorCode> for AppError {
                 | ErrorCode::NetworkUnavailable
         );
         Self { code, retry }
+    }
+}
+
+impl From<&StoreError> for AppError {
+    fn from(error: &StoreError) -> Self {
+        let code = match error {
+            StoreError::Newer => ErrorCode::DbNewer,
+            StoreError::Corrupt => ErrorCode::DbCorrupt,
+            StoreError::MigrationFailed(_) => ErrorCode::DbMigrationFailed,
+            StoreError::RestoreFailed { .. } => ErrorCode::DbRestoreFailed,
+            StoreError::InvalidSetting => ErrorCode::InvalidInput,
+            // `io`와 `file_*`의 문구는 소설 파일 이야기라 데이터 폴더 오류에는 맞지 않는다.
+            StoreError::Sqlite(_) | StoreError::Io(_) => ErrorCode::Internal,
+        };
+        code.into()
     }
 }
 

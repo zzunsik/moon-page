@@ -51,10 +51,8 @@ fn problem_report(app: &AppHandle) -> String {
         os: os::version(),
         webview: tauri::webview_version().ok(),
     };
-    let log = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| io::Error::from(io::ErrorKind::NotFound))
+    let log = crate::data_dir(app)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
         .and_then(|data_dir| logging::tail(&logging::dir(&data_dir), report::LOG_LINES));
     report::build(&environment, log)
 }
