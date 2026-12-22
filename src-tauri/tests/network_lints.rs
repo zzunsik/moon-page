@@ -33,3 +33,45 @@ fn ureq_get() -> bool {
 fn ureq_agent() -> Option<ureq::Agent> {
     None
 }
+
+#[expect(clippy::disallowed_types)]
+fn ureq_request_builder() -> Option<ureq::RequestBuilder<()>> {
+    None
+}
+
+/// `#[expect]`는 한 번만 울려도 만족하므로 항목마다 따로 단다.
+fn ureq_functions() {
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::agent;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::connect::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::delete::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::head::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::options::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::patch::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::post::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::put::<&str>;
+    #[expect(clippy::disallowed_methods)]
+    let _ = ureq::trace::<&str>;
+}
+
+#[expect(clippy::disallowed_methods)]
+fn ureq_run(request: ureq::http::Request<()>) -> bool {
+    ureq::run(request).is_ok()
+}
+
+#[expect(clippy::disallowed_methods)]
+fn ureq_config_new_agent(config: &ureq::config::Config) {
+    let _ = config.new_agent();
+}
+
+#[expect(clippy::disallowed_methods)]
+fn ureq_with_default_agent(request: ureq::http::Request<()>) {
+    let _ = ureq::RequestExt::with_default_agent(request);
+}

@@ -3,7 +3,8 @@
 // - tauri.conf.json의 CSP와 보안 설정이 아래 SECURITY와 같다
 // - 웹뷰에 앱 명령만 하나씩 허용한다. core·플러그인 권한과 원격 주소가 없다
 // - 네트워크 크레이트는 moon-page가 의존하는 ureq 하나다
-// - 네트워크 금지 린트를 끄는 곳은 update.rs뿐이다
+// - 앱 화면은 묶은 파일과 개발 서버에서만 불러온다
+// - 네트워크 금지 린트를 끄는 곳은 update.rs뿐이다. Cargo.toml의 [lints]와 src/의 eslint-disable로도 끄지 않는다
 // 값을 바꾸려면 docs/architecture.md의 결정을 먼저 고치고 여기와 설정을 함께 바꾼다.
 //
 // 사용: node scripts/security-check.mjs
@@ -38,6 +39,9 @@ const SECURITY = {
   capabilities: ['default'],
 };
 
+/** 앱 화면을 불러오는 곳. 원격 주소를 적으면 그 페이지가 앱 창에서 열린다. */
+const BUILD = { frontendDist: '../dist', devUrl: 'http://localhost:1420' };
+
 /** 네트워크로 나가는 크레이트. 값은 의존해도 되는 크레이트다. */
 const NETWORK_CRATES = {
   ureq: ['moon-page'],
@@ -51,6 +55,9 @@ const NETWORK_CRATES = {
 
 const LINT_EXCEPTIONS = ['src-tauri/src/update.rs', 'src-tauri/tests/network_lints.rs'];
 
+/** 네트워크 금지 린트(`disallowed_*`)와 그 린트가 든 묶음. */
+const LINT_NAMES = /\b(disallowed[_-](methods|types)|style|all|warnings)\b/;
+
 export function configProblems(conf) {
   const problems = [];
   const { security, withGlobalTauri, windows = [] } = conf.app;
@@ -59,6 +66,11 @@ export function configProblems(conf) {
       problems.push(
         `tauri.conf.json의 app.security.${key}가 정한 값과 다릅니다: ${JSON.stringify(security[key])}`,
       );
+    }
+  }
+  for (const [key, value] of Object.entries(BUILD)) {
+    if (conf.build?.[key] !== value) {
+      problems.push(`tauri.conf.json의 build.${key}가 정한 값(${value})과 다릅니다`);
     }
   }
   if (withGlobalTauri !== false) {
@@ -129,8 +141,42 @@ export function dependencyProblems(tree) {
 export function lintExceptionProblems(sources) {
   return sources
     .filter(([path]) => !LINT_EXCEPTIONS.includes(path))
-    .filter(([, body]) => /clippy::(disallowed_(methods|types)|style|all)\b/.test(body))
+    .filter(([, body]) =>
+      /clippy::(disallowed_(methods|types)|style|all)\b|\b(allow|expect)\s*\([^)]*\bwarnings\b/.test(
+        body,
+      ),
+    )
     .map(([path]) => `${path}: 네트워크 금지 린트는 update.rs에서만 끕니다`);
+}
+
+/** `manifests`는 Cargo.toml의 [경로, 내용] 목록이다. `[lints]`로 끄면 update.rs 밖에서도 꺼진다. */
+export function cargoLintProblems(manifests) {
+  return manifests
+    .filter(([, body]) => lintSettings(body).some((line) => LINT_NAMES.test(line)))
+    .map(([path]) => `${path}: 네트워크 금지 린트의 수준을 [lints]에서 정하지 않습니다`);
+}
+
+/** Cargo.toml에서 `[lints]`에 속하는 줄. 절 이름(`[lints.clippy.all]`)과 점 표기(`lints.clippy.all`)도 넣는다. */
+function lintSettings(body) {
+  let header = '';
+  return body.split('\n').filter((line) => {
+    if (/^\s*#/.test(line)) return false;
+    if (/^\s*\[[^\]]+\]+\s*(#.*)?$/.test(line)) header = line;
+    return /\blints\b/.test(header) || /\blints\b/.test(line);
+  });
+}
+
+/** `sources`는 src/ 파일의 [경로, 내용] 목록이다. 규칙 이름이 없는 eslint-disable은 모든 규칙을 끈다. */
+export function eslintDisableProblems(sources) {
+  const comments =
+    /\/\/\s*eslint-disable(?:-next-line|-line)?\b(.*)|(?:\/\*|<!--)\s*eslint-disable(?:-next-line|-line)?\b([\s\S]*?)(?:\*\/|-->)/g;
+  const disablesNetworkRule = ([, line, block]) => {
+    const rules = (line ?? block).split(/\s-{2,}\s/)[0].trim();
+    return rules === '' || /\bno-restricted-(globals|properties)\b/.test(rules);
+  };
+  return sources
+    .filter(([, body]) => [...body.matchAll(comments)].some(disablesNetworkRule))
+    .map(([path]) => `${path}: 네트워크 금지 규칙은 eslint-disable로 끄지 않습니다`);
 }
 
 function output(command, args) {
@@ -149,11 +195,12 @@ if (import.meta.main) {
     ...['tree', '--workspace', '--locked', '--edges', 'normal'],
     ...['--target', 'x86_64-pc-windows-msvc', '--prefix', 'depth', '--format', ' {p}'],
   ]);
-  const rustFiles = output('git', [
-    ...['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.rs'],
-  ])
-    .split('\0')
-    .filter(Boolean);
+  /** 추적하는 파일과 아직 커밋하지 않은 새 파일의 [경로, 내용]. */
+  const sources = (pattern) =>
+    output('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pattern])
+      .split('\0')
+      .filter(Boolean)
+      .map((path) => [path, read(path)]);
   const problems = [
     ...configProblems(JSON.parse(read('src-tauri/tauri.conf.json'))),
     ...extraConfigProblems(readdirSync('src-tauri')),
@@ -163,7 +210,9 @@ if (import.meta.main) {
       commandNames(read('src-tauri/src/ipc/command_names.rs')),
     ),
     ...dependencyProblems(tree),
-    ...lintExceptionProblems(rustFiles.map((path) => [path, read(path)])),
+    ...lintExceptionProblems(sources('*.rs')),
+    ...cargoLintProblems(sources('*Cargo.toml')),
+    ...eslintDisableProblems(sources('src')),
   ];
   if (problems.length > 0) {
     console.error('보안 경계가 정한 값과 다릅니다(docs/architecture.md 7장):');
