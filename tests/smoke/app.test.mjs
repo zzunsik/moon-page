@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -326,6 +327,108 @@ test('앱을 켜면서 넘긴 파일이 열린다', async () => {
     removeDataDir(dataDir);
     removeDataDir(novels);
   }
+});
+
+describe('여러 쪽짜리 책을 읽다가 끝낸 실제 앱', () => {
+  const windows = process.platform === 'win32';
+  let dataDir;
+  let novels;
+  let novel;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    novel = join(novels, '긴 책.txt');
+    // 문단마다 한 줄이라 쪽의 첫 문단이 앞쪽에 걸치지 않는다.
+    const lines = Array.from({ length: 900 }, (_, i) => `${i + 1}번째 등불이 켜졌다.`);
+    writeFileSync(novel, `제1화 등대\n\n${lines.join('\n\n')}\n`);
+  });
+  afterEach(() => app?.close().catch(() => {})); // 시험이 앱을 이미 끝냈으면 닫을 것이 없다
+  after(() => {
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  /** 지금 쪽에 온전히 보이는 문단의 번호. */
+  const shown = () =>
+    app.driver.executeScript(`
+      const view = document.querySelector('.view')?.getBoundingClientRect();
+      if (!view) return [];
+      return [...document.querySelectorAll('.clip:not(.hidden) [data-p]')]
+        .filter((each) => {
+          const { left, right, top, bottom } = each.getBoundingClientRect();
+          return left >= view.left - 1 && right <= view.right + 1 && top >= view.top - 1 && bottom <= view.bottom + 1;
+        })
+        .map((each) => parseInt(each.textContent, 10))
+        .filter(Boolean);
+    `);
+  /** 앱을 켜고 책을 연다. 처음 보인 쪽을 돌려준다. */
+  const open = async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+    await promisify(execFile)(application, [novel], {
+      timeout: 15_000,
+      env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+    });
+    await app.driver.wait(async () => (await shown()).length > 0, 15_000, '책이 열리지 않았다');
+    await app.driver.executeAsyncScript(
+      'const done = arguments[0]; document.fonts.ready.then(() => done());',
+    );
+    return shown();
+  };
+  const press = (key) => app.driver.actions().sendKeys(key).perform();
+  /** 넘긴 쪽의 첫 문단. */
+  const turn = async (key = Key.PAGE_DOWN) => {
+    const [before] = await shown();
+    await press(key);
+    await app.driver.wait(async () => (await shown())[0] !== before, 15_000, '넘어가지 않았다');
+    return (await shown())[0];
+  };
+  const assertShown = (page, paragraph) =>
+    assert.ok(page.includes(paragraph), `${paragraph}번째 문단이 없는 쪽이 열렸다: ${page}`);
+
+  test('넘기고 1초 뒤 강제로 끝내도 그 쪽에서 다시 열린다', async () => {
+    await open();
+    for (let i = 0; i < 3; i++) await turn();
+    const last = await turn();
+    await app.driver.sleep(1_000);
+    const [command, ...args] = windows
+      ? ['taskkill', '/F', '/IM', 'moon-page.exe']
+      : ['pkill', '-KILL', '-x', 'moon-page'];
+    execFileSync(command, args);
+    await waitForNoApp();
+    await app.close().catch(() => {});
+    assert.ok(existsSync(join(dataDir, 'running')), '정상 종료했다');
+
+    assertShown(await open(), last);
+  });
+
+  // 창을 닫는 메시지는 Windows에서만 보낼 수 있다.
+  test('넘기자마자 창을 닫아도 그 쪽에서 다시 열린다', { skip: !windows }, async () => {
+    await open();
+    for (let i = 0; i < 3; i++) {
+      // 넘길 쪽을 미리 보고 돌아와, 넘긴 뒤에는 아무것도 기다리지 않고 닫는다.
+      const last = await turn();
+      await turn(Key.PAGE_UP);
+      await app.driver.sleep(1_000);
+      const closer = spawn('powershell', [
+        '-NoProfile',
+        '-Command',
+        `$app = Get-Process moon-page
+         "창 $($app.MainWindowHandle)"
+         $null = [Console]::In.ReadLine()
+         $app.CloseMainWindow()`,
+      ]);
+      await once(closer.stdout, 'data');
+      await press(Key.PAGE_DOWN);
+      closer.stdin.end('\n');
+      await waitForNoApp();
+      await app.close().catch(() => {});
+      assert.ok(!existsSync(join(dataDir, 'running')), '정상 종료하지 않았다');
+
+      assertShown(await open(), last);
+    }
+  });
 });
 
 /** 화면 바탕색이 바뀌기를 기다린다. */
