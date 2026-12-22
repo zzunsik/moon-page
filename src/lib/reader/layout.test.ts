@@ -8,6 +8,7 @@ import {
   pageCount,
   screenStep,
   textBox,
+  toastOverflow,
   turn,
 } from './layout';
 
@@ -26,6 +27,15 @@ describe('본문 칸', () => {
 
   it('설정을 읽지 못했을 때의 모습은 저장한 적 없는 설정과 같다', () => {
     expect(mockSettings).toMatchObject(defaultTypo);
+  });
+});
+
+describe('토스트에 비키는 높이', () => {
+  it('아래 여백에 들어가면 본문을 그대로 두고, 넘친 만큼만 비킨다', () => {
+    const at = (height: number, margin: 'narrow' | 'normal') =>
+      toastOverflow(height, { ...defaultTypo, 'typo.margin': margin });
+    expect([at(0, 'narrow'), at(46, 'narrow'), at(46, 'normal')]).toEqual([0, 0, 0]);
+    expect(at(100, 'normal')).toBe(36);
   });
 });
 

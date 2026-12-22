@@ -8,4 +8,12 @@ export type ReadyBook = { session: number,
 /**
  * 세션의 책. 열라고 한 책과 다를 수 있다.
  */
-book: number, title: string, encoding: string, start: SegmentAt, };
+book: number, title: string, encoding: string, start: SegmentAt, 
+/**
+ * `start`의 원본 바이트.
+ */
+byte: number, 
+/**
+ * 원본의 크기(바이트). 진행률은 `byte / size`다.
+ */
+size: number, };

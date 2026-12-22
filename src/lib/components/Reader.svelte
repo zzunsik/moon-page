@@ -1,29 +1,65 @@
-<!-- 읽기 화면(docs/DESIGN.md 7.1절). 도구 막대와 진행 정보는 #32, 2단은 #31이 더한다. -->
+<!-- 읽기 화면(docs/DESIGN.md 7.1·7.2절). 2단과 전체 화면은 #31이 더한다. -->
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
-  import { belongsToControl, shortcut, turnKey } from '../reader/keys';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import { fly } from 'svelte/transition';
+  import { appTakeReaderGuide } from '../ipc/commands';
+  import { belongsToControl, moveKey, shortcut, turnKey } from '../reader/keys';
   import { OpenBook } from '../reader/book.svelte';
-  import { defaultTypo, margins, textBox, type Typo } from '../reader/layout';
+  import { defaultTypo, margins, textBox, toastOverflow, type Typo } from '../reader/layout';
   import { settings } from '../state/settings.svelte';
+  import { activeTheme } from '../state/theme.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
-  import Button from './Button.svelte';
   import CandidateDialog from './CandidateDialog.svelte';
+  import ContentsDrawer from './ContentsDrawer.svelte';
+  import Icon from './Icon.svelte';
   import PageView from './PageView.svelte';
+  import ProgressLine from './ProgressLine.svelte';
+  import ReaderGuide from './ReaderGuide.svelte';
   import ScrollView from './ScrollView.svelte';
+  import SettingsSheet from './SettingsSheet.svelte';
   import ToastBar from './ToastBar.svelte';
+  import Toolbar from './Toolbar.svelte';
+  import ToolbarButton from './ToolbarButton.svelte';
 
   interface Props {
     bookId: number;
     /** 다시 연 것이면 앞의 세션. */
     resume: number | null;
+    /** 작은 창이라 옆 패널이 본문을 덮는지. */
+    covering: boolean;
+    /** 옆 패널이 열려 있는지. */
+    panelOpen: boolean;
   }
 
-  let { bookId, resume }: Props = $props();
+  let { bookId, resume, covering, panelOpen = $bindable() }: Props = $props();
+
+  /** 옆 패널의 너비(px). 설정 시트의 것은 SettingsSheet가 정한 값이다. */
+  const panelWidths = { toc: 360, settings: 380 };
+  type Panel = keyof typeof panelWidths;
+  /** 포인터가 이만큼 안으로 오면 막대가 나온다(px). */
+  const EDGE = 8;
+  /** 막대 밖에서 포인터가 이만큼 멈추면 막대가 숨는다. */
+  const IDLE_MS = 3000;
 
   let width = $state(0);
   let height = $state(0);
   let content = $state<PageView | ScrollView>();
+  let toastHeight = $state(0);
+  let frame: HTMLElement;
+  let main: HTMLElement;
+  let bar = $state<HTMLElement>();
+
+  let barOpen = $state(false);
+  let barHeight = $state(52);
+  let panel = $state<Panel | null>(null);
+  let guide = $state(false);
+  /** 포인터의 높이(창 위쪽부터 px). 창 밖이면 `null`이다. */
+  let pointerY = $state<number | null>(null);
+  let focusInBar = $state(false);
+  /** 포인터를 움직인 횟수. 바뀌면 막대를 숨길 때까지를 다시 잰다. */
+  let pointerMoves = $state(0);
 
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
@@ -39,13 +75,28 @@
         reopen: view.reopen,
         leave: view.showLibrary,
         shows: (at) => content?.shows(at) ?? false,
+        flush: () => content?.flush(),
       }),
   );
   onDestroy(() => book.close());
 
   const typo = $derived<Typo>(settings.current ?? defaultTypo);
   const mode = $derived(settings.current?.['reader.mode'] ?? 'page');
-  const box = $derived(textBox({ width, height }, typo));
+  const covered = $derived(panel !== null && covering);
+  /** 옆 패널이 차지해 본문이 비키는 너비. */
+  const inset = $derived({
+    left: panel === 'toc' && !covering ? panelWidths.toc : 0,
+    right: panel === 'settings' && !covering ? panelWidths.settings : 0,
+  });
+  const box = $derived(
+    textBox(
+      {
+        width: width - inset.left - inset.right,
+        height: height - toastOverflow(toastHeight, typo),
+      },
+      typo,
+    ),
+  );
   const margin = $derived(margins[typo['typo.margin']]);
   const line = $derived(typo['typo.size'] * typo['typo.line_height']);
 
@@ -60,6 +111,118 @@
     typo['typo.font'] === 'malgun_gothic' ? "'Malgun Gothic', sans-serif" : 'var(--font-body)',
   );
 
+  const chapterTitle = $derived(
+    book.toc === 'pending' ? text('reader.pending') : book.chapterTitle,
+  );
+  const slide = $derived((axis: 'x' | 'y', from: number, duration: number) => ({
+    [axis]: from,
+    duration: prefersReducedMotion.current ? 0 : duration,
+    opacity: 1,
+  }));
+
+  $effect(() => {
+    panelOpen = panel !== null;
+    return () => (panelOpen = false);
+  });
+
+  // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
+  $effect(() => {
+    if (!book.ready) return;
+    let alive = true;
+    // 답을 듣지 못하면 안내하지 않는다. 읽는 데는 지장이 없다.
+    appTakeReaderGuide().then(
+      (first) => (guide = alive && first && !barOpen),
+      () => {},
+    );
+    return () => (alive = false);
+  });
+
+  // 멈춘 포인터 아래로 막대가 내려오면 pointerenter가 오지 않는다. 그래서 좌표로 본다.
+  function pointerInBar(): boolean {
+    if (pointerY === null) return false;
+    const inside = pointerY - frame.getBoundingClientRect().top;
+    return inside >= 0 && inside < barHeight;
+  }
+
+  $effect(() => {
+    void pointerMoves;
+    if (!barOpen || pointerInBar() || focusInBar || panel !== null) return;
+    const timer = setTimeout(closeBar, IDLE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function openBar() {
+    barOpen = true;
+    guide = false;
+  }
+
+  function closeBar() {
+    const focused = bar?.contains(document.activeElement);
+    barOpen = false;
+    focusInBar = false;
+    if (focused) focusBody();
+  }
+
+  function focusBody() {
+    main.focus({ preventScroll: true });
+  }
+
+  async function closeGuide() {
+    guide = false;
+    await tick();
+    focusBody();
+  }
+
+  function togglePanel(name: Panel) {
+    if (name === 'toc' && !book.ready) return;
+    panel = panel === name ? null : name;
+    openBar();
+  }
+
+  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
+  async function pickChapter(chapter: number) {
+    void book.go({ chapter }, { far: true });
+    if (!covering) return;
+    panel = null;
+    await tick();
+    closeBar();
+    focusBody();
+  }
+
+  async function goBack() {
+    book.move('back');
+    if (book.returns.length > 0) return;
+    // 누른 단추가 사라진다.
+    await tick();
+    focusInBar = false;
+    if (document.activeElement === document.body) focusBody();
+  }
+
+  function onpointermove(event: PointerEvent) {
+    pointerY = event.clientY;
+    if (barOpen) {
+      pointerMoves += 1;
+      return;
+    }
+    // 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 부르지 않는다.
+    if (event.buttons !== 0 || document.querySelector('dialog[open]')) return;
+    const inside = event.clientY - frame.getBoundingClientRect().top;
+    if (event.clientY < EDGE || (inside >= 0 && inside < EDGE)) openBar();
+  }
+
+  function oncontextmenu(event: MouseEvent) {
+    // 고른 글이 있으면 복사할 수 있게 웹뷰의 메뉴를 둔다.
+    if (!document.getSelection()?.isCollapsed) return;
+    event.preventDefault();
+    openBar();
+  }
+
+  async function enterBar() {
+    openBar();
+    await tick();
+    bar?.querySelector('button')?.focus();
+  }
+
   function onkeydown(event: KeyboardEvent) {
     // 한글을 조합하는 중이거나 대화 상자가 떠 있으면 읽기 화면의 키가 아니다.
     if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) {
@@ -70,7 +233,30 @@
       event.preventDefault();
       if (event.repeat) return;
       if (command === 'library') view.showLibrary();
-      else changeMode();
+      else if (command === 'mode') changeMode();
+      else togglePanel(command);
+      return;
+    }
+    if (event.key === 'Escape') {
+      // 패널은 스스로 닫는다. 안내, 막대 순으로 하나씩 닫는다.
+      if (panel !== null) return;
+      if (guide) void closeGuide();
+      else if (barOpen) closeBar();
+      return;
+    }
+    const move = moveKey(event);
+    // Home·End처럼 혼자 누르는 키는 초점이 있는 부품이 먼저 쓴다.
+    const plain = !event.ctrlKey && !event.altKey;
+    if (move && !(plain && belongsToControl(event.target, event.key))) {
+      event.preventDefault();
+      if (move === 'back') void goBack();
+      else book.move(move);
+      return;
+    }
+    if (event.key === 'Enter' && plain && !event.shiftKey && !event.metaKey) {
+      if (belongsToControl(event.target, event.key)) return;
+      event.preventDefault();
+      if (!event.repeat) void enterBar();
       return;
     }
     const direction = turnKey(event);
@@ -88,44 +274,140 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onpointermove} />
+<svelte:document onpointerleave={() => (pointerY = null)} />
 
-<main
-  class="reader"
-  bind:clientWidth={width}
-  bind:clientHeight={height}
-  style:padding-top="{margin.top}px"
-  style:font-family={font}
-  style:font-size="{typo['typo.size']}px"
-  style:line-height="{line}px"
-  style:text-align={typo['typo.align']}
-  style:--indent={typo['typo.indent'] ? '1em' : '0'}
-  style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
->
-  <!-- 도구 막대(#32)가 생기면 그쪽으로 옮긴다. -->
-  <div class="back">
-    <Button kind="ghost" onclick={view.showLibrary}>{text('reader.back')}</Button>
-  </div>
-  {#if book.ready && book.at && height > 0}
-    {@const Content = mode === 'page' ? PageView : ScrollView}
-    <h1>{book.ready.title}</h1>
-    {#key book.jumps}
-      <Content
-        bind:this={content}
-        start={book.at}
-        {box}
-        {line}
-        {typo}
-        label={text('reader.body')}
-        load={(from, direction) => book.segment(from, direction)}
-        onmove={(at) => book.moved(at)}
-        onerror={(reason, retry) => book.failed(reason, retry)}
-      />
-    {/key}
-  {:else if !book.candidates}
-    <p class="opening" role="status">{text('reader.opening')}</p>
+<!-- 초점 순서가 막대, 패널, 본문이다(docs/DESIGN.md 11.1절). 막대와 덮는 패널은 본문 위에 겹쳐 뜬다. -->
+<div class="reader" bind:this={frame} bind:clientWidth={width} bind:clientHeight={height}>
+  {#if barOpen}
+    <div
+      class="bar"
+      data-theme={activeTheme.base}
+      bind:this={bar}
+      bind:offsetHeight={barHeight}
+      inert={covered}
+      transition:fly={slide('y', -52, 120)}
+      onfocusin={({ target }) => (focusInBar = (target as Element).matches(':focus-visible'))}
+      onfocusout={() => (focusInBar = false)}
+    >
+      <Toolbar label={text('reader.toolbar')}>
+        <ToolbarButton
+          label={text('reader.back')}
+          shortcut="Ctrl+W"
+          showLabel
+          onclick={view.showLibrary}
+        >
+          {#snippet icon()}<Icon name="back" size={20} />{/snippet}
+        </ToolbarButton>
+        {#if book.returns.length > 0}
+          <ToolbarButton
+            label={text('reader.return')}
+            shortcut="Alt+←"
+            showLabel
+            onclick={() => void goBack()}
+          >
+            {#snippet icon()}<Icon name="return" size={20} />{/snippet}
+          </ToolbarButton>
+        {/if}
+        <p class="title">
+          {#if book.ready}
+            <span>{book.ready.title}</span>
+            {#if chapterTitle !== null}
+              <span class="chapter">{text('reader.separator')}{chapterTitle}</span>
+            {/if}
+          {/if}
+        </p>
+        {#if book.ready}
+          <ToolbarButton
+            label={text('reader.toc')}
+            shortcut="Ctrl+T"
+            open={panel === 'toc'}
+            onclick={() => togglePanel('toc')}
+          >
+            {#snippet icon()}<Icon name="toc" size={20} />{/snippet}
+          </ToolbarButton>
+        {/if}
+        <ToolbarButton
+          label={text('settings.open')}
+          shortcut="Ctrl+,"
+          open={panel === 'settings'}
+          onclick={() => togglePanel('settings')}
+        >
+          {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
+        </ToolbarButton>
+      </Toolbar>
+    </div>
   {/if}
-</main>
+  {#if covered}<div class="scrim"></div>{/if}
+  {#if panel === 'toc' && book.ready}
+    <div class="side left" style:top="{barHeight}px" in:fly={slide('x', -panelWidths.toc, 160)}>
+      <ContentsDrawer
+        title={book.ready.title}
+        toc={book.toc}
+        current={book.chapter}
+        width={panelWidths.toc}
+        {covering}
+        onpick={(chapter) => void pickChapter(chapter)}
+        onclose={() => (panel = null)}
+      />
+    </div>
+  {:else if panel === 'settings'}
+    <div
+      class="side right"
+      style:top="{barHeight}px"
+      in:fly={slide('x', panelWidths.settings, 160)}
+    >
+      <SettingsSheet {covering} onclose={() => (panel = null)} />
+    </div>
+  {/if}
+  <!-- 막대를 닫으면 초점이 돌아오는 곳이다. -->
+  <main
+    bind:this={main}
+    tabindex="-1"
+    inert={covered}
+    style:left="{inset.left}px"
+    style:right="{inset.right}px"
+    {oncontextmenu}
+  >
+    <div
+      class="text"
+      style:padding-top="{margin.top}px"
+      style:font-family={font}
+      style:font-size="{typo['typo.size']}px"
+      style:line-height="{line}px"
+      style:text-align={typo['typo.align']}
+      style:--indent={typo['typo.indent'] ? '1em' : '0'}
+      style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
+    >
+      {#if book.ready && book.at && height > 0}
+        {@const Content = mode === 'page' ? PageView : ScrollView}
+        <h1>{book.ready.title}</h1>
+        {#key book.jumps}
+          <Content
+            bind:this={content}
+            start={book.at}
+            landing={book.landing}
+            {box}
+            {line}
+            {typo}
+            label={text('reader.body')}
+            load={(from, direction) => book.segment(from, direction)}
+            onmove={(at) => book.moved(at)}
+            onerror={(reason, retry) => book.failed(reason, retry)}
+          />
+        {/key}
+      {:else if !book.candidates}
+        <p class="opening" role="status">{text('reader.opening')}</p>
+      {/if}
+    </div>
+    <!-- 토스트가 같은 자리에 뜬다. -->
+    {#if book.ready && toastHeight === 0}
+      <ProgressLine chapter={chapterTitle} progress={book.progress} margin={margin.bottom} />
+    {/if}
+    <ToastBar bind:height={toastHeight} />
+    {#if guide}<ReaderGuide onclose={() => void closeGuide()} />{/if}
+  </main>
+</div>
 
 {#if book.candidates}
   <CandidateDialog
@@ -136,8 +418,6 @@
   />
 {/if}
 
-<ToastBar />
-
 <style>
   /* 본문은 창 안에 들어맞아야 한다. 알림 띠가 뜨면 그만큼 줄어든다. */
   :global(#app:has(> .reader)) {
@@ -146,11 +426,89 @@
 
   .reader {
     position: relative;
-    display: flex;
     overflow: hidden;
-    box-sizing: border-box;
     min-height: 0;
     flex: 1;
+  }
+
+  .bar {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    left: 0;
+  }
+
+  .title {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    justify-content: center;
+    margin: 0 var(--space-8);
+    white-space: pre;
+  }
+
+  .title span {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  /* 장 이름이 길어도 책 제목이 절반까지는 보인다. */
+  .title span:first-child {
+    max-width: 50%;
+    flex: none;
+  }
+
+  .title .chapter {
+    color: var(--muted);
+  }
+
+  /* 함께 못 쓰게 된 막대와 띠도 가린다. */
+  .scrim {
+    position: fixed;
+    z-index: 3;
+    inset: 0;
+    background: var(--scrim);
+  }
+
+  .side {
+    position: absolute;
+    z-index: 4;
+    bottom: 0;
+  }
+
+  .left {
+    left: 0;
+  }
+
+  .right {
+    right: 0;
+  }
+
+  .side > :global(aside) {
+    position: static;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+
+  main {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+  }
+
+  /* 누를 수 없고 초점만 돌아오는 곳이라 표시하지 않는다. */
+  main:focus {
+    outline: none;
+  }
+
+  .text {
+    display: flex;
+    box-sizing: border-box;
+    height: 100%;
     flex-direction: column;
     align-items: center;
     line-break: strict;
@@ -158,18 +516,7 @@
     word-break: normal;
   }
 
-  .back {
-    position: absolute;
-    top: var(--space-8);
-    left: var(--space-8);
-    font-family: var(--font-ui);
-  }
-
-  .back > :global(button) {
-    color: var(--muted);
-  }
-
-  /* 화면에는 #32의 도구 막대가 제목을 보인다. */
+  /* 막대가 숨어 있어도 화면 읽기 프로그램이 책 제목을 읽는다. */
   h1 {
     position: absolute;
     overflow: hidden;

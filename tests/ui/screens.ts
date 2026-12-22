@@ -37,12 +37,31 @@ export const screens = [
     then: '서재에서 빼기',
   },
   // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
-  { name: 'reader-page', path: '/app.html?book=short', ready: '1번째 정류장' },
+  { name: 'reader-page', path: '/app.html?book=short', ready: '0%' },
   {
     name: 'reader-scroll',
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
-    ready: '2번째 정류장',
+    ready: '39%',
   },
+  { name: 'reader-bar', path: '/app.html?book=short', ready: '0%', key: 'Enter' },
+  {
+    name: 'reader-toc',
+    path: '/app.html?book=serial&at=22000',
+    ready: '50%',
+    key: 'Control+t',
+  },
+  { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
+  // 작은 창에서는 서랍이 본문을 덮는다.
+  {
+    name: 'reader-names',
+    path: '/app.html?book=names',
+    ready: '0%',
+    key: 'Control+t',
+    width: 800,
+    height: 600,
+  },
+  { name: 'reader-settings', path: '/app.html?book=short', ready: '0%', key: 'Control+,' },
+  { name: 'reader-guide', path: '/app.html?book=short&guide', ready: '오른쪽 클릭도 됩니다.' },
   {
     name: 'reader-edition',
     path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
@@ -84,10 +103,17 @@ export async function openScreen(
   screen: (typeof screens)[number],
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
-  if ('height' in screen) await page.setViewportSize({ width: 960, height: screen.height });
+  if ('height' in screen) {
+    const width = 'width' in screen ? screen.width : 960;
+    await page.setViewportSize({ width, height: screen.height });
+  }
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('key' in screen) {
+    await page.keyboard.press(screen.key);
+    await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
   if ('press' in screen) {
     await page.getByRole('button', { name: screen.press, exact: true }).click();
     await expect(

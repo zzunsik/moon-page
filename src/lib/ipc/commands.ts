@@ -12,6 +12,7 @@ import type { ReadyBook } from './types/ReadyBook';
 import type { SeekTo } from './types/SeekTo';
 import type { Segment } from './types/Segment';
 import type { SegmentAt } from './types/SegmentAt';
+import type { Toc } from './types/Toc';
 import type { UiErrorCode } from './types/UiErrorCode';
 import type { UpdateStatus } from './types/UpdateStatus';
 import type { Settings } from './types/Settings';
@@ -53,6 +54,11 @@ export function appUpdateCheckNow(): Promise<UpdateStatus> {
 /** 앱이 정한 페이지를 시스템 브라우저로 연다. 주소는 Rust에 있다. */
 export function appOpenExternal(target: ExternalPage): Promise<void> {
   return invoke('app_open_external', { target });
+}
+
+/** 읽기 화면의 첫 실행 안내를 보일지. 앱을 통틀어 처음 부를 때만 `true`다. */
+export function appTakeReaderGuide(): Promise<boolean> {
+  return invoke<boolean>('app_take_reader_guide');
 }
 
 /** 서재의 책을 `sort` 순서로 받는다. 이어 읽기 카드의 책도 목록에 있다. */
@@ -120,9 +126,17 @@ export function readerSeek(session: number, to: SeekTo): Promise<SegmentAt> {
   return invoke<SegmentAt>('reader_seek', { session, to });
 }
 
-/** 읽던 위치를 저장한다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을 보낸다. */
-export function readerSavePosition(session: number, at: ViewPos): Promise<void> {
-  return invoke('reader_save_position', { session, at });
+/** 목차. 장 색인이 끝나기 전이면 `pending`이고, `index_ready`가 온 뒤에 다시 받는다. */
+export function readerToc(session: number): Promise<Toc> {
+  return invoke<Toc>('reader_toc', { session });
+}
+
+/**
+ * 읽던 위치를 저장하고 그 자리의 원본 바이트를 받는다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을
+ * 보낸다.
+ */
+export function readerSavePosition(session: number, at: ViewPos): Promise<number> {
+  return invoke<number>('reader_save_position', { session, at });
 }
 
 /** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */

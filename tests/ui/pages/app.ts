@@ -39,6 +39,8 @@ import { themeFromUrl } from './theme-param';
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
+// &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
@@ -99,6 +101,7 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   at: Number(params.get('at') ?? 0),
   candidates: params.has('choose') ? choices : null,
   unconfirmed: params.has('unconfirmed'),
+  indexing: params.has('indexing'),
 });
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
@@ -275,12 +278,19 @@ mockIPC(async (cmd, args) => {
       const { session, to } = args as { session: number; to: SeekTo };
       return reader.seek(session, to);
     }
+    case 'reader_toc':
+      return reader.toc((args as { session: number }).session);
+    case 'app_take_reader_guide': {
+      const first = params.has('guide') && !sessionStorage.getItem('guide-shown');
+      if (first) sessionStorage.setItem('guide-shown', 'true');
+      return first;
+    }
     case 'reader_save_position': {
       const { session, at } = args as { session: number; at: ViewPos };
       if (params.has('save_ms')) await wait('save_ms');
-      reader.save(session, at);
+      const byte = reader.save(session, at);
       recordRead('save', at);
-      return null;
+      return byte;
     }
     case 'reader_close':
       record(cmd, args);

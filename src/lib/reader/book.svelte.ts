@@ -8,6 +8,7 @@ import {
   readerSavePosition,
   readerSeek,
   readerSegment,
+  readerToc,
 } from '../ipc/commands';
 import type { BookEvent } from '../ipc/types/BookEvent';
 import type { Candidate } from '../ipc/types/Candidate';
@@ -16,10 +17,13 @@ import type { ReadyBook } from '../ipc/types/ReadyBook';
 import type { SeekTo } from '../ipc/types/SeekTo';
 import type { Segment } from '../ipc/types/Segment';
 import type { SegmentAt } from '../ipc/types/SegmentAt';
+import type { TocItem } from '../ipc/types/TocItem';
+import type { TocKind } from '../ipc/types/TocKind';
 import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
+import { chapterAt, destination, type Move } from './chapters';
 import { PositionSaver } from './position-saver';
 
 interface Options {
@@ -32,6 +36,14 @@ interface Options {
   leave: () => void;
   /** 그 자리가 지금 화면에 보이는지. */
   shows: (at: SegmentAt) => boolean;
+  /** 화면이 아직 알리지 않은 자리를 알리게 한다. */
+  flush: () => void;
+}
+
+/** 책의 목차. 장이 거의 없는 책이면 글자 수로 나눈 부분이다. */
+export interface Contents {
+  kind: TocKind;
+  items: TocItem[];
 }
 
 /** 앞의 책이 다 닫힌 때. 같은 책을 다시 열면 닫을 때 쓴 위치에서 열려야 한다. */
@@ -66,6 +78,26 @@ export class OpenBook {
   at = $state.raw<SegmentAt | null>(null);
   /** 화면이 아니라 여기서 자리를 옮긴 횟수. 바뀌면 화면을 `at`에서 새로 그린다. */
   jumps = $state(0);
+  /** 자리를 옮긴 뒤 그 글자를 화면의 어디에 둘지. 장이나 책의 끝으로 가면 `end`다. */
+  landing: 'start' | 'end' = 'start';
+  /** 목차. 장 색인이 끝나기 전이면 `pending`, 만들지 못했으면 `failed`다. */
+  toc = $state.raw<Contents | 'pending' | 'failed'>('pending');
+  /** 지금 읽는 자리의 원본 바이트. */
+  byte = $state(0);
+  /** "원래 자리로" 돌아갈 곳의 원본 바이트. 멀리 옮긴 차례대로다. */
+  returns = $state.raw<number[]>([]);
+
+  /** 읽은 만큼. 장 색인이 끝나기 전에도 안다. */
+  readonly progress = $derived(this.ready?.size ? this.byte / this.ready.size : 0);
+  /** 지금 읽는 장의 번호. 모르거나 첫 장보다 앞이면 `null`이다. */
+  readonly chapter = $derived(
+    typeof this.toc === 'object' ? chapterAt(this.toc.items, this.byte) : null,
+  );
+  readonly chapterTitle = $derived(
+    typeof this.toc === 'object' && this.chapter !== null
+      ? this.toc.items[this.chapter].title
+      : null,
+  );
 
   readonly #options: Options;
   readonly #events = openChannel<BookEvent>((event) => {
@@ -74,7 +106,9 @@ export class OpenBook {
     else this.#early.push(event);
   });
   readonly #saver = new PositionSaver(
-    (at) => readerSavePosition(this.#session!, at),
+    async (at) => {
+      this.byte = await readerSavePosition(this.#session!, at);
+    },
     (reason) => alerts.show(reason, { background: true }),
   );
   /** 마지막으로 시작한 열기나 고르기. 끝나야 닫을 세션을 안다. */
@@ -84,6 +118,10 @@ export class OpenBook {
   #book: number;
   #session: number | null = null;
   #closed = false;
+  /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
+  #goes = 0;
+  /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
+  #heading: number | null = null;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -164,15 +202,56 @@ export class OpenBook {
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
-  async go(to: SeekTo): Promise<void> {
+  /**
+   * 자리를 옮긴다. 목차, 검색 결과, 북마크를 골라 멀리 갈 때는 `far`를 넘긴다. 그러면 떠난 자리를
+   * 남겨 "원래 자리로" 돌아올 수 있다.
+   */
+  async go(to: SeekTo, options: { far?: boolean; landing?: 'start' | 'end' } = {}): Promise<void> {
+    this.#goes += 1;
+    const mine = this.#goes;
+    const heading = this.#byteOf(to);
+    this.#heading = heading;
     try {
       const at = await readerSeek(this.#session!, to);
-      if (this.#closed) return;
+      if (options.far && !this.#closed && mine === this.#goes) {
+        this.#options.flush();
+        await this.#saver.finish();
+      }
+      if (this.#closed || mine !== this.#goes) return;
+      if (options.far && !this.#options.shows(at)) this.returns = [...this.returns, this.byte];
+      this.landing = options.landing ?? 'start';
+      this.byte = heading;
+      this.#heading = null;
       this.moved(at);
       this.jumps += 1;
     } catch (reason) {
-      this.failed(reason, () => void this.go(to));
+      if (mine === this.#goes) this.#heading = null;
+      this.failed(reason, () => void this.go(to, options));
     }
+  }
+
+  #byteOf(to: SeekTo): number {
+    if (to === 'start') return 0;
+    if (to === 'end') return this.ready!.size;
+    if ('byte' in to) return to.byte;
+    return typeof this.toc === 'object' ? (this.toc.items[to.chapter]?.byte ?? 0) : 0;
+  }
+
+  /** 장이나 책의 처음과 끝, 앞뒤 장으로 옮기거나 원래 자리로 돌아간다. 갈 곳이 없으면 그대로다. */
+  move(move: Move): void {
+    if (!this.ready) return;
+    if (move === 'back') {
+      const byte = this.returns.at(-1);
+      if (byte === undefined) return;
+      this.returns = this.returns.slice(0, -1);
+      void this.go({ byte });
+      return;
+    }
+    this.#options.flush();
+    const items = typeof this.toc === 'object' ? this.toc.items : [];
+    const to = destination(move, items, this.#heading ?? this.byte);
+    const landing = move === 'chapter_end' || move === 'book_end' ? 'end' : 'start';
+    if (to !== null) void this.go(to, { landing });
   }
 
   /** 읽는 중에 난 오류를 알린다. */
@@ -200,8 +279,24 @@ export class OpenBook {
   #start(ready: ReadyBook): void {
     this.#book = ready.book;
     this.at = ready.start;
+    this.byte = ready.byte;
     this.ready = ready;
+    void this.#loadToc();
     for (const event of this.#early.splice(0)) this.#handle(event);
+  }
+
+  async #loadToc(): Promise<void> {
+    try {
+      const toc = await readerToc(this.#session!);
+      if (toc.type === 'ready') this.toc = { kind: toc.kind, items: toc.items };
+    } catch {
+      // 까닭은 Rust가 로그에 남겼다. 읽는 데는 지장이 없다.
+      this.#tocFailed();
+    }
+  }
+
+  #tocFailed(): void {
+    if (this.toc === 'pending') this.toc = 'failed';
   }
 
   #fail(reason: unknown): void {
@@ -237,19 +332,22 @@ export class OpenBook {
         });
         return;
       case 'file_changed':
+        this.#tocFailed();
         alerts.show({ code: 'file_changed', retry: false }, { on: { reopen: this.#reopen } });
         return;
       case 'position_not_saved':
         this.#dismissNotSaved = alerts.showPositionNotSaved(this.#reopen);
         return;
       case 'job_failed':
+        this.#tocFailed();
         // 같은 실패를 두 번 알리지 않는다.
         if (this.#dismissNotSaved) return;
         alerts.show({ code: event.code, retry: false }, { background: true });
         return;
-      // 장 이름과 목차는 #32가 보인다.
-      case 'index_progress':
       case 'index_ready':
+        void this.#loadToc();
+        return;
+      case 'index_progress':
     }
   }
 

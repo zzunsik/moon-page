@@ -15,7 +15,7 @@ pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use library::LibraryView;
 pub use reader::{
-    BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, ViewPos,
+    BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, Toc, ViewPos,
 };
 pub use settings::Settings;
 
