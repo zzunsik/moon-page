@@ -121,12 +121,13 @@ struct Release {
     tag_name: String,
 }
 
-/// 태그가 `current`보다 새 정식 버전이면 그 버전. 시험판과 버전 모양이 아닌 태그는 알리지 않는다.
+/// 태그가 `current`보다 새 정식 버전이면 그 `major.minor.patch`. 시험판과 버전 모양이 아닌 태그는
+/// 알리지 않는다. 빌드 꼬리표(`+…`)는 길이 제한이 없어 화면에 보내지 않는다.
 fn newer(tag: &str, current: &str) -> Option<String> {
     let version = Version::parse(tag.strip_prefix('v')?).ok()?;
     let current = Version::parse(current).ok()?;
     (version.pre.is_empty() && version.cmp_precedence(&current).is_gt())
-        .then(|| version.to_string())
+        .then(|| Version::new(version.major, version.minor, version.patch).to_string())
 }
 
 fn failed(reason: &str) -> AppError {
@@ -171,6 +172,7 @@ fn unix_now() -> i64 {
 mod tests {
     use std::io;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use moon_library::store::UpdateCheck;
     use serde_json::json;
@@ -432,6 +434,14 @@ mod tests {
     }
 
     #[test]
+    fn requests_give_up_after_ten_seconds() {
+        assert_eq!(
+            config().build().timeouts().global,
+            Some(Duration::from_secs(10))
+        );
+    }
+
+    #[test]
     fn request_carries_only_the_app_name_and_version() {
         let github = FakeGitHub::releases("v0.3.0");
         app(Some(true)).start(&github, NOW);
@@ -524,6 +534,7 @@ mod tests {
             ("v0.1.9", "0.2.0", None),
             ("v0.3.0-rc.1", "0.2.0", None),
             ("v0.2.0+build.5", "0.2.0", None),
+            ("v0.3.0+build.5", "0.2.0", Some("0.3.0")),
             ("0.3.0", "0.2.0", None),
             ("v0.3", "0.2.0", None),
             ("vnext", "0.2.0", None),
