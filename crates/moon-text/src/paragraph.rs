@@ -46,7 +46,7 @@ pub struct Signals {
     pub blank: f64,
     /// 빈 줄이 아닌 줄 가운데 들여쓴 줄.
     pub indented: f64,
-    /// 빈 줄이 아닌 줄 가운데 길이가 폭 근처인 줄.
+    /// 빈 줄이 아닌 줄 가운데 길이가 폭 근처인 줄. 줄이 하나뿐이면 폭을 알 수 없어 0이다.
     pub near_width: f64,
     /// 폭 근처인 줄 가운데 문장부호 없이 끝난 줄. 문단의 마지막 줄은 하드 랩에서도
     /// 문장부호로 끝나므로, 문단이 짧은 파일을 놓치지 않게 폭 근처만 센다.
@@ -135,7 +135,11 @@ pub fn measure(text: &str) -> Signals {
     Signals {
         blank: ratio(sample.len() - filled.len(), sample.len()),
         indented: ratio(indented, filled.len()),
-        near_width: ratio(near.len(), filled.len()),
+        near_width: if filled.len() > 1 {
+            ratio(near.len(), filled.len())
+        } else {
+            0.0
+        },
         mid_sentence: ratio(mid_sentence, near.len()),
         width,
         common_length,

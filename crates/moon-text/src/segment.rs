@@ -207,16 +207,25 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
             .unwrap_or(0);
         let heads = filled + 1..lines.partition_point(|line| line.text <= cap);
         let starts = self.paragraph_starts(&decoded);
+        // 창이 줄 중간에서 끝나면 마지막 줄의 길이를 몰라 거기서 문단이 시작하는지도 모른다.
+        let known = if window_end == limit {
+            lines.len()
+        } else {
+            lines.len() - 1
+        };
         let cut = heads
             .clone()
             .rev()
-            .find(|&index| starts[index])
+            .find(|&index| index < known && starts[index])
             .or_else(|| heads.last())
             .map(|index| lines[index].raw.start);
         let cut = cut.or_else(|| {
             let line = &lines[filled];
             let half = line.text + (cap - line.text) / 2;
-            decoded.cut_inside(self.format.encoding, &raw, line, half..cap, Side::Last)
+            decoded
+                .cut_inside(self.format.encoding, &raw, line, half..cap, Side::Last)
+                // 앞의 빈 줄이 상한을 거의 채워 줄 안에 나눌 곳이 없다. 빈 줄만 앞에 남긴다.
+                .or((filled > 0).then_some(line.raw.start))
         });
         Ok(cut.map_or(window_end, |at| start + at as u64))
     }
@@ -232,12 +241,13 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
         let raw = self.read(window_start..end)?;
         let decoded = Decoded::new(self.format.encoding, &raw);
         let (text, lines) = (decoded.text.as_str(), &decoded.lines);
-        let cap = text.char_indices().rev().nth(chars).map(|(at, _)| at);
+        // 상한 밖의 첫 글자가 끝나는 곳.
+        let cap = text.char_indices().rev().nth(chars);
+        let cap = cap.map(|(at, c)| at + c.len_utf8());
         if window_start == limit && cap.is_none() {
             return Ok(limit);
         }
-        // `cap`의 글자는 이미 상한 밖이다.
-        let cap = cap.map_or(0, |at| at + 1);
+        let cap = cap.unwrap_or(0);
 
         // 글이 있는 마지막 줄까지에서만 나눈다. 뒤의 빈 줄만으로 조각을 만들지 않는다.
         let filled = (0..lines.len())

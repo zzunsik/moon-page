@@ -144,9 +144,16 @@ fn file_without_newlines_is_split_at_characters() {
         (EUC_KR, common::encode(EUC_KR, &"가".repeat(1_500_000))),
     ] {
         assert!(bytes.len() > 2 * BLOCK_LEN);
-        let toc = scan(&bytes, format(encoding, Form::LinePerParagraph));
+        // 앱처럼 파일 앞부분을 보고 문단 형태를 정한다. 1MB 안에 줄바꿈이 없어 줄 하나만 보인다.
+        let format = Format::read(&mut Cursor::new(&bytes), encoding, 0).unwrap();
+        let toc = scan(&bytes, format);
         assert_eq!(toc.kind, TocKind::Parts);
-        assert!(toc.entries.len() > 1, "긴 줄을 나누지 않았다");
+        assert!(
+            toc.entries.len() > 1,
+            "{}: 긴 줄을 나누지 않았다. 형태 {:?}",
+            encoding.name(),
+            format.form
+        );
         for entry in &toc.entries {
             let tail = &bytes[entry.offset as usize..];
             let (decoded, broken) =

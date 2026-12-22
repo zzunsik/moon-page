@@ -28,6 +28,8 @@ for_each_encoding!(
     chained_segments_equal_the_whole_text,
     every_character_maps_to_its_source_byte_and_back,
     paragraphs_over_the_limit_are_split_without_losing_text,
+    blank_run_near_the_limit_keeps_the_next_long_line_whole,
+    random_texts_with_long_blank_runs_lose_nothing,
     saved_position_opens_the_segment_with_that_character,
 );
 
@@ -427,6 +429,132 @@ fn paragraphs_over_the_limit_are_split_without_losing_text(encoding: &'static En
             assert!(
                 without_spaces(texts(&segments)) == expected,
                 "{label}: 글자가 사라지거나 바뀌었다"
+            );
+        }
+    }
+}
+
+/// "다음"과 "이전"으로 끝까지 받은 조각이 상한 안이고 원문에서 빈칸만 빠졌는지 본다.
+#[track_caller]
+fn assert_nothing_lost(book: &mut Book, label: &str) {
+    let encoding = book.format.encoding;
+    for (way, segments) in [("다음", book.forward(None)), ("이전", book.backward(None))] {
+        let label = format!("{label}, {}, {way}", encoding.name());
+        let mut at = book.format.start;
+        let check_gap = |range: std::ops::Range<u64>| {
+            assert!(range.start <= range.end, "{label}: 조각이 겹쳤다");
+            let gap = decode(
+                encoding,
+                &book.bytes()[range.start as usize..range.end as usize],
+            );
+            assert!(
+                gap.trim().is_empty(),
+                "{label}: {range:?}의 글을 건너뛰었다"
+            );
+        };
+        for segment in &segments {
+            check_gap(at..segment.range.start);
+            at = segment.range.end;
+        }
+        check_gap(at..book.len());
+        for segment in &segments {
+            let chars = chars_in(book, &segment.range);
+            assert!(chars <= MAX_CHARS, "{label}: {chars}자라 상한을 넘었다");
+        }
+        let whole = decode(encoding, book.bytes());
+        assert!(
+            without_spaces(texts(&segments)) == without_spaces([&*whole]),
+            "{label}: 글자가 사라지거나 바뀌었다"
+        );
+    }
+}
+
+#[track_caller]
+fn blank_run_near_the_limit_keeps_the_next_long_line_whole(encoding: &'static Encoding) {
+    let long = without_spaces([Prose::new(84).paragraphs(2_500).join("").as_str()]);
+    let long: String = long.chars().take(100_000).collect();
+    assert_eq!(long.chars().count(), 100_000);
+    for blank_lines in 42_998..=43_001 {
+        let blank = "\n".repeat(blank_lines);
+        // 한 바이트 글자가 섞이면 줄머리 뒤의 남은 자리가 글자 하나의 중간에서 끝날 수 있다.
+        for (name, text) in [
+            ("빈 줄 뒤", format!("{blank}{long}")),
+            ("빈 줄 뒤의 영문", format!("{blank}a{long}")),
+            ("빈 줄 앞", format!("{long}{blank}")),
+            ("사이", format!("{long}{blank}{long}")),
+        ] {
+            let mut book = Book::new(encoding, &text);
+            assert_nothing_lost(&mut book, &format!("{name} {blank_lines}개"));
+        }
+    }
+}
+
+/// 글과 긴 빈칸을 섞는다. 빈칸 하나하나가 상한의 절반을 넘는다.
+fn text_with_long_blank_runs(seed: u64, encoding: &'static Encoding) -> String {
+    // SplitMix64: https://prng.di.unimi.it/splitmix64.c
+    let mut state = seed;
+    let mut below = |limit: usize| {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = state;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) as usize % limit
+    };
+    let mut prose = Prose::new(seed);
+    // 앞뒤의 빈칸은 조각이 거기서 시작하거나 끝나므로 상한을 딱 채우는 길이 근처로 둔다.
+    let near_limit = MAX_CHARS - 3..MAX_CHARS + 3;
+    let any = MAX_CHARS / 2 + 1..MAX_CHARS * 3 / 2;
+    let mut text = String::new();
+    for lengths in [near_limit.clone(), any, near_limit] {
+        let length = lengths.start + below(lengths.len());
+        text += &["\n", "\r\n", " ", "\u{3000}"][below(4)].repeat(length);
+        if text.trim().is_empty() || below(3) > 0 {
+            let body = prose.paragraphs(1 + below(700));
+            text += &match below(4) {
+                0 => body.join("\n\n"),
+                1 => body.join("\r\n"),
+                2 => body.join(" "),
+                _ => without_spaces([body.join("").as_str()]),
+            };
+        }
+        if encoding != EUC_KR && below(3) == 0 {
+            text += &"🌙a".repeat(below(20_000));
+        }
+    }
+    let length = MAX_CHARS - 3 + below(6);
+    text + &["\n", "\r\n", " ", "\u{3000}"][below(4)].repeat(length)
+}
+
+#[track_caller]
+fn random_texts_with_long_blank_runs_lose_nothing(encoding: &'static Encoding) {
+    for seed in 1..=20 {
+        let mut book = Book::new(encoding, &text_with_long_blank_runs(seed, encoding));
+        assert_nothing_lost(&mut book, &format!("seed {seed}"));
+    }
+}
+
+#[test]
+fn line_cut_by_the_window_is_not_a_paragraph_start() {
+    // 앞줄은 폭 40자에서 세 자가 남는다. 다음 줄의 첫 낱말은 다섯 자라 들어가지 않지만,
+    // 창이 그 낱말의 첫 글자 뒤에서 끝나면 들어갈 수 있었던 것처럼 보인다.
+    let line = format!("{} {}.", "𠀀".repeat(5), "𠀀".repeat(30));
+    let paragraph = vec![line; 20].join("\n");
+    let body = vec![paragraph; 100].join("\n\n");
+    for encoding in [UTF_8, UTF_16LE] {
+        // 앞의 글을 네 바이트씩 늘려 창 끝이 줄의 모든 글자에 걸리게 한다.
+        for pad in 0..38 {
+            let text = format!("{}\n\n{body}", "𠀀".repeat(pad + 1));
+            let mut book = Book::new(encoding, &text);
+            book.format.form = Form::HardWrap(Wrap::Words { width: 40 });
+            let whole = paragraphs(&text, book.format.form);
+            let whole: Vec<&str> = whole.iter().map(|one| one.text.as_str()).collect();
+            assert_eq!(whole.len(), 101, "시료의 문단 수");
+            let segments = book.forward(None);
+            assert!(segments.len() > 2);
+            assert!(
+                texts(&segments) == whole,
+                "{}, 앞에 {pad}자: 문단 중간에서 나눴다",
+                encoding.name()
             );
         }
     }
