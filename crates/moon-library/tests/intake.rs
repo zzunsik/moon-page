@@ -535,8 +535,7 @@ fn unreadable_and_vanished_entries_are_skipped_and_counted() {
     folders.write("102 빈 파일.txt", "");
     folders.write_deep("닫힌 폴더/달.txt", TEXT);
     folders.write_deep("열린 폴더/별.txt", TEXT);
-    let closed = folders.novels.path().join("닫힌 폴더");
-    deny_listing(&closed, true);
+    let closed = close_folder(&folders.novels.path().join("닫힌 폴더"));
 
     let mut reported = false;
     let intake = folders.add_watching(move |_| {
@@ -544,7 +543,7 @@ fn unreadable_and_vanished_entries_are_skipped_and_counted() {
             fs::remove_file(&vanishing).unwrap();
         }
     });
-    deny_listing(&closed, false);
+    drop(closed);
 
     let expected = FolderIntake {
         added: 101,
@@ -555,17 +554,33 @@ fn unreadable_and_vanished_entries_are_skipped_and_counted() {
     assert_eq!(folders.books().last().unwrap(), "별: 별.txt*");
 }
 
+/// 버릴 때까지 폴더의 목록을 읽지 못하게 한다.
 #[cfg(unix)]
-fn deny_listing(folder: &Path, deny: bool) {
+fn close_folder(folder: &Path) -> impl Drop + use<> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = if deny { 0o000 } else { 0o755 };
-    fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+    struct Closed(PathBuf);
+    impl Drop for Closed {
+        fn drop(&mut self) {
+            fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o000)).unwrap();
+    Closed(folder.to_owned())
 }
 
-/// 폴더에서는 RD가 목록 읽기다.
+/// 권한으로 막으면 백업 권한이 켜진 CI의 셸에서는 목록이 읽힌다. 혼자 쓰도록 열어 막는다.
 #[cfg(windows)]
-fn deny_listing(folder: &Path, deny: bool) {
-    deny_reading(folder, deny);
+fn close_folder(folder: &Path) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    // 폴더를 열려면 있어야 한다.
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(folder)
+        .unwrap()
 }
 
 #[test]
