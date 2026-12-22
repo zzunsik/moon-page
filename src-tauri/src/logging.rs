@@ -36,12 +36,33 @@ const LEVEL: LevelFilter = if cfg!(debug_assertions) {
 ///
 /// 로그 파일을 열지 못하면 실패한다. 앱은 로그 없이 돌 수 있다.
 pub fn init(dir: &Path) -> io::Result<()> {
-    let file = LogFile::open(dir)?;
-    if log::set_boxed_logger(Box::new(Logger(Mutex::new(file)))).is_ok() {
+    if log::set_boxed_logger(Box::new(Logger::open(dir)?)).is_ok() {
         log::set_max_level(LEVEL);
         install_panic_hook();
     }
     Ok(())
+}
+
+/// 데이터 폴더 안의 로그 폴더.
+#[must_use]
+pub fn dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs")
+}
+
+/// 로그의 마지막 `lines`줄. 지금 파일이 짧으면 바로 앞 파일에서 이어 채운다.
+///
+/// # Errors
+///
+/// 지금 로그 파일을 읽지 못하면 실패한다.
+pub fn tail(dir: &Path, lines: usize) -> io::Result<String> {
+    // 쓰다가 앱이 끊기면 마지막 글자가 깨져 있을 수 있다.
+    let read = |old| fs::read(path(dir, old)).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let mut text = read(0)?;
+    if text.lines().count() < lines {
+        text.insert_str(0, &read(1).unwrap_or_default());
+    }
+    let skipped = text.lines().count().saturating_sub(lines);
+    Ok(text.lines().skip(skipped).collect::<Vec<_>>().join("\n"))
 }
 
 /// 패닉을 로그에만 남긴다. DB를 만지지 않는다. DB 잠금을 쥔 스레드가 패닉하면 멈추기 때문이다.
@@ -65,7 +86,15 @@ fn place(location: &Location<'_>) -> String {
     format!("{}:{}", parts.join("/"), location.line())
 }
 
-struct Logger(Mutex<LogFile>);
+/// 로그를 파일에 쓰는 기록기.
+pub struct Logger(Mutex<LogFile>);
+
+impl Logger {
+    /// `dir`의 로그 파일에 이어 쓴다.
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        LogFile::open(dir).map(|file| Self(Mutex::new(file)))
+    }
+}
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
@@ -191,7 +220,7 @@ mod tests {
     use moon_library::jobs::{JobPanicked, JobRunner};
     use moon_library::redact::Redacted;
 
-    use super::{LogFile, MAX_BYTES, MAX_CHARS, clean, init, path};
+    use super::{LogFile, MAX_BYTES, MAX_CHARS, clean, init, path, tail};
 
     /// 읽지 않아도 `Debug`로 로그에 나갈 수 있는 값이다.
     #[derive(Debug)]
@@ -333,5 +362,16 @@ mod tests {
             kept.len() as u64 > 3 * MAX_BYTES - 3000,
             "옛 파일 셋이 차 있어야 한다"
         );
+    }
+
+    #[test]
+    fn tail_continues_from_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(path(dir.path(), 0), "4\n5\n").unwrap();
+        assert_eq!(tail(dir.path(), 3).unwrap(), "4\n5", "앞 파일이 없다");
+
+        fs::write(path(dir.path(), 1), "1\n2\n3\n").unwrap();
+        assert_eq!(tail(dir.path(), 3).unwrap(), "3\n4\n5");
+        assert_eq!(tail(dir.path(), 1).unwrap(), "5");
     }
 }

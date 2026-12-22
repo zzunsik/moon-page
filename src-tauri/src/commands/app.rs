@@ -1,8 +1,11 @@
+use std::io;
+
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use crate::ipc::{AppEvent, AppInfo};
+use crate::ipc::{AppError, AppEvent, AppInfo, ErrorCode, ProblemReport, UiErrorCode};
 use crate::lifecycle::Lifecycle;
+use crate::{logging, os, report};
 
 /// 앱과 웹뷰 버전, 라이선스 고지 유무를 알려 준다.
 #[tauri::command]
@@ -30,6 +33,52 @@ fn subscribe(lifecycle: &Lifecycle, events: &Channel<AppEvent>) {
     }
 }
 
+/// 문제 보고서를 클립보드에 넣고 새 이슈 쓰기 페이지를 연다. 앱이 직접 보내지 않는다.
+#[tauri::command]
+pub async fn app_copy_problem_report(app: AppHandle) -> Result<ProblemReport, AppError> {
+    let copied = tauri::async_runtime::spawn_blocking(move || {
+        let report = problem_report(&app);
+        hand_over(|| os::copy(&app, report), os::open_new_issue)
+    });
+    copied
+        .await
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
+}
+
+fn problem_report(app: &AppHandle) -> String {
+    let environment = report::Environment {
+        app: crate::app_version().to_owned(),
+        os: os::version(),
+        webview: tauri::webview_version().ok(),
+    };
+    let log = crate::data_dir(app)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        .and_then(|data_dir| logging::tail(&logging::dir(&data_dir), report::LOG_LINES));
+    report::build(&environment, log)
+}
+
+/// 붙여 넣을 것이 없는데 페이지만 열리지 않게, 복사한 뒤에만 연다.
+fn hand_over(
+    copy: impl FnOnce() -> bool,
+    open_page: impl FnOnce() -> bool,
+) -> Result<ProblemReport, AppError> {
+    if !copy() {
+        log::error!("문제 보고서를 클립보드에 넣지 못했다");
+        return Err(ErrorCode::Internal.into());
+    }
+    let page_opened = open_page();
+    if !page_opened {
+        log::warn!("새 이슈 쓰기 페이지를 열지 못했다");
+    }
+    Ok(ProblemReport { page_opened })
+}
+
+/// 웹뷰에서 난 오류의 종류를 로그에 남긴다.
+#[tauri::command]
+pub fn app_report_ui_error(code: UiErrorCode) {
+    log::error!("화면 오류 {code:?}");
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -38,7 +87,8 @@ mod tests {
 
     use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::subscribe;
+    use super::{hand_over, subscribe};
+    use crate::ipc::{ErrorCode, ProblemReport};
     use crate::lifecycle::Lifecycle;
 
     /// `data_dir`에서 앱을 시작하고 구독했을 때 웹뷰가 받는 JSON.
@@ -74,5 +124,20 @@ mod tests {
             events_after_start(dir.path()).is_empty(),
             "실행 표시 파일이 없었다"
         );
+    }
+
+    #[test]
+    fn issue_page_opens_only_after_the_report_is_copied() {
+        assert_eq!(
+            hand_over(|| false, || panic!("복사하지 못했는데 페이지를 열었다")),
+            Err(ErrorCode::Internal.into())
+        );
+        for page_opened in [true, false] {
+            assert_eq!(
+                hand_over(|| true, || page_opened),
+                Ok(ProblemReport { page_opened }),
+                "복사는 됐다"
+            );
+        }
     }
 }

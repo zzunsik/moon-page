@@ -10,8 +10,8 @@ mod error;
 mod reader;
 mod settings;
 
-pub use app::{AppEvent, AppInfo};
-pub use error::{AppError, ErrorCode};
+pub use app::{AppEvent, AppInfo, ProblemReport};
+pub use error::{AppError, ErrorCode, UiErrorCode};
 #[allow(unused_imports)] // `reader_open`(#28)이 쓴다.
 pub use reader::BookEvent;
 pub use settings::Settings;

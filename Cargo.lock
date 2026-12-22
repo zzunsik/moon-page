@@ -2332,6 +2332,7 @@ dependencies = [
  "time",
  "ts-rs",
  "ureq",
+ "windows-version",
 ]
 
 [[package]]
