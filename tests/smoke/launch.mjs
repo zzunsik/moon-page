@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Builder, Capabilities } from 'selenium-webdriver';
 import { binaryPaths } from 'selenium-webdriver/common/seleniumManager.js';
@@ -28,14 +31,33 @@ async function waitForPort(url) {
   throw new Error('tauri-driver가 15초 안에 뜨지 않았습니다.');
 }
 
-/** 실제 앱을 띄우고 WebDriver와 닫는 함수를 돌려준다. */
-export async function launchApp() {
+/** 시험용 데이터 폴더를 만든다. */
+export function makeDataDir() {
+  return mkdtempSync(join(tmpdir(), 'moon-page-smoke-'));
+}
+
+/** 시험용 데이터 폴더를 지운다. Windows에서는 앱이 끝난 직후에 파일이 잠겨 있을 수 있어 잠시 다시 해 본다. */
+export function removeDataDir(dir) {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
+
+/**
+ * 실제 앱을 띄우고 WebDriver와 닫는 함수를 돌려준다.
+ *
+ * 앱은 이 PC의 실제 데이터 폴더 대신 `dataDir`을 쓴다. 넘기지 않으면 새로 만들고 닫을 때 지운다.
+ */
+export async function launchApp(dataDir) {
+  const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const args = windows ? ['--native-driver', edgeDriverPath()] : [];
-  const tauriDriver = spawn('tauri-driver', args, { stdio: 'inherit' });
+  const tauriDriver = spawn('tauri-driver', args, {
+    stdio: 'inherit',
+    env: { ...process.env, MOON_PAGE_DATA_DIR },
+  });
   const exited = once(tauriDriver, 'exit');
   const stop = async () => {
     tauriDriver.kill();
     await exited;
+    if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
   };
 
   try {
