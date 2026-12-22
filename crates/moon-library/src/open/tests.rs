@@ -1,6 +1,7 @@
 //! 열기 흐름. 갈래의 번호는 `docs/architecture.md` 5.2절 표 1·2의 줄이다.
 
 mod overlap;
+mod position;
 mod shelf;
 
 use std::collections::HashMap;
@@ -434,7 +435,7 @@ impl Events {
         let mut outcome = Outcome::default();
         loop {
             match self.0.recv_timeout(STUCK).expect("뒤 작업이 끝나지 않았다") {
-                Event::IndexProgress(_) => continue,
+                Event::IndexProgress(_) | Event::PositionNotSaved => continue,
                 Event::Identity(identity) => {
                     outcome.identity = Some(identity);
                     continue;

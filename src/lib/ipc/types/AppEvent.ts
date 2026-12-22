@@ -16,4 +16,4 @@ existing: number,
 /**
  * 열 수 없어 넣지 않은 파일의 수.
  */
-failed: number, } | { "type": "open_failed", error: AppError, } | { "type": "file_drag", over: boolean, };
+failed: number, } | { "type": "open_failed", error: AppError, } | { "type": "file_drag", over: boolean, } | { "type": "close_requested" };

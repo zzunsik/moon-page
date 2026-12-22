@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use moon_library::jobs::JobRunner;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Window};
 
 use crate::ipc::{
     AppError, AppEvent, AppInfo, ErrorCode, ExternalPage, ProblemReport, UiErrorCode, UpdateStatus,
 };
 use crate::library::Library;
 use crate::lifecycle::Lifecycle;
-use crate::{files, logging, os, report, update};
+use crate::{closing, files, logging, os, report, update};
 
 /// 앱과 웹뷰 버전, 라이선스 고지 유무를 알려 준다.
 #[tauri::command]
@@ -45,6 +45,12 @@ pub fn app_subscribe(app: AppHandle, events: Channel<AppEvent>) {
             }
         });
     }
+}
+
+/// 웹뷰가 읽던 위치를 다 보냈다. 닫기를 기다리던 창을 닫는다.
+#[tauri::command]
+pub fn app_close_ready(window: Window) {
+    closing::finish(&window);
 }
 
 fn subscribe(lifecycle: &Lifecycle, events: &Channel<AppEvent>) {

@@ -8,4 +8,8 @@ export type Segment = { start: number, end: number,
 /**
  * 목차에서 몇 번째인지. 색인 전이거나 첫 장보다 앞이면 `null`이다.
  */
-chapter: number | null, paragraphs: Array<Paragraph>, };
+chapter: number | null, 
+/**
+ * 아주 긴 문단을 나눈 뒤쪽일 때만 있다. 첫 문단이 앞 조각의 마지막 문단에서 이어진다.
+ */
+continued?: boolean, paragraphs: Array<Paragraph>, };

@@ -17,6 +17,7 @@
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 
 - Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
+- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 CI에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
 
@@ -51,6 +52,7 @@
 - 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. `csp.html`은 배포 CSP에서 쓸 수 있는 방법(`csp.test.ts`)을 볼 때만 쓰고 `screens.ts`에 넣지 않는다. 모두 앱 빌드에 들어가지 않는다.
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - 포트는 4173이다. 여러 워크트리에서 함께 돌릴 때는 `UI_TEST_PORT=4273 npm run test:ui`처럼 서로 다른 포트를 준다. `test:ui:shots`도 같다(`scripts/ui-port.mjs`).
+- 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).

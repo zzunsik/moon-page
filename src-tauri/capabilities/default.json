@@ -6,6 +6,7 @@
   "permissions": [
     "allow-app-info",
     "allow-app-subscribe",
+    "allow-app-close-ready",
     "allow-app-copy-problem-report",
     "allow-app-report-ui-error",
     "allow-app-update-check-now",
@@ -19,6 +20,9 @@
     "allow-library-cancel-folder",
     "allow-reader-open",
     "allow-reader-choose",
+    "allow-reader-segment",
+    "allow-reader-seek",
+    "allow-reader-save-position",
     "allow-reader-close",
     "allow-settings-get",
     "allow-settings-set"

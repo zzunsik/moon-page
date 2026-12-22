@@ -1,5 +1,6 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
+mod closing;
 mod commands;
 mod files;
 mod ipc;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, io};
 
+use closing::Closing;
 use commands::library::FolderJob;
 use files::FileRequests;
 use library::{Books, Library, SharedLibrary};
@@ -41,6 +43,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(FileRequests::default())
         .manage(FolderJob::default())
+        .manage(Closing::default())
         // 첫 플러그인이어야 한다. 앱이 이미 떠 있으면 인자를 넘기고 여기서 프로세스를 끝낸다.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             os::focus_window(app);
@@ -50,9 +53,11 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(files::on_window_event)
+        .on_window_event(closing::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_subscribe,
+            commands::app::app_close_ready,
             commands::app::app_copy_problem_report,
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
@@ -66,6 +71,9 @@ pub fn run() {
             commands::library::library_cancel_folder,
             commands::reader::reader_open,
             commands::reader::reader_choose,
+            commands::reader::reader_segment,
+            commands::reader::reader_seek,
+            commands::reader::reader_save_position,
             commands::reader::reader_close,
             commands::settings::settings_get,
             commands::settings::settings_set
@@ -85,8 +93,8 @@ pub fn run() {
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
             // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
-            if let Some(library) = app.try_state::<Arc<Library>>() {
-                library.close();
+            if let Some(books) = app.try_state::<Arc<Books>>() {
+                library::close(&books);
             }
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {
                 log_failure("실행 표시 파일을 지우지 못했다", lifecycle.finish());

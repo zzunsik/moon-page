@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
+  import { lastBookWritten } from '../reader/book.svelte';
   import { files } from '../state/files.svelte';
   import { folder } from '../state/folder.svelte';
   import { library } from '../state/library.svelte';
@@ -47,21 +48,40 @@
   );
 
   $effect(() => {
-    if (sort) void library.load(sort).then(focusContinue);
+    if (sort) void load(sort);
   });
+
+  async function load(sort: LibrarySort) {
+    // 방금 읽은 책의 진행률이 나오게 한다.
+    await lastBookWritten();
+    await library.load(sort);
+    await focusBook();
+  }
 
   $effect(() => {
     panelOpen = panel === 'settings' || infoItem !== undefined;
     return () => (panelOpen = false);
   });
 
-  // 서재를 열면 Enter로 이어 읽게 한다(LIB-02). 그사이 사용자가 옮긴 초점은 빼앗지 않는다.
+  // 서재를 열면 Enter로 이어 읽게 하고(LIB-02), 책을 열다 말고 돌아왔으면 그 책에 둔다.
+  // 그사이 사용자가 옮긴 초점은 빼앗지 않는다.
   let focused = false;
-  async function focusContinue() {
+  async function focusBook() {
     if (focused) return;
     focused = true;
     await tick();
-    if (document.activeElement === document.body) focus(`${id}-continue`);
+    const opened = view.lastBook;
+    const card = opened === null || library.current?.continue?.item.book === opened;
+    const button =
+      (card ? null : document.getElementById(`${id}-${opened}`)) ??
+      document.getElementById(`${id}-continue`);
+    const take = () => {
+      if (document.activeElement === document.body) button?.focus();
+    };
+    // 책을 열지 못한 까닭을 알리는 대화 상자가 떠 있으면 닫은 뒤에 옮긴다.
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog) dialog.addEventListener('close', take, { once: true });
+    else take();
   }
 
   function focus(element: string) {

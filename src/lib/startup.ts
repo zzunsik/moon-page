@@ -1,7 +1,8 @@
 import { openChannel } from './ipc/channels';
-import { appReportUiError, appSubscribe } from './ipc/commands';
+import { appCloseReady, appReportUiError, appSubscribe } from './ipc/commands';
 import type { AppEvent } from './ipc/types/AppEvent';
 import type { UiErrorCode } from './ipc/types/UiErrorCode';
+import { positionsSent } from './reader/book.svelte';
 import { alerts } from './state/alerts.svelte';
 import { files } from './state/files.svelte';
 import { library } from './state/library.svelte';
@@ -50,6 +51,13 @@ export function listenAppEvents(): void {
         break;
       case 'file_drag':
         files.dragging = event.over;
+        break;
+      case 'close_requested':
+        view.flush();
+        // 답하지 못해도 Rust가 잠시 뒤에 닫는다.
+        void positionsSent()
+          .then(appCloseReady)
+          .catch(() => {});
         break;
     }
   });
