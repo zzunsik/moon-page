@@ -1,6 +1,9 @@
 <script lang="ts" module>
   // 기준 시안(docs/design/drafts/shared.js)의 아이콘.
   const paths = {
+    settings:
+      'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+    close: 'M6 6l12 12M18 6L6 18',
     alert: 'M12 4l9 16H3zM12 10v4.5M12 17.5v.01',
     copy: 'M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3',
   };

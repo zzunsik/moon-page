@@ -1,9 +1,11 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
-import type { Channel } from '../../../src/lib/ipc/commands';
+import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
+import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
-import { setThemeFromUrl } from './theme-param';
+import type { Settings } from '../../../src/lib/ipc/types/Settings';
+import { themeFromUrl } from './theme-param';
 
 // 주소로 상태를 고른다.
 // ?recovered           지난 실행이 비정상 종료됐다
@@ -12,7 +14,29 @@ import { setThemeFromUrl } from './theme-param';
 // &next=<코드>         바로 이어서 다른 오류도 알린다
 // &again=sync|microtask  주 단추를 처음 누르면 같은 오류가 곧바로 다시 난다
 // ?report=failed|copied_only  문제 보고서 복사의 결과
+// ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
+// ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
+// ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 const params = new URLSearchParams(location.search);
+
+let stored: Settings = {
+  ...mockSettings,
+  ...themeFromUrl(),
+  ...JSON.parse(params.get('settings') ?? '{}'),
+};
+if (params.has('pairs')) {
+  stored = {
+    ...stored,
+    'theme.follow_os': true,
+    'theme.light_pair': stored['theme.name'],
+    'theme.dark_pair': 'custom',
+  };
+}
+
+function failIfAsked(command: string) {
+  const code = params.get(command);
+  if (code) throw { code, retry: false };
+}
 
 mockIPC((cmd, args) => {
   switch (cmd) {
@@ -24,6 +48,19 @@ mockIPC((cmd, args) => {
         events.onmessage({ type: 'recovered_from_crash' });
       }
       return null;
+    case 'settings_get':
+      failIfAsked(cmd);
+      return stored;
+    case 'settings_set': {
+      failIfAsked(cmd);
+      const { patch } = args as { patch: SettingsPatch };
+      for (const [key, value] of Object.entries(patch)) {
+        stored = { ...stored, [key]: value ?? mockSettings[key as keyof Settings] };
+      }
+      // 저장된 것을 시험이 읽는다.
+      document.documentElement.dataset.saved = JSON.stringify(patch);
+      return stored;
+    }
     case 'app_copy_problem_report':
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
@@ -34,7 +71,6 @@ mockIPC((cmd, args) => {
 
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
-setThemeFromUrl();
 
 const code = params.get('error');
 if (code) {
