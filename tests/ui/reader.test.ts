@@ -116,6 +116,16 @@ for (const shape of ['short', 'long', 'tiny']) {
   }
 }
 
+test('조각을 기다리는 동안 반대로 넘기면 나중에 누른 쪽으로 간다', async ({ page }) => {
+  const third = mockBook('tiny').segments[2].start;
+  await openBook(page, `tiny&slow=300&at=${third}`);
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => first(page, 3)).toBe('제2화');
+  await page.waitForTimeout(700);
+  expect(await first(page, 3)).toBe('제2화');
+});
+
 test('나뉜 긴 문단의 뒤쪽은 새 문단처럼 들여쓰지 않는다', async ({ page }) => {
   const continued = mockBook('long').segments.find((segment) => segment.continued)!;
   await openBook(page, `long&at=${continued.start}`);

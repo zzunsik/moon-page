@@ -7,6 +7,7 @@
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
+  import Button from './Button.svelte';
   import CandidateDialog from './CandidateDialog.svelte';
   import PageView from './PageView.svelte';
   import ScrollView from './ScrollView.svelte';
@@ -18,12 +19,19 @@
   let height = $state(0);
   let content = $state<PageView | ScrollView>();
 
+  function leave() {
+    content?.flush();
+    view.showLibrary();
+  }
+
+  // 화면이 사라진 뒤에도 다시 열 수 있게 처음 받은 번호를 둔다. props는 사라지면 비워진다.
+  const id = untrack(() => bookId);
   const book = untrack(
     () =>
       new OpenBook({
-        book: bookId,
-        reopen: () => view.openBook(bookId),
-        leave: () => view.showLibrary(),
+        book: id,
+        reopen: () => view.reopen(id),
+        leave,
         shows: (at) => content?.shows(at) ?? false,
       }),
   );
@@ -49,8 +57,7 @@
     if (command) {
       event.preventDefault();
       if (event.repeat) return;
-      content?.flush();
-      if (command === 'library') view.showLibrary();
+      if (command === 'library') leave();
       else changeMode();
       return;
     }
@@ -61,6 +68,7 @@
   }
 
   function changeMode() {
+    content?.flush();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
     // 저장을 기다리지 않고 바로 바꾼다.
     settings.preview(change);
@@ -82,6 +90,10 @@
   style:--indent={typo['typo.indent'] ? '1em' : '0'}
   style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
 >
+  <!-- 도구 막대(#32)가 생기면 그쪽으로 옮긴다. -->
+  <div class="back">
+    <Button kind="ghost" onclick={leave}>{text('reader.back')}</Button>
+  </div>
   {#if book.ready && book.at && height > 0}
     {@const Content = mode === 'page' ? PageView : ScrollView}
     <h1>{book.ready.title}</h1>
@@ -107,7 +119,7 @@
   <CandidateDialog
     candidates={book.candidates}
     onpick={(pick) => void book.choose(pick)}
-    oncancel={() => view.showLibrary()}
+    oncancel={leave}
   />
 {/if}
 
@@ -131,6 +143,17 @@
     line-break: strict;
     overflow-wrap: anywhere;
     word-break: normal;
+  }
+
+  .back {
+    position: absolute;
+    top: var(--space-8);
+    left: var(--space-8);
+    font-family: var(--font-ui);
+  }
+
+  .back > :global(button) {
+    color: var(--muted);
   }
 
   /* 화면에는 #32의 도구 막대가 제목을 보인다. */

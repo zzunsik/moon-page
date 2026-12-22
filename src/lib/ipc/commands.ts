@@ -49,6 +49,14 @@ export function appOpenExternal(target: ExternalPage): Promise<void> {
 }
 
 /**
+ * 파일 열기 대화상자를 띄운다. 고른 파일의 결과는 `appSubscribe`의 채널로 온다.
+ * 고르지 않고 닫으면 `cancelled`로 거절된다.
+ */
+export function libraryPickFiles(): Promise<void> {
+  return invoke('library_pick_files');
+}
+
+/**
  * 책을 읽던 곳에서 연다. 같은 파일을 읽던 다른 책이 있으면 그 책으로 열린다. 어느 책인지 모르면
  * `choose`가 오고, `readerChoose`로 고를 때까지 서재는 그대로다.
  *

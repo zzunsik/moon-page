@@ -1,6 +1,9 @@
 <script lang="ts">
   import AlertBand from './lib/components/AlertBand.svelte';
+  import Button from './lib/components/Button.svelte';
+  import DropTarget from './lib/components/DropTarget.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
+  import FilesBand from './lib/components/FilesBand.svelte';
   import Icon from './lib/components/Icon.svelte';
   import Reader from './lib/components/Reader.svelte';
   import SettingsSheet from './lib/components/SettingsSheet.svelte';
@@ -8,6 +11,7 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { appInfo } from './lib/ipc/commands';
   import { alerts } from './lib/state/alerts.svelte';
+  import { files } from './lib/state/files.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view } from './lib/state/view.svelte';
@@ -25,9 +29,19 @@
   $effect(() => {
     if (settings.current) setTheme(settings.current);
   });
+
+  function onkeydown(event: KeyboardEvent) {
+    const { ctrlKey, altKey, shiftKey, metaKey } = event;
+    // 한글 입력 상태에서는 key가 'o'가 아니라서 자리(code)로 본다.
+    if (event.code !== 'KeyO' || !ctrlKey || altKey || shiftKey || metaKey) return;
+    // 웹뷰가 자기 파일 열기 창을 띄우지 않게 한다.
+    event.preventDefault();
+    // 오류 대화 상자가 떠 있으면 연 책이 그 뒤에 가린다.
+    if (!event.repeat && alerts.dialogs.length === 0) void files.pick();
+  }
 </script>
 
-<svelte:window bind:innerWidth={windowWidth} />
+<svelte:window bind:innerWidth={windowWidth} {onkeydown} />
 
 <!-- 알림은 사용자 색을 어떻게 골라도 읽히게, 시트처럼 정해진 테마의 색으로 그린다. -->
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
@@ -37,6 +51,7 @@
     {#each alerts.bands as alert (alert)}
       <AlertBand {alert} onclose={() => alerts.close(alert)} />
     {/each}
+    <FilesBand />
     <UpdateBands />
   </div>
 </div>
@@ -64,17 +79,21 @@
       <SettingsSheet {covering} onclose={() => (settingsOpen = false)} />
     {/if}
     <main inert={covered}>
-      <h1>{text('app.name')}</h1>
-      <p>{text('start.notice')}</p>
-      <p class="version" aria-live="polite">
-        {#await info}
-          {text('start.version.loading')}
-        {:then { version }}
-          {text('start.version.ready', { version })}
-        {:catch}
-          {text('start.version.failed')}
-        {/await}
-      </p>
+      <!-- 서재(#35)가 들어올 자리다. -->
+      <div class="start">
+        <h1>{text('app.name')}</h1>
+        <p>{text('start.notice')}</p>
+        <Button kind="primary" onclick={files.pick}>{text('files.open')}</Button>
+        <p class="version" aria-live="polite">
+          {#await info}
+            {text('start.version.loading')}
+          {:then { version }}
+            {text('start.version.ready', { version })}
+          {:catch}
+            {text('start.version.failed')}
+          {/await}
+        </p>
+      </div>
     </main>
   </div>
 {/if}
@@ -84,6 +103,7 @@
   {#each alerts.dialogs.slice(0, 1) as alert (alert)}
     <ErrorDialog {alert} onclose={() => alerts.close(alert)} />
   {/each}
+  {#if files.dragging}<DropTarget />{/if}
 </div>
 
 <style>
@@ -135,8 +155,9 @@
     background: var(--scrim);
   }
 
-  main {
+  .start {
     display: flex;
+    height: 100%;
     box-sizing: border-box;
     flex-direction: column;
     align-items: center;

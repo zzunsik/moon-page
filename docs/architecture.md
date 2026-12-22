@@ -129,7 +129,8 @@ flowchart TB
 - `lib.rs`: `run()`. 플러그인 등록, 상태(`AppState`) 준비, 명령 등록
 - `commands/`: 화면별 명령 파일(`library.rs`, `reader.rs`, `settings.rs`, `app.rs`). 명령 하나는 "인자 검사 → `moon-library` 호출 → IPC 타입으로 바꿈" 세 줄 안팎이다. 판단 로직을 두지 않는다
 - `ipc/`: IPC 타입과 오류 코드(`#[derive(Serialize, TS)]`)
-- `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 단일 인스턴스로 넘어온 파일, 끌어다 놓기, 창 상태 저장·복원(APP-05), 닫을 때 위치 저장
+- `files.rs`: 대화상자, 끌어다 놓기, 명령줄 인자, 단일 인스턴스로 들어온 파일을 한 줄로 세워 서재에 넣고 결과를 알린다(7.4절)
+- `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 창 상태 저장·복원(APP-05), 닫을 때 위치 저장
 - `library.rs`: 앱이 쓰는 저장소(`Library`)와 열린 책(`Books`). `library.db`와 `cache.db`를 시작할 때 뒤 작업으로 열고 종료할 때 닫는다. 명령은 `with_store`로, 장 색인은 `with_cache`로 쓴다(2.5절). 둘은 따로 잠근다
 - `os.rs`: 대화상자, 클립보드, 외부 링크, 데이터 폴더 열기
 - `update.rs`: 업데이트 확인. 네트워크 코드는 이 파일에만 둔다(7.5절)
@@ -227,7 +228,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
 | `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
-| `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | `BookId[]`(넣은 책) | `cancelled` | OPEN-03, LIB-04 |
+| `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절) | `cancelled` | LIB-04, LIB-12, NF-PERF-14 |
 | `library_remove` | `book: BookId, delete_history: bool` | 없음 | — | LIB-07 |
 | `library_relocate` | `book: BookId`(Rust가 대화상자) | `LibraryItem` | `cancelled`, `file_*` | LIB-08 |
@@ -290,7 +291,10 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
-| `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
+| `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이 한 권일 때. 웹뷰가 `reader_open`으로 연다 |
+| | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책, 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
+| | `OpenFailed { error }` | 고른 파일을 하나도 넣지 못했을 때. `error`는 첫 파일의 `AppError`다 |
+| | `FileDrag { over }` | 파일을 창 위로 끌기 시작했거나(`true`) 놓거나 나갔을 때(`false`) |
 | | `AskUpdateCheck` | 업데이트 확인을 할지 아직 답하지 않았을 때(시작할 때마다) |
 | | `UpdateAvailable { version }` | 시작할 때 한 업데이트 확인에서 새 버전을 찾았을 때. 바로 확인한 결과는 `app_update_check_now`가 돌려준다 |
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
@@ -725,6 +729,10 @@ flowchart TD
 NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 제한"을 권한 설정이 아니라 **명령의 모양**으로 지킨다.
 
 - 경로가 Rust에 들어오는 길은 넷뿐이다: Rust가 띄운 대화상자, 창 끌어다 놓기 이벤트, 명령줄 인자(첫 실행), 단일 인스턴스 콜백(이미 떠 있을 때). 모두 사용자가 직접 고른 파일·폴더다.
+- 네 길은 `src-tauri/src/files.rs`의 대기열 하나로 모인다. 웹뷰가 `app_subscribe`를 부르기 전에 온 파일은 기다렸다가 온 차례대로 처리한다. 앱이 뜨는 중에 연 파일도 잃지 않는다.
+- 넣기 전에 `moon-library`의 `intake`가 앞부분을 읽어 본다. 없는 파일, 빈 파일, 텍스트가 아닌 파일, 폴더는 넣지 않는다. 확장자는 보지 않는다. 잠겼거나 권한이 없는 파일은 넣는다. `reader_open`이 까닭을 알리고, 사용자가 풀고 나서 [다시 시도]로 열 수 있다.
+- 명령줄 인자는 절대 경로면 없는 파일이어도 받아 `file_not_found`로 알리고, 상대 경로면 파일이 있을 때만 받는다. 웹뷰나 시험 도구가 넘기는 다른 인자를 파일로 잘못 알지 않기 위해서다.
+- `tauri.conf.json`에 `fileAssociations`를 적지 않는다. 적으면 설치기가 `.txt`의 기본 앱을 바꾼다(OPEN-05). "연결 프로그램" 목록에만 넣는 등록은 #12가 한다.
 - 그 경로는 `book_path`에 들어가고, 그 뒤로는 `BookId`로만 다룬다. 웹뷰는 경로를 보내지 못한다.
 - 폴더 추가는 고른 폴더 아래의 `.txt`만 본다. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한): 바로 가기(심볼릭 링크, 정션)는 따라가지 않는다. 깊이 상한은 8단계, 파일 수 상한은 한 번에 10,000개다(넘으면 거기까지 넣고 `FolderResult.limit_reached`로 알린다, 3.3절).
 - 원본은 `File::open`(읽기 전용)으로만 연다. 원본 경로에 쓰기·만들기·이름 바꾸기를 하는 코드가 없어야 한다. `moon-library`의 시험이 열기·색인·검색 흐름 뒤 시험 파일의 바이트와 수정 시각이 그대로인지 본다(NF-SEC-04, NF-TEST-01과 같은 검사).
@@ -788,7 +796,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 비용: 릴리스 바이너리가 풀기 정보만큼 조금 커진다. 크기는 세팅 이슈에서 재서 기록한다.
 - 패닉 훅: 가린 메시지(7.6절)와 위치를 **로그에만** 쓴다. DB를 만지지 않는다. DB `Mutex`를 잡은 스레드에서 패닉이 나면 훅이 같은 잠금을 다시 잡으려다 멈추기 때문이다. 잡아서 처리하는 작업 패닉(아래)도 훅을 거치므로, 훅이 표시를 남기면 정상 실행이 비정상 종료로 잘못 알려진다.
 - 비정상 종료 알아채기: 시작할 때(단일 인스턴스 검사를 통과한 뒤, DB를 열기 전) 데이터 폴더에 실행 표시 파일 `running`을 만든다. 정상 종료 때(마지막 위치를 DB에 쓰고 저장소를 닫은 뒤, `RunEvent::Exit`) 지운다. 시작할 때 이 파일이 이미 있으면 지난 실행이 정상 종료하지 못한 것이다. 메인 스레드 패닉, 작업 관리자 강제 종료, 전원 차단이 모두 여기 든다. 이때 `RecoveredFromCrash`를 보내 "지난번에 앱이 예기치 않게 종료되었습니다. [문제 보고서 복사]"를 한 번 보이고, 파일을 새로 만든다. 잡아서 처리한 작업 패닉은 앱이 끝나지 않으므로 표시가 남지 않는다.
-- 앱이 둘 뜨면 뒤에 뜬 쪽이 `running`을 보고 비정상 종료로 잘못 안다. 단일 인스턴스 플러그인(#29)이 들어가면 뒤에 뜬 쪽은 `running`을 보기 전에 끝난다. 플러그인은 Tauri `build()`에서 돌고 실행 표시는 그 뒤에 만든다(`src-tauri/src/lib.rs`).
+- 앱이 둘 뜨면 뒤에 뜬 쪽이 `running`을 보고 비정상 종료로 잘못 안다. 그래서 단일 인스턴스 플러그인을 맨 먼저 등록한다. 뒤에 뜬 쪽은 `running`을 보기 전에 끝난다. 플러그인은 Tauri `build()`에서 돌고 실행 표시는 그 뒤에 만든다(`src-tauri/src/lib.rs`).
 - `RecoveredFromCrash`는 `app_subscribe`를 부를 때 한 번 보낸다. 웹뷰는 시작할 때 `src/lib/startup.ts`에서 부르고 오류 띠로 보인다(#43).
 - Tauri 명령 안의 패닉: 모든 무거운 명령이 `spawn_blocking` 안에서 돌므로(2.5절) 그 작업의 `JoinError`를 `internal`로 바꿔 돌려준다.
 
@@ -1043,3 +1051,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #28 반영. 3.3 `reader_open`·`reader_choose`·`reader_close`의 결과와 오류, 3.4에 `Identity.saved_byte`, `LeftWork`와 알림이 오는 순서, 4.4에 앵커 글을 견주는 때, 5.1에 앞 64KB를 해시하는 방법, 5.2에 작품·주 경로·트랜잭션·여러 세션의 규칙과 F-2에서 되돌리는 것, 7.6에 흐름의 표지 시험을 적음. 11장의 #28 항목을 정함으로 바꿈.
 - 2026-12-23: #28 검증 지적 반영. 5.2에 줄을 바꾸기 전에 파일을 읽는 순서, 커밋과 세션 등록을 함께 하는 것, 경로가 옮겨졌거나 빠졌을 때의 처리를 적고, F-1을 고른 책에 열어 본 기록이 없던 경우로 좁힘. 6.2의 `book`·`book_path`·`work` 번호를 `AUTOINCREMENT`로 바꾸고 6.4에 예외를 적음.
 - 2026-12-23: #30 반영. 3.3 `reader_save_position`의 오류와 보내는 차례, 4.2에 나뉜 문단, 4.3에 조각을 빼지 않는 때, 4.4에 위치를 모아 쓰는 시간과 확인 전의 위치, 5.2의 F-2에서 Y에 적는 위치를 적고, 13장의 `caretPositionFromPoint` 항목을 확인함으로 바꿈.
+- 2026-12-23: #29 반영. 2.3에 `files.rs`, 3.3 `library_pick_files`의 결과를 `AppEvent`로 받는 것, 3.4에 `FilesAdded`·`OpenFailed`·`FileDrag`, 7.4에 파일을 넣기 전에 보는 것과 명령줄 인자 규칙, 8.3에 단일 인스턴스 플러그인의 순서를 적음.

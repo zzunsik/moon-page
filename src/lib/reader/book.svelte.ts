@@ -15,6 +15,7 @@ import type { SeekTo } from '../ipc/types/SeekTo';
 import type { Segment } from '../ipc/types/Segment';
 import type { SegmentAt } from '../ipc/types/SegmentAt';
 import { alerts } from '../state/alerts.svelte';
+import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
 import { PositionSaver } from './position-saver';
@@ -141,7 +142,10 @@ export class OpenBook {
   #fail(reason: unknown): void {
     if (this.#closed) return;
     this.#options.leave();
-    alerts.show(reason, { on: { retry: this.#options.reopen, reopen: this.#options.reopen } });
+    const { reopen } = this.#options;
+    // 옮긴 파일을 다시 고르면 앞부분이 같은 책을 찾아 읽던 곳에서 열린다.
+    const relocate = () => void files.pick();
+    alerts.show(reason, { on: { retry: reopen, reopen, relocate } });
   }
 
   #handle(event: BookEvent): void {

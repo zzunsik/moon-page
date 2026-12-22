@@ -31,6 +31,9 @@ const shapes = {
   full: { chapters: 6, paragraphs: 540, long: false },
 } as const;
 
+/** 한 쪽짜리 책. 여는 흐름을 볼 때 쓴다. */
+const lighthouse = ['제1화 등대', '바람이 불자 등대의 불빛이 흔들렸다.'];
+
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** 문단 사이의 빈 줄. 조각의 범위에는 들어가고 문단에는 들어가지 않는다. */
 const BLANK = 2;
@@ -70,9 +73,20 @@ function write(shape: (typeof shapes)[keyof typeof shapes]): Segment[] {
   return segments;
 }
 
+function single([title, ...texts]: string[]): Segment[] {
+  let end = 0;
+  const paragraphs = [title, ...texts].map((t, i): Paragraph => {
+    const b = end;
+    end += bytes(t) + BLANK;
+    return i === 0 ? { b, t, heading: true } : { b, t };
+  });
+  return [{ start: 0, end, chapter: null, paragraphs }];
+}
+
 /** `reader_*` 명령의 목 응답을 만드는 지어낸 책. `at`은 읽던 위치(바이트)다. */
 export function mockBook(shape: string, at = 0) {
-  const segments = write(shapes[shape as keyof typeof shapes]);
+  const segments =
+    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes]);
   let read = at;
 
   const place = (byte: number): SegmentAt => {
@@ -89,7 +103,7 @@ export function mockBook(shape: string, at = 0) {
     ready: (session: number): ReadyBook => ({
       session,
       book: 1,
-      title: '달빛 정류장',
+      title: shape === 'lighthouse' ? '등대지기의 밤' : '달빛 정류장',
       encoding: 'UTF-8',
       start: place(read),
     }),

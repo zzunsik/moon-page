@@ -10,7 +10,7 @@ use crate::ipc::{
 };
 use crate::library::Library;
 use crate::lifecycle::Lifecycle;
-use crate::{logging, os, report, update};
+use crate::{files, logging, os, report, update};
 
 /// 앱과 웹뷰 버전, 라이선스 고지 유무를 알려 준다.
 #[tauri::command]
@@ -30,6 +30,7 @@ pub fn app_subscribe(app: AppHandle, events: Channel<AppEvent>) {
     if let Some(lifecycle) = app.try_state::<Lifecycle>() {
         subscribe(&lifecycle, &events);
     }
+    files::connect(&app, events.clone());
     // 받을 채널이 생긴 뒤라야 결과를 알릴 수 있어 업데이트 확인도 여기서 맡긴다.
     if let (Some(runner), Some(library)) = (
         app.try_state::<JobRunner>(),

@@ -40,7 +40,8 @@
   /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘길 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
   let loading: Partial<Record<Direction, Promise<void>>> = {};
-  let waiting = false;
+  /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 앞의 것은 그만둔다. */
+  let turns = 0;
   let alive = true;
   let view: HTMLElement;
 
@@ -92,23 +93,21 @@
   onDestroy(() => (alive = false));
 
   export async function turn(direction: Direction): Promise<void> {
-    if (waiting) return;
+    turns += 1;
+    const mine = turns;
     const to = turnPage(page, pagesOf(articleOf(current)), direction);
     if (to !== null) {
       page = to;
     } else {
       if (around[direction] === undefined) {
-        waiting = true;
         try {
           await fetchSide(direction);
           await tick();
         } catch (reason) {
-          onerror(reason, () => void turn(direction));
+          if (mine === turns) onerror(reason, () => void turn(direction));
           return;
-        } finally {
-          waiting = false;
         }
-        if (!alive) return;
+        if (!alive || mine !== turns) return;
       }
       const segment = around[direction];
       if (!segment) return;

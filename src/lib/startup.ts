@@ -3,7 +3,9 @@ import { appReportUiError, appSubscribe } from './ipc/commands';
 import type { AppEvent } from './ipc/types/AppEvent';
 import type { UiErrorCode } from './ipc/types/UiErrorCode';
 import { alerts } from './state/alerts.svelte';
+import { files } from './state/files.svelte';
 import { updates } from './state/updates.svelte';
+import { view } from './state/view.svelte';
 
 /** 어디서도 잡지 않은 예외를 알리고 종류만 로그에 남긴다. 시작할 때 한 번 부른다. */
 export function watchUiErrors(): void {
@@ -33,6 +35,18 @@ export function listenAppEvents(): void {
         break;
       case 'update_available':
         updates.available = event.version;
+        break;
+      case 'open_requested':
+        view.openBook(event.book);
+        break;
+      case 'files_added':
+        files.added = event;
+        break;
+      case 'open_failed':
+        files.fail(event.error);
+        break;
+      case 'file_drag':
+        files.dragging = event.over;
         break;
     }
   });

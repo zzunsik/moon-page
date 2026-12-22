@@ -24,6 +24,16 @@ export const screens = [
     ready: '내용이 바뀐 새 판일 수 있습니다.',
   },
   { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
+  {
+    name: 'files-added',
+    path: `/app.html?event=${encodeURIComponent('{"type":"files_added","added":2,"existing":1,"failed":1}')}`,
+    ready: '2권을 넣었습니다.',
+  },
+  {
+    name: 'file-drag',
+    path: `/app.html?event=${encodeURIComponent('{"type":"file_drag","over":true}')}`,
+    ready: '놓으면 서재에 넣습니다.',
+  },
 ] as const;
 
 export const themes = ['light', 'dark', 'sepia'] as const;

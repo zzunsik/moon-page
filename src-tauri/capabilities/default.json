@@ -10,6 +10,7 @@
     "allow-app-report-ui-error",
     "allow-app-update-check-now",
     "allow-app-open-external",
+    "allow-library-pick-files",
     "allow-reader-open",
     "allow-reader-choose",
     "allow-reader-segment",

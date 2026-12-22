@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::AppError;
+
 /// 앱이 웹뷰로 보내는 알림. `app_subscribe`의 채널로 보낸다(docs/architecture.md 3.4절).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -12,6 +14,24 @@ pub enum AppEvent {
     AskUpdateCheck,
     /// 시작할 때 확인해 보니 새 버전이 있다.
     UpdateAvailable { version: String },
+    /// 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이다. 웹뷰가 연다.
+    OpenRequested {
+        #[ts(type = "number")]
+        book: i64,
+    },
+    /// 여러 파일을 골랐다. 서재에 넣기만 하고 열지 않는다.
+    FilesAdded {
+        /// 새로 넣은 책의 수.
+        added: usize,
+        /// 이미 서재에 있던 책의 수.
+        existing: usize,
+        /// 열 수 없어 넣지 않은 파일의 수.
+        failed: usize,
+    },
+    /// 고른 파일을 하나도 넣지 못했다. 까닭은 첫 파일의 것이다.
+    OpenFailed { error: AppError },
+    /// 파일을 창 위로 끌고 있는지.
+    FileDrag { over: bool },
 }
 
 /// 업데이트를 바로 확인한 결과.

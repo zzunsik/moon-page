@@ -33,11 +33,14 @@ import { themeFromUrl } from './theme-param';
 // &choose             어느 책에서 이어 읽을지 묻는다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
-// ?reader_open=<코드>, ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
+// ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
 // 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에 적는다. 시험이 창에 book-event 이벤트를
 // 보내면(detail이 BookEvent) 책의 채널로 넘긴다
 // change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
-// 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
+// ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// ?reader_open=<코드>  책을 처음 한 번 그 오류로 열지 못한다
+// 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -54,9 +57,12 @@ if (params.has('pairs')) {
   };
 }
 
+/** Rust가 `retry: true`로 주는 코드. */
+const retryable = ['file_permission', 'file_locked', 'io', 'network_unavailable'];
+
 function failIfAsked(command: string) {
   const code = params.get(command);
-  if (code) throw { code, retry: code === 'file_locked' };
+  if (code) throw { code, retry: retryable.includes(code) };
 }
 
 const calls: unknown[] = [];
@@ -68,10 +74,10 @@ const record = (...call: unknown[]) => {
 const failOnce = (name: string) => {
   const code = params.get(name);
   params.delete(name);
-  if (code) throw { code, retry: code === 'network_unavailable' };
+  if (code) throw { code, retry: retryable.includes(code) };
 };
 
-const book = mockBook(params.get('book') ?? 'short', Number(params.get('at') ?? 0));
+const book = mockBook(params.get('book') ?? 'lighthouse', Number(params.get('at') ?? 0));
 let bookEvents: Channel<BookEvent> | undefined;
 let session = 0;
 const reads: unknown[] = [];
@@ -84,7 +90,6 @@ addEventListener('book-event', (event) => {
 });
 
 addEventListener('recover', () => {
-  params.delete('reader_open');
   params.delete('reader_segment');
 });
 
@@ -98,8 +103,17 @@ mockIPC(async (cmd, args) => {
       if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
       const version = params.get('update');
       if (version) events.onmessage({ type: 'update_available', version });
+      const event = params.get('event');
+      if (event) events.onmessage(JSON.parse(event) as AppEvent);
+      addEventListener('app-event', (sent) =>
+        events.onmessage((sent as CustomEvent<AppEvent>).detail),
+      );
       return null;
     }
+    case 'library_pick_files':
+      record(cmd);
+      failOnce('pick');
+      return null;
     case 'app_update_check_now':
       record(cmd);
       failOnce('update_check');
@@ -127,8 +141,10 @@ mockIPC(async (cmd, args) => {
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
     case 'reader_open': {
       session += 1;
-      recordRead('open', (args as { book: number }).book);
-      failIfAsked(cmd);
+      const { book: id } = args as { book: number };
+      record(cmd, id);
+      recordRead('open', id);
+      failOnce('reader_open');
       bookEvents = (args as { events: Channel<BookEvent> }).events;
       const early = params.get('book_event');
       if (early) bookEvents.onmessage(JSON.parse(early));
@@ -137,6 +153,7 @@ mockIPC(async (cmd, args) => {
         : { type: 'ready', ...book.ready(session) };
     }
     case 'reader_choose':
+      record(cmd, args);
       recordRead('choose', (args as { pick: number | null }).pick);
       return book.ready(session);
     case 'reader_segment': {
@@ -154,6 +171,7 @@ mockIPC(async (cmd, args) => {
       return null;
     }
     case 'reader_close':
+      record(cmd, args);
       recordRead('close');
       return null;
     default:
@@ -194,7 +212,7 @@ if (code) {
     alerts.show(
       {
         code,
-        retry: ['file_permission', 'file_locked', 'io', 'network_unavailable'].includes(code),
+        retry: retryable.includes(code),
       },
       {
         on: {
