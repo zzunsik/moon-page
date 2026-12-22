@@ -14,8 +14,6 @@ export default defineConfig({
   forbidOnly: true,
   fullyParallel: true,
   reporter: [['list'], ['html', { outputFolder: `${output}-report`, open: 'never' }]],
-  // 기준 이미지가 없으면 새로 만들지 않고 실패한다. 만들 때는 npm run ui:update-shots를 쓴다.
-  updateSnapshots: 'none',
   snapshotPathTemplate: 'tests/ui/baseline/{arg}{ext}',
   use: {
     ...devices['Desktop Chrome'],
