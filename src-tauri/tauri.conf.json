@@ -18,8 +18,8 @@
         "title": "Moon Page",
         "width": 960,
         "height": 720,
-        "minWidth": 480,
-        "minHeight": 360
+        "minWidth": 800,
+        "minHeight": 600
       }
     ],
     "security": {

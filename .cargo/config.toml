@@ -1,0 +1,5 @@
+# ts-rs가 IPC 타입을 쓰는 폴더. relative = true는 `.cargo` 폴더가 있는 곳(저장소 루트)을 기준으로 한다.
+# 근거: docs/architecture.md 3.2절
+# https://doc.rust-lang.org/cargo/reference/config.html#env
+[env]
+TS_RS_EXPORT_DIR = { value = "src/lib/ipc/types", relative = true }

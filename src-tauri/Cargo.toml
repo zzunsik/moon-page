@@ -8,6 +8,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[lints]
+workspace = true
+
 [lib]
 # 바이너리 이름과 겹치지 않게 `_lib`를 붙인다(Windows에서 생기는 문제).
 # https://github.com/rust-lang/cargo/issues/8519
@@ -16,5 +19,18 @@ name = "moon_page_lib"
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 
+# 플러그인은 Rust 쪽 API로만 쓴다(docs/architecture.md 7.2절). 등록은 쓰는 이슈가 한다.
 [dependencies]
+moon-library = { path = "../crates/moon-library" }
+serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2.13.1", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+ts-rs = "12.0.1"
+# 업데이트 확인에만 쓴다(docs/architecture.md 7.5절). 압축은 필요 없어 기본 기능을 끈다.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+regex = "1.13.2"

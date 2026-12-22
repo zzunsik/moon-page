@@ -1,0 +1,27 @@
+[package]
+name = "moon-library"
+description = "Library storage and open flow for moon-page"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# tauri에 기대지 않는다(docs/architecture.md 2.1절).
+# 아직 쓰지 않는 의존성은 구현 이슈가 쓴다.
+[dependencies]
+moon-text = { path = "../moon-text" }
+# rusqlite_migration 2.9.0이 rusqlite 0.43을 요구한다. 둘을 함께 올린다.
+rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
+rusqlite_migration = "2.9.0"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+ttf-parser = "0.25.1"
+
+[dev-dependencies]
+criterion = "0.8.2"
+tempfile = "3.27.0"

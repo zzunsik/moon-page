@@ -62,7 +62,7 @@
 - Rust: `tests/` 폴더 아래의 `.rs`, `#[cfg(test)] mod tests;`로 뺀 `tests.rs`, `.rs` 파일 안의 `#[cfg(test)] mod … { }` 블록
 - TypeScript: `src/**/*.test.ts`, `scripts/*.test.mjs`
 - 고정 파일: `tests/fixtures/` 아래(어느 폴더의 `tests/fixtures/`든)
-- `src/lib/ipc/mock/`(docs/architecture.md)이 생기면 그때 테스트 범위에 더한다.
+- 목 응답: `src/lib/ipc/mock/` 아래. 역할별 쓰기 범위에만 해당한다. test-guard는 이 폴더의 변경을 판정하지 않으므로 검증 세션이 diff에서 본다.
 
 범위 밖 파일을 고친 것을 발견하면 변경을 지우지 않는다. 멈추고 diff를 그대로 둔 채, 그 파일을 맡을 역할을 보고한다.
 
@@ -163,13 +163,14 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다(이때 `prepare`가 git 훅도 켠다. 아래 "식별 정보 스캔"). 순서대로 돌고 하나라도 실패하면 멈춘다.
 
-| 단계                                                                              | npm 스크립트   | CI job·단계                    |
-| --------------------------------------------------------------------------------- | -------------- | ------------------------------ |
-| `cargo fmt --all --check`                                                         | `fmt:check`    | `rust`: `npm run fmt:check`    |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`       | `rust`: `npm run clippy`       |
-| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`    | `rust`: `npm run test:rust:ci` |
-| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`    | `web`: `npm run check:web`     |
-| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts` | `web`: `npm run test:scripts`  |
+| 단계                                                                              | npm 스크립트      | CI job·단계                       |
+| --------------------------------------------------------------------------------- | ----------------- | --------------------------------- |
+| `cargo fmt --all --check`                                                         | `fmt:check`       | `rust`: `npm run fmt:check`       |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`          | `rust`: `npm run clippy`          |
+| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`    |
+| `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
+| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`       | `web`: `npm run check:web`        |
+| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
 - 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.

@@ -64,11 +64,14 @@ const npmRuns = (job) =>
 describe('검사 명령이 로컬과 CI에서 같다', () => {
   test('npm run check = check:rust + check:web + test:scripts', () => {
     assert.equal(scripts.check, 'npm run check:rust && npm run check:web && npm run test:scripts');
-    assert.equal(scripts['check:rust'], 'npm run fmt:check && npm run clippy && npm run test:rust');
+    assert.equal(
+      scripts['check:rust'],
+      'npm run fmt:check && npm run clippy && npm run test:rust && npm run check:ipc-types',
+    );
   });
 
   test('rust job은 check:rust의 단계를 같은 순서로 부르고 테스트만 ci 프로필을 쓴다', () => {
-    assert.deepEqual(npmRuns('rust'), ['fmt:check', 'clippy', 'test:rust:ci']);
+    assert.deepEqual(npmRuns('rust'), ['fmt:check', 'clippy', 'test:rust:ci', 'check:ipc-types']);
   });
 
   test('test:rust:ci는 test:rust에 --profile ci만 더한 것이다', () => {

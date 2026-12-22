@@ -1,7 +1,8 @@
-# Cargo 워크스페이스. 순수 로직 크레이트(예: crates/core)를 둘지는 #10에서 정한다.
+# Cargo 워크스페이스. 의존 방향은 src-tauri → moon-library → moon-text다.
+# moon-text와 moon-library는 tauri를 의존하지 않는다. 근거: docs/architecture.md 2.1절
 [workspace]
 resolver = "3"
-members = ["src-tauri"]
+members = ["crates/moon-text", "crates/moon-library", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,10 +11,16 @@ rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/zzunsik/moon-page"
 
+# 세팅 이슈(#22)가 의존성을 먼저 넣었다. 구현 이슈가 모두 쓰게 되면 이 줄을 지운다.
+# https://doc.rust-lang.org/cargo/reference/lints.html#unused_dependencies
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
 # 릴리스 빌드 크기 줄이기: https://v2.tauri.app/concept/size/
+# panic은 기본값(unwind)으로 둔다. "abort"면 뒤 작업 하나의 패닉이 앱 전체를 끝낸다.
+# 근거: docs/architecture.md 8.3절
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

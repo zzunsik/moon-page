@@ -16,11 +16,14 @@
 
 - 에디션 2024, `rust-version = "1.100"`, 워크스페이스 공통 값은 `[workspace.package]`에 두고 크레이트는 `.workspace = true`로 받는다(`Cargo.toml`, `src-tauri/Cargo.toml`).
 - 포맷은 rustfmt 기본값이다. `rustfmt.toml`이 없다.
-- clippy는 기본 린트 묶음을 `-D warnings`로 돌린다. `clippy.toml`과 `[lints]` 설정은 없다.
+- clippy는 기본 린트 묶음을 `-D warnings`로 돌린다. `clippy.toml`은 없고, `[lints]`에는 아래의 Cargo 린트 하나만 있다.
 - 공개 함수에는 `///` 문서 주석을 단다. 패닉할 수 있으면 `# Panics` 절을 둔다. 값을 돌려주기만 하는 함수에는 `#[must_use]`를 붙인다(`src-tauri/src/lib.rs`).
 - 문서 주석의 예제(doctest)는 `cargo test --doc`으로 돈다(`npm run test:rust`).
 - 라이브러리 크레이트 이름은 바이너리와 겹치지 않게 `_lib`를 붙인다: `moon_page_lib`(`src-tauri/Cargo.toml`).
-- IPC 명령은 `src-tauri/src/lib.rs`의 `commands` 모듈에 두고, 이름을 바꾸면 `build.rs`의 명령 목록과 `capabilities/`도 바꾼다. 웹뷰는 capabilities에서 허용한 명령만 부를 수 있다(`src-tauri/build.rs`, `src-tauri/capabilities/default.json`).
+- 크레이트 의존 방향은 `src-tauri` → `moon-library` → `moon-text`다. `moon-text`와 `moon-library`는 `tauri`를 의존하지 않는다(`Cargo.toml`, `crates/*/Cargo.toml`).
+- 쓰지 않는 의존성 경고(`cargo::unused_dependencies`)는 구현 이슈가 의존성을 쓸 때까지 끈다(`Cargo.toml`의 `[workspace.lints.cargo]`).
+- IPC 명령은 `src-tauri/src/commands/`에 화면별 파일로 둔다. 명령을 더하거나 이름을 바꾸면 `src-tauri/src/ipc/command_names.rs`(`build.rs`가 읽는 목록), `lib.rs`의 `generate_handler!`, `capabilities/`, `src/lib/ipc/commands.ts`를 함께 바꾼다. 목록과 `commands.ts`가 어긋나면 Rust 시험이 실패한다(`src-tauri/src/ipc/mod.rs`).
+- IPC로 나가는 타입은 `src-tauri/src/ipc/`에만 두고 `#[derive(Serialize, TS)]`와 `#[ts(export)]`를 붙인다. 바꾸거나 지우면 `npm run check:ipc-types`를 돌려 `src/lib/ipc/types/`에서 바뀌거나 지워진 파일을 함께 커밋한다. 이 폴더에는 생성 파일만 두고 손으로 고치지 않는다(`scripts/ipc-types-check.mjs`). 웹뷰는 capabilities에서 허용한 명령만 부를 수 있다(`src-tauri/build.rs`, `src-tauri/capabilities/default.json`).
 - `src-tauri/src/main.rs`의 `windows_subsystem` 속성은 릴리스 빌드에서 콘솔 창을 막는다. 지우지 않는다.
 
 ## TypeScript·Svelte
@@ -29,7 +32,10 @@
 - TypeScript는 `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`를 켠다(`tsconfig.json`). 타입만 가져올 때는 `import type`을 쓴다(`verbatimModuleSyntax`).
 - 포맷은 Prettier: 작은따옴표, 한 줄 100자, Svelte 플러그인(`.prettierrc.json`). `docs/`와 `.github/`는 손으로 정리한 문서라 Prettier 검사에서 뺀다(`.prettierignore`).
 - 린트는 ESLint flat config: `@eslint/js` 권장, `typescript-eslint` 권장, `eslint-plugin-svelte` 권장, Prettier와 겹치는 규칙 끔(`eslint.config.js`).
-- Rust 명령 호출은 `src/lib/`의 함수로 감싼다. 화면 컴포넌트는 `invoke`를 직접 부르지 않는다(`src/lib/app-version.ts`, `src/App.svelte`).
+- Rust 명령 호출은 `src/lib/ipc/commands.ts`의 함수로 감싼다. `@tauri-apps/api/core`는 이 파일에서만 가져온다(`eslint.config.js`의 `no-restricted-imports`). `invoke`에는 명령 이름을 문자열로 바로 적는다. Rust 시험이 그 이름을 읽는다.
+- 채널은 `src/lib/ipc/channels.ts`의 `openChannel`로 만든다.
+- `{@html}`을 쓰지 않는다(`eslint.config.js`의 `svelte/no-at-html-tags`).
+- 화면 문구는 `src/lib/strings/ko.ts`에만 두고 `text('키')`로 쓴다. 키 이름 규칙은 그 파일 머리에 있다. `.svelte`에 한글을 직접 쓰면 `src/lib/strings/ko.test.ts`가 실패한다(주석은 괜찮다).
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 
 ## scripts/

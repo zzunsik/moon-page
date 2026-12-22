@@ -94,8 +94,8 @@ flowchart TB
 
 | 크레이트 | 맡는 일 | 의존성 | 시험 |
 |---|---|---|---|
-| `crates/moon-text` | 인코딩 감지·디코드, 줄바꿈·문단 판정, 하드 랩 풀기, 장 감지, 조각 만들기, 검색, 해시. 입력은 `Read + Seek`이나 바이트 조각이고 파일 경로·DB·스레드를 모른다 | encoding_rs, chardetng, regex, memchr, blake3 | `cargo nextest run -p moon-text`. 웹뷰·Tauri·SQLite 없이 돈다 |
-| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`), rusqlite_migration, serde | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
+| `crates/moon-text` | 인코딩 감지·디코드, 줄바꿈·문단 판정, 하드 랩 풀기, 장 감지, 조각 만들기, 검색, 해시. 입력은 `Read + Seek`이나 바이트 조각이고 파일 경로·DB·스레드를 모른다 | encoding_rs, chardetng, regex, memchr, blake3, thiserror | `cargo nextest run -p moon-text`. 웹뷰·Tauri·SQLite 없이 돈다 |
+| `crates/moon-library` | 서재·위치·북마크·설정 저장, 마이그레이션, 열기 흐름(READ-04)과 세션, 바이트 ↔ 화면 위치 변환, 뒤 작업 실행과 취소 | moon-text, rusqlite(`bundled`, `backup`), rusqlite_migration, serde, thiserror, ttf-parser(글꼴 검사 뒤 작업, 2.5절) | 임시 폴더의 DB와 시험 파일로 `cargo nextest run -p moon-library` |
 | `src-tauri` (`moon-page`) | IPC 명령, 오류 → 오류 코드 변환, 앱 수명 주기, OS 연동(대화상자, 클립보드, 외부 링크, 업데이트 확인) | tauri, moon-library, Tauri 플러그인([7.2](#72-capabilities)), ts-rs, ureq | 명령 단위 시험은 얇게. 흐름은 아래 크레이트에서 시험한다 |
 
 의존 방향 규칙
@@ -158,7 +158,7 @@ src/
 상태 규칙
 - 상태는 Svelte 5 runes(`$state`, `$derived`)를 쓰는 클래스로 `*.svelte.ts`에 둔다. Svelte 4의 `writable` 스토어는 쓰지 않는다(tech-stack 2장의 결정 근거와 같다).
 - 서재 목록, 위치, 북마크, 설정의 주인은 Rust(DB)다. 프론트엔드 상태는 화면용 사본이다. 바꿀 때는 명령을 부르고, 돌아온 값으로 사본을 바꾼다. 낙관적 갱신은 쪽 넘김 위치 저장 하나만 한다(응답을 기다리지 않음).
-- `invoke`는 `lib/ipc/commands.ts`에서만 부른다. ESLint `no-restricted-imports`로 다른 곳의 `@tauri-apps/api/core` 가져오기를 막는다. 그래야 목 시험과 실제 명령의 이름이 한 곳에서 맞는다.
+- `invoke`는 `lib/ipc/commands.ts`에서만 부른다. ESLint `no-restricted-imports`로 다른 곳의 `@tauri-apps/api/core` 가져오기를 막는다. `Channel`도 `commands.ts`가 다시 내보내고 `channels.ts`는 그것을 쓴다. 그래야 목 시험과 실제 명령의 이름이 한 곳에서 맞는다.
 - 본문은 텍스트 노드로만 넣는다. `{@html}`은 ESLint(`svelte/no-at-html-tags`)로 막는다. 본문은 신뢰할 수 없는 입력이다(7.1절).
 - 읽기 엔진(`lib/reader/`)의 계산(쪽 번호, 위치 찾기)은 DOM 측정이 필요하다. jsdom은 배치를 계산하지 못하므로 이 부분은 Playwright로 시험한다. 순수 계산(쪽 수에서 쪽 번호, 미리 불러올 범위)은 함수로 떼어 Vitest로 시험한다.
 
@@ -201,9 +201,10 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 결정: **ts-rs 12.0.1(MIT)** 으로 IPC 타입을 내보내고, 명령 래퍼(`lib/ipc/commands.ts`)는 손으로 쓴다.
 
-- 내보내기: `src-tauri/src/ipc/`의 타입에 `#[derive(TS)] #[ts(export)]`. `cargo nextest run`이 `src/lib/ipc/types/`에 `.ts`를 쓴다(ts-rs의 내보내기 시험 방식). ts-rs의 기본 내보내기 폴더는 크레이트 기준 `./bindings`이므로, 저장소 루트 `.cargo/config.toml`의 `[env]`에 `TS_RS_EXPORT_DIR = { value = "src/lib/ipc/types", relative = true }`를 둔다(`relative = true`는 `.cargo` 폴더가 있는 곳 기준). 타입마다 `export_to`를 붙이는 방식은 빠뜨리기 쉬워 쓰지 않는다. 경로가 맞는지는 세팅 이슈에서 확인한다.
-- CI 검사: `npm run check`가 Rust 시험 뒤에 `git diff --exit-code src/lib/ipc/types/`를 돈다. Rust 타입을 바꾸고 생성 파일을 커밋하지 않으면 실패한다.
-- 명령 이름 맞추기: `src-tauri`의 Rust 시험 하나가 `build.rs`의 명령 목록과 `commands.ts`의 `invoke('…')` 이름 목록을 비교한다. 빠지거나 남는 이름이 있으면 실패한다.
+- 내보내기: `src-tauri/src/ipc/`의 타입에 `#[derive(TS)] #[ts(export)]`. `cargo nextest run`이 `src/lib/ipc/types/`에 `.ts`를 쓴다(ts-rs의 내보내기 시험 방식). ts-rs의 기본 내보내기 폴더는 크레이트 기준 `./bindings`이므로, 저장소 루트 `.cargo/config.toml`의 `[env]`에 `TS_RS_EXPORT_DIR = { value = "src/lib/ipc/types", relative = true }`를 둔다(`relative = true`는 `.cargo` 폴더가 있는 곳 기준). 타입마다 `export_to`를 붙이는 방식은 빠뜨리기 쉬워 쓰지 않는다. 경로는 #22에서 확인했다([13장](#13-확인하지-못한-것)).
+- CI 검사: `npm run check`가 `scripts/ipc-types-check.mjs`를 돈다. ts-rs는 파일을 쓰기만 하고 지우지 않으므로, 이 스크립트가 빈 임시 폴더에 내보내기 시험을 다시 돌리고 `src/lib/ipc/types/`를 그 결과와 같게 맞춘 뒤(남은 옛 파일은 지운다) `git diff --exit-code`로 비교한다. git에 없는 새 타입 파일도 실패로 본다. Rust 타입을 바꾸거나 지우거나 이름을 바꾸고 다시 만든 결과를 커밋하지 않으면 실패한다. 다시 만들지 못하거나 만들어진 파일이 0개여도 실패한다.
+- `src/lib/ipc/types/`에는 생성 파일만 둔다. 손으로 쓴 파일이 있으면 검사가 지우지 않고 실패한다.
+- 명령 이름 맞추기: 명령 목록은 `src-tauri/src/ipc/command_names.rs`에 두고 `build.rs`가 `include!`로 읽는다. `src-tauri`의 Rust 시험 하나가 이 목록과 `commands.ts`의 `invoke('…')` 이름 목록을 비교한다(주석은 뺀다). 빠지거나 남는 이름이 있으면 실패한다.
 - 목 시험: `lib/ipc/mock/`의 응답은 생성 타입으로 타입 검사를 받는다(`svelte-check`). 목과 Rust 응답의 모양이 어긋나면 타입 오류가 난다. 값까지 어긋나는 것은 실제 앱 연기 시험(NF-TEST-01)이 잡는다.
 
 | 후보 | 버전·라이선스(2026-12-16) | 장점 | 단점 | 판단 |
@@ -260,7 +261,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
 | `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음 | — | TYPO-03 |
 | `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid` | TYPO-03, 7.3절 |
-| `app_info` | 없음 | `{ version, webview_version, notices_available }`. #18의 `app_version`을 대신한다 | — | APP-04 |
+| `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
 | `app_update_check_now` | 없음 | `UpdateStatus` | `network_unavailable` | APP-02 |
 | `app_copy_problem_report` | 없음 | 없음. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다 | — | APP-03 |
@@ -654,7 +655,7 @@ flowchart TD
 | `tauri-plugin-clipboard-manager` | 2.5.0 / Apache-2.0 OR MIT | 문제 보고서 복사(APP-03) | 없음 |
 
 - 쓰지 않는 플러그인: `fs`(경로를 웹뷰에 열지 않으므로), `sql`(tech-stack 6장에서 버림), `store`, `http`(업데이트 확인은 Rust 클라이언트), `window-state`(6.6절), `log`(7.6절, 직접 쓴다), `updater`(APP-02: 설치는 이후).
-- 확인 필요: Tauri `Channel`이 core 권한 없이 동작하는지. 큰 응답은 채널이 내부 명령으로 가져가는데, 그 명령에 권한이 필요하면 해당 권한 하나만 더한다. 뼈대 다음 세팅 이슈에서 확인한다.
+- 확인함(#22): Tauri `Channel`은 core 권한 없이 동작한다. 큰 응답을 가져가는 내부 명령은 권한 검사에서 빠져 있다. 근거와 확인한 범위는 [13장](#13-확인하지-못한-것)에 있다.
 
 ### 7.3 CSP
 
@@ -940,7 +941,10 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 ## 13. 확인하지 못한 것
 
-- [ ] Tauri `Channel`이 core 권한 없이 동작하는지(7.2절). 세팅 이슈에서 확인.
+- [x] Tauri `Channel`이 core 권한 없이 동작하는지(7.2절). **동작한다**(#22, 2026-12-22).
+  - 소스: tauri 2.13.1 `src/webview/mod.rs`의 권한 검사가 채널 데이터를 가져가는 내부 명령(`plugin:__TAURI_CHANNEL__|fetch`)을 예외로 둔다. `src/ipc/channel.rs`는 JSON 8,192바이트, 원시 바이트 1,024바이트부터 이 명령을 쓴다.
+  - 실행: 앱 명령만 허용한 디버그 앱(macOS)에서 10자, 200,000자, 20자 문자열을 차례로, 그리고 300,000바이트를 채널로 보냈고 웹뷰가 모두 받았다. 확인용 명령은 커밋하지 않았다.
+  - 미검증: Windows(WebView2)에서는 실행해 보지 않았다.
 - [ ] 배포 CSP(`style-src 'self'`)에서 Svelte 5의 `style:` 지시어·`style` 속성·전환 효과가 막히지 않는지(7.3절). 세팅 이슈에서 Playwright + 배포 CSP로 확인.
 - [ ] `new FontFace(name, ArrayBuffer)`가 `font-src 'self'`에서 막히지 않는지(7.3절).
 - [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
@@ -952,7 +956,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - [ ] WebView2가 Windows 밝게·어둡게 설정 변화를 `prefers-color-scheme`으로 바로 알리는지(THEME-03). 안 되면 Rust의 창 테마 이벤트를 `AppEvent`로 넘긴다.
 - [ ] 1,000권 서재의 `library.db`와 하루 사본 크기(12.5).
 - [ ] 같은 작품을 다른 인코딩으로 다시 받는 일이 얼마나 흔한지(12.3).
-- [ ] `.cargo/config.toml`의 `TS_RS_EXPORT_DIR`(`relative = true`)로 ts-rs가 `src/lib/ipc/types/`에 쓰는지(3.2절). 세팅 이슈에서 확인.
+- [x] `.cargo/config.toml`의 `TS_RS_EXPORT_DIR`(`relative = true`)로 ts-rs가 `src/lib/ipc/types/`에 쓰는지(3.2절). **쓴다**(#22, 2026-12-22). `cargo nextest run --workspace`가 `src/lib/ipc/types/AppInfo.ts`를 만들었다(macOS). `src-tauri`의 시험 `types_are_exported_to_web_source`가 이 경로를 계속 확인하고, CI에서는 Windows에서 돈다.
 
 ## 14. 바뀐 기록
 
@@ -963,3 +967,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-16: PR #19 4회차 검증 지적 반영. 표 2의 F-1·F-5에서 S의 P가 아닌 경로(전체 해시로 확인되지 않음)의 캐시 키를 비우게 하고 "스스로 확인한 것"을 맞춤. F-2에서 `Ready` 때 들고 있던 S의 원래 위치 줄로 되돌리게 함. 검증 4회 동안 막음이 2회차부터 0건이라, 소유자 결정으로 이 두 건만 고치고 문서 검증을 끝낸다. 표 1·2의 갈래는 세팅/구현 이슈의 단위 시험 표로 넘기고, 참고 4건은 11장에 "구현 때 처리"로 옮겨 적음.
 - 2026-12-16: 소유자 결정 반영. 12장 여섯 항목을 모두 추천안으로 "결정(소유자, 2026-12-16)"으로 바꿈(12.1 B, 12.2 질문 1·2 A, 12.3 A, 12.4 B, 12.5 B, 12.6 A). 12장 제목을 "결정 항목"으로 바꾸고 링크를 맞춤. 본문 4.5·5.1·5.2·5.3·6.2·6.6·7.1·7.4의 "결정 대기"·"제안" 표기를 결정으로 고침. 합칠 때 같은 바이트의 북마크는 하나만 남기게 함(표 2의 F-1, 5.3). 6.6에 하루 사본 규칙을 적음. 10장에 DATA-07·SEARCH-01·LIB-06 제목 상한 행을 더하고 OPEN-11·READ-03·LIB-04·TYPO-03 행을 맞춤. 11장의 12.1 A 전제 항목을 지움. 요구사항 READ-03, READ-04, LIB-04, LIB-06, LIB-12, OPEN-11, SEARCH-01, TYPO-03, DATA-05, DATA-07(새 행)에 반영함.
 - 2026-12-16: PR #21 검증 지적 반영. 12.6 상한을 알리는 길을 IPC 계약에 더함: `SearchEvent`의 `Done.truncated`, `FolderResult.limit_reached`, 오류 코드 `font_too_large`·`input_too_long`(웹뷰 `maxlength`가 먼저 막음). 3.3·3.4·3.5, 4.5, 7.1, 7.4, 10장의 SEARCH-01·LIB-04·LIB-06·TYPO-03·NF-SEC-08 행을 맞춤. 6.6 하루 사본은 `quick_check` 통과 뒤 뒤 작업으로 만들게 함. 5.2에 F-4의 알려진 한계와 2-2·2-3에서 작품 소속을 잃는 경우를 적음. 마이그레이션과의 순서(#26)와 작품에서 빠짐 알림(#28)은 11장 "구현 때 처리"로 넘김. 12.1 반영 문구의 "빈 항목"을 고침.
+- 2026-12-22: #22 세팅 반영. 13장의 `Channel` 권한과 `TS_RS_EXPORT_DIR`을 확인함으로 바꾸고 7.2를 맞춤. 2.1 의존성에 `thiserror`, `ttf-parser`(`moon-library`), rusqlite `backup`을 적음. 2.4에 `Channel` 다시 내보내기, 3.2에 명령 목록 파일과 생성 타입 검사 스크립트, 3.3에 `app_info` 값 설명을 더함.
+- 2026-12-22: PR #59 검증 지적 반영. 3.2의 생성 타입 검사를 처음부터 다시 만들어 비교하는 방식으로 고치고, 생성 파일만 두는 규칙과 경로 확인 결과를 맞춤.

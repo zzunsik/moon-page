@@ -6,6 +6,8 @@ coverage/
 test-results/
 src-tauri/gen/
 src-tauri/icons/
+# ts-rs가 만든 IPC 타입
+src/lib/ipc/types/
 package-lock.json
 Cargo.lock
 
