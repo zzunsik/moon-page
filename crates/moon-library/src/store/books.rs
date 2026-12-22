@@ -11,7 +11,14 @@ use moon_text::ident::Digest;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{Store, StoreError};
+use crate::file_name;
 use crate::redact::Redacted;
+
+mod shelf;
+
+pub(crate) use shelf::ShelfRow;
+#[cfg(test)]
+pub(crate) use shelf::path_key;
 
 /// `book.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -610,8 +617,7 @@ fn insert_new_book(
             [opening.file.0],
             |row| row.get(0),
         )?;
-        let stem = Path::new(&path).file_stem().unwrap_or_default();
-        (stem.to_string_lossy().into_owned(), None)
+        file_name::title_and_author(Path::new(&path))
     };
     tx.execute(
         &format!(

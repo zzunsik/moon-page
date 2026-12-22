@@ -5,6 +5,7 @@
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
 mod resume;
+mod shelf;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,7 @@ use crate::store::{
 };
 
 pub use resume::position_at;
+pub use shelf::{ContinueCard, LibraryItem, LibraryView};
 
 /// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
 const UNWRAP: bool = true;
@@ -744,7 +746,41 @@ impl Source {
         missing: Vec<PathId>,
     ) -> Result<(Self, File), OpenError<E>> {
         let BookFile { id, path } = file;
-        let mut file = File::open(&path)?;
+        let TextFile {
+            mut file,
+            stamp,
+            format,
+            aux,
+        } = TextFile::open(&path)?;
+        let first = Segments::new(&mut file, format, None)?.at(format.start)?;
+        let source = Self {
+            book,
+            file: id,
+            path,
+            stamp,
+            format,
+            aux,
+            start: position_at(&first, resume::FIRST).unwrap_or(Position {
+                byte: format.start,
+                anchor: Redacted::new(String::new()),
+            }),
+            missing,
+        };
+        Ok((source, file))
+    }
+}
+
+/// 열어서 텍스트인 것을 확인한 파일.
+struct TextFile {
+    file: File,
+    stamp: Stamp,
+    format: Format,
+    aux: Digest,
+}
+
+impl TextFile {
+    fn open<E>(path: &Path) -> Result<Self, OpenError<E>> {
+        let mut file = File::open(path)?;
         let stamp = Stamp::of(&file.metadata()?)?;
         let head = read_head(&mut file)?;
         if head.is_empty() {
@@ -755,21 +791,12 @@ impl Source {
             DetectError::Io(error) => OpenError::File(error),
         })?;
         let format = Format::read(&mut file, found.encoding, found.bom_len)?;
-        let first = Segments::new(&mut file, format, None)?.at(format.start)?;
-        let source = Self {
-            book,
-            file: id,
-            path,
+        Ok(Self {
+            file,
             stamp,
             format,
             aux: aux_hash(&head),
-            start: position_at(&first, resume::FIRST).unwrap_or(Position {
-                byte: format.start,
-                anchor: Redacted::new(String::new()),
-            }),
-            missing,
-        };
-        Ok((source, file))
+        })
     }
 }
 

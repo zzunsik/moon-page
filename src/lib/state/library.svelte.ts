@@ -1,0 +1,77 @@
+import { libraryList, libraryRelocate, libraryRemove, libraryUpdateMeta } from '../ipc/commands';
+import type { LibrarySort } from '../ipc/types/LibrarySort';
+import type { LibraryView } from '../ipc/types/LibraryView';
+import { toAppError } from '../errors';
+import { alerts } from './alerts.svelte';
+
+/** 서재의 화면용 사본. 주인은 Rust의 저장소다. 책을 바꾸면 목록을 다시 받는다. */
+class LibraryState {
+  /** 아직 받지 못했으면 `null`이다. */
+  current = $state.raw<LibraryView | null>(null);
+  /** 마지막으로 불러오다 실패했는지. */
+  failed = $state(false);
+
+  #sort: LibrarySort = 'recent';
+  #latest = 0;
+
+  /** 목록을 받는다. 실패하면 알리고 보이던 목록을 둔다. */
+  async load(sort: LibrarySort = this.#sort): Promise<void> {
+    this.#sort = sort;
+    const request = ++this.#latest;
+    try {
+      const view = await libraryList(sort);
+      // 정렬을 잇달아 바꾸면 앞의 응답이 늦게 올 수 있다.
+      if (request !== this.#latest) return;
+      this.current = view;
+      this.failed = false;
+    } catch (reason) {
+      if (request !== this.#latest) return;
+      this.failed = true;
+      alerts.show(reason, { on: { retry: () => void this.load() } });
+    }
+  }
+
+  /** 제목과 작가를 고친다. 너무 길면 알리지 않고 `too_long`을 돌려준다. 입력칸 아래에 보일 오류다. */
+  async updateMeta(
+    book: number,
+    title: string,
+    author: string | null,
+  ): Promise<'saved' | 'too_long' | 'failed'> {
+    try {
+      await libraryUpdateMeta(book, title, author);
+    } catch (reason) {
+      if (toAppError(reason).code === 'input_too_long') return 'too_long';
+      alerts.show(reason);
+      return 'failed';
+    }
+    await this.load();
+    return 'saved';
+  }
+
+  /** 책을 서재에서 뺀다. 뺐는지를 돌려준다. */
+  async remove(book: number, deleteHistory: boolean): Promise<boolean> {
+    try {
+      await libraryRemove(book, deleteHistory);
+    } catch (reason) {
+      alerts.show(reason);
+      return false;
+    }
+    await this.load();
+    return true;
+  }
+
+  /** 옮긴 파일을 고르게 한다. 책에 이었는지를 돌려준다. */
+  async relocate(book: number): Promise<boolean> {
+    try {
+      await libraryRelocate(book);
+    } catch (reason) {
+      const again = () => void this.relocate(book);
+      alerts.show(reason, { on: { retry: again, relocate: again } });
+      return false;
+    }
+    await this.load();
+    return true;
+  }
+}
+
+export const library = new LibraryState();

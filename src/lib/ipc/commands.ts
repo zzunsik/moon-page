@@ -3,6 +3,8 @@ import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
 import type { ExternalPage } from './types/ExternalPage';
+import type { LibrarySort } from './types/LibrarySort';
+import type { LibraryView } from './types/LibraryView';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
 import type { ReadyBook } from './types/ReadyBook';
@@ -41,6 +43,30 @@ export function appUpdateCheckNow(): Promise<UpdateStatus> {
 /** 앱이 정한 페이지를 시스템 브라우저로 연다. 주소는 Rust에 있다. */
 export function appOpenExternal(target: ExternalPage): Promise<void> {
   return invoke('app_open_external', { target });
+}
+
+/** 서재의 책을 `sort` 순서로 받는다. 이어 읽기 카드의 책도 목록에 있다. */
+export function libraryList(sort: LibrarySort): Promise<LibraryView> {
+  return invoke<LibraryView>('library_list', { sort });
+}
+
+/** 책을 서재에서 뺀다. 원본 파일은 그대로다. `deleteHistory`면 읽던 위치와 북마크도 지운다. */
+export function libraryRemove(book: number, deleteHistory: boolean): Promise<void> {
+  return invoke('library_remove', { book, deleteHistory });
+}
+
+/** 옮긴 파일을 고르는 창을 띄우고 책에 잇는다. 고르지 않으면 `cancelled`로 거절된다. */
+export function libraryRelocate(book: number): Promise<void> {
+  return invoke('library_relocate', { book });
+}
+
+/** 제목과 작가를 고친다. 500자를 넘으면 `input_too_long`으로 거절된다. */
+export function libraryUpdateMeta(
+  book: number,
+  title: string,
+  author: string | null,
+): Promise<void> {
+  return invoke('library_update_meta', { book, title, author });
 }
 
 /**

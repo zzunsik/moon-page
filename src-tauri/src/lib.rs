@@ -37,6 +37,7 @@ pub fn app_version() -> &'static str {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_subscribe,
@@ -44,6 +45,10 @@ pub fn run() {
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
             commands::app::app_open_external,
+            commands::library::library_list,
+            commands::library::library_remove,
+            commands::library::library_relocate,
+            commands::library::library_update_meta,
             commands::reader::reader_open,
             commands::reader::reader_choose,
             commands::reader::reader_close,

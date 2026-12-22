@@ -24,7 +24,7 @@ describe('실제 앱', () => {
 
   test('시작 화면이 뜬다', async () => {
     const heading = await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
-    assert.equal(await heading.getText(), text('app.name'));
+    assert.equal(await heading.getText(), text('library.title'));
   });
 
   test('IPC로 받은 버전이 Cargo.toml의 버전과 같다', async () => {
@@ -186,6 +186,60 @@ describe('실제 앱의 저장소', () => {
   });
 });
 
+describe('실제 앱의 서재', () => {
+  let dataDir;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+  });
+  after(() => removeDataDir(dataDir));
+  afterEach(() => app?.close());
+
+  const element = async (css) => app.driver.wait(until.elementLocated(By.css(css)), 15_000);
+
+  test('읽던 책이 카드에 보이고, 제목을 고치고 서재에서 빼도 원본은 그대로다', async () => {
+    app = await launchApp(dataDir);
+    await invoke(app.driver, 'settings_get'); // 저장소를 연다
+    await app.close();
+    const novel = join(dataDir, '달빛 정류장.txt');
+    const content = '바람이 불었다.\n비가 왔다.\n';
+    writeFileSync(novel, content);
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    try {
+      db.exec(`INSERT INTO book (id, title, title_source, added_at, last_opened_at)
+               VALUES (1, '달빛 정류장', 'file_name', 1, ${Date.now()})`);
+      db.prepare(
+        'INSERT INTO book_path (book_id, path, path_key, is_primary) VALUES (1, ?, ?, 1)',
+      ).run(novel, novel.toLowerCase());
+    } finally {
+      db.close();
+    }
+
+    app = await launchApp(dataDir);
+    assert.equal(await (await element('main section h2')).getText(), '달빛 정류장');
+    await (await element('li button[aria-expanded]')).click();
+    const title = await element('aside form input');
+    await title.clear();
+    await title.sendKeys('별빛 정류장', Key.ENTER);
+    await app.driver.wait(
+      async () => (await (await element('main section h2')).getText()) === '별빛 정류장',
+      15_000,
+      '고친 제목이 보이지 않는다',
+    );
+
+    await (await element('li button[aria-expanded]')).click();
+    const press = async (key) =>
+      (
+        await app.driver.wait(until.elementLocated(By.xpath(`//button[.='${text(key)}']`)), 15_000)
+      ).click();
+    await press('book.remove');
+    await press('book.remove.confirm');
+    const empty = By.xpath(`//h2[.='${text('library.empty.title')}']`);
+    await app.driver.wait(until.elementLocated(empty), 15_000, '뺀 책이 남았다');
+    assert.equal(readFileSync(novel, 'utf8'), content);
+  });
+});
+
 describe('업데이트 확인을 묻는 실제 앱', () => {
   let dataDir;
   let app;
@@ -239,7 +293,7 @@ describe('더 새 스키마의 DB로 켠 실제 앱', () => {
     const before = readFileSync(join(dataDir, 'library.db'));
     app = await launchApp(dataDir);
     const heading = await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
-    assert.equal(await heading.getText(), text('app.name'));
+    assert.equal(await heading.getText(), text('library.title'));
 
     const { error } = await invoke(app.driver, 'settings_get');
     assert.deepEqual(error, { code: 'db_newer', retry: false });

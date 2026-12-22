@@ -1,10 +1,12 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import { manyBooks, mockLibrary } from '../../../src/lib/ipc/mock/library';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
+import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import { themeFromUrl } from './theme-param';
 
@@ -23,6 +25,10 @@ import { themeFromUrl } from './theme-param';
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
+// ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &missing             이어 읽을 책의 파일이 없다
+// &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
+// 책을 열거나 서재를 바꾼 것도 아래처럼 적는다
 // 업데이트에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -56,6 +62,9 @@ const failOnce = (name: string) => {
   params.delete(name);
   if (code) throw { code, retry: code === 'network_unavailable' };
 };
+
+let books = manyBooks(Number(params.get('library')));
+if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 
 mockIPC((cmd, args) => {
   switch (cmd) {
@@ -91,6 +100,31 @@ mockIPC((cmd, args) => {
       document.documentElement.dataset.saved = JSON.stringify(patch);
       return stored;
     }
+    case 'library_list':
+      failOnce(cmd);
+      return mockLibrary(books, (args as { sort: LibrarySort }).sort);
+    case 'library_relocate': {
+      record(cmd, args);
+      failOnce(cmd);
+      const { book } = args as { book: number };
+      books = books.map((each) => (each.book === book ? { ...each, missing: false } : each));
+      return null;
+    }
+    case 'library_remove': {
+      record(cmd, args);
+      const { book } = args as { book: number };
+      books = books.filter((each) => each.book !== book);
+      return null;
+    }
+    case 'library_update_meta': {
+      record(cmd, args);
+      const { book, title, author } = args as { book: number; title: string; author: string };
+      if ([...title].length > 500) throw { code: 'input_too_long', retry: false };
+      books = books.map((each) =>
+        each.book === book ? { ...each, title, author: author || null } : each,
+      );
+      return null;
+    }
     case 'app_copy_problem_report':
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
@@ -106,6 +140,13 @@ const asked = params.has('later')
 
 // 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
 await import('../../../src/main');
+
+const { view } = await import('../../../src/lib/state/view.svelte');
+const openBook = view.openBook.bind(view);
+view.openBook = (book) => {
+  record('open_book', book);
+  openBook(book);
+};
 
 const code = params.get('error');
 if (code) {

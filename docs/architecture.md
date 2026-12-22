@@ -230,8 +230,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | `BookId[]`(넣은 책) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절) | `cancelled` | LIB-04, LIB-12, NF-PERF-14 |
 | `library_remove` | `book: BookId, delete_history: bool` | 없음 | — | LIB-07 |
-| `library_relocate` | `book: BookId`(Rust가 대화상자) | `LibraryItem` | `cancelled`, `file_*` | LIB-08 |
-| `library_update_meta` | `book: BookId, title: string, author: string \| null` | `LibraryItem` | `input_too_long`(제목 500자 넘음), `invalid_input` | LIB-06 |
+| `library_relocate` | `book: BookId`(Rust가 대화상자) | 없음. 웹뷰가 목록을 다시 받는다 | `cancelled`, `file_*`, `empty_file`, `not_text`, `file_in_library`, `invalid_input` | LIB-08 |
+| `library_update_meta` | `book: BookId, title: string, author: string \| null` | 없음. 제목 순서와 이어 읽기 카드도 바뀌므로 웹뷰가 목록을 다시 받는다 | `input_too_long`(제목이나 작가가 유니코드 문자로 500자 넘음), `invalid_input`(빈 제목, 없는 책) | LIB-06 |
 | `work_create` | `books: BookId[]` | `WorkId`. 처음 순서는 파일 이름 자연 정렬 | `invalid_input` | LIB-11 |
 | `work_reorder` | `work: WorkId, books: BookId[]` | 없음 | `invalid_input` | LIB-11 |
 | `work_dissolve` | `work: WorkId` | 없음 | — | LIB-11 |
@@ -307,12 +307,13 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `file_permission` | 읽기 권한이 없다 | 파일을 읽을 권한이 없습니다. | 파일 속성에서 권한을 확인하세요. | OPEN-12 |
 | `file_locked` | 다른 프로그램이 배타적으로 잠갔다 | 다른 프로그램이 파일을 쓰고 있습니다. | 그 프로그램을 닫고 다시 시도하세요. | OPEN-12 |
 | `empty_file` | 0바이트 | 빈 파일입니다. | 내용이 있는 파일을 여세요. | OPEN-12 |
+| `file_in_library` | 다시 찾기에서 고른 파일을 서재의 다른 책이 쓰고 있다(6.2) | 이미 서재에 있는 다른 책의 파일입니다. | 다른 파일을 고르세요. | LIB-08 |
 | `not_text` | 앞 64KB에 NUL이 있는데 UTF-16 휴리스틱도 맞지 않는다 | 텍스트 파일이 아닌 것 같습니다. | TXT 파일인지 확인하세요. | OPEN-12 |
 | `file_changed` | 읽는 중 크기나 수정 시각이 바뀌었다 | 읽는 동안 파일이 바뀌었습니다. | "다시 열기"를 누르세요. | 5.4절 |
 | `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
 | `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
 | `font_too_large` | 글꼴 파일이 50MB를 넘는다(12.6) | 글꼴 파일이 너무 큽니다. | 50MB 이하의 글꼴 파일을 고르세요. | TYPO-03 |
-| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 웹뷰 입력 칸이 `maxlength`로 먼저 막으므로 보통은 생기지 않는다. 붙여 넣기 등으로 넘어오면 Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
+| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 검색 칸은 `maxlength`로 먼저 막는다. 제목 칸은 `maxlength`가 글자 수를 다르게 세어(UTF-16) Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
 | `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
 | `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
 | `db_restore_failed` | 마이그레이션 실패, 사본으로도 되돌리지 못했다 | 데이터를 새 형식으로 바꾸지 못했고 이전 상태로 되돌리지도 못했습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | DATA-03 |
@@ -598,6 +599,11 @@ flowchart TD
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11).
 - 표지(LIB-09)는 이미지 파일을 만들지 않는다. 제목 글자로 웹뷰가 그린다.
 - 진행률은 `reading_position.byte / 파일 크기`다. 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인이 필요 없으므로 색인 전에도 바로 보인다. 결정(소유자, 2026-12-16): [12.4](#124-progress-before-index--색인-전-진행률) B. READ-03에 반영했다.
+- 파일 다시 찾기(LIB-08): 줄을 바꾸기 전에 고른 파일을 열어 읽을 수 있는 텍스트인지 본다. 통과하면 그 경로를 책의 주 경로로 만들고 캐시 키를 비운다. 사용자가 이 책의 파일이라고 고른 것이므로 열어 본 기록이 있는 책은 `aux_hash`도 이 파일의 값으로 바꾼다. 그래서 다음에 열 때 읽던 위치에서 열리고, 전체 해시가 다르면 새 판으로 알린다(5.2절 F-4). 고른 경로가 이미 다른 책의 것이면 이렇게 한다.
+  - 넣기만 하고 열어 본 기록이 없으며 작품에 들지 않은 책: 경로를 옮기고 그 책을 지운다
+  - 서재에서 뺀 책: 경로만 옮긴다. 남겨 둔 기록은 그대로다
+  - 그 밖의 책: `file_in_library`로 거절하고 아무것도 바꾸지 않는다. 옮기면 그 책이 "파일 없음"이 된다
+- 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나누고, 작가인지 분명하지 않으면(숫자가 들었거나 "완결", "외전" 같은 말이면) 이름 전체를 제목으로 둔다. 책을 넣는 명령은 모두 이 함수를 쓴다.
 - 책을 서재에서 뺄 때(LIB-07) "읽기 기록도 지우기"를 고르면 `book`과 딸린 줄(경로, 위치, 북마크)을 지운다. 고르지 않으면 `removed_at`만 적어 서재에서 숨긴다. 같은 파일을 다시 넣으면(같은 경로, 처음 열어 파일 ID가 같음, 또는 열 때 보조 해시로 그 책을 고름. 5.2절) 숨김을 풀고 기록을 그대로 쓴다.
 
 ### 6.3 설정
@@ -1039,3 +1045,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #34 반영. 13장의 OS 밝기 변화 항목을 확인함으로 바꿈.
 - 2026-12-23: #28 반영. 3.3 `reader_open`·`reader_choose`·`reader_close`의 결과와 오류, 3.4에 `Identity.saved_byte`, `LeftWork`와 알림이 오는 순서, 4.4에 앵커 글을 견주는 때, 5.1에 앞 64KB를 해시하는 방법, 5.2에 작품·주 경로·트랜잭션·여러 세션의 규칙과 F-2에서 되돌리는 것, 7.6에 흐름의 표지 시험을 적음. 11장의 #28 항목을 정함으로 바꿈.
 - 2026-12-23: #28 검증 지적 반영. 5.2에 줄을 바꾸기 전에 파일을 읽는 순서, 커밋과 세션 등록을 함께 하는 것, 경로가 옮겨졌거나 빠졌을 때의 처리를 적고, F-1을 고른 책에 열어 본 기록이 없던 경우로 좁힘. 6.2의 `book`·`book_path`·`work` 번호를 `AUTOINCREMENT`로 바꾸고 6.4에 예외를 적음.
+- 2026-12-23: #35 반영. 3.3 `library_relocate`·`library_update_meta`의 결과와 오류, 3.5에 `file_in_library`, 6.2에 파일 다시 찾기와 파일 이름에서 제목·작가를 뽑는 규칙을 적음.
