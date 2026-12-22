@@ -100,6 +100,10 @@ pub struct Segment {
     pub end: u64,
     /// 목차에서 몇 번째인지. 색인 전이거나 첫 장보다 앞이면 `null`이다.
     pub chapter: Option<usize>,
+    /// 아주 긴 문단을 나눈 뒤쪽일 때만 있다. 첫 문단이 앞 조각의 마지막 문단에서 이어진다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub continued: Option<bool>,
     pub paragraphs: Vec<Paragraph>,
 }
 
@@ -274,6 +278,7 @@ impl From<segment::Segment> for Segment {
             start: segment.range.start,
             end: segment.range.end,
             chapter: segment.chapter,
+            continued: segment.continued.then_some(true),
             paragraphs: paragraphs.collect(),
         }
     }
