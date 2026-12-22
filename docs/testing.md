@@ -46,6 +46,8 @@
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
+- `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
+- Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 
