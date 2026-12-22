@@ -665,7 +665,7 @@ flowchart TD
 |---|---|---|
 | `default-src` | `'self'` | 그대로 |
 | `script-src` | `'self'` | 그대로. 본문은 스크립트가 아니다 |
-| `style-src` | `'self'` | 그대로. 타이포 설정은 CSS 변수를 CSSOM(`style.setProperty`)으로 바꾼다. 확인 필요: Svelte 5의 `style:` 지시어와 `style` 속성이 이 CSP에서 막히지 않는지(13장) |
+| `style-src` | `'self'` | 그대로. 타이포 설정은 CSS 변수를 CSSOM(`style.setProperty`)으로 바꾼다. Svelte 5의 `style:` 지시어는 이 CSP에서 막히지 않는다(#11). 확인 필요: `style` 속성과 전환 효과(13장) |
 | `img-src` | `'self' data:` | 그대로. 표지는 이미지가 아니다 |
 | `font-src` | `'self'` | 그대로. 마루 부리는 앱 자원(`'self'`). 사용자 글꼴은 `font_bytes`로 받은 `ArrayBuffer`를 `new FontFace(name, buffer)`로 넣는다. URL을 불러오지 않으므로 `blob:`·`data:`나 에셋 프로토콜을 열 필요가 없다(확인 필요: `ArrayBuffer` 원천이 `font-src` 검사를 받지 않는지) |
 | `connect-src` | `ipc: http://ipc.localhost` | 그대로. 업데이트 확인은 Rust가 하므로 웹뷰에 `https://api.github.com`을 열지 않는다 |
@@ -700,7 +700,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | 정적: capabilities | 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
 | 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`. 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`를 막는다 | `npm run check` |
 | 정적: 의존성 | `cargo tree -e normal -i ureq`의 역의존이 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper`, `ureq`)가 다른 경로로 들어오면 실패 | `npm run check` |
-| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구 후보(#11이 정함): 짧게 열렸다 닫힌 연결도 놓치지 않는 Windows 방화벽 연결 감사 로그(필터링 플랫폼 연결 이벤트) 또는 `pktmon`. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI(#11이 도구를 정함) |
+| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결, 이 컴퓨터 안의 `::1:80`으로 가는 연결 2건을 만들었다. 이 컴퓨터 안의 연결을 "0건"에 셀지는 #47에서 정한다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
 
 ### 7.6 로그에서 가리기
 
@@ -945,7 +945,10 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 소스: tauri 2.13.1 `src/webview/mod.rs`의 권한 검사가 채널 데이터를 가져가는 내부 명령(`plugin:__TAURI_CHANNEL__|fetch`)을 예외로 둔다. `src/ipc/channel.rs`는 JSON 8,192바이트, 원시 바이트 1,024바이트부터 이 명령을 쓴다.
   - 실행: 앱 명령만 허용한 디버그 앱(macOS)에서 10자, 200,000자, 20자 문자열을 차례로, 그리고 300,000바이트를 채널로 보냈고 웹뷰가 모두 받았다. 확인용 명령은 커밋하지 않았다.
   - 미검증: Windows(WebView2)에서는 실행해 보지 않았다.
-- [ ] 배포 CSP(`style-src 'self'`)에서 Svelte 5의 `style:` 지시어·`style` 속성·전환 효과가 막히지 않는지(7.3절). 세팅 이슈에서 Playwright + 배포 CSP로 확인.
+- [x] 배포 CSP(`style-src 'self'`)에서 Svelte 5의 `style:` 지시어가 막히지 않는지(7.3절). **막히지 않는다**(#11, 2026-12-22).
+  - 실행: `Slider.svelte`의 `style:--filled`를 배포 CSP를 붙인 시험용 페이지에서 Playwright의 Chromium으로 열었다. 슬라이더 채움이 값대로 그려지고 CSP 위반과 콘솔 오류가 없었다. 화면 시험이 계속 본다.
+  - 미검증: 실제 앱의 WebView2. 앱 화면은 아직 이 부품을 쓰지 않는다.
+- [ ] 같은 CSP에서 `style` 속성과 Svelte 전환 효과가 막히지 않는지(7.3절). 처음 쓰는 화면에서 Playwright + 배포 CSP로 확인.
 - [ ] `new FontFace(name, ArrayBuffer)`가 `font-src 'self'`에서 막히지 않는지(7.3절).
 - [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
 - [ ] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). 실제 앱 연결 기록 시험에서 확인.

@@ -5,7 +5,7 @@ name: CI
 on:
   pull_request:
     # 기본(opened, synchronize, reopened)에 더해 본문·라벨이 바뀌어도 test-guard를 다시 돌린다.
-    # 이때는 같은 커밋의 rust·web·app-build 결과를 다시 쓰고 건너뛴다(build-plan).
+    # 이때는 같은 커밋의 rust·web·ui·app-build·smoke 결과를 다시 쓰고 건너뛴다(build-plan).
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [develop, main]
@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 빌드·테스트 job(rust, web, app-build)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이 그대로이므로
-  # 같은 head 커밋에서 세 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
+  # 빌드·테스트 job(rust, web, ui, app-build, smoke)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이 그대로이므로
+  # 같은 head 커밋에서 다섯 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
   build-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,12 +54,12 @@ jobs:
           for id in $runs; do
             reused=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
               [.jobs[] | {name: (.name | sub(" [(].*$"; "")), conclusion}
-                | select(.name == "rust" or .name == "web" or .name == "app-build")
+                | select(.name | IN("rust", "web", "ui", "app-build", "smoke"))
                 | select(.conclusion == "success" or .conclusion == "failure")]
               | group_by(.name)
               | map({(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
               | add // {}') || continue
-            if [ "$(echo "$reused" | jq 'length')" = 3 ]; then
+            if [ "$(echo "$reused" | jq 'length')" = 5 ]; then
               echo "같은 커밋 $HEAD_SHA 의 결과 $reused 를 다시 씁니다: https://github.com/$REPO/actions/runs/$id"
               { echo "run-build=false"; echo "reused=$(echo "$reused" | jq -c .)"; } >> "$GITHUB_OUTPUT"
               exit 0
@@ -182,6 +182,45 @@ jobs:
           [ "${vitest:-0}" -gt 0 ] || { echo "실행된 vitest 테스트가 없습니다."; exit 1; }
           [ "${scripts:-0}" -gt 0 ] || { echo "실행된 scripts 테스트가 없습니다."; exit 1; }
 
+  # 화면 시험(axe, 키보드, 테마, 글꼴)과 스크린샷 비교. 기준 이미지가 Linux에서 만든 것이라 Linux에서 돈다.
+  ui:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 시험용 브라우저
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: 화면 시험
+        run: npm run test:ui
+
+      # 앞 단계가 실패해도 비교 결과를 함께 본다.
+      - name: 스크린샷 비교
+        if: success() || failure()
+        run: npm run test:ui:shots
+
+      # 실제 이미지(-actual), 차이 이미지(-diff), 기준 이미지(-expected)와 보고서
+      - name: 실패한 화면 올리기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-results
+          path: test-results/
+          if-no-files-found: error
+
   # 번들(설치 파일) 없는 디버그 앱 빌드. 지원 OS 매트릭스 = Windows 하나.
   app-build:
     needs: build-plan
@@ -215,8 +254,53 @@ jobs:
       - name: 디버그 빌드(번들 없음)
         run: npm run tauri build -- --debug --no-bundle
 
-      - name: 실행 파일 확인
-        run: ls -l target/debug/moon-page.exe
+      # smoke job이 이 파일로 연기 시험을 돌린다.
+      - name: 실행 파일 넘기기
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-${{ matrix.os }}
+          path: target/debug/moon-page.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # app-build가 만든 실제 앱을 띄워 시작 화면과 IPC를 본다.
+  smoke:
+    needs: [build-plan, app-build]
+    if: needs.build-plan.outputs.run-build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # 이미 캐시에 있으면 다시 빌드하지 않는다.
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 빌드한 앱 받기
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-windows-latest
+          path: target/debug
+
+      # 러너는 관리자 권한으로 돌고, WebView2 150부터는 관리자 권한 앱에서 msedgedriver가 환경 변수로 넘긴
+      # 디버그 포트를 버린다. 정책(HKLM)으로 넘기면 받는다: https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640
+      - name: WebView2 디버그 포트 허용
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+
+      - name: 실제 앱 연기 시험
+        run: npm run test:smoke:ci
 
   # 기존 테스트를 지우거나 약하게 바꾸지 않았는지 본다. PR에서만 판정한다.
   # 판정 스크립트 자체 테스트는 web job의 test:scripts에서 돈다.
@@ -259,12 +343,12 @@ jobs:
   # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build-plan, rust, web, app-build, test-guard]
+    needs: [build-plan, rust, web, ui, app-build, smoke, test-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: 모든 CI job 성공 확인
-        # rust·web·app-build는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
+        # rust·web·ui·app-build·smoke는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN_BUILD: ${{ needs.build-plan.outputs.run-build }}
@@ -276,7 +360,7 @@ jobs:
           for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
             result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
             case "$job" in
-              rust|web|app-build)
+              rust|web|ui|app-build|smoke)
                 if [ "$result" = skipped ] && [ "$RUN_BUILD" = false ]; then
                   result=$(echo "$reused" | jq -r --arg j "$job" '.[$j] // "missing"')
                   echo "$job: 같은 커밋의 이전 결과 $result"

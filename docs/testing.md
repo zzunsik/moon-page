@@ -12,6 +12,9 @@
 | Rust 단위·통합 테스트 | `npm run test:rust` | `cargo nextest run --workspace --locked --retries 0`과 `cargo test --workspace --doc --locked` |
 | 웹 단위 테스트 | `npm run test:web` | `vitest run` |
 | scripts 자체 테스트 | `npm run test:scripts` | `node --test "scripts/*.test.mjs"` |
+| 화면 시험 | `npm run test:ui` | Playwright. 처음에 `npx playwright install --only-shell chromium` |
+| 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
+| 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
@@ -36,6 +39,23 @@
 - 목 응답은 `src/lib/ipc/mock/`에 두고 생성 타입을 붙인다. Rust 타입과 모양이 어긋나면 `svelte-check`가 잡는다(`src/lib/ipc/mock/app.ts`).
 - 비동기로 나타나는 글자는 `await screen.findBy…`로 기다린다(`src/App.test.ts`).
 - CI에서는(`CI` 환경 변수) `test-results/vitest-junit.xml`에 JUnit도 써서 테스트 수를 센다(`vite.config.ts`).
+
+## 화면 시험(Playwright)
+
+- 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. 둘 다 앱 빌드에 들어가지 않는다.
+- 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
+- `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
+- 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
+- `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
+- Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
+- 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
+
+## 실제 앱 연기 시험
+
+- `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
+- WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
+- 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 
 ## scripts(node --test)
 

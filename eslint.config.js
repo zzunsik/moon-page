@@ -9,6 +9,7 @@ export default ts.config(
   {
     ignores: [
       'dist/',
+      'dist-ui/',
       'node_modules/',
       'target/',
       'src-tauri/target/',

@@ -17,7 +17,11 @@ import { pathToFileURL } from 'node:url';
 export const EXCEPTION_PREFIX = '테스트 기대값 변경';
 
 const RUST_RE = /\.rs$/;
-const TS_TEST_RE = /\.(?:test|spec)\.(?:[cm]?[jt]s|tsx|jsx)$/;
+// 화면 시험과 연기 시험 폴더는 도우미(열기, 오류 검사)도 시험의 일부라 이름과 상관없이 본다.
+const TS_TEST_RE =
+  /\.(?:test|spec)\.(?:[cm]?[jt]s|tsx|jsx)$|^tests\/(?:ui|smoke)\/(?!pages\/).*\.[cm]?[jt]s$/;
+// 스크린샷 기준 이미지. 화면을 일부러 바꾼 PR에서만 바꾼다.
+const BASELINE_RE = /^tests\/ui\/baseline\/.*\.png$/;
 // 고정 파일(fixtures). 더하는 것은 괜찮고 바꾸거나 지우면 위반이다.
 const FIXTURE_RE = /(?:^|\/)(?:tests\/fixtures|__fixtures__)\//;
 // Rust 통합 테스트 폴더(`tests/`)와 `#[cfg(test)] mod tests;`로 뺀 `tests.rs`. 파일 전체가 테스트 영역이다.
@@ -55,7 +59,9 @@ const TS_TEST_START_RE = /^\s*(?:it|test)\s*(?:\.\s*\w+\s*)?[(`]/;
 const TS_VERIFY_RES = [/\bexpect\s*[.(]/, /\bassert(?:\.\w+)?\s*\(/];
 // 점 표기로 쓴 수식어 체인의 어디에 붙어도 잡는다: describe.concurrent.skip, it.sequential.only, test.each([]).skip 등.
 const TS_SKIP_RES = [
-  /\b(?:it|test|describe|suite|bench)(?:\s*\.\s*\w+(?:\s*\([^)]*\))?)*\s*\.\s*(?:skip|only|todo|fails|skipIf|runIf)\b/,
+  /\b(?:it|test|describe|suite|bench)(?:\s*\.\s*\w+(?:\s*\([^)]*\))?)*\s*\.\s*(?:skip|only|todo|fails|fixme|skipIf|runIf)\b/,
+  // axe 규칙이나 화면 일부를 검사에서 빼는 것(AGENTS.md "화면 작업"의 접근성 예외 절차)
+  /\.\s*(?:disableRules|exclude)\s*\(/,
   /\bx(?:it|test|describe|suite)\b/,
   /\bf(?:it|describe)\s*\(/,
   /\b(?:skip|only|todo)\s*:\s*(?:true|['"`])/,
@@ -64,6 +70,7 @@ const TS_SKIP_RES = [
 
 export function kindOf(path) {
   if (FIXTURE_RE.test(path)) return 'fixture';
+  if (BASELINE_RE.test(path)) return 'baseline';
   if (RUST_RE.test(path)) return 'rust';
   if (TS_TEST_RE.test(path)) return 'ts';
   return null;
@@ -435,9 +442,10 @@ export function analyze({ cwd = process.cwd(), base, head }) {
     if (path.startsWith('node_modules/')) continue;
     const lang = kindOf(path);
     if (!lang) continue;
-    if (lang === 'fixture') {
-      if (status === 'D') violations.push({ path, detail: '테스트 고정 파일을 지웠습니다' });
-      else if (status !== 'A') violations.push({ path, detail: '테스트 고정 파일을 바꿨습니다' });
+    if (lang === 'fixture' || lang === 'baseline') {
+      const what = lang === 'fixture' ? '테스트 고정 파일을' : '스크린샷 기준 이미지를';
+      if (status === 'D') violations.push({ path, detail: `${what} 지웠습니다` });
+      else if (status !== 'A') violations.push({ path, detail: `${what} 바꿨습니다` });
       continue;
     }
     const r = rules(lang);

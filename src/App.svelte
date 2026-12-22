@@ -27,22 +27,25 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 2rem;
+    gap: var(--space-8);
+    padding: var(--space-32);
     text-align: center;
   }
 
   h1 {
     margin: 0;
-    font-size: 2rem;
+    font-family: var(--font-body);
+    font-size: var(--title-lg);
+    font-weight: 600;
   }
 
   p {
     margin: 0;
+    font-size: var(--ui-lg);
   }
 
   .version {
     color: var(--muted);
-    font-size: 0.875rem;
+    font-size: var(--ui-sm);
   }
 </style>

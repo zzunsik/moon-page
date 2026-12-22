@@ -1,0 +1,51 @@
+import { test as base, expect, type Page } from '@playwright/test';
+
+/** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
+export const screens = [
+  { name: 'start', path: '/app.html', ready: '버전 9.8.7' },
+  { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
+] as const;
+
+export const themes = ['light', 'dark', 'sepia'] as const;
+export const textScales = [100, 200] as const;
+
+export const cases = screens.flatMap((screen) =>
+  themes.flatMap((theme) =>
+    textScales.map((scale) => ({
+      name: `${screen.name}-${theme}-${scale}`,
+      open: (page: Page) => openScreen(page, screen, { theme, scale }),
+    })),
+  ),
+);
+
+export async function openScreen(
+  page: Page,
+  screen: (typeof screens)[number],
+  { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
+): Promise<void> {
+  await page.goto(theme ? `${screen.path}?theme=${theme}` : screen.path);
+  await expect(page.getByText(screen.ready)).toBeVisible();
+  // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
+  await page.evaluate(async (percent) => {
+    document.documentElement.style.fontSize = `${percent}%`;
+    await document.fonts.ready;
+  }, scale);
+}
+
+/** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
+export const test = base.extend<{ noErrors: void }>({
+  noErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      await use();
+      expect(errors, '콘솔 오류나 CSP 위반').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
