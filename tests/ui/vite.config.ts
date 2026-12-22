@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
+import { uiPort } from '../../scripts/ui-port.mjs';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 
@@ -23,7 +24,7 @@ export default defineConfig({
     },
   },
   preview: {
-    port: 4173,
+    port: uiPort(),
     strictPort: true,
     host: 'localhost',
     headers: {
