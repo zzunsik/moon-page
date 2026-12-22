@@ -9,6 +9,7 @@ mod books;
 mod cache;
 mod error;
 mod migrate;
+mod path_key;
 mod settings;
 
 #[cfg(test)]

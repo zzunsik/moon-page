@@ -1,6 +1,7 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
 mod commands;
+mod files;
 mod ipc;
 mod library;
 mod lifecycle;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, io};
 
+use files::FileRequests;
 use library::{Books, Library, SharedLibrary};
 use lifecycle::Lifecycle;
 use moon_library::jobs::JobRunner;
@@ -36,7 +38,16 @@ pub fn app_version() -> &'static str {
 /// Tauri 런타임을 시작하지 못하면 패닉한다.
 pub fn run() {
     let app = tauri::Builder::default()
+        .manage(FileRequests::default())
+        // 첫 플러그인이어야 한다. 앱이 이미 떠 있으면 인자를 넘기고 여기서 프로세스를 끝낸다.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            os::focus_window(app);
+            let args = args.into_iter().map(Into::into);
+            files::open(app, files::from_args(args, Path::new(&cwd)));
+        }))
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
+        .on_window_event(files::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_subscribe,
@@ -44,6 +55,7 @@ pub fn run() {
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
             commands::app::app_open_external,
+            commands::library::library_pick_files,
             commands::reader::reader_open,
             commands::reader::reader_choose,
             commands::reader::reader_close,
@@ -58,6 +70,9 @@ pub fn run() {
         Some(data_dir) => start(&app, &data_dir),
         None => eprintln!("데이터 폴더를 찾지 못했다"),
     }
+    // 연결 프로그램으로 앱을 켰으면 그 파일이 인자로 온다. 화면이 뜰 때까지 기다렸다가 열린다.
+    let cwd = env::current_dir().unwrap_or_default();
+    files::open(app.handle(), files::from_args(env::args_os(), &cwd));
 
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
@@ -87,7 +102,7 @@ fn data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 
 /// 로그, 실행 표시 파일, 저장소를 차례로 준비한다. 하나가 실패해도 앱은 뜬다.
 ///
-/// 단일 인스턴스 검사(#29)는 이 함수보다 먼저 끝난다. 뒤에 뜬 앱은 여기까지 오지 않는다.
+/// 단일 인스턴스 검사는 이 함수보다 먼저 끝난다. 뒤에 뜬 앱은 여기까지 오지 않는다.
 fn start(app: &tauri::App, data_dir: &Path) {
     if let Err(error) = logging::init(&logging::dir(data_dir)) {
         eprintln!("로그 파일을 열지 못했다: {:?}", error.kind());

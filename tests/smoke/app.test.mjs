@@ -2,15 +2,16 @@
 // 문구를 src/lib/strings/ko.ts에서 가져와 목이 아닌 화면이 실제로 뜨는지 본다.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
+import { promisify } from 'node:util';
 import { compileFunction, createContext } from 'node:vm';
 import { By, Key, until, WebDriver } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
-import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
+import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
 
 const cargo = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8');
 const version = /^version = "([^"]+)"/m.exec(cargo)[1];
@@ -245,6 +246,86 @@ describe('더 새 스키마의 DB로 켠 실제 앱', () => {
     assert.deepEqual(error, { code: 'db_newer', retry: false });
     assert.deepEqual(readFileSync(join(dataDir, 'library.db')), before, 'DB를 건드렸다');
   });
+});
+
+describe('연결 프로그램으로 파일을 여는 실제 앱', () => {
+  let dataDir;
+  let novels;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    writeFileSync(join(novels, '첫 책.txt'), '제1화 등대\n\n바람이 등대를 지나갔다.\n');
+    writeFileSync(join(novels, '둘째 책.txt'), '제1화 항구\n\n배가 항구로 들어왔다.\n');
+    writeFileSync(join(novels, '빈 책.txt'), '');
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close();
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  const waitForText = (sentence) =>
+    app.driver.wait(
+      until.elementLocated(By.xpath(`//*[contains(text(), '${sentence}')]`)),
+      15_000,
+      `화면에 "${sentence}"가 보이지 않는다`,
+    );
+  /** 앱이 떠 있을 때 탐색기에서 파일을 연 것처럼 앱을 한 번 더 실행한다. */
+  const runAgain = (...args) =>
+    promisify(execFile)(application, args, {
+      timeout: 15_000,
+      env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+    });
+
+  test('떠 있는 앱이 두 번째 실행의 파일을 연다', async () => {
+    await runAgain(join(novels, '첫 책.txt'));
+    await waitForText('바람이 등대를 지나갔다.');
+    await runAgain(join(novels, '둘째 책.txt'));
+    await waitForText('배가 항구로 들어왔다.');
+  });
+
+  test('두 번째 실행의 열 수 없는 파일을 알린다', async () => {
+    await runAgain(join(novels, '빈 책.txt'));
+    await waitForText(text('error.empty_file.title'));
+  });
+
+  test('두 번째 실행은 실행 표시 파일과 로그를 건드리지 않고 끝난다', () => {
+    assert.ok(existsSync(join(dataDir, 'running')), '떠 있는 앱의 실행 표시가 없다');
+    const log = readFileSync(join(dataDir, 'logs', 'moon-page.log'), 'utf8');
+    assert.equal(log.split(`시작 ${version}`).length - 1, 1, `한 번만 시작했어야 한다:\n${log}`);
+  });
+
+  test('연 뒤에도 원본 폴더에 새 파일이 없다', () => {
+    assert.deepEqual(readdirSync(novels).sort(), ['둘째 책.txt', '빈 책.txt', '첫 책.txt'].sort());
+  });
+});
+
+test('앱을 켜면서 넘긴 파일이 열린다', async () => {
+  const dataDir = makeDataDir();
+  const novels = makeDataDir();
+  const novel = join(novels, '첫 책.txt');
+  writeFileSync(novel, '제1화 등대\n\n바람이 등대를 지나갔다.\n');
+  await waitForNoApp();
+  // WebDriver는 앱 인자를 `--`로 시작하는 플래그로 바꾼다. 직접 띄우고, 화면이 책을 연 것은 로그로 본다.
+  const app = spawn(application, [novel], {
+    stdio: 'ignore',
+    env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+  });
+  try {
+    const log = join(dataDir, 'logs', 'moon-page.log');
+    const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+    for (let i = 0; i < 120 && !read().includes('책 1을 1로 열었다'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.match(read(), /책 1을 1로 열었다: UTF-8/);
+  } finally {
+    app.kill();
+    await waitForNoApp();
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  }
 });
 
 /** 화면 바탕색이 바뀌기를 기다린다. */

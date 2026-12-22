@@ -30,6 +30,9 @@
 | 오류 띠(지난 실행 비정상 종료) | Chromium(목 IPC), WebView2(연기 시험) | 스크린샷, axe, 키보드, 글꼴, 연기 시험 |
 | 업데이트 확인 질문 띠 | Chromium(목 IPC), WebView2(연기 시험) | 스크린샷, axe, 키보드, 글꼴, 연기 시험 |
 | 새 버전 알림 띠 | Chromium(목 IPC) | 스크린샷, axe, 키보드, 글꼴 |
+| 파일 넣은 결과 띠 | Chromium(목 IPC) | 스크린샷, axe, 글꼴 |
+| 끌어다 놓는 동안의 표시 | Chromium(목 IPC) | 스크린샷, axe, 글꼴 |
+| 읽기 화면의 자리(#30이 바꾼다) | Chromium(목 IPC), WebView2(연기 시험) | 동작 시험, 연기 시험 |
 | 공통 부품(시험 전용 페이지) | Chromium | 스크린샷, axe, 키보드, 글꼴 |
 
 화면을 더하면 이 표와 `tests/ui/screens.ts`를 함께 고친다.
