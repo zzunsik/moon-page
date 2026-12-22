@@ -55,6 +55,18 @@ class Alerts {
     this.#add('bands', { id: 'recovered', title: text('recovered.title'), primary: 'report' });
   }
 
+  /** 읽는 위치가 저장되지 않음을 알린다. 돌려준 함수를 부르면 치운다. */
+  showPositionNotSaved(reopen: () => void): () => void {
+    const alert: Alert = {
+      id: 'position_not_saved',
+      title: text('position_not_saved.title'),
+      action: text('position_not_saved.action'),
+      primary: { label: text('action.reopen'), run: reopen },
+    };
+    this.#add('bands', alert);
+    return () => this.close(alert);
+  }
+
   close(alert: Alert): void {
     this.dialogs = this.dialogs.filter((each) => each !== alert);
     this.bands = this.bands.filter((each) => each !== alert);

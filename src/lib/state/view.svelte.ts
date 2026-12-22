@@ -4,6 +4,19 @@ export type View = { name: 'library' } | { name: 'reader'; bookId: number };
 /** 지금 보이는 화면. 화면은 둘뿐이라 라우터를 쓰지 않는다(docs/architecture.md 2.4절). */
 class CurrentView {
   current = $state.raw<View>({ name: 'library' });
+  #leaving: (() => void) | null = null;
+
+  /** 지금 화면이 다른 화면으로 바뀌기 바로 전에 한 번 부른다. 화면이 아직 남아 있을 때 할 일을 넘긴다. */
+  beforeLeave(run: () => void): void {
+    this.#leaving = run;
+  }
+
+  #change(next: View): void {
+    const leaving = this.#leaving;
+    this.#leaving = null;
+    leaving?.();
+    this.current = next;
+  }
 
   /**
    * 책을 읽던 곳에서 연다. 열지 못하면 읽기 화면이 알리고 서재로 돌아온다.
@@ -17,11 +30,11 @@ class CurrentView {
 
   /** 읽고 있는 책이어도 파일부터 다시 연다. */
   reopen = (bookId: number): void => {
-    this.current = { name: 'reader', bookId };
+    this.#change({ name: 'reader', bookId });
   };
 
   showLibrary = (): void => {
-    this.current = { name: 'library' };
+    this.#change({ name: 'library' });
   };
 }
 

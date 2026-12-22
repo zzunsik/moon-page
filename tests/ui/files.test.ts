@@ -213,6 +213,8 @@ test.describe('파일 열기 대화상자', () => {
 
   test('오류 대화 상자가 떠 있으면 띄우지 않는다', async ({ page }) => {
     await open(page, 'error=not_text');
+    // 버전 문구가 대화 상자보다 먼저 보일 수 있다.
+    await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Control+o');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

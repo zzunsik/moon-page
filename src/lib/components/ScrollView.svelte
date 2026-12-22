@@ -32,6 +32,8 @@
 
   /** 스크롤이 이만큼 멈추면 위치를 저장한다(docs/architecture.md 4.4절). */
   const STILL_MS = 150;
+  /** 멈추지 않아도 이만큼 지나면 저장한다. */
+  const MOVING_MS = 1000;
 
   let segments = $state.raw([untrack(() => start.segment)]);
   /** 창이나 글자 크기가 바뀌어도 맨 위에 있어야 하는 글자. 독자가 움직일 때만 바뀐다. */
@@ -41,7 +43,10 @@
   /** 책의 처음과 끝에 닿았는지. */
   const ended = { prev: false, next: false };
   let filling = false;
+  /** 멈추기를 기다리는 타이머. 알리지 않은 위치가 있을 때만 있다. */
   let still: ReturnType<typeof setTimeout> | undefined;
+  /** 알리지 않은 위치가 생긴 때. */
+  let moving = 0;
   let alive = true;
   let scroller: HTMLElement;
 
@@ -132,8 +137,10 @@
     if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
     pinned = null;
     void fill();
+    if (still === undefined) moving = performance.now();
     clearTimeout(still);
-    still = setTimeout(report, STILL_MS);
+    if (performance.now() - moving >= MOVING_MS) report();
+    else still = setTimeout(report, STILL_MS);
   }
 
   /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸기 전에 부른다. */

@@ -10,18 +10,20 @@
   interface Props {
     /** 최근에 읽은 것부터. */
     candidates: Candidate[];
+    /** 처음에 골라 둘 책. `null`은 "새 책"이다. */
+    picked: number | null;
     /** `null`은 "새 책"이다. */
     onpick: (book: number | null) => void;
     oncancel: () => void;
   }
 
-  let { candidates, onpick, oncancel }: Props = $props();
+  let { candidates, picked: initial, onpick, oncancel }: Props = $props();
 
   const id = $props.id();
   // 새 책은 -1로 적는다. 라디오 값은 비울 수 없다.
   const NEW = -1;
   // svelte-ignore state_referenced_locally
-  let picked = $state(candidates[0]?.book ?? NEW);
+  let picked = $state(initial ?? NEW);
   let dialog: HTMLDialogElement;
 
   onMount(() => dialog.showModal());

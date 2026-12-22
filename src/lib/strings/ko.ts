@@ -31,6 +31,9 @@ export const ko = {
   'left_work.message':
     '서재에 같은 파일이 있어 한 권으로 합쳤습니다. 작품 "{work}"에서 "{title}" 한 권이 빠졌고, 책은 작품 "{kept}"에 있습니다.',
 
+  'position_not_saved.title': '파일을 확인하지 못해 지금 읽는 곳은 저장되지 않습니다.',
+  'position_not_saved.action': '"다시 열기"를 누르세요.',
+
   'files.open': '파일 열기',
   'files.drop': '놓으면 서재에 넣습니다.',
   'files.added': '{count}권을 넣었습니다.',

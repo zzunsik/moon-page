@@ -1,7 +1,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
-import { mockBook, mockCandidates } from '../../../src/lib/ipc/mock/reader';
+import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
@@ -30,16 +30,19 @@ import { themeFromUrl } from './theme-param';
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
-// &choose             어느 책에서 이어 읽을지 묻는다
+// &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
+// &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
-// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에 적는다. 시험이 창에 book-event 이벤트를
-// 보내면(detail이 BookEvent) 책의 채널로 넘긴다
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
+// <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
+// 넘긴다
 // change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
-// ?reader_open=<코드>  책을 처음 한 번 그 오류로 열지 못한다
+// ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
 // 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -77,16 +80,37 @@ const failOnce = (name: string) => {
   if (code) throw { code, retry: retryable.includes(code) };
 };
 
-const book = mockBook(params.get('book') ?? 'lighthouse', Number(params.get('at') ?? 0));
+const choices = params.get('choose') === 'many' ? manyCandidates : mockCandidates;
+const reader = new MockReader(params.get('book') ?? 'lighthouse', {
+  at: Number(params.get('at') ?? 0),
+  candidates: params.has('choose') ? choices : null,
+  unconfirmed: params.has('unconfirmed'),
+});
 let bookEvents: Channel<BookEvent> | undefined;
-let session = 0;
+const recordShelf = () => {
+  const shelf = { positions: Object.fromEntries(reader.positions), sessions: reader.sessions };
+  document.documentElement.dataset.shelf = JSON.stringify(shelf);
+};
+const sendBookEvent = (event: BookEvent) => {
+  reader.apply(event);
+  recordShelf();
+  bookEvents?.onmessage(event);
+};
+/** 책을 연 응답보다 먼저 온다. */
+const sendEarly = () => {
+  const early = params.get('book_event');
+  if (early) sendBookEvent(JSON.parse(early) as BookEvent);
+};
+const wait = (name: string) =>
+  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
 const reads: unknown[] = [];
 const recordRead = (...read: unknown[]) => {
   reads.push(read);
   document.documentElement.dataset.reads = JSON.stringify(reads);
+  recordShelf();
 };
 addEventListener('book-event', (event) => {
-  bookEvents?.onmessage((event as CustomEvent<BookEvent>).detail);
+  sendBookEvent((event as CustomEvent<BookEvent>).detail);
 });
 
 addEventListener('recover', () => {
@@ -140,38 +164,47 @@ mockIPC(async (cmd, args) => {
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
     case 'reader_open': {
-      session += 1;
-      const { book: id } = args as { book: number };
-      record(cmd, id);
-      recordRead('open', id);
-      failOnce('reader_open');
-      bookEvents = (args as { events: Channel<BookEvent> }).events;
-      const early = params.get('book_event');
-      if (early) bookEvents.onmessage(JSON.parse(early));
-      return params.has('choose')
-        ? { type: 'choose', session, candidates: mockCandidates }
-        : { type: 'ready', ...book.ready(session) };
+      const { book, events } = args as { book: number; events: Channel<BookEvent> };
+      record(cmd, book);
+      failOnce(cmd);
+      bookEvents = events;
+      const opened = reader.open(book);
+      recordRead('open', book);
+      if (opened.type === 'ready') sendEarly();
+      return opened;
     }
-    case 'reader_choose':
+    case 'reader_choose': {
+      const { session, pick } = args as { session: number; pick: number | null };
       record(cmd, args);
-      recordRead('choose', (args as { pick: number | null }).pick);
-      return book.ready(session);
-    case 'reader_segment': {
-      const { from, dir } = args as { from: number; dir: Direction };
-      await new Promise((resolve) => setTimeout(resolve, Number(params.get('slow') ?? 0)));
-      failIfAsked(cmd);
-      return book.segment(from, dir);
+      if (params.has('choose_ms')) await wait('choose_ms');
+      failOnce(cmd);
+      const ready = reader.choose(session, pick);
+      recordRead('choose', pick);
+      sendEarly();
+      return ready;
     }
-    case 'reader_seek':
-      return book.seek((args as { to: SeekTo }).to);
+    case 'reader_segment': {
+      const { session, from, dir } = args as { session: number; from: number; dir: Direction };
+      await wait('slow');
+      // 원본이 바뀌었으면 오류와 함께 알림도 온다.
+      if (params.get(cmd) === 'file_changed') sendBookEvent({ type: 'file_changed' });
+      failIfAsked(cmd);
+      return reader.segment(session, from, dir);
+    }
+    case 'reader_seek': {
+      const { session, to } = args as { session: number; to: SeekTo };
+      return reader.seek(session, to);
+    }
     case 'reader_save_position': {
-      const { at } = args as { at: ViewPos };
-      book.save(at);
+      const { session, at } = args as { session: number; at: ViewPos };
+      if (params.has('save_ms')) await wait('save_ms');
+      reader.save(session, at);
       recordRead('save', at);
       return null;
     }
     case 'reader_close':
       record(cmd, args);
+      reader.close((args as { session: number }).session);
       recordRead('close');
       return null;
     default:

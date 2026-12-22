@@ -1,3 +1,5 @@
+import { tick } from 'svelte';
+import { toAppError } from '../errors';
 import { openChannel } from '../ipc/channels';
 import {
   readerChoose,
@@ -39,6 +41,8 @@ export class OpenBook {
   ready = $state.raw<ReadyBook | null>(null);
   /** 어느 책에서 이어 읽을지 물을 후보. */
   candidates = $state.raw<Candidate[] | null>(null);
+  /** 후보를 물을 때 골라 둘 책. `null`은 "새 책"이다. */
+  picked: number | null = null;
   /** 지금 읽는 자리. 화면이 옮길 때마다 바뀐다. */
   at = $state.raw<SegmentAt | null>(null);
   /** 화면이 아니라 여기서 자리를 옮긴 횟수. 바뀌면 화면을 `at`에서 새로 그린다. */
@@ -54,15 +58,18 @@ export class OpenBook {
     (at) => readerSavePosition(this.#session!, at),
     (reason) => alerts.show(reason, { background: true }),
   );
-  readonly #opened: Promise<void>;
+  /** 마지막으로 시작한 열기나 고르기. 끝나야 닫을 세션을 안다. */
+  #opening: Promise<void>;
   #early: BookEvent[] = [];
   #session: number | null = null;
   #closed = false;
+  /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
+  #dismissNotSaved: (() => void) | null = null;
 
   constructor(options: Options) {
     this.#options = options;
     // 화면을 바꿀 때 새 화면이 먼저 만들어지고 앞의 화면이 닫힌다. 앞의 책이 닫기를 시작한 뒤에 본다.
-    this.#opened = Promise.resolve()
+    this.#opening = Promise.resolve()
       .then(() => (this.#closed ? undefined : previous))
       .then(() => this.#open());
   }
@@ -74,21 +81,38 @@ export class OpenBook {
       this.#session = result.session;
       if (this.#closed) return;
       if (result.type === 'ready') this.#start(result);
-      else this.candidates = result.candidates;
+      else this.#ask(result.candidates, result.candidates[0]?.book ?? null);
     } catch (reason) {
       this.#fail(reason);
     }
   }
 
   /** 후보에서 고른다. `null`은 "새 책"이다. */
-  async choose(pick: number | null): Promise<void> {
+  choose(pick: number | null): void {
+    this.#opening = this.#choose(pick, this.candidates ?? []);
+  }
+
+  async #choose(pick: number | null, candidates: Candidate[]): Promise<void> {
     this.candidates = null;
     try {
       const ready = await readerChoose(this.#session!, pick);
+      // 고르면 세션이 새로 생기고 앞의 번호는 없어진다.
+      this.#session = ready.session;
       if (!this.#closed) this.#start(ready);
     } catch (reason) {
-      this.#fail(reason);
+      // 파일이 바뀌었으면 후보도 다시 찾아야 한다. 나머지는 세션이 그대로라 다시 고를 수 있다.
+      if (this.#closed || toAppError(reason).code === 'file_changed') return this.#fail(reason);
+      this.#ask(candidates, pick);
+      // 나중에 띄운 대화 상자가 위에 온다.
+      await tick();
+      const retry = () => this.choose(pick);
+      alerts.show(reason, { on: { retry, relocate: () => void files.pick() } });
     }
+  }
+
+  #ask(candidates: Candidate[], picked: number | null): void {
+    this.picked = picked;
+    this.candidates = candidates;
   }
 
   /** `from`에서 이어지는 조각. 책의 끝이면 `null`이다. */
@@ -125,7 +149,8 @@ export class OpenBook {
     this.#closed = true;
     this.#events.close();
     toasts.clear();
-    previous = this.#opened.then(async () => {
+    this.#dismissNotSaved?.();
+    previous = this.#opening.then(async () => {
       if (this.#session === null) return;
       await this.#saver.finish();
       // 닫지 못해도 할 수 있는 일이 없고, 다음 책은 열려야 한다.
@@ -176,7 +201,12 @@ export class OpenBook {
           { on: { reopen: this.#options.reopen } },
         );
         return;
+      case 'position_not_saved':
+        this.#dismissNotSaved = alerts.showPositionNotSaved(this.#options.reopen);
+        return;
       case 'job_failed':
+        // 같은 실패를 두 번 알리지 않는다.
+        if (this.#dismissNotSaved) return;
         alerts.show({ code: event.code, retry: false }, { background: true });
         return;
       // 장 이름과 목차는 #32가 보인다.

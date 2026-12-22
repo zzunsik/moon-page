@@ -18,6 +18,20 @@ const reads = (page: Page) =>
   page.evaluate(() => JSON.parse(document.documentElement.dataset.reads ?? '[]') as Read[]);
 const lastSaved = async (page: Page) =>
   (await reads(page)).filter(([name]) => name === 'save').at(-1);
+/** 책마다 저장된 위치와 닫지 않은 세션. */
+const shelf = (page: Page) =>
+  page.evaluate(
+    () =>
+      JSON.parse(document.documentElement.dataset.shelf ?? '{}') as {
+        positions: Record<number, number>;
+        sessions: number[];
+      },
+  );
+/** 마지막으로 저장한 자리의 원본 바이트. */
+async function lastSavedByte(page: Page, shape: string) {
+  const [, at] = (await lastSaved(page)) as ['save', ViewPos];
+  return mockBook(shape).byte(at)!;
+}
 const send = (page: Page, detail: unknown) =>
   page.evaluate((detail) => dispatchEvent(new CustomEvent('book-event', { detail })), detail);
 
@@ -168,7 +182,63 @@ test('다음 조각이 늦게 와도 넘김을 잃지 않는다', async ({ page 
   await expect.poll(() => first(page, 3)).toBe('제2화');
 });
 
+/** 저장한 자리의 글자가 화면에 보이는지. */
+const showsSaved = async (page: Page) => {
+  const [, at] = (await lastSaved(page)) as ['save', ViewPos];
+  return page.evaluate(({ seg, para, ch }) => {
+    const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+    const paragraph = document.querySelector<HTMLElement>(`[data-seg="${seg}"] [data-p="${para}"]`);
+    if (!paragraph || getComputedStyle(paragraph).visibility === 'hidden') return false;
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    let rest = ch;
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (rest < node.length) {
+        const range = document.createRange();
+        range.setStart(node, rest);
+        range.setEnd(node, rest + 1);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        const middle = (left + right) / 2;
+        return middle > view.left && middle < view.right && bottom > view.top && top < view.bottom;
+      }
+      rest -= node.length;
+    }
+    return false;
+  }, at);
+};
+
 for (const mode of ['page', 'scroll'] as const) {
+  test(`넘긴 뒤에 창과 글자 크기, 모드를 바꿔도 읽던 글자가 보인다: ${mode}`, async ({ page }) => {
+    await openBook(page, 'short', { 'reader.mode': mode });
+    /** 몇 쪽 넘기고 그 자리가 저장될 때까지 기다린다. */
+    const read = async (turns: number) => {
+      const before = (await reads(page)).length;
+      for (let i = 0; i < turns; i += 1) await page.keyboard.press('PageDown');
+      await expect.poll(async () => (await reads(page)).length).toBeGreaterThan(before);
+      if (mode === 'scroll') await page.waitForTimeout(300);
+      expect(await showsSaved(page), '넘긴 직후').toBe(true);
+    };
+    const change = (detail: Partial<Settings>) =>
+      page.evaluate(
+        (detail) => dispatchEvent(new CustomEvent('change-settings', { detail })),
+        detail,
+      );
+
+    await read(4);
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect.poll(() => showsSaved(page), { message: '작은 창' }).toBe(true);
+    await read(3);
+    await change({ 'typo.size': 30 });
+    await expect.poll(() => showsSaved(page), { message: '큰 글자' }).toBe(true);
+    await read(2);
+    await change({ 'typo.size': 14 });
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await expect.poll(() => showsSaved(page), { message: '작은 글자와 큰 창' }).toBe(true);
+    await page.keyboard.press('Control+m');
+    await expect(page.locator(mode === 'page' ? '.scroller' : '.view')).toBeVisible();
+    await expect.poll(() => showsSaved(page), { message: '다른 모드' }).toBe(true);
+  });
+
   test(`글자 크기와 창 크기를 바꿔도 읽던 글자가 보인다: ${mode}`, async ({ page }) => {
     const { at, sentence } = landmark(1, 12);
     await openBook(page, `short&at=${at}`, { 'reader.mode': mode });
@@ -314,6 +384,55 @@ test('스크롤이 멈추기 전에 모드를 바꾸거나 나가도 보던 곳�
   expect((await visible(page)).text).toContain(t.slice(at.ch).replace(/\s/g, '').slice(0, 8));
 });
 
+test('쉬지 않고 스크롤하는 동안에도 1초에 한 번 위치를 저장한다', async ({ page }) => {
+  await openBook(page, 'full', { 'reader.mode': 'scroll' });
+  const saved = await page.evaluate(async () => {
+    const scroller = document.querySelector('.scroller')!;
+    const from = performance.now();
+    while (performance.now() - from < 2600) {
+      scroller.scrollBy({ top: 3, behavior: 'instant' });
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return JSON.parse(document.documentElement.dataset.reads!) as [string][];
+  });
+  // 멈춘 뒤의 것은 들지 않는다. 부하로 프레임이 늦으면 멈춘 것으로 보고 더 저장할 수 있다.
+  const { length } = saved.filter(([name]) => name === 'save');
+  expect(length).toBeGreaterThanOrEqual(2);
+  expect(length).toBeLessThanOrEqual(5);
+});
+
+test('스크롤하자마자 다른 파일을 열어도 앞의 책에 보던 곳이 남는다', async ({ page }) => {
+  await openBook(page, 'short', { 'reader.mode': 'scroll' });
+  await page.evaluate(() => {
+    const scroller = document.querySelector('.scroller')!;
+    scroller.scrollTop = 900;
+    scroller.dispatchEvent(new Event('scroll'));
+    dispatchEvent(new CustomEvent('app-event', { detail: { type: 'open_requested', book: 2 } }));
+  });
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'close', 'open']);
+  const { positions } = await shelf(page);
+  expect(positions[1]).toBe(await lastSavedByte(page, 'short'));
+  expect(positions[1]).toBeGreaterThan(0);
+  expect(positions[2]).toBe(0);
+});
+
+test('빠르게 넘기고 바로 나가도 마지막 위치를 저장한 뒤 닫는다', async ({ page }) => {
+  await openBook(page, 'short&save_ms=200');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+  const start = await first(page);
+  await page.keyboard.press('Control+w');
+
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'save', 'save', 'close']);
+  const { segment, para, ch } = mockBook('short').place(await lastSavedByte(page, 'short'));
+  const rest = segment.paragraphs.slice(para).map(({ t }) => t);
+  const text = [rest[0].slice(ch), ...rest.slice(1)].join('').replace(/\s/g, '');
+  expect(text.slice(0, 12)).toBe(start);
+});
+
 test('서재로 나가면 마지막 위치를 저장한 뒤 닫는다', async ({ page }) => {
   await openBook(page, 'short');
   await page.keyboard.press('PageDown');
@@ -343,6 +462,45 @@ test('파일이 바뀌면 다시 열고, 닫은 뒤에 연다', async ({ page })
     .poll(async () => (await reads(page)).map(([name]) => name))
     .toEqual(['open', 'save', 'close', 'open']);
   await expect.poll(() => first(page)).toBe(start);
+});
+
+test('읽는 중에 파일이 바뀌면 한 번만 알린다', async ({ page }) => {
+  await openBook(page, 'tiny&reader_segment=file_changed');
+  // 미리 받다가 알게 된다.
+  await expect(page.getByText('읽는 동안 파일이 바뀌었습니다.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('어느 책인지 확인하지 못하면 위치가 저장되지 않는다고 한 번 알린다', async ({ page }) => {
+  await openBook(page, 'short');
+  await send(page, { type: 'position_not_saved' });
+  await send(page, { type: 'job_failed', code: 'internal' });
+
+  const band = page.locator('.band');
+  await expect(band).toHaveCount(1);
+  await expect(band).toContainText(
+    '파일을 확인하지 못해 지금 읽는 곳은 저장되지 않습니다. "다시 열기"를 누르세요.',
+  );
+  await band.getByRole('button', { name: '다시 열기' }).click();
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'close', 'open']);
+  await expect(band).toHaveCount(0);
+
+  // 책을 닫으면 그 책의 알림도 치운다.
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await send(page, { type: 'position_not_saved' });
+  await expect(band).toHaveCount(1);
+  await page.keyboard.press('Control+w');
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await expect(band).toHaveCount(0);
+});
+
+test('위치와 상관없는 뒤 작업의 실패는 그 오류로 알린다', async ({ page }) => {
+  await openBook(page, 'short');
+  await send(page, { type: 'job_failed', code: 'io' });
+  await expect(page.locator('.band')).toContainText('파일을 읽지 못했습니다.');
 });
 
 test('새 판이면 알리고, 처음으로 갈 수 있다', async ({ page }) => {
@@ -412,6 +570,149 @@ test('후보에서 고른 책을 열고, 그만두면 서재로 돌아간다', a
   await page.keyboard.press('Escape');
   await expect(page.getByText('버전 9.8.7')).toBeVisible();
   await expect.poll(() => reads(page)).toEqual([['open', 1], ['close']]);
+});
+
+for (const [name, pick, book, start] of [
+  ['고른 책을 읽던 곳에서', '달빛 정류장(개정판)', 8, 0],
+  ['고른 책을 읽던 곳에서', '달빛 정류장', 7, 420],
+  ['새 책을 처음부터', '새 책으로 넣기', 1, 0],
+] as const) {
+  test(`후보를 고르면 ${name} 이어 읽고 그 책에 위치를 저장한다: ${pick}`, async ({ page }) => {
+    await page.goto('/app.html?book=tiny&choose');
+    await page.getByText(pick, { exact: true }).click();
+    await page.getByRole('button', { name: '이어 읽기' }).click();
+    const { segments, place } = mockBook('tiny');
+    const at = segments.indexOf(place(start).segment);
+    await expect.poll(() => first(page, 3)).toBe(`제${at + 1}화`);
+
+    // 장마다 조각 하나라 넘길 때마다 새 조각을 받는다.
+    for (let turned = 1; turned <= 3; turned += 1) {
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => first(page, 3)).toBe(`제${at + turned + 1}화`);
+    }
+    await page.keyboard.press('Control+w');
+    await expect.poll(async () => (await reads(page)).at(-1)).toEqual(['close']);
+    const { positions, sessions } = await shelf(page);
+    expect(positions).toEqual({
+      7: 420,
+      ...(book !== 1 && { [book]: 0 }),
+      [book]: segments[at + 3].start,
+    });
+    expect(sessions, '닫지 않은 세션').toEqual([]);
+  });
+}
+
+test('고른 책을 여는 동안 나가면 그 세션도 닫는다', async ({ page }) => {
+  await page.goto('/app.html?book=short&choose&choose_ms=500');
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Control+w');
+  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+
+  await expect
+    .poll(async () => (await reads(page)).map(([name]) => name))
+    .toEqual(['open', 'choose', 'close']);
+  expect((await shelf(page)).sessions, '닫지 않은 세션').toEqual([]);
+});
+
+test('고르는 동안 파일이 사라지면 알리고, 고르던 대화 상자에서 다시 고른다', async ({ page }) => {
+  await page.goto('/app.html?book=short&choose&reader_choose=file_not_found');
+  await page.getByText('달빛 정류장(개정판)').click();
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+
+  const error = page.getByRole('dialog', { name: '파일을 찾을 수 없습니다.' });
+  await expect(error.getByRole('button', { name: '파일 다시 찾기' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(error).toHaveCount(0);
+
+  await expect(page.getByRole('radio', { name: '달빛 정류장(개정판)' })).toBeChecked();
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect.poll(() => first(page, 3)).toBe('제1화');
+  expect(await reads(page)).toEqual([
+    ['open', 1],
+    ['choose', 8],
+  ]);
+});
+
+test('고르는 동안 파일이 잠겨 있으면 다시 시도할 수 있고, 바뀌었으면 처음부터 다시 연다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?book=short&choose&reader_choose=file_locked');
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await reads(page)).toEqual([
+    ['open', 1],
+    ['choose', 7],
+  ]);
+
+  await page.goto('/app.html?book=short&choose&reader_choose=file_changed');
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await page.getByRole('button', { name: '다시 열기' }).click();
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await expect.poll(() => reads(page)).toEqual([['open', 1], ['close'], ['open', 1]]);
+});
+
+test('잘못 고른 책이면 보던 쪽을 그대로 두고, 고른 책의 위치도 그대로다', async ({ page }) => {
+  const { at, sentence } = landmark(2, 9);
+  await page.goto('/app.html?book=short&choose&unconfirmed');
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => lastSaved(page)).toBeDefined();
+  const start = await first(page);
+
+  await send(page, { type: 'identity', kind: 'merged', book: 9, saved_byte: at });
+  await expect(page.getByText('이미 서재에 있던 책입니다.')).toBeVisible();
+  expect(await first(page)).toBe(start);
+  expect((await shelf(page)).positions).toMatchObject({ 7: 420, 9: at });
+
+  await page.getByRole('button', { name: '읽던 곳으로' }).click();
+  await expect.poll(async () => (await visible(page)).text).toContain(sentence);
+  await page.keyboard.press('PageUp');
+  await page.keyboard.press('Control+w');
+  await expect.poll(async () => (await reads(page)).at(-1)).toEqual(['close']);
+  const { positions } = await shelf(page);
+  expect(positions[7], '고른 책').toBe(420);
+  expect(positions[9], '진짜 책').toBe(await lastSavedByte(page, 'short'));
+  expect(positions[9]).toBeLessThan(at);
+});
+
+test('후보가 스무 권이고 제목이 길어도 최소 창에서 고를 수 있다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/app.html?book=short&choose=many');
+  await expect(page.getByRole('radio')).toHaveCount(21);
+  for (const name of ['취소', '이어 읽기']) {
+    await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  }
+  const { across, hidden } = await page.locator('.rows').evaluate((rows) => ({
+    across: rows.scrollWidth - rows.clientWidth,
+    hidden: [...rows.querySelectorAll('b, small')].filter(
+      (each) => each.scrollWidth > each.clientWidth && getComputedStyle(each).display === 'block',
+    ).length,
+  }));
+  expect(across, '가로로 넘친 px').toBe(0);
+  expect(hidden, '글이 넘친 제목').toBe(0);
+
+  // Tab으로 한 바퀴 돌아도 뒤의 화면으로 나가지 않는다.
+  await page.getByRole('radio').first().focus();
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    const outside = await page.evaluate(
+      () => document.activeElement !== document.body && !document.activeElement!.closest('dialog'),
+    );
+    expect(outside, `Tab ${i + 1}번`).toBe(false);
+  }
+
+  await page.getByRole('radio').first().focus();
+  for (let i = 0; i < 19; i += 1) await page.keyboard.press('ArrowDown');
+  const last = page.getByRole('radio', { name: /^20moonlight/ });
+  await expect(last).toBeChecked();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  expect((await reads(page)).at(-1)).toEqual(['choose', 120]);
 });
 
 test('글자를 200%로 키운 최소 창에서도 후보 대화 상자의 단추가 보인다', async ({ page }) => {

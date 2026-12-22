@@ -19,10 +19,8 @@
   let height = $state(0);
   let content = $state<PageView | ScrollView>();
 
-  function leave() {
-    content?.flush();
-    view.showLibrary();
-  }
+  // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
+  view.beforeLeave(() => content?.flush());
 
   // 화면이 사라진 뒤에도 다시 열 수 있게 처음 받은 번호를 둔다. props는 사라지면 비워진다.
   const id = untrack(() => bookId);
@@ -31,7 +29,7 @@
       new OpenBook({
         book: id,
         reopen: () => view.reopen(id),
-        leave,
+        leave: view.showLibrary,
         shows: (at) => content?.shows(at) ?? false,
       }),
   );
@@ -57,7 +55,7 @@
     if (command) {
       event.preventDefault();
       if (event.repeat) return;
-      if (command === 'library') leave();
+      if (command === 'library') view.showLibrary();
       else changeMode();
       return;
     }
@@ -92,7 +90,7 @@
 >
   <!-- 도구 막대(#32)가 생기면 그쪽으로 옮긴다. -->
   <div class="back">
-    <Button kind="ghost" onclick={leave}>{text('reader.back')}</Button>
+    <Button kind="ghost" onclick={view.showLibrary}>{text('reader.back')}</Button>
   </div>
   {#if book.ready && book.at && height > 0}
     {@const Content = mode === 'page' ? PageView : ScrollView}
@@ -118,8 +116,9 @@
 {#if book.candidates}
   <CandidateDialog
     candidates={book.candidates}
-    onpick={(pick) => void book.choose(pick)}
-    oncancel={leave}
+    picked={book.picked}
+    onpick={(pick) => book.choose(pick)}
+    oncancel={view.showLibrary}
   />
 {/if}
 

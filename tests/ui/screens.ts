@@ -23,6 +23,12 @@ export const screens = [
     path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
     ready: '내용이 바뀐 새 판일 수 있습니다.',
   },
+  {
+    name: 'reader-not-saved',
+    path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
+    ready: '지금 읽는 곳은 저장되지 않습니다.',
+  },
+  { name: 'choose-many', path: '/app.html?book=short&choose=many', ready: '20권 있습니다.' },
   { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
   {
     name: 'files-added',
