@@ -197,7 +197,7 @@
     font-family: var(--font-body);
     font-size: var(--title-lg);
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.25;
   }
 
   /* 책을 뺀 뒤 읽기 위치만 옮기는 곳이다. 누를 수 없으므로 표시하지 않는다. */
@@ -211,9 +211,11 @@
     font-size: var(--ui-md);
   }
 
+  /* 가운데로 맞추면 소수 픽셀에 놓여 고르기 상자의 글자가 1px 어긋나 그려지기도 한다. */
   .tools {
     display: flex;
     align-items: center;
+    align-self: flex-end;
     gap: var(--space-12);
     margin-left: auto;
   }
