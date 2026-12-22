@@ -7,13 +7,15 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::Connection;
+use moon_text::chapter::{Entry, Toc, TocKind};
+use rusqlite::{Connection, ErrorCode};
 use rusqlite_migration::{M, Migrations};
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 use super::{
-    Cache, CustomTheme, Day, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError, backup,
+    Cache, CustomTheme, Day, IndexKey, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError,
+    backup,
     migrate::{self, MIGRATIONS},
 };
 
@@ -1076,4 +1078,197 @@ fn broken_cache_file_is_rebuilt() {
     let cache = Cache::open(dir.path(), 1).expect("캐시를 새로 만들지 못했다");
 
     assert_eq!(index_count(&cache), 0);
+}
+
+const PAGE: usize = 4096;
+
+/// 책 `books`권의 색인을 저장한 `cache.db`. 닫은 뒤의 파일 내용을 돌려준다.
+fn saved_cache(dir: &Path, books: u8, chapters: u64) -> Vec<u8> {
+    let cache = Cache::open(dir, 1).expect("캐시를 열지 못했다");
+    for book in 0..books {
+        cache
+            .save_index(index_key(&[book; 32]), &index_of(chapters))
+            .expect("저장하지 못했다");
+    }
+    drop(cache);
+    let bytes = fs::read(dir.join("cache.db")).expect("읽지 못했다");
+    assert_eq!(bytes.len() % PAGE, 0, "쪽 크기가 다르다");
+    bytes
+}
+
+fn index_key(file_id: &[u8]) -> IndexKey<'_> {
+    IndexKey {
+        file_id,
+        encoding: "UTF-8",
+        unwrap: true,
+    }
+}
+
+fn index_of(chapters: u64) -> Toc {
+    let entries = (1..=chapters).map(|number| Entry {
+        offset: number * 1_000,
+        title: format!("제{number}화 등대"),
+    });
+    Toc {
+        kind: TocKind::Chapters,
+        entries: entries.collect(),
+    }
+}
+
+/// 쪽을 하나씩 깨뜨린 `cache.db`에서 색인을 한 번 찾고 한 번 저장하면 다시 읽히는지 본다.
+#[track_caller]
+fn assert_every_broken_page_heals(books: u8, chapters: u64, other_connection: bool) {
+    let dir = temp_dir();
+    let good = saved_cache(dir.path(), books, chapters);
+    let path = dir.path().join("cache.db");
+    let toc = index_of(chapters);
+    let pages = good.len() / PAGE;
+    assert!(pages > 30, "쪽이 {pages}개뿐이다");
+    let patterns: [&dyn Fn(usize) -> u8; 3] = [&|_| 0, &|_| 0xff, &|at| (at * 31 % 251) as u8];
+    let mut failed = Vec::new();
+    for page in 0..pages {
+        for (pattern, byte) in patterns.iter().enumerate() {
+            let mut broken = good.clone();
+            for (at, slot) in broken[page * PAGE..][..PAGE].iter_mut().enumerate() {
+                *slot = byte(at);
+            }
+            fs::write(&path, broken).expect("쓰지 못했다");
+            // 다른 연결이 파일을 쥐고 있으면 Windows에서는 지울 수 없다.
+            let other = other_connection.then(|| {
+                let other = Connection::open(&path).expect("다른 연결을 열지 못했다");
+                // 첫 쪽이 깨졌으면 읽지 못한다. 파일을 쥐고 있기만 하면 된다.
+                let _ = other.query_row("SELECT count(*) FROM meta", [], |_| Ok(()));
+                other
+            });
+            let healed = Cache::open(dir.path(), 1).is_ok_and(|cache| {
+                (0..books).all(|book| {
+                    let file_id = [book; 32];
+                    let key = index_key(&file_id);
+                    // 남아 있으면 맞는 색인이어야 하고, 없으면 새로 만든 것을 저장한다.
+                    let ready = match cache.index(key) {
+                        Ok(Some(_)) => true,
+                        Ok(None) => cache.save_index(key, &toc).is_ok(),
+                        Err(_) => false,
+                    };
+                    ready && matches!(cache.index(key), Ok(Some(found)) if found == toc)
+                })
+            });
+            drop(other);
+            if !healed {
+                failed.push((page + 1, pattern));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "낫지 않은 (쪽, 무늬): {failed:?}");
+}
+
+#[test]
+fn cache_with_a_broken_page_heals_at_once() {
+    assert_every_broken_page_heals(1, 5_000, false);
+}
+
+#[test]
+fn cache_of_many_books_with_a_broken_page_heals_at_once() {
+    assert_every_broken_page_heals(40, 200, false);
+}
+
+#[test]
+fn broken_cache_heals_while_another_connection_is_open() {
+    assert_every_broken_page_heals(1, 5_000, true);
+}
+
+#[test]
+fn saving_over_a_broken_page_heals_at_once() {
+    // 색인을 먼저 찾지 않고 저장부터 한다.
+    let dir = temp_dir();
+    let good = saved_cache(dir.path(), 1, 5_000);
+    let (key, toc) = (index_key(&[0; 32]), index_of(5_000));
+    let mut failed = Vec::new();
+    for page in 0..good.len() / PAGE {
+        let mut broken = good.clone();
+        broken[page * PAGE..][..PAGE].fill(0xff);
+        fs::write(dir.path().join("cache.db"), broken).expect("쓰지 못했다");
+        let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
+        if cache.save_index(key, &toc).is_err()
+            || !matches!(cache.index(key), Ok(Some(found)) if found == toc)
+        {
+            failed.push(page + 1);
+        }
+    }
+    assert!(failed.is_empty(), "낫지 않은 쪽: {failed:?}");
+}
+
+#[test]
+fn healed_cache_keeps_wal_and_the_schema() {
+    let dir = temp_dir();
+    let mut broken = saved_cache(dir.path(), 1, 5_000);
+    let middle = broken.len() / 2 / PAGE * PAGE;
+    broken[middle..][..PAGE].fill(0xff);
+    fs::write(dir.path().join("cache.db"), broken).expect("쓰지 못했다");
+    let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
+
+    let found = cache.index(index_key(&[0; 32]));
+
+    assert!(matches!(found, Ok(None)), "{found:?}");
+    assert_eq!(index_count(&cache), 0, "깨진 표가 남았다");
+    assert_eq!(query_text(&cache.conn, "PRAGMA journal_mode"), "wal");
+    assert_eq!(query_text(&cache.conn, "PRAGMA integrity_check"), "ok");
+    assert_eq!(
+        query_text(
+            &cache.conn,
+            "SELECT value FROM meta WHERE key = 'schema_version'"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn locked_or_full_cache_is_not_cleared() {
+    let dir = temp_dir();
+    let (key, toc) = (index_key(&[1; 32]), index_of(5_000));
+    let cache = cache_with_index(dir.path());
+    cache
+        .conn
+        .busy_timeout(Duration::ZERO)
+        .expect("기다리는 시간을 바꾸지 못했다");
+    let other = Connection::open(dir.path().join("cache.db")).expect("다른 연결을 열지 못했다");
+
+    run_sql(&other, "BEGIN IMMEDIATE;");
+    let locked = cache.save_index(key, &toc);
+    run_sql(&other, "ROLLBACK;");
+    assert!(
+        matches!(&locked, Err(StoreError::Sqlite(cause))
+            if cause.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)),
+        "{locked:?}"
+    );
+    assert_eq!(index_count(&cache), 2, "잠겼을 뿐인데 비웠다");
+
+    let pages = query_int(&cache.conn, "PRAGMA page_count");
+    query_int(&cache.conn, &format!("PRAGMA max_page_count = {pages}"));
+    let full = cache.save_index(key, &toc);
+    assert!(
+        matches!(&full, Err(StoreError::Sqlite(cause))
+            if cause.sqlite_error_code() == Some(ErrorCode::DiskFull)),
+        "{full:?}"
+    );
+    assert_eq!(index_count(&cache), 2, "가득 찼을 뿐인데 비웠다");
+}
+
+#[test]
+fn opening_a_locked_cache_does_not_clear_it() {
+    let dir = temp_dir();
+    let cache = cache_with_index(dir.path());
+    run_sql(&cache.conn, "BEGIN IMMEDIATE;");
+
+    let opened = Cache::open(dir.path(), 1);
+
+    assert!(
+        matches!(&opened, Err(StoreError::Sqlite(cause))
+            if cause.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)),
+        "{opened:?}"
+    );
+    run_sql(&cache.conn, "ROLLBACK;");
+    drop(cache);
+    let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
+    assert_eq!(index_count(&cache), 2, "잠겼을 뿐인데 비웠다");
 }

@@ -369,4 +369,15 @@ fn unreadable_index_is_treated_as_missing() {
             .unwrap();
         assert_eq!(cache.index(KEY).unwrap(), None, "{entries:?}");
     }
+
+    // UTF-8이 아닌 종류
+    other
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             UPDATE chapter_index SET kind = CAST(x'ff' AS TEXT);",
+        )
+        .unwrap();
+    assert!(matches!(cache.index(KEY), Ok(None)));
+    cache.save_index(KEY, &toc(TocKind::Chapters)).unwrap();
+    assert_eq!(cache.index(KEY).unwrap(), Some(toc(TocKind::Chapters)));
 }
