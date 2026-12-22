@@ -5,7 +5,7 @@ import { uiPort } from './scripts/ui-port.mjs';
 const linuxBrowser = process.env.UI_SHOTS_WS_ENDPOINT;
 // 그림이 그린 순서에 따라 달라지지 않게 한다(docs/testing.md "스크린샷이 늘 같게 그려지는 조건", #99).
 const drawingArgs = [
-  // 바뀐 곳만 다시 그리면 그 경계에 걸친 둥근 모서리의 색이 처음부터 그린 것과 달라진다.
+  // 바뀐 곳만 다시 그리면 둥근 모서리의 색이 처음부터 그린 것과 달라지기도 한다.
   '--disable-partial-raster',
   // 위 인자가 브라우저에 닿았는지 screenshots.test.ts가 읽어 볼 수 있게 한다.
   '--enable-automation',

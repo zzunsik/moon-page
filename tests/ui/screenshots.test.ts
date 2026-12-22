@@ -6,7 +6,7 @@ const exact = { fullPage: true, threshold: 0, maxDiffPixels: 0 };
 
 /**
  * 화면을 처음부터 다시 배치한다. 고르기 상자의 글자는 처음 배치한 자리와 다시 배치한 자리가 1px 다르고,
- * 찍는 동안 다시 배치되는지는 그때그때 달랐다(#99). 초점과 창 크기는 그대로다.
+ * 찍는 동안 다시 배치되는지는 그때그때 달랐다(#99, macOS에서 재현). 초점과 창 크기는 그대로다.
  */
 async function layOutAgain(page: Page): Promise<void> {
   await page.evaluate(async () => {
