@@ -558,3 +558,74 @@ fn small_file_with_long_ascii_head_is_read_whole() {
     let bytes = [vec![b'='; start], encode(EUC_KR, SHORT)].concat();
     assert_sample(&bytes, EUC_KR, 0, quality(start + 23, 0, 17));
 }
+
+#[test]
+fn short_korean_sharing_bytes_with_chinese_is_detected() {
+    // 몸·죄·빈은 GBK의 个·了·后, 혼·품·쟁·뒈는 去·前·里·地와 바이트가 같고, 흔한 음절이 하나도 없다.
+    for text in [
+        "빈칸",
+        "몸통",
+        "범죄",
+        "몸통 → 온몸 → 빈손",
+        "1. 봄\n2. 빈방\n3. 온몸\n4. 겨울\n",
+        "결혼 빈손",
+        "논쟁 작품 범죄",
+        "뒈져",
+    ] {
+        for count in [1, 100] {
+            assert_eq!(
+                detect(&encode(EUC_KR, &text.repeat(count))).encoding,
+                EUC_KR,
+                "{count}번 반복: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn chinese_sharing_bytes_with_korean_is_detected_by_punctuation() {
+    // 흔한 한자가 한국어 음절과 겹치는 것뿐이다. 마침표(。)나 쉼표(，)가 있어 중국어로 본다.
+    for text in ["灯灭了。", "王后病了。", "两个月后，船沉"] {
+        assert_eq!(detect(&encode(GBK, text)).encoding, GBK, "{text}");
+    }
+}
+
+#[test]
+fn short_traditional_chinese_is_detected() {
+    // 문장마다 흔한 한자가 번체 글자 하나뿐이다. 그 글자를 목록에서 지우면 EUC-KR이 된다.
+    // 個·們·時·會·開은 Big5 바이트를 EUC-KR로 읽을 수 없어 목록 없이도 정해지므로 여기에 없다.
+    for text in [
+        "貓與狗。",
+        "這邊！",
+        "來信。",
+        "為誰？",
+        "小說。",
+        "對岸。",
+        "看著。",
+        "路過。",
+        "屋裡。",
+        "沒錯！",
+        "還早。",
+        "怎麼？",
+        "午後。",
+        "服從！",
+    ] {
+        assert_eq!(detect(&encode(BIG5, text)).encoding, BIG5, "{text}");
+    }
+}
+
+#[test]
+fn big5_characters_shared_only_in_gbk_need_no_punctuation() {
+    // 去·到·你·地는 GBK에서만 한국어 음절과 겹친다. Big5로 읽은 글에서는 문장부호가 없어도 센다.
+    for text in ["別去！", "遲到", "你好！", "土地"] {
+        assert_eq!(detect(&encode(BIG5, text)).encoding, BIG5, "{text}");
+    }
+}
+
+#[test]
+fn jamo_marks_short_korean() {
+    // 밧줄의 줄은 Big5의 還과 바이트가 같다. 흔한 음절이 없어 자모만 한국어 증거가 된다.
+    for text in ["헠ㅋ 밧줄", "헠ㅎ 밧줄", "헠ㅠ 밧줄", "헠ㅜ 밧줄"] {
+        assert_eq!(detect(&encode(EUC_KR, text)).encoding, EUC_KR, "{text}");
+    }
+}
