@@ -20,6 +20,9 @@ const MAX_ADDED: usize = 10_000;
 /// 파일을 이만큼 볼 때마다 서재에 넣고 진행을 알린다. 저장소를 오래 잠그지 않는다.
 const BATCH: usize = 100;
 
+/// Windows가 드라이브마다 두는 폴더. 휴지통에는 지운 `.txt`가 남아 있다.
+const SYSTEM_FOLDERS: [&str; 2] = ["$RECYCLE.BIN", "System Volume Information"];
+
 /// 폴더에서 넣은 결과.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FolderIntake {
@@ -56,6 +59,7 @@ pub struct FolderProgress {
 /// `folder` 아래의 `.txt`를 서재에 넣는다. 경로, 크기, 수정 시각만 적고 파일은 열지 않는다.
 ///
 /// 얕은 폴더부터, 한 폴더에서는 이름 차례로 넣는다. 심볼릭 링크와 정션은 따라가지 않고 세지도 않는다.
+/// 숨김 파일과 폴더도 그렇다. `folder` 자신은 숨김이어도 훑는다.
 /// 텍스트인지는 책으로 열 때 안다. 내용을 읽으면 클라우드에만 있는 파일을 모두 내려받게 된다.
 ///
 /// # Errors
@@ -80,6 +84,9 @@ pub fn add_folder<D: Databases>(
         for entry in adding.list(&folder, cancel) {
             if cancel.is_cancelled() {
                 break;
+            }
+            if is_hidden(&entry) {
+                continue;
             }
             // 링크는 폴더도 파일도 아니다. Windows의 정션도 그렇다.
             let Ok(kind) = entry.file_type() else {
@@ -186,6 +193,32 @@ impl<D: Databases> Adding<'_, D> {
             skipped: self.intake.existing + self.intake.unreadable,
         }
     }
+}
+
+fn is_hidden(entry: &DirEntry) -> bool {
+    let name = entry.file_name();
+    let name = name.to_string_lossy();
+    name.starts_with('.')
+        || SYSTEM_FOLDERS
+            .iter()
+            .any(|system| name.eq_ignore_ascii_case(system))
+        || has_hidden_attribute(entry)
+}
+
+/// 시스템 속성은 보지 않는다. 아이콘을 바꾼 보통 폴더에도 붙는다.
+#[cfg(windows)]
+fn has_hidden_attribute(entry: &DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    entry
+        .metadata()
+        .is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+#[cfg(not(windows))]
+fn has_hidden_attribute(_: &DirEntry) -> bool {
+    false
 }
 
 fn is_txt(path: &Path) -> bool {
