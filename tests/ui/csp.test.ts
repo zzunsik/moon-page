@@ -35,6 +35,9 @@ test('ArrayBuffer로 만든 FontFace로 글자를 그린다', async ({ page }) =
     const font = new FontFace('Imported', bytes.buffer);
     document.fonts.add(await font.load());
     (node as HTMLElement).style.fontFamily = 'Imported';
+    // CSS.getPlatformFontsForNode는 레이아웃을 새로 계산하지 않고 마지막 결과를 읽는다.
+    // 여기서 계산시키지 않으면 부하가 클 때 바꾸기 전 글꼴이 나온다(#80).
+    node.getBoundingClientRect();
   }, readFileSync(file).toString('base64'));
 
   const cdp = await page.context().newCDPSession(page);
