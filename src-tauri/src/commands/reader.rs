@@ -94,7 +94,7 @@ pub async fn reader_close(app: AppHandle, session: u64) -> Result<(), AppError> 
 }
 
 /// 창이 멈추지 않게 블로킹 스레드에서 돈다.
-async fn with_books<T: Send + 'static>(
+pub(super) async fn with_books<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&Arc<Books>, &JobRunner) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
@@ -172,7 +172,7 @@ fn send(book: BookId, events: &Channel<BookEvent>, event: Event<AppError>) {
 }
 
 /// 원인에는 경로가 섞일 수 있어 코드만 적는다.
-fn log_failure(what: &str, error: AppError) -> AppError {
+pub(super) fn log_failure(what: &str, error: AppError) -> AppError {
     log::warn!("{what}: {:?}", error.code);
     error
 }

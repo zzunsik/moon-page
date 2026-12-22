@@ -2303,6 +2303,7 @@ dependencies = [
  "blake3",
  "criterion",
  "encoding_rs",
+ "icu_normalizer",
  "moon-text",
  "rusqlite",
  "rusqlite_migration",

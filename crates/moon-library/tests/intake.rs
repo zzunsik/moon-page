@@ -102,6 +102,30 @@ fn reasons(intake: &Intake<StoreError>) -> Vec<String> {
 }
 
 #[test]
+fn title_and_author_come_from_the_file_name() {
+    let folders = Folders::new();
+    let dbs = folders.dbs();
+    let path = folders.write("[한여울] 달빛 정류장.txt", TEXT);
+
+    add_files(&dbs, &[path]).unwrap();
+
+    let conn = Connection::open(folders.data.path().join("library.db")).unwrap();
+    let book: (String, Option<String>, String) = conn
+        .query_row("SELECT title, author, title_source FROM book", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap();
+    assert_eq!(
+        book,
+        (
+            "달빛 정류장".into(),
+            Some("한여울".into()),
+            "file_name".into()
+        )
+    );
+}
+
+#[test]
 fn only_readable_files_go_in_and_the_rest_are_explained() {
     let folders = Folders::new();
     let dbs = folders.dbs();
@@ -142,8 +166,10 @@ fn the_same_path_is_one_book_and_comes_back_when_hidden() {
 
     assert_eq!(again.books.len(), 2, "겹친 책은 한 번만 센다");
     assert_eq!(again.books[0], first.books[0]);
-    assert_eq!(again.added, 1, "새로 넣은 것은 별.txt뿐이다");
+    assert_eq!(again.added, 2, "숨김을 푼 책도 넣은 책이다");
     assert_eq!(folders.books(), ["고친 제목: 달.txt*", "별: 별.txt*"]);
+    let shown = add_files(&dbs, &[&moon, &star]).unwrap();
+    assert_eq!(shown.added, 0, "서재에 보이는 책은 이미 있는 책이다");
 }
 
 #[test]

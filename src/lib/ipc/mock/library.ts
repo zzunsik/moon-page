@@ -1,0 +1,105 @@
+import type { ErrorCode } from '../types/ErrorCode';
+import type { LibraryItem } from '../types/LibraryItem';
+import type { LibrarySort } from '../types/LibrarySort';
+import type { LibraryView } from '../types/LibraryView';
+
+/** 오늘에서 `daysAgo`일 전의 그 시각. 언제 시험해도 화면에 같은 글이 나온다. */
+function at(daysAgo: number, hour: number, minute: number): number {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  return date.setHours(hour, minute, 0, 0);
+}
+
+/** 지어낸 책. 넣은 순서대로 번호가 커진다. */
+export const mockBooks: LibraryItem[] = [
+  book(1, '바람이 머무는 언덕', '윤서린', 1, at(8, 21, 0)),
+  book(2, '달빛 정류장', '한여울', 0.42, at(1, 23, 42)),
+  book(3, '아주 오래된 등대와 그 등대를 지키던 사람들의 긴 이야기', null, 0.07, at(3, 20, 0)),
+  book(4, '별을 세는 밤', '도윤재', null, null),
+  { ...book(5, '유리 정원', '서지안', 0.63, at(5, 9, 0)), missing: true },
+  book(6, '겨울 바다의 편지', null, null, null),
+];
+
+function book(
+  id: number,
+  title: string,
+  author: string | null,
+  progress: number | null,
+  last_opened_at: number | null,
+): LibraryItem {
+  return { book: id, title, author, progress, last_opened_at, missing: false };
+}
+
+/** 책 `count`권. 앞의 여섯 권은 `mockBooks`다. */
+export function manyBooks(count: number): LibraryItem[] {
+  const rest = Array.from({ length: Math.max(0, count - mockBooks.length) }, (_, i) =>
+    book(mockBooks.length + 1 + i, `지어낸 이야기 ${i + 1}`, '아무개', null, null),
+  );
+  return [...mockBooks, ...rest].slice(0, count);
+}
+
+/** `library_list` 명령의 목 응답. */
+export function mockLibrary(books: LibraryItem[], sort: LibrarySort = 'recent'): LibraryView {
+  const opened = ({ last_opened_at }: LibraryItem) => last_opened_at ?? 0;
+  const items = [...books].sort((a, b) => {
+    if (sort === 'title') return byCodePoint(titleKey(a), titleKey(b)) || a.book - b.book;
+    if (sort === 'added') return b.book - a.book;
+    return opened(b) - opened(a) || b.book - a.book;
+  });
+  const [last] = [...books].sort((a, b) => opened(b) - opened(a));
+  return {
+    continue: last && opened(last) ? { item: last, chapter: '제12화 막차가 떠난 뒤' } : null,
+    items,
+  };
+}
+
+/** Rust의 `Store::shelf`가 제목을 견주는 값. */
+const titleKey = ({ title }: LibraryItem) =>
+  title.normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+
+/** Rust의 문자열 비교처럼 유니코드 순서로 견준다. JS의 `<`는 UTF-16 단위라 이모지의 자리가 다르다. */
+function byCodePoint(a: string, b: string): number {
+  const [left, right] = [[...a], [...b]];
+  const at = left.findIndex((letter, i) => letter !== right[i]);
+  if (at < 0) return left.length - right.length;
+  return (left[at].codePointAt(0) ?? 0) - (right[at]?.codePointAt(0) ?? -1);
+}
+
+function refuse(code: ErrorCode): never {
+  throw { code, retry: false };
+}
+
+function find(books: LibraryItem[], book: number): LibraryItem {
+  return books.find((each) => each.book === book) ?? refuse('invalid_input');
+}
+
+/** Rust의 `str::trim`이 떼는 빈칸. */
+const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+
+/** `library_update_meta`의 목. 바꾼 목록을 돌려주고, Rust가 거절하는 값이면 같은 코드를 던진다. */
+export function mockUpdateMeta(
+  books: LibraryItem[],
+  book: number,
+  title: string,
+  author: string | null,
+): LibraryItem[] {
+  const edited = { title: trim(title), author: trim(author ?? '') || null };
+  if (!edited.title) refuse('invalid_input');
+  if ([edited.title, edited.author ?? ''].some((value) => [...value].length > 500)) {
+    refuse('input_too_long');
+  }
+  const found = find(books, book);
+  return books.map((each) => (each === found ? { ...each, ...edited } : each));
+}
+
+/** `library_remove`의 목. */
+export function mockRemove(books: LibraryItem[], book: number): LibraryItem[] {
+  const found = find(books, book);
+  return books.filter((each) => each !== found);
+}
+
+/** `library_relocate`의 목. 알맞은 파일을 골랐다고 본다. */
+export function mockRelocate(books: LibraryItem[], book: number): LibraryItem[] {
+  const found = find(books, book);
+  return books.map((each) => (each === found ? { ...each, missing: false } : each));
+}

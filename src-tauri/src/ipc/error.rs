@@ -22,6 +22,8 @@ pub enum ErrorCode {
     EmptyFile,
     /// 텍스트가 아니다.
     NotText,
+    /// 다시 찾기에서 고른 파일을 서재의 다른 책이 쓰고 있다.
+    FileInLibrary,
     /// 읽는 중 원본이 바뀌었다.
     FileChanged,
     /// 그 밖의 읽기 오류.
@@ -81,7 +83,11 @@ impl From<&StoreError> for AppError {
             StoreError::Corrupt => ErrorCode::DbCorrupt,
             StoreError::MigrationFailed(_) => ErrorCode::DbMigrationFailed,
             StoreError::RestoreFailed { .. } => ErrorCode::DbRestoreFailed,
-            StoreError::InvalidSetting => ErrorCode::InvalidInput,
+            StoreError::InvalidSetting | StoreError::NoSuchBook | StoreError::EmptyTitle => {
+                ErrorCode::InvalidInput
+            }
+            StoreError::InputTooLong => ErrorCode::InputTooLong,
+            StoreError::FileInLibrary => ErrorCode::FileInLibrary,
             // `io`와 `file_*`의 문구는 소설 파일 이야기라 데이터 폴더 오류에는 맞지 않는다.
             StoreError::Sqlite(_) | StoreError::Io(_) => ErrorCode::Internal,
         };

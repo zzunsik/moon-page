@@ -3,4 +3,4 @@
 /**
  * 오류 코드. 문구는 웹뷰의 `strings/ko.ts`가 고른다(docs/architecture.md 3.5절).
  */
-export type ErrorCode = "file_not_found" | "file_permission" | "file_locked" | "empty_file" | "not_text" | "file_changed" | "io" | "font_invalid" | "font_too_large" | "input_too_long" | "db_newer" | "db_migration_failed" | "db_restore_failed" | "db_corrupt" | "index_pending" | "network_unavailable" | "cancelled" | "invalid_input" | "internal";
+export type ErrorCode = "file_not_found" | "file_permission" | "file_locked" | "empty_file" | "not_text" | "file_in_library" | "file_changed" | "io" | "font_invalid" | "font_too_large" | "input_too_long" | "db_newer" | "db_migration_failed" | "db_restore_failed" | "db_corrupt" | "index_pending" | "network_unavailable" | "cancelled" | "invalid_input" | "internal";

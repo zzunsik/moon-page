@@ -9,7 +9,7 @@ mod books;
 mod cache;
 mod error;
 mod migrate;
-mod path_key;
+pub(crate) mod path_key;
 mod settings;
 
 #[cfg(test)]
@@ -21,7 +21,9 @@ use rusqlite::{Connection, config::DbConfig};
 
 pub use app_state::UpdateCheck;
 pub use backup::{DailyBackup, Day};
-pub(crate) use books::{Before, BookFile, Hashed, Identified, Opening, PathId, Seat, Settled};
+pub(crate) use books::{
+    Before, BookFile, Hashed, Identified, Opening, PathId, Seat, Settled, ShelfRow,
+};
 pub use books::{BookId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};
 pub use cache::{Cache, IndexKey};
 pub use error::StoreError;

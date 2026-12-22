@@ -2,6 +2,7 @@
 
 mod overlap;
 mod position;
+mod shelf;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;

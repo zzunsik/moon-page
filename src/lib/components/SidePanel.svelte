@@ -1,0 +1,118 @@
+<!-- 오른쪽 패널의 틀(docs/DESIGN.md 7.3절, 8장). 설정 시트와 책 정보가 쓴다. -->
+<script lang="ts">
+  import { onMount, tick, type Snippet } from 'svelte';
+  import { activeTheme } from '../state/theme.svelte';
+  import { text } from '../strings/ko';
+  import Icon from './Icon.svelte';
+
+  interface Props {
+    title: string;
+    note?: string;
+    /** 너비 px. */
+    width: number;
+    /** 작은 창이라 본문을 덮는지. 덮을 때는 대화 상자로 읽힌다. */
+    covering: boolean;
+    onclose: () => void;
+    children: Snippet;
+  }
+
+  let { title, note, width, covering, onclose, children }: Props = $props();
+
+  const id = $props.id();
+  let close: HTMLButtonElement;
+
+  onMount(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    close.focus();
+    // 덮인 본문의 inert가 풀린 뒤에야 연 단추가 초점을 받는다. 다른 패널로 바뀌었으면 그 패널에 둔다.
+    return () =>
+      void tick().then(() => {
+        if (document.activeElement === document.body) opener?.focus();
+      });
+  });
+
+  function onkeydown(event: KeyboardEvent) {
+    // 위에 뜬 대화 상자의 Esc는 그 대화 상자만, 한글을 조합하는 중의 Esc는 조합만 끝낸다.
+    if (event.key !== 'Escape' || event.isComposing) return;
+    if ((event.target as Element).closest?.('dialog')) return;
+    onclose();
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<!-- 글자가 안 보이는 사용자 색을 골라도 되돌릴 수 있게, 패널의 글자와 바탕은 정해진 테마의 것을 쓴다. -->
+<aside
+  data-theme={activeTheme.base}
+  role={covering ? 'dialog' : undefined}
+  aria-modal={covering ? 'true' : undefined}
+  aria-labelledby="{id}-title"
+  style:width="{width}px"
+>
+  <header>
+    <h2 id="{id}-title">{title}</h2>
+    <button bind:this={close} type="button" aria-label={text('action.close')} onclick={onclose}>
+      <Icon name="close" size={18} />
+    </button>
+    {#if note}<p>{note}</p>{/if}
+  </header>
+  <div class="content">{@render children()}</div>
+</aside>
+
+<style>
+  aside {
+    /* 서재를 한참 내린 뒤에 열어도 보이는 자리에 온다. */
+    position: sticky;
+    top: 0;
+    box-sizing: border-box;
+    min-height: min(100%, 100vh);
+    max-height: 100vh;
+    align-self: start;
+    overflow-y: auto;
+    max-width: 100vw;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    color: var(--fg);
+  }
+
+  header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: var(--space-12) var(--space-20);
+    border-bottom: 1px solid var(--line);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: var(--ui-xl);
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--ui-sm);
+  }
+
+  button {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted);
+    place-items: center;
+  }
+
+  button:hover {
+    background: var(--hover);
+  }
+
+  .content {
+    padding: var(--space-16) var(--space-20);
+  }
+</style>

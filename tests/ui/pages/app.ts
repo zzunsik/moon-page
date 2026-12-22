@@ -1,6 +1,13 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import {
+  manyBooks,
+  mockLibrary,
+  mockRelocate,
+  mockRemove,
+  mockUpdateMeta,
+} from '../../../src/lib/ipc/mock/library';
 import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import { mockSettings } from '../../../src/lib/ipc/mock/settings';
@@ -9,6 +16,7 @@ import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
 import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
 import type { Direction } from '../../../src/lib/ipc/types/Direction';
 import type { SeekTo } from '../../../src/lib/ipc/types/SeekTo';
+import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
@@ -40,6 +48,9 @@ import { themeFromUrl } from './theme-param';
 // <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
 // 넘긴다
 // change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
+// ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &missing             이어 읽을 책의 파일이 없다
+// &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
@@ -117,6 +128,15 @@ addEventListener('recover', () => {
   params.delete('reader_segment');
 });
 
+let books = manyBooks(Number(params.get('library')));
+if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
+/** 연 책은 서재에서 마지막으로 읽은 책이 된다. */
+const readNow = (book: number) => {
+  books = books.map((each) =>
+    each.book === book ? { ...each, last_opened_at: Date.now() } : each,
+  );
+};
+
 mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
@@ -127,11 +147,14 @@ mockIPC(async (cmd, args) => {
       if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
       const version = params.get('update');
       if (version) events.onmessage({ type: 'update_available', version });
+      const send = (event: AppEvent) => {
+        // 넣은 책은 서재 목록에도 들어 있다.
+        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
+        events.onmessage(event);
+      };
       const event = params.get('event');
-      if (event) events.onmessage(JSON.parse(event) as AppEvent);
-      addEventListener('app-event', (sent) =>
-        events.onmessage((sent as CustomEvent<AppEvent>).detail),
-      );
+      if (event) send(JSON.parse(event) as AppEvent);
+      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
       return null;
     }
     case 'library_pick_files':
@@ -160,6 +183,32 @@ mockIPC(async (cmd, args) => {
       document.documentElement.dataset.saved = JSON.stringify(patch);
       return stored;
     }
+    case 'library_list':
+      failOnce(cmd);
+      return mockLibrary(books, (args as { sort: LibrarySort }).sort);
+    case 'library_relocate': {
+      record(cmd, args);
+      failOnce(cmd);
+      const { book } = args as { book: number };
+      books = mockRelocate(books, book);
+      return null;
+    }
+    case 'library_remove': {
+      record(cmd, args);
+      const { book } = args as { book: number };
+      books = mockRemove(books, book);
+      return null;
+    }
+    case 'library_update_meta': {
+      record(cmd, args);
+      const { book, title, author } = args as {
+        book: number;
+        title: string;
+        author: string | null;
+      };
+      books = mockUpdateMeta(books, book, title, author);
+      return null;
+    }
     case 'app_copy_problem_report':
       if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
       return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
@@ -170,7 +219,10 @@ mockIPC(async (cmd, args) => {
       bookEvents = events;
       const opened = reader.open(book);
       recordRead('open', book);
-      if (opened.type === 'ready') sendEarly();
+      if (opened.type === 'ready') {
+        readNow(opened.book);
+        sendEarly();
+      }
       return opened;
     }
     case 'reader_choose': {
@@ -179,6 +231,7 @@ mockIPC(async (cmd, args) => {
       if (params.has('choose_ms')) await wait('choose_ms');
       failOnce(cmd);
       const ready = reader.choose(session, pick);
+      readNow(ready.book);
       recordRead('choose', pick);
       sendEarly();
       return ready;
