@@ -30,6 +30,11 @@ export function appSubscribe(events: Channel<AppEvent>): Promise<void> {
   return invoke('app_subscribe', { events });
 }
 
+/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치를 다 보낸 뒤에 부른다. */
+export function appCloseReady(): Promise<void> {
+  return invoke('app_close_ready');
+}
+
 /** 문제 보고서를 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. */
 export function appCopyProblemReport(): Promise<ProblemReport> {
   return invoke<ProblemReport>('app_copy_problem_report');
@@ -88,8 +93,12 @@ export function libraryPickFiles(): Promise<void> {
  *
  * `events`의 알림은 이 응답보다 먼저 올 수 있다. `identity`가 왔으면 그 `book`이 세션의 책이다.
  */
-export function readerOpen(book: number, events: Channel<BookEvent>): Promise<OpenResult> {
-  return invoke<OpenResult>('reader_open', { book, events });
+export function readerOpen(
+  book: number,
+  events: Channel<BookEvent>,
+  resume: number | null,
+): Promise<OpenResult> {
+  return invoke<OpenResult>('reader_open', { book, events, resume });
 }
 
 /** `choose`로 받은 후보에서 고른다. `null`은 "새 책"이다. 알림은 `readerOpen`의 채널로 온다. */

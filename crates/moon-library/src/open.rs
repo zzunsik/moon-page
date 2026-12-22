@@ -197,6 +197,18 @@ struct Sessions<E> {
     replaced: HashMap<BookId, BookId>,
     /// 읽던 위치를 곧 쓰기로 했다.
     write_scheduled: bool,
+    /// 확인하지 못하고 마지막으로 닫은 세션이 읽던 곳. 저장소에는 쓰지 않는다.
+    left: Option<(SessionId, Left)>,
+}
+
+/// 어느 책의 파일인지 확인하지 못하고 닫은 세션이 읽던 곳.
+#[derive(Clone)]
+struct Left {
+    book: BookId,
+    file: PathId,
+    stamp: Stamp,
+    aux: Digest,
+    position: Position,
 }
 
 enum Slot<E> {
@@ -209,6 +221,7 @@ struct Session<E> {
     file: PathId,
     path: PathBuf,
     stamp: Stamp,
+    aux: Digest,
     format: Format,
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
@@ -243,6 +256,8 @@ struct Source {
     aux: Digest,
     start: Position,
     missing: Vec<PathId>,
+    /// 다시 연 것이고 파일이 그대로면 앞 세션이 읽던 곳.
+    left: Option<Left>,
 }
 
 /// 읽는 중인 원본.
@@ -322,6 +337,7 @@ impl<D: Databases> Reader<D> {
                 slots: HashMap::new(),
                 replaced: HashMap::new(),
                 write_scheduled: false,
+                left: None,
             }),
         }
     }
@@ -342,9 +358,37 @@ impl<D: Databases> Reader<D> {
         book: BookId,
         events: impl Fn(Event<D::Error>) + Send + Sync + 'static,
     ) -> Result<Opened, OpenError<D::Error>> {
-        let events: Events<D::Error> = Arc::new(events);
+        self.open_after(jobs, book, None, Arc::new(events))
+    }
+
+    /// 닫은 세션 `last`의 책을 다시 연다.
+    ///
+    /// `last`가 어느 책의 파일인지 확인하지 못해 위치를 쓰지 않았으면 그 자리에서 연다. 그사이 파일이나
+    /// 책이 바뀌었으면 저장된 곳에서 연다. 이어받은 위치도 확인한 뒤에만 쓴다.
+    ///
+    /// # Errors
+    ///
+    /// [`Reader::open`]과 같다. 실패해도 `last`로 다시 열 수 있다.
+    pub fn reopen(
+        self: &Arc<Self>,
+        jobs: &JobRunner,
+        book: BookId,
+        last: SessionId,
+        events: impl Fn(Event<D::Error>) + Send + Sync + 'static,
+    ) -> Result<Opened, OpenError<D::Error>> {
+        self.open_after(jobs, book, Some(last), Arc::new(events))
+    }
+
+    fn open_after(
+        self: &Arc<Self>,
+        jobs: &JobRunner,
+        book: BookId,
+        last: Option<SessionId>,
+        events: Events<D::Error>,
+    ) -> Result<Opened, OpenError<D::Error>> {
         for _ in 0..MAX_TRIES {
-            let (source, mut file) = self.find_source(book)?;
+            let (mut source, mut file) = self.find_source(book)?;
+            source.left = self.left_by(last, &source);
             match self.start(jobs, &source, &mut file, None, &events)? {
                 Started::Ready(ready) => return Ok(Opened::Ready(ready)),
                 Started::Choose(candidates) => {
@@ -402,14 +446,39 @@ impl<D: Databases> Reader<D> {
 
     /// 책을 닫는다. 읽던 위치는 바로 쓰고, 끝나지 않은 뒤 작업은 취소한다.
     ///
-    /// 어느 책의 파일인지 확인하기 전이면 위치를 버린다. 쓰지 못하면 저장소가 로그에 남긴다.
+    /// 어느 책의 파일인지 확인하기 전이면 위치를 쓰지 않고, [`Reader::reopen`]으로 다시 열 때만 쓰게
+    /// 메모리에 둔다. 쓰지 못하면 저장소가 로그에 남긴다.
     pub fn close(&self, session: SessionId) {
-        let closed = self.sessions().slots.remove(&session);
-        if let Some(Slot::Reading(session)) = closed
-            && let Some(position) = session.writable()
-        {
-            let _ = self.with_store(|store| store.save_position(session.book, position));
+        let mut sessions = self.sessions();
+        let Some(Slot::Reading(closed)) = sessions.slots.remove(&session) else {
+            return;
+        };
+        if !closed.confirmed {
+            if let Some(position) = closed.unsaved {
+                let left = Left {
+                    book: closed.book,
+                    file: closed.file,
+                    stamp: closed.stamp,
+                    aux: closed.aux,
+                    position,
+                };
+                sessions.left = Some((session, left));
+            }
+            return;
         }
+        drop(sessions);
+        if let Some(position) = closed.writable() {
+            let _ = self.with_store(|store| store.save_position(closed.book, position));
+        }
+    }
+
+    /// `last`가 읽던 곳. `source`의 파일이 그때와 같을 때만 있다.
+    fn left_by(&self, last: Option<SessionId>, source: &Source) -> Option<Left> {
+        let sessions = self.sessions();
+        let (session, left) = sessions.left.as_ref()?;
+        let same = Some(*session) == last
+            && (left.file, left.stamp, left.aux) == (source.file, source.stamp, source.aux);
+        same.then(|| left.clone())
     }
 
     /// 지금 세션의 책. 합치면 바뀐다.
@@ -570,12 +639,14 @@ impl<D: Databases> Reader<D> {
                 Settled::Seat(seat) => seat,
                 other => return Ok(other.into()),
             };
+            let left = source.left.as_ref().filter(|left| left.book == seat.book);
             let toc = seat
                 .verified
                 .as_deref()
                 .and_then(|file_id| self.cached_toc(file_id, source.format));
-            let (segment, place) =
-                resume::resume(file, source.format, toc.as_ref(), &seat.position)?;
+            let position = left.map_or(&seat.position, |left| &left.position);
+            let (segment, place) = resume::resume(file, source.format, toc.as_ref(), position)?;
+            let unsaved = left.map(|left| left.position.clone());
 
             let toc_kind = toc.as_ref().map(|toc| toc.kind);
             let toc = toc.map(Arc::new);
@@ -588,6 +659,11 @@ impl<D: Databases> Reader<D> {
                     Settled::Seat(seat) => {
                         let first = segment.clone();
                         let session = self.register(source, &seat, first, toc, group, events);
+                        if let Some(Slot::Reading(session)) =
+                            self.sessions().slots.get_mut(&session)
+                        {
+                            session.unsaved = unsaved;
+                        }
                         Ok((session, seat))
                     }
                     other => Err(other),
@@ -599,6 +675,8 @@ impl<D: Databases> Reader<D> {
                 None => continue,
             };
 
+            // 확인된 책이면 이어받은 위치를 바로 쓴다. 실패하면 다음 위치와 함께 다시 쓴다.
+            let _ = self.flush();
             if let Some(left_work) = seat.left_work {
                 events(Event::LeftWork(left_work));
             }
@@ -641,6 +719,7 @@ impl<D: Databases> Reader<D> {
             file: source.file,
             path: source.path.clone(),
             stamp: source.stamp,
+            aux: source.aux,
             format: source.format,
             toc,
             before: Some(before),
@@ -904,6 +983,7 @@ impl Source {
                 anchor: Redacted::new(String::new()),
             }),
             missing,
+            left: None,
         };
         Ok((source, file))
     }

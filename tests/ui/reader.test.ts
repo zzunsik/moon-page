@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
+import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../src/lib/ipc/types/ViewPos';
 import { contrast } from '../../src/lib/theme/contrast';
 import { expect, test } from './screens';
 
-type Read = ['open', number] | ['close'] | ['choose', number | null] | ['save', ViewPos];
+type Read =
+  ['open', number] | ['close'] | ['close_ready'] | ['choose', number | null] | ['save', ViewPos];
 
 async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
   const saved = encodeURIComponent(JSON.stringify(settings));
@@ -34,6 +36,8 @@ async function lastSavedByte(page: Page, shape: string) {
 }
 const send = (page: Page, detail: unknown) =>
   page.evaluate((detail) => dispatchEvent(new CustomEvent('book-event', { detail })), detail);
+const sendApp = (page: Page, detail: AppEvent | { type: 'close_requested' }) =>
+  page.evaluate((detail) => dispatchEvent(new CustomEvent('app-event', { detail })), detail);
 
 /** 화면에 온전히 보이는 글자를 차례대로 이은 것과, 위아래나 옆이 잘린 글자. */
 const visible = (page: Page) =>
@@ -401,6 +405,64 @@ test('쉬지 않고 스크롤하는 동안에도 1초에 한 번 위치를 저�
   expect(length).toBeLessThanOrEqual(5);
 });
 
+for (const [name, change, changed] of [
+  [
+    '알림 띠가 떠도',
+    (page) => sendApp(page, { type: 'update_available', version: '9.9.0' }),
+    (scroller) => scroller.clientHeight,
+  ],
+  [
+    '창 크기를 바꿔도',
+    (page) => page.setViewportSize({ width: 700, height: 600 }),
+    (scroller) => scroller.firstElementChild!.clientWidth,
+  ],
+  [
+    '글자 크기를 바꿔도',
+    (page) =>
+      page.evaluate(() => {
+        const detail = { 'typo.size': 24 };
+        dispatchEvent(new CustomEvent('change-settings', { detail }));
+      }),
+    (scroller) => parseFloat(getComputedStyle(scroller).fontSize),
+  ],
+] as [string, (page: Page) => Promise<void>, (scroller: Element) => number][]) {
+  test(`스크롤하는 중에 ${name} 보던 줄이 맨 위에 남는다`, async ({ page }) => {
+    await page.clock.install();
+    await openBook(page, 'short', { 'reader.mode': 'scroll' });
+    // 시계를 세워 멈춘 것으로 보기 전에 머문다.
+    await page.clock.pauseAt(Date.now() + 60_000);
+    const scroller = page.locator('.scroller');
+    await scroller.evaluate(async (element) => {
+      const scrolled = new Promise((resolve) => element.addEventListener('scroll', resolve));
+      element.scrollTop = 900;
+      await scrolled;
+    });
+    const start = await first(page);
+    const before = await scroller.evaluate(changed);
+    expect(await lastSaved(page), '아직 알리지 않았다').toBeUndefined();
+
+    await change(page);
+    await expect.poll(() => scroller.evaluate(changed)).not.toBe(before);
+
+    // 줄이 다르게 나뉘면 그 글자가 줄 가운데에 올 수 있다.
+    expect((await visible(page)).text.slice(0, 80)).toContain(start.slice(0, 6));
+  });
+}
+
+test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 남는다', async ({ page }) => {
+  await page.clock.install();
+  await openBook(page, 'short', { 'reader.mode': 'scroll' });
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.locator('.scroller').evaluate(async (element) => {
+    const scrolled = new Promise((resolve) => element.addEventListener('scroll', resolve));
+    element.scrollTop = 900;
+    await scrolled;
+  });
+  const start = await first(page);
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+  expect(await first(page)).toBe(start);
+});
+
 test('스크롤하자마자 다른 파일을 열어도 앞의 책에 보던 곳이 남는다', async ({ page }) => {
   await openBook(page, 'short', { 'reader.mode': 'scroll' });
   await page.evaluate(() => {
@@ -495,6 +557,58 @@ test('어느 책인지 확인하지 못하면 위치가 저장되지 않는다�
   await page.keyboard.press('Control+w');
   await expect(page.getByText('버전 9.8.7')).toBeVisible();
   await expect(band).toHaveCount(0);
+});
+
+for (const mode of ['page', 'scroll'] as const) {
+  test(`확인하지 못한 책을 다시 열면 보던 자리에서 열리고, 확인된 뒤에 저장한다: ${mode}`, async ({
+    page,
+  }) => {
+    await openBook(page, 'short&unconfirmed', { 'reader.mode': mode });
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press('PageDown');
+    let start = await first(page);
+    const height = () => page.locator('.view, .scroller').evaluate((box) => box.clientHeight);
+    const before = await height();
+    await send(page, { type: 'position_not_saved' });
+    await expect.poll(height).toBeLessThan(before);
+    // 띠가 떠 화면이 줄면 스크롤 모드에서는 반쯤 걸친 줄이 맞춰진다.
+    if (mode === 'scroll') start = await first(page);
+    // 다시 여는 데 한 번 실패해도 자리를 잃지 않는다.
+    await page.evaluate(() =>
+      dispatchEvent(new CustomEvent('fail-open', { detail: 'file_locked' })),
+    );
+    await page.getByRole('button', { name: '다시 열기' }).click();
+    await page.getByRole('button', { name: '다시 시도' }).click();
+    await expect.poll(async () => (await reads(page)).at(-1)).toEqual(['open', 1]);
+
+    await expect.poll(() => first(page)).toBe(start);
+    const byte = await lastSavedByte(page, 'short');
+    expect(byte).toBeGreaterThan(0);
+    expect((await shelf(page)).positions[1], '확인하기 전').toBe(0);
+    await send(page, { type: 'identity', kind: 'same', book: 1, saved_byte: null });
+    expect((await shelf(page)).positions[1], '확인한 뒤').toBe(byte);
+  });
+}
+
+test('확인하지 못한 책의 내용이 바뀌었으면 저장된 곳에서 다시 연다', async ({ page }) => {
+  const { at } = landmark(1, 12);
+  await openBook(page, `short&unconfirmed&at=${at}`);
+  const start = await first(page);
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('PageDown');
+  await send(page, { type: 'position_not_saved' });
+  await page.evaluate(() => dispatchEvent(new Event('replace-file')));
+  await page.getByRole('button', { name: '다시 열기' }).click();
+  await expect.poll(async () => (await reads(page)).at(-1)).toEqual(['open', 1]);
+  await expect.poll(() => first(page)).toBe(start);
+});
+
+test('확인하지 못한 책을 서재에서 다시 열면 저장된 곳에서 열린다', async ({ page }) => {
+  await openBook(page, 'short&unconfirmed');
+  const start = await first(page);
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('PageDown');
+  await page.keyboard.press('Control+w');
+  await expect.poll(async () => (await reads(page)).at(-1)).toEqual(['close']);
+  await sendApp(page, { type: 'open_requested', book: 1 });
+  await expect.poll(() => first(page)).toBe(start);
 });
 
 test('위치와 상관없는 뒤 작업의 실패는 그 오류로 알린다', async ({ page }) => {
@@ -599,6 +713,16 @@ for (const [name, pick, book, start] of [
       [book]: segments[at + 3].start,
     });
     expect(sessions, '닫지 않은 세션').toEqual([]);
+
+    // 다시 열면 묻지 않고 마지막에 읽던 곳이 나온다. 열라고 한 책이든 고른 책이든 같다.
+    for (const again of [1, book]) {
+      await sendApp(page, { type: 'open_requested', book: again });
+      await expect(page.locator('.view'), `책 ${again}을 묻지 않고 연다`).toBeVisible();
+      await expect.poll(() => first(page, 3), { message: `책 ${again}` }).toBe(`제${at + 4}화`);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.keyboard.press('Control+w');
+      await expect.poll(async () => (await shelf(page)).sessions).toEqual([]);
+    }
   });
 }
 

@@ -117,6 +117,8 @@ export function mockBook(shape: string) {
     title: shape === 'lighthouse' ? '등대지기의 밤' : '달빛 정류장',
     segments,
     place,
+    /** 원본의 크기(바이트). */
+    size: segments[segments.length - 1].end,
     /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
     byte: ({ seg, para, ch }: ViewPos): number | null => {
       const paragraph = segments.find(({ start }) => start === seg)?.paragraphs[para];
@@ -133,6 +135,18 @@ interface Session {
   /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
   confirmed: boolean;
   unsaved: number | null;
+  /** 다시 열기 전의 세션. */
+  resume: number | null;
+  /** 열었을 때의 파일. */
+  version: number;
+}
+
+/** 확인하지 못하고 닫은 세션이 읽던 곳. */
+interface Left {
+  session: number;
+  book: number;
+  byte: number;
+  version: number;
 }
 
 interface ReaderOptions {
@@ -151,6 +165,8 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  *
  * - 세션 번호는 열거나 고를 때마다 새로 준다. 열지 못하면 번호를 쓰지 않는다.
  * - 열려 있지 않은 번호는 닫기 말고는 모두 `invalid_input`이다.
+ * - 고른 책을 확인했으면 다시 열 때 묻지 않는다. 열라고 한 책은 고른 책으로 바뀐다.
+ * - 확인하지 못한 세션의 위치는 책에 쓰지 않고, 그 세션을 다시 열 때만 쓴다. 파일이 바뀌었으면 버린다.
  *
  * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인 전에도 장으로 갈 수 있다.
  */
@@ -160,7 +176,13 @@ export class MockReader {
   readonly #book: ReturnType<typeof mockBook>;
   readonly #options: ReaderOptions;
   readonly #sessions = new Map<number, Session>();
+  /** 지운 책 → 고른 책. */
+  readonly #replaced = new Map<number, number>();
+  /** 어느 책의 파일인지 알아 다시 묻지 않는 책. */
+  readonly #known = new Set<number>();
   #last = 0;
+  #left: Left | null = null;
+  #version = 0;
 
   constructor(shape: string, options: ReaderOptions = {}) {
     this.#book = mockBook(shape);
@@ -175,14 +197,33 @@ export class MockReader {
     return [...this.#sessions.keys()];
   }
 
-  open(book: number): OpenResult {
+  /** 책의 크기(바이트). */
+  get size(): number {
+    return this.#book.size;
+  }
+
+  /** 원본을 다른 내용으로 바꾼다. 글은 그대로 두고 바뀐 것으로만 본다. */
+  replaceFile(): void {
+    this.#version += 1;
+  }
+
+  /** `resume`은 다시 열기 전의 세션이다. */
+  open(asked: number, resume: number | null = null): OpenResult {
     const { candidates, at } = this.#options;
-    if (candidates) {
-      const session = this.#add({ book, choosing: candidates, confirmed: false, unsaved: null });
+    const book = this.#replaced.get(asked) ?? asked;
+    if (candidates && !this.#known.has(book)) {
+      const session = this.#add({
+        book,
+        choosing: candidates,
+        confirmed: false,
+        unsaved: null,
+        resume,
+        version: this.#version,
+      });
       return { type: 'choose', session, candidates };
     }
     if (at !== undefined && !this.positions.has(book)) this.positions.set(book, at);
-    return { type: 'ready', ...this.#ready(book) };
+    return { type: 'ready', ...this.#ready(book, resume) };
   }
 
   /** 실패하면 그대로 두어 다시 고를 수 있다. */
@@ -193,7 +234,11 @@ export class MockReader {
       throw fail('invalid_input');
     }
     this.#sessions.delete(session);
-    return this.#ready(pick ?? found.book);
+    const book = pick ?? found.book;
+    if (book !== found.book) this.#replaced.set(found.book, book);
+    // 새 책이면 이 파일의 것이라 확인하지 않아도 다시 묻지 않는다.
+    if (pick === null || !this.#options.unconfirmed) this.#known.add(book);
+    return this.#ready(book, found.resume);
   }
 
   segment(session: number, from: number, direction: Direction): Segment | null {
@@ -227,7 +272,12 @@ export class MockReader {
 
   /** 없는 번호면 아무 일도 하지 않는다. */
   close(session: number): void {
+    const closed = this.#sessions.get(session);
     this.#sessions.delete(session);
+    if (closed && !closed.confirmed && closed.unsaved !== null) {
+      const { book, unsaved: byte } = closed;
+      this.#left = { session, book, byte, version: closed.version };
+    }
   }
 
   /** 전체 해시의 결과를 마지막에 연 세션에 적용한다. */
@@ -240,6 +290,7 @@ export class MockReader {
     }
     session.book = event.book;
     session.confirmed = true;
+    this.#known.add(event.book);
     this.#write(session);
   }
 
@@ -255,19 +306,31 @@ export class MockReader {
     return this.#last;
   }
 
-  #ready(book: number): ReadyBook {
+  #ready(book: number, resume: number | null): ReadyBook {
     const confirmed = !this.#options.unconfirmed;
-    const session = this.#add({ book, choosing: null, confirmed, unsaved: null });
     const candidate = this.#options.candidates?.find((each) => each.book === book);
     // 열면 위치 줄이 생긴다.
-    const byte = this.positions.get(book) ?? 0;
-    this.positions.set(book, byte);
+    const saved = this.positions.get(book) ?? 0;
+    this.positions.set(book, saved);
+    const left = this.#left;
+    const same = left?.session === resume && left?.book === book && left?.version === this.#version;
+    const unsaved = left && same ? left.byte : null;
+    const version = this.#version;
+    const session = this.#add({
+      book,
+      choosing: null,
+      confirmed,
+      unsaved,
+      resume: null,
+      version,
+    });
+    this.#write(this.#sessions.get(session)!);
     return {
       session,
       book,
       title: candidate?.title ?? this.#book.title,
       encoding: 'UTF-8',
-      start: this.#book.place(byte),
+      start: this.#book.place(unsaved ?? saved),
     };
   }
 

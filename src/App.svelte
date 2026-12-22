@@ -51,7 +51,7 @@
 {#if view.current.name === 'reader'}
   <!-- 책을 바꾸면 화면도 새로 만든다. 같은 책을 다시 열 때도 그렇다. -->
   {#key view.current}
-    <Reader bookId={view.current.bookId} />
+    <Reader bookId={view.current.bookId} resume={view.current.resume} />
   {/key}
 {:else}
   <Library {covering} bind:panelOpen />

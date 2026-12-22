@@ -72,6 +72,12 @@
     });
   });
 
+  /** 글꼴이 늦게 와 줄이 달라졌다. 알리지 않은 자리가 있으면 거기에 둔다. */
+  function fontsLoaded() {
+    flush();
+    pin();
+  }
+
   onDestroy(() => {
     alive = false;
     clearTimeout(still);
@@ -143,7 +149,7 @@
     else still = setTimeout(report, STILL_MS);
   }
 
-  /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸기 전에 부른다. */
+  /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸거나 글을 다시 배치하기 전에 부른다. */
   export function flush(): void {
     if (still !== undefined) report();
   }
@@ -188,8 +194,8 @@
 <svelte:document
   {@attach () => {
     // 글꼴이 늦게 오면 줄이 달라진다.
-    document.fonts.addEventListener('loadingdone', pin);
-    return () => document.fonts.removeEventListener('loadingdone', pin);
+    document.fonts.addEventListener('loadingdone', fontsLoaded);
+    return () => document.fonts.removeEventListener('loadingdone', fontsLoaded);
   }}
 />
 

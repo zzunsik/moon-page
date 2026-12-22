@@ -13,22 +13,30 @@
   import ScrollView from './ScrollView.svelte';
   import ToastBar from './ToastBar.svelte';
 
-  let { bookId }: { bookId: number } = $props();
+  interface Props {
+    bookId: number;
+    /** 다시 연 것이면 앞의 세션. */
+    resume: number | null;
+  }
+
+  let { bookId, resume }: Props = $props();
 
   let width = $state(0);
   let height = $state(0);
   let content = $state<PageView | ScrollView>();
 
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
-  view.beforeLeave(() => content?.flush());
+  view.beforeLeave(() => {
+    content?.flush();
+    view.lastBook = book.id;
+  });
 
-  // 화면이 사라진 뒤에도 다시 열 수 있게 처음 받은 번호를 둔다. props는 사라지면 비워진다.
-  const id = untrack(() => bookId);
   const book = untrack(
     () =>
       new OpenBook({
-        book: id,
-        reopen: () => view.reopen(id),
+        book: bookId,
+        resume,
+        reopen: view.reopen,
         leave: view.showLibrary,
         shows: (at) => content?.shows(at) ?? false,
       }),
@@ -40,6 +48,12 @@
   const box = $derived(textBox({ width, height }, typo));
   const margin = $derived(margins[typo['typo.margin']]);
   const line = $derived(typo['typo.size'] * typo['typo.line_height']);
+
+  // 글을 다시 배치하면 알리지 않은 자리를 찾을 수 없다. 화면을 바꾸기 전에 알린다.
+  $effect.pre(() => {
+    void [box, typo, line];
+    untrack(() => content?.flush());
+  });
 
   // 사용자 글꼴은 #33이 더한다. 그때까지는 기본 글꼴로 보인다.
   const font = $derived(

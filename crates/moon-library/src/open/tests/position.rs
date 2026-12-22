@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use moon_text::segment::{Place, Segment};
 
 use super::{
     Databases, Direction, Event, Events, Identity, OpenError, Opened, Pick, Reader, Ready, STUCK,
-    TestDbs, World, byte_of, fresh_with_two_candidates, shown, story,
+    SessionId, TestDbs, World, byte_of, fresh_with_two_candidates, shown, story,
 };
 use crate::open::Target;
 use crate::store::{BookId, Cache, Day, Store, StoreError};
@@ -359,6 +359,110 @@ fn failed_hash_tells_that_the_position_is_not_saved() {
     world.turn_to(&ready, "달 100번째");
     world.reader.close(ready.session);
     assert_eq!(world.saved(book).0, 0);
+}
+
+impl World {
+    /// 닫은 세션을 이어 다시 연다.
+    fn reopen(&self, book: BookId, last: SessionId) -> (Opened, Events) {
+        let (sender, received) = mpsc::channel();
+        let opened = self.reader.reopen(&self.jobs, book, last, move |event| {
+            let _ = sender.send(event);
+        });
+        (opened.unwrap(), Events(received))
+    }
+
+    fn reopen_ready(&self, book: BookId, last: SessionId) -> (Ready, Events) {
+        match self.reopen(book, last) {
+            (Opened::Ready(ready), events) => (*ready, events),
+            (Opened::Choose { .. }, _) => panic!("후보를 물었다"),
+        }
+    }
+}
+
+/// 전체 해시의 결과를 쓰지 못하게 한다.
+const FAIL_TO_IDENTIFY: &str = "CREATE TRIGGER fail BEFORE UPDATE OF file_id ON book
+     BEGIN SELECT RAISE(ABORT, '시험용'); END;";
+
+#[test]
+fn reopening_an_unconfirmed_book_continues_and_writes_only_after_confirming() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let book = world.add("달.txt", &text);
+    world.run(FAIL_TO_IDENTIFY);
+    let (ready, events) = world.open(book);
+    assert_eq!(events.not_saved_until_failure(), 1);
+    world.turn_to(&ready, "달 100번째");
+    world.reader.close(ready.session);
+
+    // 두 번 이어서 실패해도, 넘기지 않아도 자리를 잃지 않는다.
+    let byte = byte_of(&text, "달 100번째");
+    let (again, events) = world.reopen_ready(book, ready.session);
+    assert_eq!((again.book, shown(&again)), (book, byte));
+    assert_eq!(events.not_saved_until_failure(), 1);
+    world.reader.flush().unwrap();
+    world.reader.close(again.session);
+    assert_eq!(world.saved(book).0, 0, "확인하기 전에 썼다");
+
+    world.run("DROP TRIGGER fail;");
+    let (last, events) = world.reopen_ready(book, again.session);
+    assert_eq!(shown(&last), byte);
+    assert_eq!(events.identity(), Identity::Same { book });
+    assert_eq!(world.saved(book).0, byte);
+}
+
+#[test]
+fn reopening_a_changed_file_starts_at_the_saved_position() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let book = world.add("달.txt", &text);
+    let held = world.hold_jobs();
+    let (ready, _events) = world.open(book);
+    world.turn_to(&ready, "달 100번째");
+    world.reader.close(ready.session);
+    // 앞 64KB와 크기가 같아도 다른 내용이다.
+    world.write("달.txt", &story("달", "두울"));
+
+    let (again, events) = world.reopen_ready(book, ready.session);
+    assert_eq!(shown(&again), 0);
+    drop(held);
+    events.finish();
+    assert_eq!(world.saved(again.book).0, 0);
+}
+
+#[test]
+fn only_reopening_that_session_continues_where_it_was() {
+    let world = World::new();
+    let book = world.add("달.txt", &story("달", "하나"));
+    let _held = world.hold_jobs();
+    let (ready, _events) = world.open(book);
+    world.turn_to(&ready, "달 100번째");
+    world.reader.close(ready.session);
+
+    let (other, _events) = world.open(book);
+    assert_eq!(shown(&other), 0, "서재에서 다시 열었다");
+    world.reader.close(other.session);
+    let (other, _events) = world.reopen_ready(book, other.session);
+    assert_eq!(shown(&other), 0, "그 세션에서는 넘기지 않았다");
+}
+
+#[test]
+fn reopening_after_a_choice_continues_only_in_the_same_book() {
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    let _held = world.hold_jobs();
+    let (ready, _events) = read_on_with_a_wrong_choice(&world, star, fresh);
+    world.reader.close(ready.session);
+    let byte = byte_of(&story("달", "하나"), "달 100번째");
+
+    let reopen = || match world.reopen(star, ready.session) {
+        (Opened::Choose { session, .. }, _) => session,
+        (Opened::Ready(ready), _) => panic!("묻지 않고 {:?}를 열었다", ready.book),
+    };
+    let same = world.choose(reopen(), Pick::Book(star));
+    assert_eq!((same.book, shown(&same)), (star, byte));
+    let session = reopen();
+    let other = world.choose(session, Pick::Book(moon));
+    assert_eq!((other.book, shown(&other)), (moon, 4), "5는 글자 중간이다");
+    assert_eq!((world.saved(star).0, world.saved(moon).0), (9, 5));
 }
 
 #[test]

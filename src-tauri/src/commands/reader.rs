@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use moon_library::jobs::JobRunner;
-use moon_library::open::{Event, Opened, SessionId};
+use moon_library::open::{Event, OpenError, Opened, SessionId};
 use moon_library::store::{BookId, Pick};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
@@ -13,15 +13,20 @@ use crate::ipc::{
 };
 use crate::library::Books;
 
-/// 책을 읽던 곳에서 연다. 어느 책인지 모르면 후보를 돌려준다.
+/// 책을 읽던 곳에서 연다. 어느 책인지 모르면 후보를 돌려준다. `resume`은 다시 열 때 앞의 세션이다.
 #[tauri::command]
 pub async fn reader_open(
     app: AppHandle,
     book: i64,
     events: Channel<BookEvent>,
+    resume: Option<u64>,
 ) -> Result<OpenResult, AppError> {
     with_books(app, move |books, jobs| {
-        open(books, jobs, BookId(book), events)
+        let book = BookId(book);
+        match resume {
+            None => open(books, jobs, book, events),
+            Some(last) => reopen(books, jobs, book, SessionId(last), events),
+        }
     })
     .await
 }
@@ -119,6 +124,26 @@ fn open(
 ) -> Result<OpenResult, AppError> {
     let started = Instant::now();
     let opened = books.open(jobs, book, move |event| send(book, &events, event));
+    answer(book, started, opened)
+}
+
+fn reopen(
+    books: &Arc<Books>,
+    jobs: &JobRunner,
+    book: BookId,
+    last: SessionId,
+    events: Channel<BookEvent>,
+) -> Result<OpenResult, AppError> {
+    let started = Instant::now();
+    let opened = books.reopen(jobs, book, last, move |event| send(book, &events, event));
+    answer(book, started, opened)
+}
+
+fn answer(
+    book: BookId,
+    started: Instant,
+    opened: Result<Opened, OpenError<AppError>>,
+) -> Result<OpenResult, AppError> {
     match &opened {
         Ok(Opened::Ready(ready)) => log::info!(
             "책 {}을 {}로 열었다: {} {}ms",
