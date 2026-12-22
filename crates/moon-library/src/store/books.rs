@@ -226,6 +226,37 @@ impl Store {
         Ok(added)
     }
 
+    /// 폴더에서 찾은 파일을 차례로 넣고, 파일마다 그 책과 새로 넣었는지를 돌려준다.
+    ///
+    /// 새로 넣을 책이 `room`권을 넘으면 그 파일부터 넣지 않는다. 결과가 `files`보다 짧으면 넘은 것이다.
+    /// [`Store::add_file`]과 달리 주 경로를 바꾸지 않는다. 사용자가 그 파일을 고른 것이 아니다.
+    pub(crate) fn add_folder_files(
+        &mut self,
+        files: &[(String, Stamp)],
+        mut room: usize,
+    ) -> Result<Vec<(BookId, bool)>, StoreError> {
+        let tx = self.conn.transaction()?;
+        let mut books = Vec::with_capacity(files.len());
+        for (path, stamp) in files {
+            let key = path_key(path);
+            let known = known_file(&tx, &key)?;
+            let is_new = known.as_ref().is_none_or(|known| known.hidden);
+            if is_new {
+                let Some(left) = room.checked_sub(1) else {
+                    break;
+                };
+                room = left;
+            }
+            let book = match known {
+                Some(known) => show(&tx, &known)?,
+                None => insert_book(&tx, path, &key, *stamp)?,
+            };
+            books.push((book, is_new));
+        }
+        tx.commit()?;
+        Ok(books)
+    }
+
     pub(crate) fn has_book(&self, book: BookId) -> Result<bool, StoreError> {
         Ok(find_book(&self.conn, book)?.is_some())
     }
@@ -290,22 +321,50 @@ impl Store {
 
 fn add_file(tx: &Connection, path: &str, stamp: Stamp) -> Result<(BookId, bool), StoreError> {
     let key = path_key(path);
-    let known = tx
-        .query_row(
-            "SELECT id, book_id FROM book_path WHERE path_key = ?1",
-            [&key],
-            |row| Ok((PathId(row.get(0)?), BookId(row.get(1)?))),
-        )
-        .optional()?;
-    if let Some((file, book)) = known {
-        // 대체 경로를 골랐어도 고른 파일이 열리게 한다. 캐시 키는 여는 쪽이 견주므로 두어야 한다.
-        make_primary(tx, book, file)?;
-        let shown_again = tx.execute(
-            "UPDATE book SET removed_at = NULL WHERE id = ?1 AND removed_at IS NOT NULL",
-            [book.0],
+    let Some(known) = known_file(tx, &key)? else {
+        return Ok((insert_book(tx, path, &key, stamp)?, true));
+    };
+    // 대체 경로를 골랐어도 고른 파일이 열리게 한다. 캐시 키는 여는 쪽이 견주므로 두어야 한다.
+    make_primary(tx, known.book, known.file)?;
+    Ok((show(tx, &known)?, known.hidden))
+}
+
+/// 이미 서재에 있는 경로.
+struct KnownFile {
+    file: PathId,
+    book: BookId,
+    /// 서재에서 뺀 책이다.
+    hidden: bool,
+}
+
+fn known_file(tx: &Connection, key: &str) -> Result<Option<KnownFile>, StoreError> {
+    let known = tx.query_row(
+        "SELECT book_path.id, book_id, removed_at IS NOT NULL
+         FROM book_path JOIN book ON book.id = book_id WHERE path_key = ?1",
+        [key],
+        |row| {
+            Ok(KnownFile {
+                file: PathId(row.get(0)?),
+                book: BookId(row.get(1)?),
+                hidden: row.get(2)?,
+            })
+        },
+    );
+    Ok(known.optional()?)
+}
+
+/// 서재에서 뺀 책이면 다시 보인다.
+fn show(tx: &Connection, known: &KnownFile) -> Result<BookId, StoreError> {
+    if known.hidden {
+        tx.execute(
+            "UPDATE book SET removed_at = NULL WHERE id = ?1",
+            [known.book.0],
         )?;
-        return Ok((book, shown_again > 0));
     }
+    Ok(known.book)
+}
+
+fn insert_book(tx: &Connection, path: &str, key: &str, stamp: Stamp) -> Result<BookId, StoreError> {
     let (title, author) = file_name::title_and_author(Path::new(path));
     tx.execute(
         &format!(
@@ -320,7 +379,7 @@ fn add_file(tx: &Connection, path: &str, stamp: Stamp) -> Result<(BookId, bool),
          VALUES (?1, ?2, ?3, ?4, ?5, 1)",
         params![book.0, path, key, stamp.size, stamp.mtime_ns],
     )?;
-    Ok((book, true))
+    Ok(book)
 }
 
 pub(super) fn settle(

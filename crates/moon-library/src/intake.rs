@@ -1,10 +1,14 @@
-//! 사용자가 고른 파일을 서재에 넣는다(`docs/architecture.md` 7.4절).
+//! 사용자가 고른 파일과 폴더를 서재에 넣는다(`docs/architecture.md` 7.4절).
+
+mod folder;
 
 use std::io;
 use std::path::Path;
 
 use crate::open::{Databases, OpenError, Start};
 use crate::store::{BookId, Stamp};
+
+pub use folder::{FolderIntake, FolderLimit, FolderProgress, add_folder};
 
 /// 서재에 넣은 결과.
 #[derive(Debug)]
@@ -53,10 +57,7 @@ pub fn add_files<D: Databases, P: AsRef<Path>>(
 }
 
 fn check<E>(path: &Path) -> Result<(&str, Stamp), OpenError<E>> {
-    // 저장소는 경로를 글로 적는다. 유니코드가 아닌 이름은 다시 열 수 없다.
-    let text = path
-        .to_str()
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
+    let text = path_text(path)?;
     let stamp = match Start::read::<E>(path) {
         Ok(start) => start.stamp,
         Err(OpenError::File(error)) if error.kind() != io::ErrorKind::NotFound => {
@@ -65,4 +66,10 @@ fn check<E>(path: &Path) -> Result<(&str, Stamp), OpenError<E>> {
         Err(error) => return Err(error),
     };
     Ok((text, stamp))
+}
+
+/// 저장소는 경로를 글로 적는다. 유니코드가 아닌 이름은 다시 열 수 없다.
+fn path_text(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| io::ErrorKind::InvalidFilename.into())
 }
