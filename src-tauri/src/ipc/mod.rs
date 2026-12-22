@@ -7,7 +7,7 @@ mod app;
 #[cfg(test)]
 mod command_names;
 
-pub use app::AppInfo;
+pub use app::{AppEvent, AppInfo};
 
 #[cfg(test)]
 mod tests {
