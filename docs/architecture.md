@@ -201,9 +201,10 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 결정: **ts-rs 12.0.1(MIT)** 으로 IPC 타입을 내보내고, 명령 래퍼(`lib/ipc/commands.ts`)는 손으로 쓴다.
 
-- 내보내기: `src-tauri/src/ipc/`의 타입에 `#[derive(TS)] #[ts(export)]`. `cargo nextest run`이 `src/lib/ipc/types/`에 `.ts`를 쓴다(ts-rs의 내보내기 시험 방식). ts-rs의 기본 내보내기 폴더는 크레이트 기준 `./bindings`이므로, 저장소 루트 `.cargo/config.toml`의 `[env]`에 `TS_RS_EXPORT_DIR = { value = "src/lib/ipc/types", relative = true }`를 둔다(`relative = true`는 `.cargo` 폴더가 있는 곳 기준). 타입마다 `export_to`를 붙이는 방식은 빠뜨리기 쉬워 쓰지 않는다. 경로가 맞는지는 세팅 이슈에서 확인한다.
-- CI 검사: `npm run check`가 Rust 시험 뒤에 `scripts/ipc-types-check.mjs`를 돈다. `git diff --exit-code src/lib/ipc/types/`에 더해, git에 없는 새 타입 파일도 실패로 본다. Rust 타입을 바꾸고 생성 파일을 커밋하지 않으면 실패한다.
-- 명령 이름 맞추기: 명령 목록은 `src-tauri/src/ipc/command_names.rs`에 두고 `build.rs`가 `include!`로 읽는다. `src-tauri`의 Rust 시험 하나가 이 목록과 `commands.ts`의 `invoke('…')` 이름 목록을 비교한다. 빠지거나 남는 이름이 있으면 실패한다.
+- 내보내기: `src-tauri/src/ipc/`의 타입에 `#[derive(TS)] #[ts(export)]`. `cargo nextest run`이 `src/lib/ipc/types/`에 `.ts`를 쓴다(ts-rs의 내보내기 시험 방식). ts-rs의 기본 내보내기 폴더는 크레이트 기준 `./bindings`이므로, 저장소 루트 `.cargo/config.toml`의 `[env]`에 `TS_RS_EXPORT_DIR = { value = "src/lib/ipc/types", relative = true }`를 둔다(`relative = true`는 `.cargo` 폴더가 있는 곳 기준). 타입마다 `export_to`를 붙이는 방식은 빠뜨리기 쉬워 쓰지 않는다. 경로는 #22에서 확인했다([13장](#13-확인하지-못한-것)).
+- CI 검사: `npm run check`가 `scripts/ipc-types-check.mjs`를 돈다. ts-rs는 파일을 쓰기만 하고 지우지 않으므로, 이 스크립트가 빈 임시 폴더에 내보내기 시험을 다시 돌리고 `src/lib/ipc/types/`를 그 결과와 같게 맞춘 뒤(남은 옛 파일은 지운다) `git diff --exit-code`로 비교한다. git에 없는 새 타입 파일도 실패로 본다. Rust 타입을 바꾸거나 지우거나 이름을 바꾸고 다시 만든 결과를 커밋하지 않으면 실패한다. 다시 만들지 못하거나 만들어진 파일이 0개여도 실패한다.
+- `src/lib/ipc/types/`에는 생성 파일만 둔다. 손으로 쓴 파일이 있으면 검사가 지우지 않고 실패한다.
+- 명령 이름 맞추기: 명령 목록은 `src-tauri/src/ipc/command_names.rs`에 두고 `build.rs`가 `include!`로 읽는다. `src-tauri`의 Rust 시험 하나가 이 목록과 `commands.ts`의 `invoke('…')` 이름 목록을 비교한다(주석은 뺀다). 빠지거나 남는 이름이 있으면 실패한다.
 - 목 시험: `lib/ipc/mock/`의 응답은 생성 타입으로 타입 검사를 받는다(`svelte-check`). 목과 Rust 응답의 모양이 어긋나면 타입 오류가 난다. 값까지 어긋나는 것은 실제 앱 연기 시험(NF-TEST-01)이 잡는다.
 
 | 후보 | 버전·라이선스(2026-12-16) | 장점 | 단점 | 판단 |
@@ -967,3 +968,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-16: 소유자 결정 반영. 12장 여섯 항목을 모두 추천안으로 "결정(소유자, 2026-12-16)"으로 바꿈(12.1 B, 12.2 질문 1·2 A, 12.3 A, 12.4 B, 12.5 B, 12.6 A). 12장 제목을 "결정 항목"으로 바꾸고 링크를 맞춤. 본문 4.5·5.1·5.2·5.3·6.2·6.6·7.1·7.4의 "결정 대기"·"제안" 표기를 결정으로 고침. 합칠 때 같은 바이트의 북마크는 하나만 남기게 함(표 2의 F-1, 5.3). 6.6에 하루 사본 규칙을 적음. 10장에 DATA-07·SEARCH-01·LIB-06 제목 상한 행을 더하고 OPEN-11·READ-03·LIB-04·TYPO-03 행을 맞춤. 11장의 12.1 A 전제 항목을 지움. 요구사항 READ-03, READ-04, LIB-04, LIB-06, LIB-12, OPEN-11, SEARCH-01, TYPO-03, DATA-05, DATA-07(새 행)에 반영함.
 - 2026-12-16: PR #21 검증 지적 반영. 12.6 상한을 알리는 길을 IPC 계약에 더함: `SearchEvent`의 `Done.truncated`, `FolderResult.limit_reached`, 오류 코드 `font_too_large`·`input_too_long`(웹뷰 `maxlength`가 먼저 막음). 3.3·3.4·3.5, 4.5, 7.1, 7.4, 10장의 SEARCH-01·LIB-04·LIB-06·TYPO-03·NF-SEC-08 행을 맞춤. 6.6 하루 사본은 `quick_check` 통과 뒤 뒤 작업으로 만들게 함. 5.2에 F-4의 알려진 한계와 2-2·2-3에서 작품 소속을 잃는 경우를 적음. 마이그레이션과의 순서(#26)와 작품에서 빠짐 알림(#28)은 11장 "구현 때 처리"로 넘김. 12.1 반영 문구의 "빈 항목"을 고침.
 - 2026-12-22: #22 세팅 반영. 13장의 `Channel` 권한과 `TS_RS_EXPORT_DIR`을 확인함으로 바꾸고 7.2를 맞춤. 2.1 의존성에 `thiserror`, `ttf-parser`(`moon-library`), rusqlite `backup`을 적음. 2.4에 `Channel` 다시 내보내기, 3.2에 명령 목록 파일과 생성 타입 검사 스크립트, 3.3에 `app_info` 값 설명을 더함.
+- 2026-12-22: PR #59 검증 지적 반영. 3.2의 생성 타입 검사를 처음부터 다시 만들어 비교하는 방식으로 고치고, 생성 파일만 두는 규칙과 경로 확인 결과를 맞춤.

@@ -47,7 +47,7 @@ npm ci
 2. `cargo clippy --workspace --all-targets --locked -- -D warnings`
 3. `cargo nextest run --workspace --locked --retries 0` (자동 재시도 끔. `.config/nextest.toml`)
 4. `cargo test --workspace --doc --locked` (nextest는 doctest를 돌리지 않는다)
-5. `node scripts/ipc-types-check.mjs` (4까지의 Rust 테스트가 만든 `src/lib/ipc/types/`가 git에 있는 것과 같은지 본다)
+5. `node scripts/ipc-types-check.mjs` (`src/lib/ipc/types/`의 생성 파일을 처음부터 다시 만들어 git에 있는 것과 같은지 본다)
 6. `eslint .`
 7. `prettier --check .`
 8. `svelte-check --fail-on-warnings`

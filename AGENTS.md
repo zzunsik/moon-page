@@ -62,7 +62,7 @@
 - Rust: `tests/` 폴더 아래의 `.rs`, `#[cfg(test)] mod tests;`로 뺀 `tests.rs`, `.rs` 파일 안의 `#[cfg(test)] mod … { }` 블록
 - TypeScript: `src/**/*.test.ts`, `scripts/*.test.mjs`
 - 고정 파일: `tests/fixtures/` 아래(어느 폴더의 `tests/fixtures/`든)
-- `src/lib/ipc/mock/`(docs/architecture.md)이 생기면 그때 테스트 범위에 더한다.
+- 목 응답: `src/lib/ipc/mock/` 아래. 역할별 쓰기 범위에만 해당한다. test-guard는 이 폴더의 변경을 판정하지 않으므로 검증 세션이 diff에서 본다.
 
 범위 밖 파일을 고친 것을 발견하면 변경을 지우지 않는다. 멈추고 diff를 그대로 둔 채, 그 파일을 맡을 역할을 보고한다.
 

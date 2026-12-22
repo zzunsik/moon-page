@@ -23,7 +23,7 @@
 - 크레이트 의존 방향은 `src-tauri` → `moon-library` → `moon-text`다. `moon-text`와 `moon-library`는 `tauri`를 의존하지 않는다(`Cargo.toml`, `crates/*/Cargo.toml`).
 - 쓰지 않는 의존성 경고(`cargo::unused_dependencies`)는 구현 이슈가 의존성을 쓸 때까지 끈다(`Cargo.toml`의 `[workspace.lints.cargo]`).
 - IPC 명령은 `src-tauri/src/commands/`에 화면별 파일로 둔다. 명령을 더하거나 이름을 바꾸면 `src-tauri/src/ipc/command_names.rs`(`build.rs`가 읽는 목록), `lib.rs`의 `generate_handler!`, `capabilities/`, `src/lib/ipc/commands.ts`를 함께 바꾼다. 목록과 `commands.ts`가 어긋나면 Rust 시험이 실패한다(`src-tauri/src/ipc/mod.rs`).
-- IPC로 나가는 타입은 `src-tauri/src/ipc/`에만 두고 `#[derive(Serialize, TS)]`와 `#[ts(export)]`를 붙인다. 바꾸면 `npm run test:rust`를 돌려 `src/lib/ipc/types/`의 생성 파일을 함께 커밋한다. 생성 파일은 손으로 고치지 않는다(`scripts/ipc-types-check.mjs`). 웹뷰는 capabilities에서 허용한 명령만 부를 수 있다(`src-tauri/build.rs`, `src-tauri/capabilities/default.json`).
+- IPC로 나가는 타입은 `src-tauri/src/ipc/`에만 두고 `#[derive(Serialize, TS)]`와 `#[ts(export)]`를 붙인다. 바꾸거나 지우면 `npm run check:ipc-types`를 돌려 `src/lib/ipc/types/`에서 바뀌거나 지워진 파일을 함께 커밋한다. 이 폴더에는 생성 파일만 두고 손으로 고치지 않는다(`scripts/ipc-types-check.mjs`). 웹뷰는 capabilities에서 허용한 명령만 부를 수 있다(`src-tauri/build.rs`, `src-tauri/capabilities/default.json`).
 - `src-tauri/src/main.rs`의 `windows_subsystem` 속성은 릴리스 빌드에서 콘솔 창을 막는다. 지우지 않는다.
 
 ## TypeScript·Svelte
