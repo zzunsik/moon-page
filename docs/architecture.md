@@ -230,7 +230,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 |---|---|---|---|---|
 | `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
-| `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절) | `cancelled` | LIB-04, LIB-12, NF-PERF-14 |
+| `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
+| `library_cancel_folder` | 없음 | 없음. 돌고 있는 폴더 추가를 멈춘다. 결과는 `library_add_folder`가 돌려준다 | — | LIB-04, NF-PERF-14 |
 | `library_remove` | `book: BookId, delete_history: bool` | 없음 | `invalid_input`(없는 책) | LIB-07 |
 | `library_relocate` | `book: BookId`(Rust가 대화상자) | 없음. 웹뷰가 목록을 다시 받는다 | `cancelled`, `file_*`, `empty_file`, `not_text`, `file_in_library`, `invalid_input` | LIB-08 |
 | `library_update_meta` | `book: BookId, title: string, author: string \| null` | 없음. 제목 순서와 이어 읽기 카드도 바뀌므로 웹뷰가 목록을 다시 받는다 | `input_too_long`(제목이나 작가가 유니코드 문자로 500자 넘음), `invalid_input`(빈 제목, 없는 책) | LIB-06 |
@@ -293,7 +294,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `JobFailed { code }` | 색인이나 전체 해시 작업이 실패했을 때. 본문 읽기는 계속된다 |
 | `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
-| `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
+| `FolderProgress` | `{ scanned, added, skipped }` | 폴더를 고른 직후 한 번(모두 0), 그 뒤 파일 100개마다. `scanned`는 TXT가 아닌 파일도 센다. `skipped`는 이미 있거나 읽을 수 없어 넣지 않은 수다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이 한 권일 때. 웹뷰가 `reader_open`으로 연다 |
 | | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책(서재에서 뺐다가 다시 넣은 책도 센다), 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
 | | `OpenFailed { error }` | 고른 파일을 하나도 넣지 못했을 때. `error`는 첫 파일의 `AppError`다 |
@@ -755,6 +756,11 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - `tauri.conf.json`에 `fileAssociations`를 적지 않는다. 적으면 설치기가 `.txt`의 기본 앱을 바꾼다(OPEN-05). "연결 프로그램" 목록에만 넣는 등록은 #12가 한다.
 - 그 경로는 `book_path`에 들어가고, 그 뒤로는 `BookId`로만 다룬다. 웹뷰는 경로를 보내지 못한다.
 - 폴더 추가는 고른 폴더 아래의 `.txt`만 본다. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한): 바로 가기(심볼릭 링크, 정션)는 따라가지 않는다. 깊이 상한은 8단계, 파일 수 상한은 한 번에 10,000개다(넘으면 거기까지 넣고 `FolderResult.limit_reached`로 알린다, 3.3절).
+  - 깊이는 고른 폴더 바로 아래가 1단계다. 10,000개는 새로 넣은 책으로 센다(#36). 이미 있는 책까지 세면 큰 폴더를 다시 추가해도 나머지를 넣을 수 없다. 얕은 폴더부터, 한 폴더에서는 이름 차례로 넣는다.
+  - 파일을 열지 않고 경로, 크기, 수정 시각만 적는다. 텍스트인지는 책으로 열 때 안다. 내용을 읽으면 클라우드에만 있는 파일을 모두 내려받게 된다. 빈 파일, 읽을 수 없는 폴더, 훑는 중에 사라진 파일은 건너뛰고 `skipped_unreadable`로 센다. 링크는 세지 않는다.
+  - 숨김 폴더에는 들어가지 않고 숨김 파일은 넣지 않는다. 어느 수에도 세지 않는다. 드라이브 루트를 고르면 휴지통에 있는 `.txt`까지 책이 되기 때문이다. 점으로 시작하는 이름, `$RECYCLE.BIN`, `System Volume Information`, Windows의 숨김 속성이 붙은 것을 숨김으로 본다. 시스템 속성만 있는 폴더에는 들어간다. 아이콘을 바꾼 보통 폴더에도 붙는 속성이다. 사용자가 고른 폴더 자신은 숨김이어도 훑는다.
+  - 파일 100개마다 트랜잭션 하나로 넣는다. 그사이에는 저장소를 잠그지 않아 책 열기와 위치 저장이 기다리지 않는다.
+  - 이미 있는 책의 주 경로는 바꾸지 않는다. 사용자가 그 파일을 고른 것이 아니다.
 - 원본은 `File::open`(읽기 전용)으로만 연다. 원본 경로에 쓰기·만들기·이름 바꾸기를 하는 코드가 없어야 한다. `moon-library`의 시험이 열기·색인·검색 흐름 뒤 시험 파일의 바이트와 수정 시각이 그대로인지 본다(NF-SEC-04, NF-TEST-01과 같은 검사).
 
 ### 7.5 네트워크
@@ -1074,3 +1080,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #35 검증 지적 반영. 2.1에 `icu_normalizer`, 3.3 `library_remove`의 오류, 3.4 `FilesAdded.added`에 다시 넣은 책을 세는 것, 6.2에 작가를 나누는 규칙과 제목 순의 견주는 값을 적고, 7.1의 `maxlength` 설명을 3.5에 맞춤.
 - 2026-12-23: #30 반영. 3.3 `reader_save_position`의 오류와 보내는 차례, 4.2에 나뉜 문단, 4.3에 조각을 빼지 않는 때, 4.4에 위치를 모아 쓰는 시간과 확인 전의 위치, 5.2의 F-2에서 Y에 적는 위치를 적고, 13장의 `caretPositionFromPoint` 항목을 확인함으로 바꿈. 검증 지적으로 3.4에 `PositionNotSaved`, 4.4에 스크롤하는 동안의 저장과 대응표를 잊는 순서를 더함. 재검증 지적으로 3.3에 `resume`과 `app_close_ready`, 3.4에 `CloseRequested`, 4.4에 다시 배치하기 전의 위치, 창을 닫을 때의 위치와 기다리는 상한, 다시 열 때 이어지는 위치를 더함.
 - 2026-12-23: #29 반영. 2.3에 `files.rs`, 3.3 `library_pick_files`의 결과를 `AppEvent`로 받는 것, 3.4에 `FilesAdded`·`OpenFailed`·`FileDrag`, 7.4에 파일을 넣기 전에 보는 것과 명령줄 인자 규칙, 8.3에 단일 인스턴스 플러그인의 순서를 적음.
+- 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
+- 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
