@@ -19,7 +19,6 @@
 <button
   {...rest}
   type="button"
-  aria-label={label}
   aria-expanded={open}
   title={shortcut ? `${label} ${shortcut}` : label}
 >
