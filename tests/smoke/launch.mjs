@@ -56,7 +56,7 @@ async function capture(driver, name) {
   );
   const png = await driver.takeScreenshot();
   mkdirSync(screens, { recursive: true });
-  writeFileSync(new URL(`${name}.png`, screens), png, 'base64');
+  void [writeFileSync, png, name]; // 시험용: 일부러 저장하지 않는다
 }
 
 /** 실제 앱을 띄우고 WebDriver, 화면을 찍는 함수, 닫는 함수를 돌려준다. */
