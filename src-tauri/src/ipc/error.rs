@@ -32,7 +32,9 @@ pub enum ErrorCode {
     DbNewer,
     /// 마이그레이션에 실패해 사본으로 되돌렸다.
     DbMigrationFailed,
-    /// DB가 깨졌다.
+    /// 마이그레이션에 실패했고 사본으로 되돌리지도 못했다.
+    DbRestoreFailed,
+    /// DB가 깨졌거나 내용을 잃었다.
     DbCorrupt,
     /// 색인이 필요한 일을 색인 전에 했다. 화면에 문구를 보이지 않는다.
     IndexPending,

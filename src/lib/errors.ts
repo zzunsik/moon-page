@@ -14,6 +14,7 @@ const actions: Partial<Record<ShownCode, ErrorAction>> = {
   file_not_found: 'relocate',
   file_changed: 'reopen',
   db_corrupt: 'open_data_folder',
+  db_restore_failed: 'open_data_folder',
   db_migration_failed: 'report',
   invalid_input: 'report',
   internal: 'report',

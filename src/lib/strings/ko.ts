@@ -50,6 +50,9 @@ export const ko = {
   'error.db_newer.action': '앱을 최신 버전으로 올리세요.',
   'error.db_migration_failed.title': '데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다.',
   'error.db_migration_failed.action': '문제 보고서를 보내 주세요.',
+  'error.db_restore_failed.title':
+    '데이터를 새 형식으로 바꾸지 못했고 이전 상태로 되돌리지도 못했습니다.',
+  'error.db_restore_failed.action': '데이터 폴더를 열어 백업으로 되돌리세요.',
   'error.db_corrupt.title': '저장된 데이터가 손상되었습니다.',
   'error.db_corrupt.action': '데이터 폴더를 열어 백업으로 되돌리세요.',
   'error.network_unavailable.title': '업데이트를 확인하지 못했습니다.',

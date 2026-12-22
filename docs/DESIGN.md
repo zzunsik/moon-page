@@ -468,7 +468,7 @@ WCAG 2.x 대비 공식으로 토큰 쌍마다 계산했다. 오른쪽 "캡처 �
   |---|---|
   | `file_not_found` | [파일 다시 찾기] |
   | `file_changed` | [다시 열기] |
-  | `db_corrupt` | [데이터 폴더 열기] |
+  | `db_corrupt`, `db_restore_failed` | [데이터 폴더 열기] |
   | `db_migration_failed`, `invalid_input`, `internal` | [문제 보고서 복사] |
   | `file_permission`, `file_locked`, `io`, `network_unavailable`(`AppError.retry`가 참) | [다시 시도] |
   | 그 밖(`empty_file`, `not_text`, `db_newer`) | 없음. [닫기]만 둔다 |

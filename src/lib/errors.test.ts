@@ -34,6 +34,7 @@ describe('errorAction', () => {
     ['file_not_found', false, 'relocate'],
     ['file_changed', false, 'reopen'],
     ['db_corrupt', false, 'open_data_folder'],
+    ['db_restore_failed', false, 'open_data_folder'],
     ['db_migration_failed', false, 'report'],
     ['invalid_input', false, 'report'],
     ['internal', false, 'report'],
