@@ -21,3 +21,11 @@ pub struct AppInfo {
     /// 라이선스 고지 파일이 앱에 들어 있는지.
     pub notices_available: bool,
 }
+
+/// 문제 보고서를 클립보드에 넣은 결과.
+#[derive(Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ProblemReport {
+    /// 새 이슈 쓰기 페이지를 열었는지. 열지 못했으면 웹뷰가 직접 여는 방법을 알린다.
+    pub page_opened: bool,
+}

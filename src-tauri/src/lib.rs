@@ -5,6 +5,8 @@ mod ipc;
 mod library;
 mod lifecycle;
 mod logging;
+mod os;
+mod report;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,9 +35,12 @@ pub fn app_version() -> &'static str {
 /// Tauri 런타임을 시작하지 못하면 패닉한다.
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_subscribe,
+            commands::app::app_copy_problem_report,
+            commands::app::app_report_ui_error,
             commands::settings::settings_get,
             commands::settings::settings_set
         ])
@@ -78,7 +83,7 @@ fn data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 ///
 /// 단일 인스턴스 검사(#29)는 이 함수보다 먼저 끝난다. 뒤에 뜬 앱은 여기까지 오지 않는다.
 fn start(app: &tauri::App, data_dir: &Path) {
-    if let Err(error) = logging::init(&data_dir.join("logs")) {
+    if let Err(error) = logging::init(&logging::dir(data_dir)) {
         eprintln!("로그 파일을 열지 못했다: {:?}", error.kind());
     }
     log::info!("시작 {}", app_version());

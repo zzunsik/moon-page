@@ -4,6 +4,8 @@ import { test as base, expect, type Page } from '@playwright/test';
 export const screens = [
   { name: 'start', path: '/app.html', ready: '버전 9.8.7' },
   { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
+  { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
+  { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
 ] as const;
 
 export const themes = ['light', 'dark', 'sepia'] as const;
@@ -23,7 +25,8 @@ export async function openScreen(
   screen: (typeof screens)[number],
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
-  await page.goto(theme ? `${screen.path}?theme=${theme}` : screen.path);
+  const join = screen.path.includes('?') ? '&' : '?';
+  await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {

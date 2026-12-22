@@ -1,5 +1,5 @@
 use moon_library::store::StoreError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// 오류 코드. 문구는 웹뷰의 `strings/ko.ts`가 고른다(docs/architecture.md 3.5절).
@@ -83,5 +83,39 @@ impl From<&StoreError> for AppError {
             StoreError::Sqlite(_) | StoreError::Io(_) => ErrorCode::Internal,
         };
         code.into()
+    }
+}
+
+/// 웹뷰에서 난 오류의 종류. 예외 문구에는 본문이 섞일 수 있어 받지 않는다.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UiErrorCode {
+    /// 잡지 못한 예외.
+    UnhandledError,
+    /// 처리하지 않은 Promise 거절.
+    UnhandledRejection,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppError, ErrorCode};
+
+    #[test]
+    fn error_is_only_a_code_and_a_retry_flag() {
+        for (code, expected) in [
+            (
+                ErrorCode::FileLocked,
+                r#"{"code":"file_locked","retry":true}"#,
+            ),
+            (
+                ErrorCode::FileNotFound,
+                r#"{"code":"file_not_found","retry":false}"#,
+            ),
+            (ErrorCode::Internal, r#"{"code":"internal","retry":false}"#),
+        ] {
+            let json = serde_json::to_string(&AppError::from(code)).unwrap();
+            assert_eq!(json, expected, "웹뷰가 받는 JSON");
+        }
     }
 }
