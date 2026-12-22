@@ -343,7 +343,10 @@ impl Folders {
 }
 
 /// 책을 열고 전체 해시와 색인이 끝나기를 기다린 뒤 닫는다. 세션의 책을 돌려준다.
-fn open_and_identify(reader: &Arc<Reader<Dbs>>, jobs: &JobRunner, book: BookId) -> BookId {
+fn open_and_identify<D>(reader: &Arc<Reader<D>>, jobs: &JobRunner, book: BookId) -> BookId
+where
+    D: Databases<Error = StoreError> + Send + Sync + 'static,
+{
     let (sender, events) = mpsc::channel();
     let opened = reader.open(jobs, book, move |event| {
         let _ = sender.send(event);
@@ -526,6 +529,63 @@ fn link_folder(target: &Path, link: &Path) {
 }
 
 #[test]
+fn hidden_entries_are_passed_over_without_counting() {
+    let folders = Folders::new();
+    folders.write("달.txt", TEXT);
+    folders.write(".숨김.txt", TEXT);
+    folders.write(".빈 파일.txt", "");
+    folders.write_deep(".숨은 폴더/속.txt", TEXT);
+    folders.write_deep(&format!(".숨은 폴더/{}깊음.txt", "단계/".repeat(8)), TEXT);
+    folders.write_deep("$RECYCLE.BIN/S-1/$RABC123.txt", TEXT);
+    folders.write_deep("바다/system volume information/기록.txt", TEXT);
+    let chosen = folders.novels.path().file_name().unwrap().to_str().unwrap();
+    assert!(chosen.starts_with('.'), "고른 폴더 자신은 숨김이어야 한다");
+
+    let expected = FolderIntake {
+        added: 1,
+        ..FolderIntake::default()
+    };
+    assert_eq!(folders.add_all(), expected);
+    assert_eq!(folders.books(), ["달: 달.txt*"]);
+}
+
+/// 시스템 속성만 있는 폴더에는 들어간다. 아이콘을 바꾼 보통 폴더에도 붙는다.
+#[cfg(windows)]
+#[test]
+fn entries_with_the_hidden_attribute_are_passed_over() {
+    let folders = Folders::new();
+    let hidden_file = folders.write("숨김.txt", TEXT);
+    let inside = folders.write_deep("숨은 폴더/속.txt", TEXT);
+    let system = folders.write_deep("아이콘/별.txt", TEXT);
+    mark(&hidden_file, "+h", 0x2);
+    mark(inside.parent().unwrap(), "+h", 0x2);
+    mark(system.parent().unwrap(), "+s", 0x4);
+    mark(folders.novels.path(), "+h", 0x2);
+
+    let expected = FolderIntake {
+        added: 1,
+        ..FolderIntake::default()
+    };
+    assert_eq!(folders.add_all(), expected);
+    assert_eq!(folders.books(), ["별: 별.txt*"]);
+}
+
+/// `attrib`으로 속성을 붙이고 `bit`이 켜졌는지 본다.
+#[cfg(windows)]
+fn mark(path: &Path, attribute: &str, bit: u32) {
+    use std::os::windows::fs::MetadataExt;
+    let path = PathBuf::from(path.to_str().unwrap().replace('/', "\\"));
+    let done = std::process::Command::new("attrib")
+        .arg(attribute)
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "속성을 붙이지 못했다");
+    let attributes = fs::metadata(&path).unwrap().file_attributes();
+    assert_ne!(attributes & bit, 0, "속성이 붙지 않았다");
+}
+
+#[test]
 fn unreadable_and_vanished_entries_are_skipped_and_counted() {
     let folders = Folders::new();
     for number in 1..=100 {
@@ -690,19 +750,24 @@ impl Databases for Shared {
     }
 }
 
-/// 폴더를 훑는 일이 저장소나 작업 스레드를 붙잡고 있으면 읽기가 먼저 끝나지 못한다(NF-PERF-14).
+/// 폴더를 훑는 일이 저장소나 작업 스레드를 모두 붙잡고 있으면 읽기가 먼저 끝나지 못한다(NF-PERF-14).
+/// 앱처럼 실행기 하나를 함께 쓴다.
 #[test]
 fn reading_goes_on_while_a_folder_is_added() {
     let folders = Folders::new();
     let dbs = Shared(Arc::new(folders.dbs()));
     let reader = Arc::new(Reader::new(dbs.clone()));
-    let jobs = JobRunner::new().unwrap();
-    let path = folders.write("001.txt", TEXT);
-    let book = add_files(&folders.dbs(), &[&path]).unwrap().books[0];
-    let Ok(Opened::Ready(ready)) = reader.open(&jobs, book, |_| {}) else {
+    let jobs = Arc::new(JobRunner::new().unwrap());
+    // 내용이 달라야 열 때마다 색인을 새로 만든다.
+    let paths = [1, 2, 3, 4].map(|number| {
+        let text = format!("{TEXT}{number}");
+        folders.write(&format!("{number:03}.txt"), text)
+    });
+    let books = add_files(&folders.dbs(), &paths).unwrap().books;
+    let Ok(Opened::Ready(ready)) = reader.open(&jobs, books[0], |_| {}) else {
         panic!("책이 열리지 않았다");
     };
-    for number in 2..=300 {
+    for number in 5..=300 {
         folders.write(&format!("{number:03}.txt"), "별");
     }
 
@@ -714,27 +779,28 @@ fn reading_goes_on_while_a_folder_is_added() {
     let adding = group.spawn(move |cancel| {
         add_folder(&dbs, &novels, cancel, |progress| {
             stopped.send(progress.scanned).unwrap();
-            wait.recv_timeout(STUCK).expect("읽기가 끝나지 않았다");
+            // 시험이 실패하면 `go`가 버려져 풀린다.
+            wait.recv().expect("읽기가 끝나지 않았다");
         })
     });
-    for scanned in [100, 200, 300] {
+    for (scanned, &book) in [100, 200, 300].into_iter().zip(&books[1..]) {
         assert_eq!(stops.recv_timeout(STUCK), Ok(scanned));
-        let (reader, jobs) = (Arc::clone(&reader), JobRunner::new().unwrap());
+        let (reader, jobs) = (Arc::clone(&reader), Arc::clone(&jobs));
         let (done, read) = mpsc::channel();
         let (session, start) = (ready.session, ready.segment.range.start);
         std::thread::spawn(move || {
             let segment = reader.segment(session, start, Direction::Next).unwrap();
-            let opened = reader.open(&jobs, book, |_| {}).is_ok();
+            let opened = open_and_identify(&reader, &jobs, book);
             let _ = done.send((segment.unwrap().paragraphs[1].text.clone(), opened));
         });
         assert_eq!(
             read.recv_timeout(STUCK),
-            Ok(("바람이 불었다.".to_owned(), true)),
+            Ok(("바람이 불었다.".to_owned(), book)),
             "폴더를 훑는 동안 읽기가 기다렸다"
         );
         go.send(()).unwrap();
     }
-    assert_eq!(adding.join().unwrap().unwrap().added, 299);
+    assert_eq!(adding.join().unwrap().unwrap().added, 296);
 }
 
 /// 폴더와 파일마다 내용과 수정 시각. 하위 폴더까지 본다.

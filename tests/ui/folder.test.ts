@@ -67,11 +67,40 @@ test('키보드로 취소하면 그때까지 넣은 책을 알리고 초점이 �
 
   await expect(band(page).locator('p')).toHaveText(['폴더 추가를 멈췄습니다. 100권을 넣었습니다.']);
   await expect(page.getByRole('listitem')).toHaveCount(100);
-  await expect(button(page, '닫기')).toBeFocused();
+  // 잇달아 누른 Enter가 결과를 닫지 않는다.
+  await page.keyboard.press('Enter');
+  await expect(band(page).locator('p')).toBeFocused();
   expect(await calls(page)).toEqual([['library_add_folder'], ['library_cancel_folder']]);
+  await page.keyboard.press('Tab');
+  await expect(button(page, '닫기')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(band(page)).toHaveCount(0);
 });
+
+for (const [size, root] of [
+  ['100%', '16px'],
+  ['200%', '32px'],
+]) {
+  test(`글자 ${size}에서 [취소] 자리를 잇달아 눌러도 결과가 닫히지 않는다`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await open(page, { existing: 3, fresh: 300 }, 'folder_waits=1');
+    await page.evaluate((root) => (document.documentElement.style.fontSize = root), root);
+    await button(page, '폴더 추가').click();
+    await expect(page.getByText('파일 100개를 확인했고 97권을 넣었습니다.')).toBeVisible();
+    const box = (await button(page, '취소').boundingBox())!;
+
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const result = band(page).getByText('폴더 추가를 멈췄습니다.');
+    await expect(result).toBeVisible();
+    for (const across of [0.05, 0.5, 0.95]) {
+      await page.mouse.click(box.x + box.width * across, box.y + box.height / 2);
+    }
+
+    await expect(result).toBeVisible();
+    await button(page, '닫기').click();
+    await expect(band(page)).toHaveCount(0);
+  });
+}
 
 for (const [name, folder, message] of [
   ['넣을 것이 없으면', {}, '폴더에 넣을 TXT 파일이 없습니다.'],
