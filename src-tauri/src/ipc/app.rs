@@ -1,6 +1,15 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+/// 앱이 웹뷰로 보내는 알림. `app_subscribe`의 채널로 보낸다(docs/architecture.md 3.4절).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum AppEvent {
+    /// 지난 실행이 비정상 종료됐다.
+    RecoveredFromCrash,
+}
+
 /// 앱 정보 화면에 보일 값.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]

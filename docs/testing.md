@@ -29,6 +29,8 @@
 - `npm run test:rust`는 IPC 타입 파일(`src/lib/ipc/types/`)도 쓴다. `npm run check:ipc-types`는 타입을 처음부터 다시 만들므로 앞 단계 없이도 돈다. 지우거나 이름을 바꾼 타입의 옛 파일은 이 검사가 지운다(`scripts/ipc-types-check.mjs`).
 - 단위 테스트는 같은 파일 끝의 `#[cfg(test)] mod tests { use super::…; }`에 둔다(`src-tauri/src/lib.rs`).
 - 단언에는 실패했을 때 무엇이 틀렸는지 알 수 있는 메시지를 붙인다: `assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다")`(`src-tauri/src/lib.rs`).
+- `src-tauri/tests/network_lints.rs`는 돌릴 시험이 없는 파일이다. `#[expect]`로 `clippy.toml`의 네트워크 금지가 살아 있는지 clippy가 본다.
+- 로거와 패닉 훅은 프로세스에 하나다. `logging::init`을 부르는 시험은 하나만 둔다(`src-tauri/src/logging.rs`).
 - 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
 - 소설 본문이 필요한 시험은 `crates/moon-text/tests/common/`의 생성기로 돌 때 만든다. seed가 같으면 결과가 같다. 벤치(`crates/moon-text/benches/`)도 `#[path]`로 같은 생성기를 쓴다.
 
@@ -44,7 +46,7 @@
 
 ## 화면 시험(Playwright)
 
-- 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. 둘 다 앱 빌드에 들어가지 않는다.
+- 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. `csp.html`은 배포 CSP에서 쓸 수 있는 방법(`csp.test.ts`)을 볼 때만 쓰고 `screens.ts`에 넣지 않는다. 모두 앱 빌드에 들어가지 않는다.
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.

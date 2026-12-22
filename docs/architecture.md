@@ -284,7 +284,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 100개마다 |
-| `AppEvent` | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
+| `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 끌어다 놓기, 연결 프로그램으로 연 파일 |
 | | `UpdateAvailable { version }` | 업데이트 확인 결과 |
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
 
@@ -665,9 +665,9 @@ flowchart TD
 |---|---|---|
 | `default-src` | `'self'` | 그대로 |
 | `script-src` | `'self'` | 그대로. 본문은 스크립트가 아니다 |
-| `style-src` | `'self'` | 그대로. 타이포 설정은 CSS 변수를 CSSOM(`style.setProperty`)으로 바꾼다. Svelte 5의 `style:` 지시어는 이 CSP에서 막히지 않는다(#11). 확인 필요: `style` 속성과 전환 효과(13장) |
+| `style-src` | `'self'` | 그대로. 타이포 설정은 CSS 변수를 CSSOM(`style.setProperty`)으로 바꾼다. Svelte 5의 `style:` 지시어(#11), 값이 바뀌는 `style` 속성, 전환 효과(#23)는 이 CSP에서 막히지 않는다. 값이 고정된 `style="…"`은 위반으로 기록되므로 쓰지 않는다(13장) |
 | `img-src` | `'self' data:` | 그대로. 표지는 이미지가 아니다 |
-| `font-src` | `'self'` | 그대로. 마루 부리는 앱 자원(`'self'`). 사용자 글꼴은 `font_bytes`로 받은 `ArrayBuffer`를 `new FontFace(name, buffer)`로 넣는다. URL을 불러오지 않으므로 `blob:`·`data:`나 에셋 프로토콜을 열 필요가 없다(확인 필요: `ArrayBuffer` 원천이 `font-src` 검사를 받지 않는지) |
+| `font-src` | `'self'` | 그대로. 마루 부리는 앱 자원(`'self'`). 사용자 글꼴은 `font_bytes`로 받은 `ArrayBuffer`를 `new FontFace(name, buffer)`로 넣는다. URL을 불러오지 않으므로 `blob:`·`data:`나 에셋 프로토콜을 열 필요가 없다(#23에서 확인함, 13장) |
 | `connect-src` | `ipc: http://ipc.localhost` | 그대로. 업데이트 확인은 Rust가 하므로 웹뷰에 `https://api.github.com`을 열지 않는다 |
 | `object-src`, `base-uri`, `form-action`, `frame-ancestors` | `'none'` | 그대로 |
 
@@ -696,10 +696,10 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 | 층 | 검사 | 언제 |
 |---|---|---|
-| 정적: CSP | Node 스크립트가 `tauri.conf.json`의 `csp`·`devCsp`에 `http:`·`https:`·`ws:` 출처가 없는지 본다. 예외는 고정 목록 둘뿐이다: `connect-src`의 `http://ipc.localhost`(Windows IPC, 7.3절·#18 값), `devCsp`의 `ws://localhost:1420`(개발 서버). 목록 밖 값이 하나라도 있으면 실패 | `npm run check` |
-| 정적: capabilities | 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
-| 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`. 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`를 막는다 | `npm run check` |
-| 정적: 의존성 | `cargo tree -e normal -i ureq`의 역의존이 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper`, `ureq`)가 다른 경로로 들어오면 실패 | `npm run check` |
+| 정적: CSP | `scripts/security-check.mjs`가 `tauri.conf.json`의 `app.security` 전체를 정한 값(7.3절)과 맞대 본다. 한 글자라도 다르거나 설정이 늘면 실패한다. `http:`·`https:`·`ws:` 출처는 둘뿐이다: `connect-src`의 `http://ipc.localhost`(Windows IPC, 7.3절·#18 값), `devCsp`의 `ws://localhost:1420`(개발 서버). `withGlobalTauri`, 창의 `url`, 덮어쓰는 설정 파일도 본다 | `npm run check` |
+| 정적: capabilities | 같은 스크립트가 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
+| 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`(다른 파일의 `#[allow]`는 `scripts/security-check.mjs`가 잡는다). 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` 등을 `src/`에서 막는다 | `npm run check` |
+| 정적: 의존성 | 같은 스크립트가 Windows 기준 `cargo tree --edges normal`에서 `ureq`를 의존하는 크레이트가 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper` 등)가 들어오면 실패. Tauri는 모바일에서만 `reqwest`를 쓴다 | `npm run check` |
 | 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결, 이 컴퓨터 안의 `::1:80`으로 가는 연결 2건을 만들었다. 이 컴퓨터 안의 연결을 "0건"에 셀지는 #47에서 정한다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
 
 ### 7.6 로그에서 가리기
@@ -707,10 +707,11 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 결정: 로그에 **경로, 파일 이름, 책 제목·작가, 본문, 검색어** 를 남기지 않는다. 제목도 무엇을 읽는지 드러내므로 개인정보로 본다(NF-SEC-07).
 
 - 로그 줄에는 시각, 수준, 모듈, 오류 코드, `BookId`(DB 번호), 크기, 걸린 시간, 인코딩 이름만 쓴다.
-- 경로·제목·본문을 담는 타입(`BookPath`, `Title`, `Snippet` 등)은 `Display`와 `Debug`가 `‹가림›`을 출력하게 만든다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
+- 경로·제목·본문을 담는 값은 `moon_library::redact::Redacted<T>`로 감싼다. `Display`와 `Debug`가 `‹가림›`을 출력한다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
 - 운영체제 오류(`io::Error`)는 `ErrorKind`만 남긴다. Windows 오류 문구에 경로가 들어갈 수 있기 때문이다.
-- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다.
-- 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절).
+- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. 흐름이 아직 없어 #23에서는 `src-tauri/src/logging.rs`의 시험이 오류와 작업 패닉으로 같은 것을 본다. 흐름을 만드는 이슈가 흐름 시험을 더한다.
+- 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절). 파일 이름에 빈칸이 들어갈 수 있어, 큰따옴표로 감싼 경로가 아니면 메시지 끝까지 가린다. 실수로 찍은 `io::Error`에도 듣게 모든 로그 메시지에 똑같이 한다.
+- 의존성이 남기는 로그는 내용을 통제할 수 없어 기록하지 않는다. `moon_page_lib`, `moon_library`, `moon_text`의 로그만 쓴다.
 
 ## 8. 오류 처리, 로그, 패닉
 
@@ -725,7 +726,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 결정: `log` 파사드 + `src-tauri/src/logging.rs`의 작은 파일 기록기. `tauri-plugin-log`는 쓰지 않는다(웹뷰 로그 명령이 딸려 오고, 가리기 규칙을 걸 자리가 기록기 쪽이어야 해서 직접 쓴다).
 
-- 파일: `logs/moon-page.log`. 1MB가 넘으면 `moon-page.1.log`로 밀고, 3개까지 남긴다. 합쳐서 최대 약 4MB다(APP-03 "크기 상한").
+- 파일: `logs/moon-page.log`. 한 줄을 더 쓰면 1MB를 넘을 때 `moon-page.1.log`로 밀고, 3개까지 남긴다. 시각은 UTC다. 합쳐서 최대 약 4MB다(APP-03 "크기 상한").
 - 수준: 릴리스는 `info` 이상, 개발 빌드는 `debug`. 쪽 넘김 같은 잦은 일은 로그를 남기지 않는다.
 - 웹뷰 오류는 `app_report_ui_error(code)`로 코드만 보낸다. 웹뷰의 예외 메시지는 본문을 담을 수 있어 받지 않는다.
 - 문제 보고서(APP-03): 앱 버전, Windows 빌드 번호, WebView2 버전, 로그 끝 200줄. Rust가 만들어 클립보드에 넣고, 새 이슈 쓰기 페이지를 연다. 사용자가 붙여 넣기 전에 내용을 볼 수 있다.
@@ -738,6 +739,8 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 비용: 릴리스 바이너리가 풀기 정보만큼 조금 커진다. 크기는 세팅 이슈에서 재서 기록한다.
 - 패닉 훅: 가린 메시지(7.6절)와 위치를 **로그에만** 쓴다. DB를 만지지 않는다. DB `Mutex`를 잡은 스레드에서 패닉이 나면 훅이 같은 잠금을 다시 잡으려다 멈추기 때문이다. 잡아서 처리하는 작업 패닉(아래)도 훅을 거치므로, 훅이 표시를 남기면 정상 실행이 비정상 종료로 잘못 알려진다.
 - 비정상 종료 알아채기: 시작할 때(단일 인스턴스 검사를 통과한 뒤, DB를 열기 전) 데이터 폴더에 실행 표시 파일 `running`을 만든다. 정상 종료 때(마지막 위치를 DB에 쓴 뒤, `RunEvent::Exit`) 지운다. 시작할 때 이 파일이 이미 있으면 지난 실행이 정상 종료하지 못한 것이다. 메인 스레드 패닉, 작업 관리자 강제 종료, 전원 차단이 모두 여기 든다. 이때 `RecoveredFromCrash`를 보내 "지난번에 앱이 예기치 않게 종료되었습니다. [문제 보고서 복사]"를 한 번 보이고, 파일을 새로 만든다. 잡아서 처리한 작업 패닉은 앱이 끝나지 않으므로 표시가 남지 않는다.
+- 앱이 둘 뜨면 뒤에 뜬 쪽이 `running`을 보고 비정상 종료로 잘못 안다. 단일 인스턴스 플러그인(#29)이 들어가면 뒤에 뜬 쪽은 `running`을 보기 전에 끝난다. 플러그인은 Tauri `build()`에서 돌고 실행 표시는 그 뒤에 만든다(`src-tauri/src/lib.rs`).
+- `RecoveredFromCrash`는 `app_subscribe`를 부를 때 한 번 보낸다. 화면에서 부르고 보이는 것은 #43이 맡는다.
 - Tauri 명령 안의 패닉: 모든 무거운 명령이 `spawn_blocking` 안에서 돌므로(2.5절) 그 작업의 `JoinError`를 `internal`로 바꿔 돌려준다.
 
 ## 9. 성능 측정 방법
@@ -948,8 +951,13 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - [x] 배포 CSP(`style-src 'self'`)에서 Svelte 5의 `style:` 지시어가 막히지 않는지(7.3절). **막히지 않는다**(#11, 2026-12-22).
   - 실행: `Slider.svelte`의 `style:--filled`를 배포 CSP를 붙인 시험용 페이지에서 Playwright의 Chromium으로 열었다. 슬라이더 채움이 값대로 그려지고 CSP 위반과 콘솔 오류가 없었다. 화면 시험이 계속 본다.
   - 미검증: 실제 앱의 WebView2. 앱 화면은 아직 이 부품을 쓰지 않는다.
-- [ ] 같은 CSP에서 `style` 속성과 Svelte 전환 효과가 막히지 않는지(7.3절). 처음 쓰는 화면에서 Playwright + 배포 CSP로 확인.
-- [ ] `new FontFace(name, ArrayBuffer)`가 `font-src 'self'`에서 막히지 않는지(7.3절).
+- [x] 같은 CSP에서 `style` 속성과 Svelte 전환 효과가 막히지 않는지(7.3절). **값이 바뀌는 `style` 속성과 전환 효과는 막히지 않는다. 값이 고정된 `style="…"`은 위반으로 기록된다**(#23, 2026-12-23).
+  - 실행: 배포 CSP를 붙인 시험용 페이지 `csp.html`을 Playwright의 Chromium으로 열었다. `style="width: {width}px"`와 펼친 속성(`{...props}`)의 `style`은 적용됐고 값을 바꿔도 따라왔다. `transition:fade`도 돌았다. 위반은 없었다. `tests/ui/csp.test.ts`가 계속 본다.
+  - 이유: Svelte 5는 바뀌는 값을 `style.cssText`로, 전환 효과를 `element.animate()`로 넣는다. CSP는 이 방법을 막지 않는다. 고정된 `style="width: 50px"`은 템플릿의 `innerHTML`에 들어가 "Applying inline style violates …" 오류가 난다. Chromium에서는 그래도 모양이 적용됐지만, 위반이 기록되므로 쓰지 않는다. 화면 시험은 위반이 하나라도 있으면 실패한다.
+  - 미검증: 실제 앱의 WebView2.
+- [x] `new FontFace(name, ArrayBuffer)`가 `font-src 'self'`에서 막히지 않는지(7.3절). **막히지 않는다**(#23, 2026-12-23).
+  - 실행: 같은 페이지에서 마루 부리 파일의 바이트로 만든 `FontFace`를 불러 글자를 그렸고, 그 글꼴이 쓰였다. 위반은 없었다. 견주려고 `data:` 주소로 만든 `FontFace`를 불러 보니 `font-src` 위반으로 막혔다. `tests/ui/csp.test.ts`가 계속 본다.
+  - 미검증: 실제 앱의 WebView2.
 - [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
 - [ ] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). 실제 앱 연결 기록 시험에서 확인.
 - [ ] 기준 PC(Ryzen 5 3600, Windows 11)에서 BLAKE3·SHA-256 해시 속도, 콜드 캐시(5.1절). scratch 측정은 Apple M4 Pro에서만 했다.
@@ -972,3 +980,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-16: PR #21 검증 지적 반영. 12.6 상한을 알리는 길을 IPC 계약에 더함: `SearchEvent`의 `Done.truncated`, `FolderResult.limit_reached`, 오류 코드 `font_too_large`·`input_too_long`(웹뷰 `maxlength`가 먼저 막음). 3.3·3.4·3.5, 4.5, 7.1, 7.4, 10장의 SEARCH-01·LIB-04·LIB-06·TYPO-03·NF-SEC-08 행을 맞춤. 6.6 하루 사본은 `quick_check` 통과 뒤 뒤 작업으로 만들게 함. 5.2에 F-4의 알려진 한계와 2-2·2-3에서 작품 소속을 잃는 경우를 적음. 마이그레이션과의 순서(#26)와 작품에서 빠짐 알림(#28)은 11장 "구현 때 처리"로 넘김. 12.1 반영 문구의 "빈 항목"을 고침.
 - 2026-12-22: #22 세팅 반영. 13장의 `Channel` 권한과 `TS_RS_EXPORT_DIR`을 확인함으로 바꾸고 7.2를 맞춤. 2.1 의존성에 `thiserror`, `ttf-parser`(`moon-library`), rusqlite `backup`을 적음. 2.4에 `Channel` 다시 내보내기, 3.2에 명령 목록 파일과 생성 타입 검사 스크립트, 3.3에 `app_info` 값 설명을 더함.
 - 2026-12-22: PR #59 검증 지적 반영. 3.2의 생성 타입 검사를 처음부터 다시 만들어 비교하는 방식으로 고치고, 생성 파일만 두는 규칙과 경로 확인 결과를 맞춤.
+- 2026-12-23: #23 세팅 반영. 13장의 CSP 두 항목을 확인함으로 바꾸고 7.3을 맞춤. 7.5의 정적 검사 방법, 7.6의 가림 타입과 가리는 범위, 8.2의 로그 파일 밀기, 8.3의 실행 표시 파일과 단일 인스턴스의 순서를 구현에 맞춤. 3.4에 `AppEvent`의 JSON 모양을 적음.

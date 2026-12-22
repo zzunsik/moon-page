@@ -111,6 +111,10 @@ jobs:
       - name: 생성된 IPC 타입
         run: npm run check:ipc-types
 
+      # CSP, capabilities, 네트워크 크레이트, 린트 예외를 정한 값과 맞대 본다.
+      - name: 보안 경계
+        run: npm run check:security
+
       # 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest 결과가 없거나 0개면 실패한다.
       - name: 테스트 수
         if: success() || failure()
