@@ -18,7 +18,9 @@ export default defineConfig({
     target: 'chrome120',
     outDir: path('../../dist-ui'),
     emptyOutDir: true,
-    rollupOptions: { input: [path('./pages/app.html'), path('./pages/components.html')] },
+    rollupOptions: {
+      input: ['app', 'components', 'csp'].map((name) => path(`./pages/${name}.html`)),
+    },
   },
   preview: {
     port: 4173,
