@@ -78,7 +78,8 @@
     box-sizing: border-box;
     width: 560px;
     max-width: calc(100vw - 2 * var(--space-24));
-    padding: var(--space-24);
+    max-height: calc(100vh - 2 * var(--space-24));
+    padding: 0;
     border: 1px solid var(--line);
     border-radius: var(--radius-dialog);
     background: var(--panel);
@@ -91,6 +92,15 @@
     background: var(--scrim);
   }
 
+  /* 글자를 키우거나 후보가 많아도 단추는 보이고 줄만 스크롤한다. */
+  form {
+    display: flex;
+    box-sizing: border-box;
+    max-height: calc(100vh - 2 * var(--space-24) - 2px);
+    flex-direction: column;
+    padding: var(--space-24);
+  }
+
   h2 {
     margin: 0;
     font-size: var(--ui-2xl);
@@ -98,14 +108,19 @@
   }
 
   p {
-    margin: var(--space-8) 0 var(--space-16);
+    margin: var(--space-8) 0 var(--space-12);
     color: var(--muted);
     font-size: var(--ui-lg);
   }
 
+  /* 스크롤 칸이 고른 줄의 링과 포커스 표시를 자르지 않게 둘레를 넓힌다. */
   .rows {
     display: grid;
+    overflow-y: auto;
+    min-height: 0;
     gap: var(--space-8);
+    margin: 0 -6px;
+    padding: 6px;
   }
 
   label {
@@ -171,6 +186,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-8);
-    margin-top: var(--space-24);
+    margin-top: var(--space-16);
   }
 </style>

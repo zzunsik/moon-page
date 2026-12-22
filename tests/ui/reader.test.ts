@@ -404,6 +404,19 @@ test('후보에서 고른 책을 열고, 그만두면 서재로 돌아간다', a
   await expect.poll(() => reads(page)).toEqual([['open', 1], ['close']]);
 });
 
+test('글자를 200%로 키운 최소 창에서도 후보 대화 상자의 단추가 보인다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/app.html?book=short&choose');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  for (const name of ['취소', '이어 읽기']) {
+    await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  }
+  // 가려진 줄은 키보드로 고르면 보인다.
+  await page.getByRole('radio').first().focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByText('처음부터 읽습니다.')).toBeInViewport({ ratio: 1 });
+});
+
 test('열지 못하면 서재에서 알린다', async ({ page }) => {
   await page.goto('/app.html?book=short&reader_open=file_locked');
   await expect(page.getByText('다른 프로그램이 파일을 쓰고 있습니다.')).toBeVisible();
