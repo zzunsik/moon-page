@@ -11,6 +11,7 @@ import { themeFromUrl } from './theme-param';
 // ?recovered           지난 실행이 비정상 종료됐다
 // ?error=<코드>        오류 대화 상자를 띄운다. 주 단추를 누르면 <html data-ran>에 단추 이름을 적는다
 // &background          대화 상자 대신 띠로 띄운다
+// &later              바로 띄우지 않고, 시험이 창에 show-error 이벤트를 보내면 띄운다
 // &next=<코드>         바로 이어서 다른 오류도 알린다
 // &again=sync|microtask  주 단추를 처음 누르면 같은 오류가 곧바로 다시 난다
 // ?report=failed|copied_only  문제 보고서 복사의 결과
@@ -99,7 +100,8 @@ if (code) {
         background: params.has('background'),
       },
     );
-  show(code);
+  if (params.has('later')) addEventListener('show-error', () => show(code), { once: true });
+  else show(code);
   const next = params.get('next');
   if (next) show(next);
 }

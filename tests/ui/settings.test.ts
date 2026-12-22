@@ -289,3 +289,120 @@ test('보통 창에서는 본문이 비켜 시트 옆에 보인다', async ({ pa
   await openSheet(page);
   expect(await page.locator('main').boundingBox()).toMatchObject({ x: 0, width: 580 });
 });
+
+for (const [background, ratio, low] of [
+  ['#767676', '4.54:1', false],
+  ['#777777', '4.47:1', true],
+] as const) {
+  test(`대비가 4.5:1보다 낮을 때만 경고한다: ${ratio}`, async ({ page }) => {
+    await openSheet(page, {
+      'theme.name': 'custom',
+      'theme.follow_os': false,
+      'theme.custom': { background, text: '#ffffff' },
+    });
+    await expect(page.getByText(ratio)).toBeVisible();
+    await expect(warning(page)).toHaveCount(low ? 1 : 0);
+  });
+}
+
+for (const [how, press] of [
+  ['클릭', (page: Page) => theme(page, '밝게').click()],
+  ['Space', (page: Page) => theme(page, '밝게').press('Space')],
+] as const) {
+  test(`OS 따르기 중에 이미 켜진 타일을 골라도 그 테마에 머문다: ${how}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openSheet(page);
+    await expect(theme(page, '밝게')).toBeChecked();
+
+    await press(page);
+    await expect(followOs(page)).not.toBeChecked();
+    await expect(theme(page, '밝게')).toBeChecked();
+    await expect
+      .poll(() => saved(page))
+      .toEqual({ 'theme.name': 'light', 'theme.follow_os': false });
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(html(page)).toHaveCSS('background-color', light);
+  });
+}
+
+for (const [width, covers] of [
+  [959, true],
+  [960, false],
+] as const) {
+  test(`창 너비 ${width}px에서 시트가 본문을 ${covers ? '덮는다' : '덮지 않는다'}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await openSheet(page);
+    await expect(page.getByRole('dialog', { name: '보기 설정' })).toHaveCount(covers ? 1 : 0);
+    expect(await page.locator('main').boundingBox()).toMatchObject({
+      x: 0,
+      width: covers ? width : width - 380,
+    });
+  });
+}
+
+test.describe('작은 창에서 시트가 열린 동안의 오류 알림', () => {
+  const sheet = (page: Page) => page.getByRole('dialog', { name: '보기 설정' });
+  const band = (page: Page) => page.locator('.band');
+  const showError = (page: Page) => page.evaluate(() => dispatchEvent(new Event('show-error')));
+
+  test.beforeEach(({ page }) => page.setViewportSize({ width: 800, height: 600 }));
+
+  /** Tab과 Shift+Tab으로 돌며 초점이 `inside` 밖의 요소로 간 것을 모은다. 브라우저로 나간 것은 뺀다. */
+  async function escaped(page: Page, inside: string) {
+    const outside: string[] = [];
+    for (const key of [...Array(8).fill('Tab'), ...Array(8).fill('Shift+Tab')]) {
+      await page.keyboard.press(key);
+      const name = await page.evaluate((selector) => {
+        const element = document.activeElement!;
+        return element === document.body || element.closest(selector)
+          ? null
+          : element.textContent!.trim();
+      }, inside);
+      if (name !== null) outside.push(name);
+    }
+    return outside;
+  }
+
+  test('떠 있던 띠로 초점이 가지 않고, 시트를 닫으면 띠를 다시 쓸 수 있다', async ({ page }) => {
+    await openSheet(page, {}, { recovered: '' });
+    await expect(band(page)).toHaveCount(1);
+    expect(await escaped(page, 'aside')).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toBeHidden();
+    await expect(opener(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(band(page).getByRole('button', { name: '닫기' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(band(page)).toHaveCount(0);
+  });
+
+  test('새로 뜬 띠로도 초점이 가지 않고, 시트를 닫으면 띠를 쓸 수 있다', async ({ page }) => {
+    await openSheet(page, {}, { error: 'network_unavailable', background: '', later: '' });
+    await showError(page);
+    await expect(band(page)).toHaveCount(1);
+    await expect(sheet(page).getByRole('button', { name: '닫기' })).toBeFocused();
+    expect(await escaped(page, 'aside')).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toBeHidden();
+    await band(page).getByRole('button', { name: '닫기' }).click();
+    await expect(band(page)).toHaveCount(0);
+  });
+
+  test('새로 뜬 오류 대화 상자는 쓸 수 있고, 닫으면 초점이 시트로 돌아온다', async ({ page }) => {
+    await openSheet(page, {}, { error: 'file_locked', later: '' });
+    await showError(page);
+    const dialog = page.getByRole('dialog', { name: '다른 프로그램이 파일을 쓰고 있습니다.' });
+    await expect(dialog.getByRole('button', { name: '다시 시도' })).toBeFocused();
+    expect(await escaped(page, 'dialog')).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(sheet(page).getByRole('button', { name: '닫기' })).toBeFocused();
+    expect(await escaped(page, 'aside')).toEqual([]);
+  });
+});
