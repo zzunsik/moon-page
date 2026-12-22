@@ -1,12 +1,15 @@
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use moon_library::intake::add_folder;
+use moon_library::jobs::{JobGroup, JobRunner};
 use moon_library::store::{BookId, LibrarySort};
-use tauri::AppHandle;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
 
 use super::reader::{log_failure, with_books};
-use crate::ipc::{AppError, ErrorCode, LibraryView};
-use crate::library::{Books, with_store};
+use crate::ipc::{AppError, ErrorCode, FolderProgress, FolderResult, LibraryView};
+use crate::library::{Books, Library, SharedLibrary, with_store};
 use crate::{files, os};
 
 /// 서재의 책과 이어 읽기 카드를 돌려준다.
@@ -26,6 +29,49 @@ pub async fn library_pick_files(app: AppHandle) -> Result<(), AppError> {
     picked
         .await
         .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
+}
+
+/// 폴더를 고르게 하고 그 아래의 TXT를 서재에 넣는다. 고르지 않으면 `cancelled`다.
+///
+/// 고르면 곧바로 진행을 한 번 알린다. 뒤 작업이 밀려 있어도 화면이 시작한 것을 안다.
+#[tauri::command]
+pub async fn library_add_folder(
+    app: AppHandle,
+    progress: Channel<FolderProgress>,
+) -> Result<FolderResult, AppError> {
+    let dialog = app.clone();
+    with_books(app, move |_, jobs| {
+        let folder = os::pick_folder(&dialog).ok_or(ErrorCode::Cancelled)?;
+        let library = dialog
+            .try_state::<Arc<Library>>()
+            .ok_or(ErrorCode::Internal)?;
+        add(
+            &library,
+            jobs,
+            &dialog.state::<FolderJob>(),
+            folder,
+            progress,
+        )
+    })
+    .await
+}
+
+/// 폴더 추가를 멈춘다. 그때까지 넣은 책은 남고, 결과는 `library_add_folder`가 돌려준다.
+#[tauri::command]
+pub async fn library_cancel_folder(job: State<'_, FolderJob>) -> Result<(), AppError> {
+    job.hold(None);
+    Ok(())
+}
+
+/// 돌고 있는 폴더 추가. 한 번에 하나만 돈다.
+#[derive(Default)]
+pub struct FolderJob(Mutex<Option<JobGroup>>);
+
+impl FolderJob {
+    /// 앞의 것을 버려 취소한다.
+    fn hold(&self, group: Option<JobGroup>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = group;
+    }
 }
 
 /// 책을 서재에서 뺀다. 원본 파일은 지우지 않는다.
@@ -76,6 +122,33 @@ fn list(books: &Books, sort: LibrarySort) -> Result<LibraryView, AppError> {
         .map_err(|error| log_failure("서재를 읽지 못했다", error.into()))
 }
 
+fn add(
+    library: &Arc<Library>,
+    jobs: &JobRunner,
+    job: &FolderJob,
+    folder: PathBuf,
+    progress: Channel<FolderProgress>,
+) -> Result<FolderResult, AppError> {
+    // 웹뷰가 닫혔으면 받을 곳이 없다.
+    let _ = progress.send(FolderProgress::default());
+    let dbs = SharedLibrary(Arc::clone(library));
+    let group = jobs.group();
+    let adding = group.spawn(move |cancel| {
+        add_folder(&dbs, &folder, cancel, |now| {
+            let _ = progress.send(now.into());
+        })
+    });
+    job.hold(Some(group));
+    let added = adding
+        .join()
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()));
+    match &added {
+        Ok(intake) => log::info!("폴더를 추가했다: {intake:?}"),
+        Err(error) => log::warn!("폴더를 추가하지 못했다: {:?}", error.code),
+    }
+    added.map(Into::into)
+}
+
 fn relocate(books: &Arc<Books>, book: BookId, path: &Path) -> Result<(), AppError> {
     books
         .relocate(book, path)
@@ -85,14 +158,16 @@ fn relocate(books: &Arc<Books>, book: BookId, path: &Path) -> Result<(), AppErro
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::Arc;
+    use std::sync::{Arc, mpsc};
 
+    use moon_library::jobs::JobRunner;
     use moon_library::open::Reader;
     use moon_library::store::{BookId, LibrarySort};
     use rusqlite::Connection;
-    use serde_json::{json, to_value};
+    use serde_json::{Value, json, to_value};
+    use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::{list, relocate};
+    use super::{FolderJob, add, list, relocate};
     use crate::ipc::{AppError, ErrorCode};
     use crate::library::{Library, SharedLibrary};
 
@@ -144,5 +219,78 @@ mod tests {
         ] {
             assert_eq!(update(&title), Err(AppError::from(code)));
         }
+    }
+
+    #[test]
+    fn folder_progress_and_result_reach_the_webview() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::new(&dir.path().join("data")));
+        let novels = dir.path().join("novels");
+        fs::create_dir(&novels).unwrap();
+        for number in 1..=250 {
+            fs::write(novels.join(format!("{number:03}.txt")), "달이 떴다.").unwrap();
+        }
+        fs::write(novels.join("빈 파일.txt"), "").unwrap();
+        let jobs = JobRunner::new().unwrap();
+        let job = Arc::new(FolderJob::default());
+        let add_watching = |on_progress: Box<dyn Fn(&Value) + Send + Sync>| {
+            let (sender, received) = mpsc::channel();
+            let channel = Channel::new(move |body| {
+                let InvokeResponseBody::Json(json) = body else {
+                    panic!("JSON이 아니다");
+                };
+                let progress = serde_json::from_str(&json).unwrap();
+                on_progress(&progress);
+                sender.send(progress).unwrap();
+                Ok(())
+            });
+            let result = add(&library, &jobs, &job, novels.clone(), channel);
+            let result = result.map(|result| to_value(result).unwrap());
+            (result, received.try_iter().collect::<Vec<_>>())
+        };
+
+        let running = Arc::clone(&job);
+        let (result, progress) = add_watching(Box::new(move |progress| {
+            if progress["scanned"] == 100 {
+                // 부른 쪽이 묶음을 맡긴 뒤에 취소해야 한다.
+                while running.0.lock().unwrap().is_none() {
+                    std::thread::yield_now();
+                }
+                running.hold(None);
+            }
+        }));
+        assert_eq!(
+            result.unwrap(),
+            json!({
+                "added": 100, "skipped_existing": 0, "skipped_unreadable": 0,
+                "limit_reached": null, "cancelled": true,
+            })
+        );
+        assert_eq!(
+            progress,
+            [
+                json!({ "scanned": 0, "added": 0, "skipped": 0 }),
+                json!({ "scanned": 100, "added": 100, "skipped": 0 }),
+            ]
+        );
+
+        let deep = novels.join("1/2/3/4/5/6/7/8");
+        fs::create_dir_all(deep).unwrap();
+        let (result, progress) = add_watching(Box::new(|_| {}));
+        assert_eq!(
+            result.unwrap(),
+            json!({
+                "added": 150, "skipped_existing": 100, "skipped_unreadable": 1,
+                "limit_reached": "depth", "cancelled": false,
+            })
+        );
+        assert_eq!(
+            progress.last(),
+            Some(&json!({ "scanned": 200, "added": 100, "skipped": 100 }))
+        );
+
+        library.close();
+        let (result, _) = add_watching(Box::new(|_| {}));
+        assert_eq!(result.unwrap_err(), ErrorCode::Internal.into());
     }
 }

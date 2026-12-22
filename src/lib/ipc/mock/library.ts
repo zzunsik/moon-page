@@ -1,4 +1,6 @@
 import type { ErrorCode } from '../types/ErrorCode';
+import type { FolderProgress } from '../types/FolderProgress';
+import type { FolderResult } from '../types/FolderResult';
 import type { LibraryItem } from '../types/LibraryItem';
 import type { LibrarySort } from '../types/LibrarySort';
 import type { LibraryView } from '../types/LibraryView';
@@ -96,6 +98,58 @@ export function mockUpdateMeta(
 export function mockRemove(books: LibraryItem[], book: number): LibraryItem[] {
   const found = find(books, book);
   return books.filter((each) => each !== found);
+}
+
+/** 고른 폴더에 든 TXT. 적은 차례대로 훑는다. */
+export interface MockFolder {
+  /** 이미 서재에 있는 책. */
+  existing?: number;
+  /** 비었거나 읽을 수 없는 파일. */
+  unreadable?: number;
+  fresh?: number;
+  /** 8단계보다 깊은 폴더가 있다. */
+  deep?: boolean;
+}
+
+/**
+ * `library_add_folder`의 목. Rust의 `add_folder`처럼 파일 100개마다 서재에 넣고 진행을 내놓는다.
+ * 처음 것은 폴더를 고르자마자 오는 0이다. `next(true)`로 이으면 취소한다.
+ */
+export function* mockAddFolder({
+  existing = 0,
+  unreadable = 0,
+  fresh = 0,
+  deep = false,
+}: MockFolder): Generator<FolderProgress, FolderResult, boolean> {
+  const room = 10_000;
+  const total = existing + unreadable + fresh;
+  /** 파일을 `scanned`개 봤을 때까지의 결과. */
+  const after = (scanned: number) => {
+    const found = Math.max(0, scanned - existing - unreadable);
+    return {
+      added: Math.min(found, room),
+      skipped_existing: Math.min(scanned, existing),
+      skipped_unreadable: Math.min(Math.max(0, scanned - existing), unreadable),
+      full: found > room,
+    };
+  };
+  const result = (
+    scanned: number,
+    limit_reached: FolderResult['limit_reached'],
+    cancelled = false,
+  ): FolderResult => {
+    const { added, skipped_existing, skipped_unreadable } = after(scanned);
+    return { added, skipped_existing, skipped_unreadable, limit_reached, cancelled };
+  };
+
+  for (let scanned = 0; scanned <= total; scanned += 100) {
+    const { added, skipped_existing, skipped_unreadable, full } = after(scanned);
+    if (full) return result(scanned, 'count');
+    const cancelled = yield { scanned, added, skipped: skipped_existing + skipped_unreadable };
+    if (cancelled) return result(scanned, null, true);
+  }
+  if (after(total).full) return result(total, 'count');
+  return result(total, deep ? 'depth' : null);
 }
 
 /** `library_relocate`의 목. 알맞은 파일을 골랐다고 본다. */

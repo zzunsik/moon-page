@@ -20,7 +20,7 @@
 - `moon-text`와 `moon-library`에서는 시험이 아닌 코드에 `unwrap()`을 쓰지 않는다(두 크레이트의 `lib.rs`, `clippy.toml`).
 - 네트워크 API(`std::net`, `ureq`)는 `src-tauri/src/update.rs`에서만 쓰고, 그 파일에만 `#[allow(clippy::disallowed_methods, clippy::disallowed_types)]`를 단다. `Cargo.toml`의 `[lints]`에서도 이 린트의 수준을 정하지 않는다(`clippy.toml`, `scripts/security-check.mjs`). `ureq`를 올리면 `clippy.toml`에 새 함수가 빠지지 않았는지 보고, 더한 항목은 `src-tauri/tests/network_lints.rs`에도 적는다.
 - 로그는 `log` 매크로로 남긴다. 경로, 파일 이름, 제목, 작가, 본문, 검색어는 `moon_library::redact::Redacted`로 감싸고, `io::Error`는 `kind()`만 적는다(`src-tauri/src/logging.rs`).
-- 뒤 작업은 `moon_library::jobs::JobRunner`에 맡긴다. 책에 딸린 작업은 그 책의 `JobGroup`에 맡기고 블록마다 `Cancel`을 본다. 작업이 패닉하면 그 작업의 `join()`만 실패한다(`crates/moon-library/src/jobs.rs`).
+- 뒤 작업은 `moon_library::jobs::JobRunner`에 맡긴다. 취소해야 하는 것은 `JobGroup`에 맡기고 그 묶음을 버려 취소한다(`src-tauri/src/commands/library.rs`의 `FolderJob`). 책에 딸린 작업은 그 책의 `JobGroup`에 맡기고 블록마다 `Cancel`을 본다. 작업이 패닉하면 그 작업의 `join()`만 실패한다(`crates/moon-library/src/jobs.rs`).
 - 책과 경로는 `crates/moon-library/src/store/books.rs`에서만 바꾸고, 한 갈래를 트랜잭션 하나로 한다. 열린 책과 저장소를 함께 잠글 때는 저장소를 먼저 잠근다(`crates/moon-library/src/open.rs`의 `Reader`).
 - 공개 함수에는 `///` 문서 주석을 단다. 패닉할 수 있으면 `# Panics` 절을 둔다. 값을 돌려주기만 하는 함수에는 `#[must_use]`를 붙인다(`src-tauri/src/lib.rs`).
 - 문서 주석의 예제(doctest)는 `cargo test --doc`으로 돈다(`npm run test:rust`).

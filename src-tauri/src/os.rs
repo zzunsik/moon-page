@@ -35,8 +35,19 @@ pub fn pick_text(app: &AppHandle) -> Option<PathBuf> {
     text_dialog(app).blocking_pick_file()?.into_path().ok()
 }
 
+/// 폴더를 고르는 대화상자를 띄우고 기다린다. 닫으면 `None`이다.
+///
+/// 메인 스레드에서 부르지 않는다.
+pub fn pick_folder(app: &AppHandle) -> Option<PathBuf> {
+    dialog(app).blocking_pick_folder()?.into_path().ok()
+}
+
 fn text_dialog(app: &AppHandle) -> FileDialogBuilder<Wry> {
-    let dialog = app.dialog().file().add_filter("TXT", &["txt"]);
+    dialog(app).add_filter("TXT", &["txt"])
+}
+
+fn dialog(app: &AppHandle) -> FileDialogBuilder<Wry> {
+    let dialog = app.dialog().file();
     match app.get_webview_window(MAIN_WINDOW) {
         Some(window) => dialog.set_parent(&window),
         None => dialog,
