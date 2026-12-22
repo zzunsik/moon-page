@@ -56,6 +56,10 @@
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
+- 화면을 찍으려면 시험에서 그 화면이 다 뜨기를 기다린 뒤 `await app.capture('<이름>')` 한 줄을 부른다. 글꼴이 다 온 뒤에 찍고, 불러오지 못한 글꼴이 있으면 시험이 실패한다(`launch.mjs`의 `capture`).
+- 찍은 화면은 `test-results/smoke/<이름>.png`에 남는다. git이 무시하는 폴더이고 돌릴 때마다 비운다.
+- CI의 `smoke` job은 이 폴더의 PNG를 `smoke-screens` 아티팩트로 올린다. 시험이 실패해도 찍은 화면이 있으면 올리고, 하나도 없으면 job이 실패한다. 받는 방법은 [ui.md](ui.md) "실제 앱 화면 받아 보기"에 있다.
+- 기준 이미지와 비교하지 않는다. 사람이나 검증 세션이 열어 본다. 비교는 `ui` job이 맡는다.
 
 ## scripts(node --test)
 

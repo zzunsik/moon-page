@@ -39,4 +39,13 @@ describe('실제 앱', () => {
     `);
     assert.deepEqual(loaded, ['loaded', 'loaded']);
   });
+
+  test('다 뜬 시작 화면을 찍는다', async () => {
+    const line = await app.driver.wait(until.elementLocated(By.css('.version')), 15_000);
+    await app.driver.wait(
+      until.elementTextIs(line, text('start.version.ready', { version })),
+      15_000,
+    );
+    await app.capture('start');
+  });
 });

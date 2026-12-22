@@ -195,7 +195,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | `web`        | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
 | `ui`         | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                           |
 | `app-build`  | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
-| `smoke`      | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 시작 화면, IPC 응답, 묶은 글꼴을 본다                                        |
+| `smoke`      | Windows                   | 빌드한 앱을 tauri-driver로 띄워 시작 화면, IPC 응답, 글꼴을 보고 찍은 화면을 `smoke-screens` 아티팩트로 올린다           |
 | `test-guard` | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
 | `ci-passed`  | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
 

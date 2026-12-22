@@ -302,6 +302,16 @@ jobs:
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci
 
+      # Windows PC 없이도 WebView2 화면을 열어 보게 한다(docs/ui.md). 시험이 실패해도 찍은 화면이 있으면 올리고,
+      # 시험이 통과했는데 화면이 없으면 실패한다.
+      - name: 찍은 화면 올리기
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-screens
+          path: test-results/smoke/*.png
+          if-no-files-found: error
+
   # 기존 테스트를 지우거나 약하게 바꾸지 않았는지 본다. PR에서만 판정한다.
   # 판정 스크립트 자체 테스트는 web job의 test:scripts에서 돈다.
   test-guard:

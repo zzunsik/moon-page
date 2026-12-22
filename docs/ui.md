@@ -20,6 +20,15 @@
 - 화면마다 실제로 확인한 엔진을 적는다. 다른 엔진으로 대신 확인하지 않는다. 쓸 수 없으면 "미검증"으로 남긴다.
 - Playwright의 Chromium은 WebView2와 엔진 계열이 같지만 실제 앱은 아니다. Windows 설정, 글꼴 렌더링, IPC에 걸린 항목은 실제 앱에서 본다.
 
+### 실제 앱 화면 받아 보기
+
+- 맥에서 개발할 때는 Windows 확인을 CI 결과로 한다. Windows PC에서 개발할 때는 그 PC에서 확인한다(소유자 결정, 2026-12-22, [#63](https://github.com/zzunsik/moon-page/issues/63)).
+- CI의 `smoke` job이 Windows 러너에서 실제 앱(WebView2)의 화면을 찍어 `smoke-screens` 아티팩트로 올린다. 시작 화면은 `start.png`다.
+- 받기: PR의 CI 실행 페이지 아래쪽 "Artifacts"에서 내려받거나, `gh run download <run 번호> -R zzunsik/moon-page -n smoke-screens -D <받을 폴더>`를 쓴다. run 번호는 `gh pr checks <PR 번호> -R zzunsik/moon-page`가 보여 주는 주소에 있다.
+- PR 본문이나 라벨만 바꾼 실행은 `smoke`를 건너뛰어 아티팩트가 없다. 같은 커밋의 앞선 실행에서 받는다.
+- Windows에서는 `npm run test:smoke`가 같은 화면을 `test-results/smoke/`에 남긴다.
+- 자동으로 비교하지 않으므로 직접 열어 본다. 찍은 상태(러너의 창 크기, 배율, 테마) 밖의 것은 이 화면으로 확인한 것이 아니다.
+
 ## 화면 목록
 
 | 화면 | 엔진 | 자동 시험 |
