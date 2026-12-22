@@ -143,6 +143,8 @@ WCAG 2.x 대비 공식으로 토큰 쌍마다 계산했다. 오른쪽 "캡처 �
 - 라이선스
   - 마루 부리: SIL OFL 1.1. 예약 이름 "MaruBuri", "마루 부리". 서브셋 같은 수정본에는 이 이름을 쓸 수 없다([design-references.md 6.2](design-references.md#62-본문-글꼴-결정과-근거)).
   - Pretendard: SIL OFL 1.1. 예약 이름 'Pretendard'와 원본 글꼴의 'Source', 'Inter', 'M PLUS 1'([LICENSE](https://github.com/orioncactus/pretendard/blob/main/LICENSE)).
+    - 앱에 넣는 1.3.9 배포본의 라이선스 파일에는 Pretendard의 저작권 줄만 있다. 원 저장소는 1.3.9를 낸 뒤 [커밋 0189074f](https://github.com/orioncactus/pretendard/commit/0189074f)에서 빠진 Adobe, Inter, M+ 고지를 더했다.
+    - 그래서 두 파일을 고치지 않고 함께 넣는다: 1.3.9 배포본의 `public/licenses/Pretendard-OFL.txt`, 그 커밋의 `public/licenses/Pretendard-sources-OFL.txt`. Pretendard 버전을 올릴 때 배포본에 고지가 들어 있으면 뒤 파일을 지운다.
   - OFL 1.1 조건 3에 따라 서브셋은 수정본이다. 그래서 서브셋해 넣으면 예약 이름을 쓸 수 없고 이름을 바꿔야 한다([#9 댓글](https://github.com/zzunsik/moon-page/issues/9#issuecomment-7737633675), [PR #14 검증](https://github.com/zzunsik/moon-page/pull/14#issuecomment-7737609548)).
 - 파일 크기(#11에서 잼): 마루 부리 OTF 400 642,936바이트·600 742,176바이트, Pretendard WOFF2 400 765,892바이트·600 785,856바이트. 네 파일 모두 원본 그대로이고 서브셋하지 않는다. 마루 부리는 같은 zip의 TTF(두 굵기 6.5MB)와 담긴 글자가 같아 작은 OTF를 쓴다. Noto Serif KR은 가변 글꼴 한 파일이 약 24MB라([design-references.md 방향 C](design-references.md#방향-c-달빛-서재)) 넣지 않는다.
 - 굵기는 400과 600 두 가지만 쓴다(시안).

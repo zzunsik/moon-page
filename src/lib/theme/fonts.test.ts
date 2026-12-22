@@ -19,6 +19,18 @@ it('앱에 넣는 Pretendard 라이선스가 패키지의 것과 같다', () => 
   );
 });
 
+it('Pretendard에 들어간 원본 글꼴의 저작권 고지가 원 저장소의 것과 같다', () => {
+  // 1.3.9 배포본에 빠진 고지를 원 저장소가 커밋 0189074f에서 더했다. 그 LICENSE의 SHA-256이다.
+  const license = readFileSync('public/licenses/Pretendard-sources-OFL.txt', 'utf8');
+  const lf = license.replaceAll('\r\n', '\n');
+  expect(createHash('sha256').update(lf).digest('hex')).toBe(
+    '82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a',
+  );
+  for (const owner of ['Kil Hyung-jin', 'Adobe', 'The Inter Project', 'The M+ FONTS Project']) {
+    expect(lf).toMatch(new RegExp(`^Copyright .*${owner.replace('+', '\\+')}`, 'm'));
+  }
+});
+
 it('마루 부리 라이선스에 저작권 줄과 OFL 전문이 있다', () => {
   const license = readFileSync('public/licenses/MaruBuri-OFL.txt', 'utf8');
   expect(license).toMatch(

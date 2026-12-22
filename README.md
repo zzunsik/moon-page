@@ -99,4 +99,4 @@ CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nexte
 
 [MIT](LICENSE)
 
-앱에 넣는 글꼴은 SIL Open Font License 1.1을 따릅니다: [마루 부리](public/licenses/MaruBuri-OFL.txt)(네이버), [Pretendard](public/licenses/Pretendard-OFL.txt)(길형진).
+앱에 넣는 글꼴은 SIL Open Font License 1.1을 따릅니다: [마루 부리](public/licenses/MaruBuri-OFL.txt)(네이버), [Pretendard](public/licenses/Pretendard-OFL.txt)(길형진). Pretendard의 바탕이 된 글꼴(Adobe, Inter, M+)의 저작권 고지는 [따로 넣었습니다](public/licenses/Pretendard-sources-OFL.txt).
