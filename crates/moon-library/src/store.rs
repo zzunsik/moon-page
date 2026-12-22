@@ -89,12 +89,6 @@ impl Store {
         })
     }
 
-    /// 시험이 줄을 직접 넣고 본다.
-    #[cfg(test)]
-    pub(crate) fn conn(&self) -> &Connection {
-        &self.conn
-    }
-
     /// 하루 사본을 만드는 일. 자기 연결을 쓰므로 뒤 작업 스레드로 넘겨 돌린다.
     ///
     /// 저장소를 연 뒤에만 얻을 수 있어 손상 검사를 통과한 DB만 복사한다.

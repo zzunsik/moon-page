@@ -795,6 +795,14 @@ fn restore(tx: &Connection, book: BookId, before: &Before) -> Result<(), StoreEr
 }
 
 #[cfg(test)]
+impl Store {
+    /// 시험이 줄을 직접 넣고 본다.
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::fs;
     use std::path::Path;
