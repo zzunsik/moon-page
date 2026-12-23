@@ -304,6 +304,56 @@ test.describe('넘김 애니메이션', () => {
     expect(await run(true)).toEqual(await run(false));
   });
 
+  // 움직이는 글의 부모를 숨겼다 보이면 Chromium이 숨긴 채로 두기도 한다. 넘기는 간격을 바꿔 가며 본다.
+  for (const shape of ['short', 'tiny']) {
+    test(`조각을 넘나들며 빠르게 넘겨도 편 쪽의 글이 보이고 그 자리를 저장한다: ${shape}`, async ({
+      page,
+    }) => {
+      await openBook(page, shape, { 'reader.turn_animation': true, 'typo.size': 28 });
+      const wrong = await page.evaluate(async () => {
+        const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+        const press = (key: string) =>
+          document
+            .querySelector('main')!
+            .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        const wrong: string[] = [];
+        for (let turn = 0; turn < 160; turn += 1) {
+          press(turn % 16 < 9 ? 'PageDown' : 'PageUp');
+          await wait((turn * 37) % 170);
+          for (const clip of document.querySelectorAll('.clip')) {
+            const shown = !clip.classList.contains('hidden') || clip.classList.contains('leaving');
+            const { visibility } = getComputedStyle(clip.querySelector('[data-p]')!);
+            if ((visibility === 'visible') !== shown) wrong.push(`${turn}: ${visibility}`);
+          }
+          // 저장한 자리는 움직임이 끝난 뒤의 쪽에 있어야 한다. 움직이는 만큼은 빼고 본다.
+          const saved = JSON.parse(document.documentElement.dataset.reads!).at(-1);
+          if (saved[0] !== 'save') continue;
+          const article = document.querySelector<HTMLElement>('.clip:not(.hidden) article')!;
+          const paragraph = article.querySelector(`[data-p="${saved[1].para}"]`)!;
+          const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+          let rest = saved[1].ch;
+          while (walker.nextNode() && rest >= (walker.currentNode as Text).length) {
+            rest -= (walker.currentNode as Text).length;
+          }
+          const range = document.createRange();
+          range.setStart(walker.currentNode, rest);
+          range.setEnd(walker.currentNode, rest + 1);
+          const x = range.getBoundingClientRect().left - article.getBoundingClientRect().left;
+          const { width } = article.getBoundingClientRect();
+          const page = -new DOMMatrix(article.style.transform).e / (width + 48);
+          if (
+            String(saved[1].seg) !== article.dataset.seg ||
+            Math.floor(x / (width + 48)) !== page
+          ) {
+            wrong.push(`${turn}: ${page}쪽인데 ${JSON.stringify(saved[1])}을 저장했다`);
+          }
+        }
+        return wrong;
+      });
+      expect(wrong).toEqual([]);
+    });
+  }
+
   test('움직임을 줄이면 켜 두었어도 바로 넘기고, 막대와 패널도 바로 나온다', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openBook(page, 'short', { 'reader.turn_animation': true });

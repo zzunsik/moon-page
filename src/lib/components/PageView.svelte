@@ -41,6 +41,8 @@
 
   let current = $state.raw(untrack(() => start.segment));
   let around = $state.raw<Around>({});
+  /** 밀려 나가는 동안만 보이는 앞의 조각. */
+  let leaving = $state.raw<Segment | null>(null);
   let page = $state(0);
   /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘길 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
@@ -107,6 +109,7 @@
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
   function stopSliding() {
+    leaving = null;
     for (const animation of view.getAnimations({ subtree: true })) animation.cancel();
   }
 
@@ -115,20 +118,21 @@
     const move = direction === 'next' ? -step : step;
     const push = (segment: Segment, from: number) =>
       articleOf(segment).animate(
-        // 앞서 보던 조각은 이미 숨겼으므로 움직이는 동안만 보인다.
-        [from, from + move].map((x) => ({
-          transform: `translateX(${x}px)`,
-          visibility: 'visible',
-        })),
+        [from, from + move].map((x) => ({ transform: `translateX(${x}px)` })),
         { duration: slide, easing: 'ease-out' },
       );
     push(current, -page * step - move);
-    if (before !== current) push(before, -beforePage * step);
+    if (before === current) return;
+    leaving = before;
+    const pushed = push(before, -beforePage * step);
+    pushed.onfinish = () => (leaving = null);
   }
 
   export async function turn(direction: Direction): Promise<void> {
     turns += 1;
     const [before, beforePage] = [current, page];
+    // 움직이는 채로 쪽을 바꾸면, 멈춘 뒤에 글자의 자리를 재도 움직이던 때의 것이 나온다(Chromium).
+    stopSliding();
     const mine = turns;
     const to = turnPage(page, pagesOf(articleOf(current)), direction);
     if (to !== null) {
@@ -159,8 +163,6 @@
   }
 
   function report() {
-    // 움직이는 중에는 글자의 자리를 잴 수 없다.
-    stopSliding();
     const article = articleOf(current);
     const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
     if (!found) return;
@@ -193,7 +195,7 @@
 
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
-    <div class="clip" class:hidden={segment !== current}>
+    <div class="clip" class:hidden={segment !== current} class:leaving={segment === leaving}>
       <article
         data-seg={segment.start}
         style:column-count={spread.columns}
@@ -220,11 +222,17 @@
     inset: 0;
   }
 
-  .hidden {
+  /*
+    글에도 직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로
+    두기도 한다.
+  */
+  .hidden:not(.leaving),
+  .hidden:not(.leaving) article {
     visibility: hidden;
   }
 
   article {
+    visibility: visible;
     height: 100%;
     column-fill: auto;
     orphans: 1;

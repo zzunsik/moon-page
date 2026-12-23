@@ -98,7 +98,8 @@ export const shows = (page: Page, at: ViewPos) =>
         return (
           middle > view.left &&
           middle < view.right &&
-          top >= view.top - 1 &&
+          // 스크롤 모드는 맨 윗줄이 조금 잘려도 읽는 줄로 친다.
+          top >= view.top - 2 &&
           bottom <= view.bottom + 1
         );
       }
