@@ -6,20 +6,9 @@
 // PERF_CHANNEL=msedge처럼 주면 설치된 브라우저로 잰다. 포트는 UI_TEST_PORT를 따른다.
 import { chromium } from '@playwright/test';
 import { build, preview } from 'vite';
+import { describe, describeFrames, scrollDown, turnPages } from './perf-stats.mjs';
 
 const configFile = 'tests/ui/vite.config.ts';
-
-/** @param {number[]} values @param {number} ratio */
-function percentile(values, ratio) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * ratio) - 1)];
-}
-
-/** @param {string} name @param {number[]} values */
-function report(name, values) {
-  const [half, most, max] = [0.5, 0.95, 1].map((ratio) => percentile(values, ratio).toFixed(1));
-  console.log(`${name}: ${values.length}번, 중앙값 ${half}ms, p95 ${most}ms, 최대 ${max}ms`);
-}
 
 /** @param {import('@playwright/test').Page} page */
 async function noteSearches(page) {
@@ -29,61 +18,17 @@ async function noteSearches(page) {
 }
 
 /** @param {import('@playwright/test').Page} page @param {string} when */
-async function turnPages(page, when) {
-  const { inside, across } = await page.evaluate(async () => {
-    const shown = () =>
-      /** @type {HTMLElement} */ (document.querySelector('.clip:not(.hidden) article'));
-    // 키를 누른 때부터 바뀐 화면을 그린 프레임이 끝날 때까지다.
-    const painted = () =>
-      new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-    /** @type {number[]} */
-    const inside = [];
-    /** @type {number[]} */
-    const across = [];
-    for (let same = 0; same < 1;) {
-      const [article, transform] = [shown(), shown().style.transform];
-      const from = performance.now();
-      document.body.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true }),
-      );
-      await painted();
-      const took = performance.now() - from;
-      if (shown() !== article) across.push(took);
-      else if (shown().style.transform !== transform) inside.push(took);
-      else same += 1;
-      // 사람이 빠르게 넘기는 정도로 쉰다. 다음 조각은 이때 미리 받는다.
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    }
-    return { inside, across };
-  });
-  report(`${when}쪽 넘김, 장 안`, inside);
-  report(`${when}쪽 넘김, 장 경계`, across);
+async function turn(page, when) {
+  const { inside, across } = await page.evaluate(turnPages, Infinity);
+  console.log(describe(`${when}쪽 넘김, 장 안`, inside));
+  console.log(describe(`${when}쪽 넘김, 장 경계`, across));
   await noteSearches(page);
 }
 
 /** @param {import('@playwright/test').Page} page @param {string} when */
-async function scrollDown(page, when) {
-  const frames = await page.evaluate(async () => {
-    const scroller = /** @type {HTMLElement} */ (document.querySelector('.scroller'));
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-    /** @type {number[]} */
-    const frames = [];
-    let last = await frame();
-    for (let still = 0; still < 30;) {
-      const from = scroller.scrollTop;
-      scroller.scrollTop += 120;
-      still = scroller.scrollTop === from ? still + 1 : 0;
-      const now = await frame();
-      frames.push(now - last);
-      last = now;
-    }
-    return frames;
-  });
-  report(`${when}스크롤 프레임`, frames);
-  const slow = frames.filter((each) => each > 33).length;
-  console.log(
-    `${when}33ms를 넘은 프레임: ${slow}개(${((slow / frames.length) * 100).toFixed(2)}%)`,
-  );
+async function scroll(page, when) {
+  const frames = await page.evaluate(scrollDown, Infinity);
+  for (const line of describeFrames(when, frames)) console.log(line);
   await noteSearches(page);
 }
 
@@ -127,8 +72,8 @@ try {
 
   for (const searching of [false, true]) {
     const when = searching ? '검색 중 ' : '';
-    await turnPages(await open('page', searching), when);
-    await scrollDown(await open('scroll', searching), when);
+    await turn(await open('page', searching), when);
+    await scroll(await open('scroll', searching), when);
   }
 } finally {
   await browser.close();

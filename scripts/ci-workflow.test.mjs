@@ -304,3 +304,20 @@ describe('tee가 앞 명령의 실패를 가리지 않는다', () => {
     ]);
   });
 });
+
+describe('참고 측정 워크플로(perf.yml)', () => {
+  const perf = read('.github/workflows/perf.yml');
+
+  test('권한은 읽기뿐이고 시크릿을 쓰지 않으며 액션을 SHA로 고정한다', () => {
+    assert.match(perf, /^permissions:\n {2}contents: read\n\n/m);
+    assert.doesNotMatch(perf, /pull_request_target|secrets\.|: write$/m);
+    const uses = [...perf.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+    assert.ok(uses.length > 0);
+    for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, `${u}가 SHA로 고정되지 않았습니다`);
+  });
+
+  test('계측 빌드는 아티팩트로 올리지 않고 값만 올린다', () => {
+    const paths = [...perf.matchAll(/^ {10}path: (.*)$/gm)].map((m) => m[1]);
+    assert.deepEqual(paths, ['perf-bench-${{ matrix.runner }}.json', 'target/perf/results/']);
+  });
+});

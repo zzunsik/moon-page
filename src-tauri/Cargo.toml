@@ -16,6 +16,10 @@ workspace = true
 # https://github.com/rust-lang/cargo/issues/8519
 name = "moon_page_lib"
 
+[features]
+# 실제 앱 계측(src/perf.rs). 배포 빌드에는 켜지 않는다. 켜서 빌드하는 일은 scripts/perf-app.mjs가 한다.
+perf = []
+
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 

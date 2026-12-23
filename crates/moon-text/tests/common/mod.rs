@@ -101,6 +101,22 @@ fn push_paragraphs(text: &mut String, rng: &mut Rng) {
     }
 }
 
+/// 장 하나가 약 6KB인 지어낸 긴 책. UTF-8로 `len`바이트를 막 넘긴다(docs/formats.md 7.1절).
+pub fn long_novel(seed: u64, len: usize) -> String {
+    let mut rng = Rng::new(seed);
+    let mut text = String::with_capacity(len + 10_000);
+    let mut chapter = 0;
+    while text.len() < len {
+        chapter += 1;
+        write!(text, "제{chapter}화\n\n").expect("String에는 늘 쓸 수 있다");
+        for _ in 0..60 {
+            text.push_str(&sentence(&mut rng));
+            text.push_str("\n\n");
+        }
+    }
+    text
+}
+
 /// 한 문장을 번호만 바꿔 `count`번 반복한다. 일본어와 중국어 시료에 쓴다.
 pub fn numbered(sentence: &str, count: usize) -> String {
     (1..=count).fold(String::new(), |mut text, number| {

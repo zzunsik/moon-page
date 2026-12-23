@@ -54,6 +54,15 @@ describe('실제 앱', () => {
     );
   });
 
+  // `perf`를 켜지 않은 빌드다. 배포 빌드도 같은 기능으로 만든다(docs/architecture.md 9장).
+  test('성능 계측이 들어 있지 않다', async () => {
+    assert.ok(!readFileSync(application).includes('perf.jsonl'), '계측 기록을 쓰는 코드가 있다');
+    const marks = await app.driver.executeScript(
+      `return performance.getEntriesByType('mark').map(({ name }) => name);`,
+    );
+    assert.deepEqual(marks, []);
+  });
+
   test('묶은 글꼴을 웹뷰가 불러온다', async () => {
     const loaded = await app.driver.executeAsyncScript(`
       const done = arguments[arguments.length - 1];

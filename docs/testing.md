@@ -17,7 +17,8 @@
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 
 - Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
-- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 CI에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
+- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 `ci.yml`에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
+- 실제 앱 측정: `npm run perf:app`. Windows에서만 돈다. 아래 "성능"에 있다.
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
 
@@ -91,6 +92,18 @@
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`).
+
+## 성능
+
+무엇을 어느 층에서 재는지는 docs/architecture.md 9장에 있다. 기준 PC에서 하는 순서는 docs/perf/reference-pc.md에 있다.
+
+- 회귀 검사: CI의 `perf` job이 `npm run perf:check`로 Rust 벤치를 `--quick`으로 돌린다. `scripts/perf-baseline.json`의 5배를 넘으면 실패한다. 수치 목표는 판정하지 않는다. 기준값은 CI의 Windows 러너에서 잰 것이라 다른 PC에서 돌린 결과로 판단하지 않는다.
+- 벤치를 더하거나 지우면 `perf:check`가 실패한다. 벤치를 지웠으면 기준값에서 그 줄을 지운다. 더했거나 일부러 느리게 바꿨으면 기준값을 다시 잰다.
+  1. "성능 측정" 워크플로(`.github/workflows/perf.yml`)를 돌린다. 러너 세 대에서 다섯 번씩 잰다.
+  2. 아티팩트 `perf-bench-1`~`3`을 받아 `npm run perf:check -- --record <파일>...`을 돌린다. 중앙값을 기준값으로 적고 퍼짐을 찍는다.
+- 참고 측정: 같은 워크플로가 실제 앱(`perf:app`)과 화면(`perf:web`)도 잰다. 손으로 돌리거나 측정 도구를 바꾼 PR에서만 돈다. 러너에는 GPU가 없어 스크롤과 그리기 값은 기준 PC보다 느리다. 기준 PC의 값과 섞지 않는다.
+- 시험 자료(10·50·100MB 책과 1,000권 서재)는 `crates/moon-library/examples/perf_data.rs`가 `target/perf/files/`에 만든다.
+- 계측 표시를 더할 때는 `perf::mark("이름")`(Rust)이나 `src/lib/perf.ts`의 함수를 쓴다. 이름은 코드에 적은 글자여야 한다. 화면 쪽 이름은 `src/lib/perf.test.ts`에도 더한다.
 
 ## scripts(node --test)
 
