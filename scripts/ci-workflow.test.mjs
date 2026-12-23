@@ -62,6 +62,9 @@ const npmRuns = (job) =>
     .map((c) => /^npm run ([\w:-]+)/.exec(c)?.[1])
     .filter(Boolean);
 
+/** CI에서만 도는 명령. cargo-about이 필요해 npm run check와 AGENTS.md의 표에 없다. */
+const CI_ONLY = ['build:release'];
+
 describe('검사 명령이 로컬과 CI에서 같다', () => {
   test('npm run check = check:rust + check:web + test:scripts + 화면 시험 + 연기 시험', () => {
     assert.equal(
@@ -92,9 +95,8 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.match(scripts['test:rust:ci'], /cargo nextest run .*--profile ci --retries 0/);
   });
 
-  // build:release는 cargo-about이 필요해 npm run check에 없고 CI에서만 돈다.
   test('web job은 check:web, test:scripts와 라이선스 고지를 부른다', () => {
-    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', 'build:release']);
+    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', ...CI_ONLY]);
   });
 
   test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
@@ -149,14 +151,16 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
       if (cmd) assert.equal(cmd, scripts[script], `${script}의 명령이 표와 다릅니다`);
     }
 
-    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 job들이 부르는 순서와 같다.
+    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 job들이 부르는 순서와 같다. CI에서만 도는 것은 뺀다.
     const tableCi = rows.map((r) => {
       const m = /^`([\w-]+)`: `npm run ([\w:-]+)`$/.exec(r[2]);
       assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
       return [m[1], m[2]];
     });
     const actualCi = ['rust', 'web', 'ui', 'smoke'].flatMap((job) =>
-      npmRuns(job).map((n) => [job, n]),
+      npmRuns(job)
+        .filter((n) => !CI_ONLY.includes(n))
+        .map((n) => [job, n]),
     );
     assert.deepEqual(tableCi, actualCi);
 
