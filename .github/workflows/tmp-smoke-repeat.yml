@@ -50,11 +50,30 @@ jobs:
       - run: |
           netsh int ipv4 set dynamicport tcp start=49152 num=16383
           netsh int ipv6 set dynamicport tcp start=49152 num=16383
+      - name: 디스크 기록 켜기
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tmp-out | Out-Null
+          Get-PhysicalDisk | Format-Table DeviceId, FriendlyName, MediaType, Size | Out-String -Width 200 | Set-Content tmp-out/disks.txt
+          Get-Partition | Format-Table DiskNumber, DriveLetter, Size | Out-String -Width 200 | Add-Content tmp-out/disks.txt
+          (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o') | Add-Content tmp-out/disks.txt
+          (Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Out-String) | Add-Content tmp-out/disks.txt
+          @'
+          $out = $args[0]
+          $counters = '\PhysicalDisk(*)\Avg. Disk sec/Write', '\PhysicalDisk(*)\Avg. Disk sec/Read', '\PhysicalDisk(*)\Current Disk Queue Length', '\PhysicalDisk(*)\Disk Write Bytes/sec', '\PhysicalDisk(*)\Disk Read Bytes/sec', '\Process(*)\IO Data Bytes/sec'
+          Get-Counter -Counter $counters -SampleInterval 1 -Continuous -ErrorAction SilentlyContinue | ForEach-Object {
+            $at = $_.Timestamp.ToUniversalTime().ToString('HH:mm:ss.fff')
+            $disk = $_.CounterSamples | Where-Object { $_.Path -match 'physicaldisk' -and $_.InstanceName -ne '_total' } | ForEach-Object { '{0}|{1}={2:g4}' -f $_.InstanceName, ($_.Path -split '\\')[-1], $_.CookedValue }
+            $top = $_.CounterSamples | Where-Object { $_.Path -match '\\process\(' -and $_.InstanceName -notin '_total', 'idle' } | Sort-Object CookedValue -Descending | Select-Object -First 4 | ForEach-Object { '{0}={1:n0}' -f $_.InstanceName, $_.CookedValue }
+            Add-Content -Path $out -Value "$at`t$($disk -join ';')`t$($top -join ';')"
+          }
+          '@ | Set-Content "$env:RUNNER_TEMP/disk.ps1"
+          Start-Process pwsh -ArgumentList '-NoProfile', '-File', "$env:RUNNER_TEMP\disk.ps1", "$PWD\tmp-out\disk.tsv" -WindowStyle Hidden
       - name: 되풀이
         env:
           APP_LABEL: ${{ matrix.app }}
           MINUTES: 10
-          VARIANTS: '지금|--no-proxy-server'
+          VARIANTS: 'C기본|C지정|D지정'
           OUT: tmp-out
         run: |
           export TMP_DRIVER_LOG="$(cygpath -w "$RUNNER_TEMP/driver.log")"

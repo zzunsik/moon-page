@@ -116,8 +116,7 @@ const variants = (process.env.VARIANTS ?? '지금').split('|');
 let keep = null;
 /** 디버그 포트와 함께 시험할 인자를 정책으로 넘긴다. */
 function setArguments(variant) {
-  const extra = variant === '지금' ? '' : ` ${variant}`;
-  const value = `--remote-debugging-port=0 --log-net-log=${netLog} --net-log-capture-mode=Everything${extra}`;
+  const value = `--remote-debugging-port=0 --log-net-log=${netLog} --net-log-capture-mode=Everything`;
   execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'moon-page.exe', '/t', 'REG_SZ', '/d', value, '/f'], { stdio: 'ignore' });
 }
 /** 앞에서 띄운 앱의 기록. 앱이 끝나야 다 쓴다. */
@@ -128,6 +127,9 @@ function keepNetLog() {
 async function launch(kind, i, dataDir) {
   keepNetLog();
   setArguments(kind);
+  const folder = { C지정: 'C:\\tmp-udf', D지정: join(process.env.RUNNER_TEMP, 'tmp-udf') }[kind];
+  if (folder) mkdirSync((process.env.TMP_UDF = join(folder, String(i))), { recursive: true });
+  else delete process.env.TMP_UDF;
   if (driverLog) rmSync(driverLog, { force: true });
   const from = Date.now();
   const app = await launchApp(dataDir);
@@ -150,7 +152,9 @@ say(`${APP_LABEL} 부하 ${LOAD} cpu ${cpus().length} ${clock()}`);
 let errors = 0;
 const dataDir = makeDataDir();
 for (let i = 1; Date.now() - started < Number(MINUTES) * 60_000; i += 1) {
-  for (const variant of variants) {
+  // 앞뒤 차례가 결과를 가르지 않게 돌려 가며 켠다.
+  const turn = i % variants.length;
+  for (const variant of [...variants.slice(turn), ...variants.slice(0, turn)]) {
     let app;
     try {
       app = await launch(variant, i, dataDir);
@@ -161,6 +165,7 @@ for (let i = 1; Date.now() - started < Number(MINUTES) * 60_000; i += 1) {
     await tryTo(() => execFileSync('taskkill', ['/F', '/IM', 'moon-page.exe'], { stdio: 'ignore' }));
     await waitForNoApp();
     await app?.close().catch(() => {});
+    if (process.env.TMP_UDF) await tryTo(() => rmSync(process.env.TMP_UDF, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   }
 }
 keepNetLog();

@@ -139,7 +139,11 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
     await waitForDriver(`${server}status`, exited);
     const capabilities = new Capabilities({
       browserName: 'wry',
-      'tauri:options': { application: app },
+      // 임시(#44): WebView2 사용자 데이터 폴더를 정해 견준다.
+      'tauri:options': {
+        application: app,
+        ...(process.env.TMP_UDF && { webviewOptions: { userDataFolder: process.env.TMP_UDF } }),
+      },
     });
     const driver = await new Builder()
       .usingServer(server)
