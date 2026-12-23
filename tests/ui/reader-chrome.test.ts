@@ -395,6 +395,20 @@ test('장이 5,000개여도 읽는 장이 보이게 열리고, Tab 한 번에 �
   await expect(current(page)).toHaveText(toc.items[1].title);
 });
 
+test('글자가 200%인 채로 목차를 열어도 읽는 장이 보인다', async ({ page }) => {
+  for (const [book, chapter] of [
+    ['serial', 20],
+    ['many', 3210],
+  ] as const) {
+    await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    await page.keyboard.press('Control+t');
+    const now = row(page, new RegExp(`^제${chapter + 1}화.*읽는 중$`));
+    await expect(now).toBeFocused();
+    await expect(now).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('장을 찾지 못한 책은 글자 수로 나눈 부분을 보인다', async ({ page }) => {
   await openBook(page, 'parts');
   await expect.poll(() => progress(page)).toBe('1부분 · 0%');
