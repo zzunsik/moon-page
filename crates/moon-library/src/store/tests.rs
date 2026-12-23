@@ -1389,6 +1389,33 @@ fn cache_with_its_schema_is_not_cleared_by_other_errors() {
     assert_eq!(index_count(&cache), 2);
 }
 
+/// 가장 큰 번호를 쓴 AUTOINCREMENT 표에 넣으면 디스크가 가득 찬 것과 같은 오류(`SQLITE_FULL`)가 난다.
+/// <https://sqlite.org/autoinc.html>
+#[test]
+fn opening_with_a_full_disk_does_not_clear_the_cache() {
+    let dir = temp_dir();
+    let cache = cache_with_index(dir.path());
+    run_sql(
+        &cache.conn,
+        "CREATE TABLE full_disk (id INTEGER PRIMARY KEY AUTOINCREMENT);
+         INSERT INTO full_disk VALUES (9223372036854775807);
+         CREATE TRIGGER fills BEFORE DELETE ON chapter_index
+         BEGIN INSERT INTO full_disk VALUES (NULL); END;",
+    );
+    drop(cache);
+
+    // 장 규칙이 바뀌어 옛 색인을 지우다가 실패한다.
+    let opened = Cache::open(dir.path(), 2);
+
+    assert!(
+        matches!(&opened, Err(StoreError::Sqlite(cause))
+            if cause.sqlite_error_code() == Some(ErrorCode::DiskFull)),
+        "{opened:?}"
+    );
+    let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
+    assert_eq!(index_count(&cache), 2, "가득 찼을 뿐인데 비웠다");
+}
+
 /// 화면이나 열린 책이 지운 줄의 번호를 들고 있을 수 있다.
 #[test]
 fn deleted_numbers_are_not_used_again() {
