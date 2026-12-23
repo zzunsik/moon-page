@@ -52,6 +52,7 @@
       <AppSection current={settings.current} />
     {:else}
       <p>{text(settings.failed ? 'settings.failed' : 'settings.loading')}</p>
+      {#if settings.failed}<AppSection current={null} />{/if}
     {/if}
   </div>
   {#snippet footer()}
@@ -73,7 +74,8 @@
     font-size: var(--ui-sm);
   }
 
-  .sections > :global(section + section) {
+  .sections > :global(section + section),
+  .sections > :global(p + section) {
     margin-top: var(--space-16);
     padding-top: var(--space-16);
     border-top: 1px solid var(--line);

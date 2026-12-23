@@ -64,6 +64,16 @@ export function appOpenExternal(target: ExternalPage): Promise<void> {
   return invoke('app_open_external', { target });
 }
 
+/** 앱 데이터 폴더를 파일 탐색기로 연다. 실패하면 `data_folder_missing`이나 `data_folder_failed`다. */
+export function appOpenDataFolder(): Promise<void> {
+  return invoke('app_open_data_folder');
+}
+
+/** 라이선스 고지의 글. `app_info`의 `notices_available`이 `true`일 때만 부른다. */
+export function appNotices(): Promise<string> {
+  return invoke<string>('app_notices');
+}
+
 /** 읽기 화면의 첫 실행 안내를 보일지. 앱을 통틀어 처음 부를 때만 `true`다. */
 export function appTakeReaderGuide(): Promise<boolean> {
   return invoke<boolean>('app_take_reader_guide');

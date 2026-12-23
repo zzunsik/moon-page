@@ -3,4 +3,4 @@
 /**
  * 시스템 브라우저로 여는 페이지. 주소는 Rust에 고정하고 웹뷰는 이름만 넘긴다.
  */
-export type ExternalPage = "releases";
+export type ExternalPage = "releases" | "new_issue" | "repository";

@@ -11,6 +11,7 @@ mod os;
 mod perf;
 mod report;
 mod update;
+mod window_state;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,6 +58,12 @@ pub fn run() {
         .on_page_load(commands::window::on_page_load)
         .on_window_event(files::on_window_event)
         .on_window_event(closing::on_window_event)
+        .on_window_event(window_state::on_window_event)
+        // 창은 만들어졌고 아직 보이지 않는다.
+        .setup(|app| {
+            window_state::start(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::app::app_subscribe,
@@ -65,6 +72,8 @@ pub fn run() {
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
             commands::app::app_open_external,
+            commands::app::app_open_data_folder,
+            commands::app::app_notices,
             commands::app::app_take_reader_guide,
             commands::library::library_list,
             commands::library::library_remove,
@@ -118,6 +127,9 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
             if let Some(books) = app.try_state::<Arc<Books>>() {
+                // 창 상태보다 읽던 위치가 먼저다. 쓰지 못한 것은 저장소가 로그에 남겼다.
+                let _ = books.flush();
+                window_state::save(app);
                 library::close(&books);
             }
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {
