@@ -352,3 +352,79 @@ fn bookmark_that_waited_through_a_change_is_refused() {
     let marks = world.reader.bookmarks(book).unwrap();
     assert!(marks.iter().all(|mark| mark.snippet != old), "{marks:?}");
 }
+
+/// 바꾸는 사이에 읽고 있던 옛 글의 조각이 늦게 와도, 화면의 자리를 그것으로 바꾸지 않는다.
+#[test]
+fn old_segment_that_comes_late_is_not_used() {
+    let world = World::new();
+    let book = world.add("달.txt", &story("달", "하나"));
+    let (ready, events) = world.open(book);
+    events.identity();
+    let (old, _) = world.reader.seek(ready.session, Target::End).unwrap();
+    let place = Place {
+        paragraph: 1,
+        unit: 3,
+    };
+    let wrong = old.byte_at(place);
+    let format = world
+        .reader
+        .reading(ready.session, |reading| reading.format);
+    let format = format.unwrap();
+    world.set(ready.session, "GBK");
+
+    let late = world.reader.reading(ready.session, |reading| {
+        reading.remember(old.clone(), format);
+    });
+    late.unwrap();
+
+    let saved = world
+        .reader
+        .save_position(ready.session, old.range.start, place)
+        .ok();
+    assert!(wrong.is_some());
+    assert_ne!(saved, wrong, "옛 글로 센 바이트를 저장했다");
+}
+
+/// 확인한 것을 알리는 사이에 인코딩을 바꾼다. 옛 색인은 이미 다 만들었다.
+#[test]
+fn old_index_that_ends_late_is_not_used() {
+    let world = World::new();
+    let book = world.add("달.txt", &story("달", "하나"));
+    let held = world.hold_jobs();
+    let jobs = Arc::new(JobRunner::new().unwrap());
+    let release: Vec<mpsc::Sender<()>> = (0..2)
+        .map(|_| {
+            let (release, wait) = mpsc::channel::<()>();
+            jobs.spawn(move || wait.recv_timeout(STUCK).is_err());
+            release
+        })
+        .collect();
+    let (reader, changing) = (Arc::clone(&world.reader), Arc::clone(&jobs));
+    let ready_count = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&ready_count);
+    let opened = world
+        .reader
+        .open(&world.jobs, book, move |event| match event {
+            Event::Identity(_) => {
+                // 새 색인은 붙잡힌 다른 실행기에 맡겨 끝나지 않는다.
+                let session = SessionId(1);
+                reader.set_encoding(&changing, session, "GBK").unwrap();
+            }
+            Event::IndexReady(_) => *count.lock().unwrap() += 1,
+            _ => {}
+        });
+    let Ok(Opened::Ready(ready)) = opened else {
+        panic!("열지 못했다");
+    };
+    assert_eq!(ready.session, SessionId(1));
+
+    drop(held);
+    finish_jobs(&world.jobs);
+
+    assert_eq!(*ready_count.lock().unwrap(), 0, "옛 색인을 알렸다");
+    assert!(world.reader.toc(ready.session).unwrap().is_none());
+    drop(release);
+    finish_jobs(&jobs);
+    assert_eq!(*ready_count.lock().unwrap(), 1);
+    assert!(world.reader.toc(ready.session).unwrap().is_some());
+}

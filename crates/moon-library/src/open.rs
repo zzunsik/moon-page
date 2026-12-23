@@ -954,10 +954,8 @@ impl<D: Databases> Reader<D> {
         }
         let kind = toc.kind;
         match self.sessions().slots.get_mut(&task.session) {
-            // 그사이 읽는 방법을 바꿨으면 새 작업이 새 목차를 만든다.
-            Some(Slot::Reading(session))
-                if !cancel.is_cancelled() && session.format == task.format =>
-            {
+            // 읽는 방법을 바꾸면 이 작업을 취소하고 새 작업이 새 목차를 만든다.
+            Some(Slot::Reading(session)) if !cancel.is_cancelled() => {
                 session.toc = Some(Arc::new(toc));
             }
             _ => return Ok(()),
