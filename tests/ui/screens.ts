@@ -262,14 +262,48 @@ export const screens = [
 export const themes = ['light', 'dark', 'sepia'] as const;
 export const textScales = [100, 200] as const;
 
-export const cases = screens.flatMap((screen) =>
-  themes.flatMap((theme) =>
-    textScales.map((scale) => ({
-      name: `${screen.name}-${theme}-${scale}`,
-      open: (page: Page) => openScreen(page, screen, { theme, scale }),
+/** Windows 대비 테마로도 보는 화면(NF-A11Y-09). 컨트롤과 골랐다는 표시가 종류마다 한 번은 나온다. */
+const contrastScreens: readonly (typeof screens)[number]['name'][] = [
+  'components',
+  'error-dialog',
+  'settings',
+  'library',
+  'book-info',
+  'work-info',
+  'work-pick',
+  'next-file-page',
+  'reader-page',
+  'reader-bar',
+  'reader-toc',
+  'reader-search',
+  'shortcuts',
+  'folder-adding',
+];
+
+/** 밝은 대비 테마와 어두운 대비 테마. 브라우저가 흉내 내는 시스템 색을 쓴다. */
+export const contrastCases = screens
+  .filter(({ name }) => contrastScreens.includes(name))
+  .flatMap((screen) =>
+    (['light', 'dark'] as const).map((colorScheme) => ({
+      name: `${screen.name}-contrast-${colorScheme}`,
+      open: async (page: Page) => {
+        await page.emulateMedia({ forcedColors: 'active', colorScheme });
+        await openScreen(page, screen, { theme: colorScheme });
+      },
     })),
+  );
+
+export const cases = [
+  ...screens.flatMap((screen) =>
+    themes.flatMap((theme) =>
+      textScales.map((scale) => ({
+        name: `${screen.name}-${theme}-${scale}`,
+        open: (page: Page) => openScreen(page, screen, { theme, scale }),
+      })),
+    ),
   ),
-);
+  ...contrastCases,
+];
 
 export async function openScreen(
   page: Page,
@@ -341,6 +375,15 @@ export async function layOutAgain(page: Page): Promise<void> {
     await painted();
   });
 }
+
+/** 미끄러져 들어오는 막대와 서랍이 제자리에 설 때까지 기다린다. 끝없이 도는 것은 기다리지 않는다. */
+export const settled = (page: Page) =>
+  page.evaluate(async () => {
+    const moving = document
+      .getAnimations()
+      .filter((each) => each.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.allSettled(moving.map((each) => each.finished));
+  });
 
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
 export const test = base.extend<{ noErrors: void }>({

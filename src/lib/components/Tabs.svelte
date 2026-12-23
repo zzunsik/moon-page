@@ -73,4 +73,11 @@
     color: var(--fg);
     font-weight: 600;
   }
+
+  /* 대비 테마는 투명한 테두리도 그린다. 고른 탭에만 밑줄을 남긴다. */
+  @media (forced-colors: active) {
+    button[aria-selected='false'] {
+      border-color: Canvas;
+    }
+  }
 </style>

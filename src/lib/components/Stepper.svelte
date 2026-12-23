@@ -79,6 +79,12 @@
     opacity: 0.45;
   }
 
+  /* 끝 값에서도 초점은 받는다. 초점 표시는 흐려지지 않게 글자만 흐리게 한다(NF-A11Y-04). */
+  button[aria-disabled='true']:focus-visible {
+    color: color-mix(in srgb, var(--fg) 45%, transparent);
+    opacity: 1;
+  }
+
   output {
     display: grid;
     min-width: 44px;
