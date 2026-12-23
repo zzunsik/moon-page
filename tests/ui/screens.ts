@@ -101,6 +101,23 @@ export const screens = [
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
     ready: '39%',
   },
+  // 단축키 목록. 넓은 창에서는 두 열, 좁거나 글자가 크면 한 열이다.
+  {
+    name: 'shortcuts',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    dialog: 'F1',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'shortcuts-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    dialog: 'F1',
+    width: 800,
+    height: 600,
+  },
   // 두 단은 넓은 창에서만 보인다.
   {
     name: 'reader-spread',
@@ -269,6 +286,10 @@ export async function openScreen(
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
     await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
+  if ('dialog' in screen) {
+    await page.keyboard.press(screen.dialog);
+    await expect(page.getByRole('dialog')).toBeVisible();
   }
   if ('query' in screen) {
     await page.getByRole('textbox', { name: '찾을 말' }).fill(screen.query);
