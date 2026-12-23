@@ -3,6 +3,7 @@
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import { percentOf, statusText } from '../reading-status';
   import { text } from '../strings/ko';
+  import { entryTitle, workStatus } from '../work-entries';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
 
@@ -15,43 +16,89 @@
     onopen: () => void;
     onrelocate: () => void;
     oninfo: () => void;
+    /** 작품으로 묶을 책을 고르는 중이면 골랐는지. 누르면 열지 않고 고른다. */
+    picked?: boolean;
+    onpick?: () => void;
   }
 
-  let { item, buttonId, infoOpen, onopen, onrelocate, oninfo }: Props = $props();
+  let {
+    item,
+    buttonId,
+    infoOpen,
+    onopen,
+    onrelocate,
+    oninfo,
+    picked,
+    onpick = () => {},
+  }: Props = $props();
 
-  const percent = $derived(percentOf(item));
+  const work = $derived(item.work);
+  const title = $derived(entryTitle(item));
+  const percent = $derived(percentOf(work ?? item));
   const reading = $derived(item.last_opened_at !== null && percent !== null && percent < 100);
 </script>
 
-<li>
-  <button class="open" id={buttonId} type="button" onclick={onopen}>
-    <Cover book={item.book} title={item.title} author={item.author} faded={item.missing} />
-    <span class="title" title={item.title}>{item.title}</span>
-    {#if item.missing}
-      <span class="status warning">{text('library.status.missing')}</span>
-    {:else}
-      <span class="status">{statusText(item)}</span>
-      {#if reading}<span class="bar"><i style:width="{percent}%"></i></span>{/if}
+{#snippet badge()}
+  <span class="badge"><Icon name="layers" size={12} />{text('work.badge')}</span>
+{/snippet}
+
+{#snippet content()}
+  <span class="covers" class:layered={work || picked !== undefined} class:work>
+    <Cover book={work?.work ?? item.book} {title} author={item.author} faded={item.missing} />
+    {#if picked !== undefined}
+      <span class="check" class:picked>
+        {#if picked}<Icon name="check" size={18} />{/if}
+      </span>
     {/if}
-  </button>
-  <button
-    class="info"
-    type="button"
-    aria-label={text('book.info.of', { title: item.title })}
-    aria-expanded={infoOpen}
-    title={text('book.info')}
-    onclick={oninfo}
-  >
-    <Icon name="more" size={18} />
-  </button>
+  </span>
+  <span class="title" {title}>{title}</span>
   {#if item.missing}
+    <span class="status warning">
+      {#if work}{@render badge()}{/if}{text('library.status.missing')}
+    </span>
+  {:else}
+    <span class="status">
+      {#if work}{@render badge()}{workStatus(item)}{:else}{statusText(item)}{/if}
+    </span>
+    {#if reading}<span class="bar"><i style:width="{percent}%"></i></span>{/if}
+  {/if}
+{/snippet}
+
+<li>
+  {#if picked === undefined}
+    <button class="open" id={buttonId} type="button" onclick={onopen}>
+      {@render content()}
+    </button>
     <button
-      class="relocate"
+      class="info"
       type="button"
-      aria-label={text('library.relocate.book', { title: item.title })}
-      onclick={onrelocate}
+      aria-label={text(work ? 'work.info.of' : 'book.info.of', { title })}
+      aria-expanded={infoOpen}
+      title={text(work ? 'work.info' : 'book.info')}
+      onclick={oninfo}
     >
-      {text('library.relocate')}
+      <Icon name="more" size={18} />
+    </button>
+    {#if item.missing}
+      <button
+        class="relocate"
+        type="button"
+        aria-label={text('library.relocate.book', { title })}
+        onclick={onrelocate}
+      >
+        {text('library.relocate')}
+      </button>
+    {/if}
+  {:else}
+    <button
+      class="open"
+      id={buttonId}
+      type="button"
+      role="checkbox"
+      aria-checked={picked}
+      onclick={onpick}
+    >
+      {@render content()}
     </button>
   {/if}
 </li>
@@ -90,6 +137,75 @@
   .open:focus-visible :global(.cover) {
     outline: 2px solid var(--accent);
     outline-offset: 6px;
+  }
+
+  .covers {
+    display: block;
+  }
+
+  /* 겹쳐 그리는 것이 있어도 표지의 그림자는 아래 글자의 뒤에 있어야 한다. */
+  .open:has(> .layered) {
+    isolation: isolate;
+  }
+
+  .layered {
+    position: relative;
+    z-index: -1;
+  }
+
+  /* 표지 뒤에 두 장이 더 겹쳐 보인다(docs/DESIGN.md 7.6절). */
+  .work::before,
+  .work::after {
+    position: absolute;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-cover);
+    background: var(--hover);
+    content: '';
+    inset: 0;
+    transform: translate(8px, -8px);
+  }
+
+  .work::after {
+    transform: translate(4px, -4px);
+  }
+
+  .work > :global(.cover) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    margin-right: var(--space-4);
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--fg);
+    font-size: var(--ui-xs);
+    gap: var(--space-4);
+    vertical-align: middle;
+  }
+
+  .check {
+    position: absolute;
+    z-index: 1;
+    bottom: var(--space-8);
+    right: var(--space-8);
+    display: grid;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius-control);
+    background: var(--bg);
+    place-items: center;
+  }
+
+  .picked {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-fg);
+    forced-color-adjust: none;
   }
 
   .title {

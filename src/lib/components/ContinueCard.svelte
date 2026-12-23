@@ -4,6 +4,7 @@
   import { percentOf, timeText } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
+  import { entryTitle } from '../work-entries';
   import Button from './Button.svelte';
   import Cover from './Cover.svelte';
 
@@ -19,8 +20,14 @@
 
   const id = $props.id();
   const item = $derived(card.item);
-  const percent = $derived(percentOf(item));
-  const place = $derived([item.author, card.chapter].filter(Boolean).join(' · '));
+  const work = $derived(item.work);
+  const title = $derived(entryTitle(item));
+  const percent = $derived(percentOf(work ?? item));
+  /** 작품이면 몇 번째 파일을 읽던 중인지도 적는다. */
+  const file = $derived(
+    work && text('work.place', { position: work.position, count: work.volumes.length }),
+  );
+  const place = $derived([item.author, file, card.chapter].filter(Boolean).join(' · '));
   const read = $derived.by(() => {
     if (item.last_opened_at === null) return '';
     const when = text('library.read_at', { when: timeText(item.last_opened_at) });
@@ -30,10 +37,10 @@
 
 <!-- 바탕이 --panel이라 글자도 정해진 테마의 색을 쓴다. 사용자 색의 글자는 안 보일 수 있다. -->
 <section data-theme={activeTheme.base} aria-labelledby="{id}-label {id}-title">
-  <Cover book={item.book} title={item.title} author={item.author} size="card" />
+  <Cover book={work?.work ?? item.book} {title} author={item.author} size="card" />
   <div class="info">
     <p class="label" id="{id}-label">{text('library.continue')}</p>
-    <h2 id="{id}-title">{item.title}</h2>
+    <h2 id="{id}-title">{title}</h2>
     {#if place}<p class="place">{place}</p>{/if}
     {#if percent !== null}
       <div class="bar"><i style:width="{percent}%"></i></div>

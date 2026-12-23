@@ -391,12 +391,12 @@ for (const [width, height] of [
   [800, 600],
 ]) {
   for (const size of ['100%', '200%']) {
-    for (const name of ['설정', '달빛 정류장 책 정보']) {
+    for (const name of ['설정', '달빛 정류장 책 정보', '소금바람 연대기 작품 정보']) {
       test(`패널이 창 안에 들고 안쪽만 스크롤된다: ${name} ${width}×${height} ${size}`, async ({
         page,
       }) => {
         await page.setViewportSize({ width, height });
-        await page.goto('/app.html?library=6&pairs');
+        await page.goto('/app.html?library=6&pairs&works');
         await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
         const opener = button(page, name);
         await expect(opener).toBeVisible();
