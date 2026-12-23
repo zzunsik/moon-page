@@ -340,10 +340,10 @@ for (const mode of ['page', 'scroll'] as const) {
     await expect.poll(() => showsEnd(1)).toBe(true);
     // 끝으로 가도 읽는 자리는 화면의 첫 글자다. 아직 이 장이고 마지막 글자보다 앞이다.
     await expect.poll(() => progress(page)).toMatch(/^제2화/);
-    expect(await savedByte(page)).toBeLessThan(toc.items[2].byte - 100);
+    await expect.poll(() => savedByte(page)).toBeLessThan(toc.items[2].byte - 100);
     await page.keyboard.press('Control+End');
     await expect.poll(() => showsEnd(2)).toBe(true);
-    expect(await savedByte(page)).toBeLessThan(size);
+    await expect.poll(() => savedByte(page)).toBeLessThan(size);
     await page.keyboard.press('Control+Home');
     await startsAt(0);
 

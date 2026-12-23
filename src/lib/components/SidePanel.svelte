@@ -18,7 +18,8 @@
     width: number;
     /** 작은 창이라 본문을 덮는지. 덮을 때는 대화 상자로 읽힌다. */
     covering: boolean;
-    onclose: () => void;
+    /** `byMouse`는 키보드가 아니라 마우스로 닫았는지다. */
+    onclose: (byMouse: boolean) => void;
     children: Snippet;
   }
 
@@ -105,7 +106,7 @@
     if ((event.target as Element).closest?.('dialog')) return;
     // 읽기 화면의 Esc가 이어서 도구 막대까지 닫지 않게 한다.
     event.preventDefault();
-    onclose();
+    onclose(false);
   }
 </script>
 
@@ -125,7 +126,12 @@
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
-    <button bind:this={close} type="button" aria-label={text('action.close')} onclick={onclose}>
+    <button
+      bind:this={close}
+      type="button"
+      aria-label={text('action.close')}
+      onclick={({ detail }) => onclose(detail > 0)}
+    >
       <Icon name="close" size={18} />
     </button>
     {#if note}<p>{note}</p>{/if}

@@ -1,5 +1,6 @@
 //! 열기 흐름. 갈래의 번호는 `docs/architecture.md` 5.2절 표 1·2의 줄이다.
 
+mod bookmark;
 mod overlap;
 mod position;
 mod shelf;

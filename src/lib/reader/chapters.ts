@@ -11,8 +11,8 @@ export type Move =
   | 'book_end'
   | 'back';
 
-/** `byte`가 든 장의 번호. 첫 장보다 앞이면 `null`이다. */
-export function chapterAt(items: readonly TocItem[], byte: number): number | null {
+/** `byte`가 든 장의 번호. 첫 장보다 앞이면 `null`이다. 바이트 차례로 놓인 것이면 장이 아니어도 된다. */
+export function chapterAt(items: readonly { byte: number }[], byte: number): number | null {
   let [low, high] = [0, items.length];
   while (low < high) {
     const middle = (low + high) >> 1;

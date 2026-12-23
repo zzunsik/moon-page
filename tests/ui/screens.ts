@@ -62,6 +62,12 @@ export const screens = [
     key: 'Control+t',
   },
   { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
+  {
+    name: 'reader-bookmarks',
+    path: '/app.html?book=short&at=5000&marks=0,1500,5000,9000',
+    ready: '39%',
+    key: 'Control+Shift+B',
+  },
   // 작은 창에서는 서랍이 본문을 덮는다.
   {
     name: 'reader-names',
