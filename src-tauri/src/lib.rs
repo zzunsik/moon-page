@@ -8,6 +8,7 @@ mod library;
 mod lifecycle;
 mod logging;
 mod os;
+mod perf;
 mod report;
 mod update;
 
@@ -40,6 +41,7 @@ pub fn app_version() -> &'static str {
 ///
 /// Tauri 런타임을 시작하지 못하면 패닉한다.
 pub fn run() {
+    perf::start();
     let app = tauri::Builder::default()
         .manage(FileRequests::default())
         .manage(FolderJob::default())
@@ -127,10 +129,10 @@ pub fn run() {
 
 /// 앱 데이터 폴더(docs/architecture.md 6.6절).
 ///
-/// 개발 빌드는 환경 변수 `MOON_PAGE_DATA_DIR`이 있으면 그 폴더를 쓴다. 연기 시험이 개발자의 실제
-/// 데이터를 건드리지 않게 한다.
+/// 개발 빌드와 계측 빌드는 환경 변수 `MOON_PAGE_DATA_DIR`이 있으면 그 폴더를 쓴다. 연기 시험과 성능
+/// 측정이 개발자의 실제 데이터를 건드리지 않게 한다.
 fn data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    if cfg!(debug_assertions)
+    if cfg!(any(debug_assertions, feature = "perf"))
         && let Some(dir) = env::var_os("MOON_PAGE_DATA_DIR")
     {
         return Some(dir.into());
@@ -146,6 +148,7 @@ fn start(app: &tauri::App, data_dir: &Path) {
         eprintln!("로그 파일을 열지 못했다: {:?}", error.kind());
     }
     log::info!("시작 {}", app_version());
+    perf::init(data_dir);
     let lifecycle = Lifecycle::start(data_dir).map(|lifecycle| {
         app.manage(lifecycle);
     });

@@ -4,6 +4,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
   import { appTakeReaderGuide } from '../ipc/commands';
+  import { markPage } from '../perf';
   import { belongsToControl, moveKey, resultKey, shortcut, turnKey } from '../reader/keys';
   import { ClickTurns, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
@@ -113,6 +114,9 @@
       }),
   );
   onDestroy(() => book.close());
+  $effect(() => {
+    if (content) markPage();
+  });
   setFound(() => book.found);
 
   const typo = $derived<Typo>(settings.current ?? defaultTypo);

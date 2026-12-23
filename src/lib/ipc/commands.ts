@@ -1,4 +1,5 @@
 import { invoke, type Channel } from '@tauri-apps/api/core';
+import { markSegment } from '../perf';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
@@ -158,7 +159,7 @@ export function readerSegment(
   from: number,
   dir: Direction,
 ): Promise<Segment | null> {
-  return invoke<Segment | null>('reader_segment', { session, from, dir });
+  return markSegment(invoke<Segment | null>('reader_segment', { session, from, dir }));
 }
 
 /** 옮겨 갈 곳의 조각과 자리. 장 색인이 끝나기 전에 장으로 가면 `index_pending`으로 거절된다. */

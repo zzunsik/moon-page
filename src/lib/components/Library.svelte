@@ -4,6 +4,7 @@
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
+  import { markLibrary } from '../perf';
   import { lastBookWritten } from '../reader/book.svelte';
   import { files } from '../state/files.svelte';
   import { folder } from '../state/folder.svelte';
@@ -86,6 +87,7 @@
     // 방금 읽은 책의 진행률이 나오게 한다.
     await lastBookWritten();
     await library.load(sort);
+    markLibrary();
     await focusBook();
   }
 
