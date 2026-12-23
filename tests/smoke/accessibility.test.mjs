@@ -301,8 +301,11 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
   });
 
   // 화면 시험(tests/ui/large-text.test.ts)이 글자 200%를 창 안쪽 480×360으로 보는 근거다.
-  test('텍스트 크기 200%는 화면 전체를 2배로 키운다', async () => {
+  test('텍스트 크기 200%는 화면 전체를 2배로 키운다', async (t) => {
     await app.close();
+    // 앱은 창이 화면보다 크면 줄여서 연다. 러너의 1024×768에는 기본 창(960×720)이 다 들어가지 않는다.
+    t.after(() => display.setResolution(original.resolution));
+    display.setResolution([1920, 1080]);
     display.setTextSize(200);
     app = await launchApp();
     const size = () =>
