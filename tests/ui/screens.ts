@@ -16,7 +16,7 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 2000,
+    height: 2100,
   },
   // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
   {
