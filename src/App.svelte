@@ -9,6 +9,7 @@
   import Reader from './lib/components/Reader.svelte';
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
+  import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
   import { actionOf } from './lib/keys/key-map';
   import { alerts } from './lib/state/alerts.svelte';
@@ -43,6 +44,7 @@
     untrack(() => void fonts.use(id));
   });
 
+  const composedKey = new ComposedKey();
   const heldPress = new HeldPress();
   let shortcutsOpen = $state(false);
 
@@ -73,7 +75,16 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={windowWidth} onkeydowncapture={heldPress.keydown} {onkeydown} />
+<svelte:window
+  bind:innerWidth={windowWidth}
+  onkeydowncapture={(event) => {
+    composedKey.keydown(event);
+    heldPress.keydown(event);
+  }}
+  onkeyupcapture={composedKey.keyup}
+  onblur={composedKey.release}
+  {onkeydown}
+/>
 
 <!-- 알림은 사용자 색을 어떻게 골라도 읽히게, 시트처럼 정해진 테마의 색으로 그린다. -->
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
