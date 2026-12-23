@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { Bookmark } from '../ipc/types/Bookmark';
   import type { SeekTo } from '../ipc/types/SeekTo';
+  import { keyText } from '../keys/key-map';
   import type { Contents } from '../reader/book.svelte';
   import type { BookSearch } from '../reader/search.svelte';
   import { text } from '../strings/ko';
@@ -107,7 +108,7 @@
           {onremove}
         />
       {:else if bookmarks}
-        <p>{text('bookmark.empty')}</p>
+        <p>{text('bookmark.empty', { key: keyText('bookmark') })}</p>
       {/if}
     {:else if typeof toc === 'object'}
       <ChapterList

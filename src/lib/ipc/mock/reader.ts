@@ -47,6 +47,8 @@ const shapes = {
   short: { chapters: 3, paragraphs: 24, long: false },
   /** 장이 아주 짧아 화면 하나에 여럿이 들어간다. 장 사이에 어느 조각에도 들지 않는 빈 줄이 있다. */
   tiny: { chapters: 12, paragraphs: 2, long: false, gap: 100 },
+  /** `tiny`와 같지만 장 사이에 틈이 없다. Rust는 장 뒤의 빈 줄을 그 장에 넣어, 장의 끝으로 가면 그 장이 나온다. */
+  brief: { chapters: 12, paragraphs: 2, long: false },
   /** 가운데 장이 둘로 나뉜 긴 문단 하나다. 띄어쓰기 없는 영문도 있다. */
   long: { chapters: 3, paragraphs: 8, long: true },
   /** 조각 하나가 실제 상한(43,000자)에 가깝다. */

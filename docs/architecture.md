@@ -155,7 +155,7 @@ src/
     strings/ko.ts              화면 문구 전부(APP-01). 키 → 문구
     state/                     *.svelte.ts: library, reader, settings, jobs, toasts
     reader/                    읽기 엔진: 조각 DOM, 다단 쪽 계산, 위치 ↔ 화면 변환, 미리 불러오기
-    keys/                      키 지도(KEY-02)와 입력기 조합 처리(SEARCH-03)
+    keys/                      키 지도(KEY-02)와 입력기 조합 처리(SEARCH-03), 누르고 있는 키
     components/                화면 조각(서재 카드, 도구 막대, 패널 …)
     theme/                     테마 값, CSS 변수 적용, 대비 계산(THEME-05)
 ```

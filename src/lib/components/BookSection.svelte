@@ -1,6 +1,6 @@
 <!-- 설정 시트에서 지금 읽는 책에만 쓰는 구역(docs/DESIGN.md 7.3절, OPEN-07, OPEN-08). -->
 <script lang="ts">
-  import { isHeldPress, isSecondClick } from '../reader/press';
+  import { isSecondClick } from '../reader/press';
   import { encodingName, text } from '../strings/ko';
   import Button from './Button.svelte';
   import SettingsSection from './SettingsSection.svelte';
@@ -27,11 +27,6 @@
     await onunwrap(on);
     if (mine === turns) wanted = null;
   }
-
-  // 대화 상자를 닫으면 초점이 여기로 돌아온다. 그때 누르고 있던 키가 다시 열지 않게 한다.
-  function onkeydown(event: KeyboardEvent) {
-    if (isHeldPress(event)) event.preventDefault();
-  }
 </script>
 
 <SettingsSection title={text('settings.book')}>
@@ -41,7 +36,6 @@
     <Button
       aria-label={text('encoding.change')}
       aria-describedby="{id}-value"
-      {onkeydown}
       onclick={(event) => !isSecondClick(event) && onencoding()}
     >
       {text('encoding.change.short')}

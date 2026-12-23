@@ -18,7 +18,13 @@
 <!-- 끝 값에서 disabled로 끄면 누르던 단추가 초점을 잃는다. -->
 {#snippet step(name: string, sign: string, to: number)}
   {@const off = to < min || to > max}
-  <button type="button" aria-label={name} aria-disabled={off} onclick={() => !off && (value = to)}>
+  <button
+    type="button"
+    aria-label={name}
+    aria-disabled={off}
+    data-repeats
+    onclick={() => !off && (value = to)}
+  >
     {sign}
   </button>
 {/snippet}

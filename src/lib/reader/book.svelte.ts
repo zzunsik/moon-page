@@ -25,6 +25,7 @@ import type { Segment } from '../ipc/types/Segment';
 import type { SegmentAt } from '../ipc/types/SegmentAt';
 import type { TocItem } from '../ipc/types/TocItem';
 import type { TocKind } from '../ipc/types/TocKind';
+import type { ViewPos } from '../ipc/types/ViewPos';
 import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
@@ -161,7 +162,8 @@ export class OpenBook {
   });
   readonly #saver = new PositionSaver(
     async (at) => {
-      this.byte = await readerSavePosition(this.#session!, at);
+      const byte = await readerSavePosition(this.#session!, at);
+      if (at !== this.#landed) this.byte = byte;
     },
     (reason) => alerts.show(reason, { background: true }),
   );
@@ -177,6 +179,16 @@ export class OpenBook {
   #goes = 0;
   /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
   #finding: number | null = null;
+  /**
+   * 장이나 책의 끝으로 왔으면 그 끝의 바이트. 화면 맨 위의 글자는 앞 장의 것일 수 있어, 독자가 움직이기
+   * 전에는 여기서부터 센다.
+   */
+  #arrived: number | null = null;
+  /**
+   * 끝으로 옮기며 저장한 자리. 읽는 자리는 화면 맨 위의 글자라, 화면이 그것을 알릴 때까지 `byte`를 바꾸지
+   * 않는다. 바꾸면 진행률이 끝까지 갔다가 되돌아온다(#41).
+   */
+  #landed: ViewPos | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
   /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
@@ -274,16 +286,28 @@ export class OpenBook {
     return readerSegment(this.#session!, from, direction);
   }
 
-  /** 화면이 옮긴 자리를 적고 저장한다. */
-  moved(at: SegmentAt): void {
+  /** 화면이 옮긴 자리를 적고 저장한다. `byReader`가 거짓이면 끝으로 온 뒤 독자가 움직이지 않은 것이다. */
+  moved(at: SegmentAt, byReader = true): void {
     if (this.#closed) return;
     if (this.#changing) {
       this.#missed = at;
       return;
     }
+    if (byReader) this.#arrived = null;
+    this.#place(at);
+  }
+
+  #place(at: SegmentAt): ViewPos {
     this.at = at;
     this.landing = 'start';
-    this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
+    const place = { seg: at.segment.start, para: at.para, ch: at.ch };
+    this.#saver.save(place);
+    return place;
+  }
+
+  /** 화면을 새로 만들었다. 끝으로 왔던 것이 아니라 지금 보이는 자리부터 센다. */
+  forgetEnd(): void {
+    this.#arrived = null;
   }
 
   /** 검색 결과로 옮기고 강조한다. */
@@ -341,10 +365,13 @@ export class OpenBook {
         return at;
       }
       if (options.far) this.#leave(at, options.found ?? false);
-      this.byte = heading;
       this.#heading = null;
-      this.moved(at);
+      const place = this.#place(at);
       this.landing = options.landing ?? 'start';
+      const toEnd = this.landing === 'end';
+      this.#landed = toEnd ? place : null;
+      this.#arrived = toEnd ? heading : null;
+      if (!toEnd) this.byte = heading;
       this.jumps += 1;
       return at;
     } catch (reason) {
@@ -431,6 +458,7 @@ export class OpenBook {
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
+      this.#arrived = null;
       this.toc = 'pending';
       this.jumps += 1;
       // 옛 글에서 찾은 것이다. Rust도 하던 검색을 끊었다.
@@ -476,6 +504,12 @@ export class OpenBook {
     return typeof this.toc === 'object' ? (this.toc.items[to.chapter]?.byte ?? 0) : 0;
   }
 
+  /** 화면이 알린 자리의 문단. `byte`는 저장한 뒤에 바뀌므로 바로 이어 누르면 아직 앞의 자리다. */
+  #seen(): number {
+    const { segment, para } = this.at!;
+    return segment.paragraphs[para]?.b ?? this.byte;
+  }
+
   /** 장이나 책의 처음과 끝, 앞뒤 장으로 옮기거나 원래 자리로 돌아간다. 갈 곳이 없으면 그대로다. */
   move(move: Move): void {
     if (!this.ready) return;
@@ -489,7 +523,7 @@ export class OpenBook {
     }
     this.#options.flush();
     const items = typeof this.toc === 'object' ? this.toc.items : [];
-    const to = destination(move, items, this.#heading ?? this.byte);
+    const to = destination(move, items, this.#heading ?? this.#arrived ?? this.#seen());
     const landing = move === 'chapter_end' || move === 'book_end' ? 'end' : 'start';
     if (to !== null) void this.go(to, { landing });
   }

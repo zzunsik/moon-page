@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { EncodingPreview } from '../ipc/types/EncodingPreview';
-  import { isHeldPress, isSecondClick } from '../reader/press';
+  import { isSecondClick } from '../reader/press';
   import { activeTheme } from '../state/theme.svelte';
   import { encodingName, text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -35,21 +35,15 @@
     dialog.close();
   }
 
-  // 대화 상자를 연 키를 아직 누르고 있거나 두 번 눌러 열었을 때 보지도 않고 고르지 않게 한다.
-  function onkeydown(event: KeyboardEvent) {
-    if (isHeldPress(event)) event.preventDefault();
-  }
-
+  // 두 번 눌러 열었을 때 보지도 않고 고르지 않게 한다.
   function onclick(event: MouseEvent) {
     if (isSecondClick(event)) event.preventDefault();
   }
 </script>
 
-<!-- 안의 라디오와 단추에서 올라온 키다. -->
 <dialog
   bind:this={dialog}
   onclose={() => onclose(chosen)}
-  {onkeydown}
   data-theme={activeTheme.base}
   aria-labelledby="{id}-title"
   aria-describedby="{id}-note"
