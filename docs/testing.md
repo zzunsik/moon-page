@@ -62,6 +62,8 @@
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
+- CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
+- CI는 브라우저만 설치하고 OS 글꼴은 더하지 않는다. 화면 글자는 앱에 넣은 글꼴로만 그려야 한다(`fonts.test.ts`).
 
 ### 스크린샷이 늘 같게 그려지는 조건
 
