@@ -68,8 +68,10 @@
 
 | 달라진 것 | 원인 | 고정한 조건 |
 |---|---|---|
-| 둥근 모서리의 색(대개 1~3단계) | Chromium은 화면이 바뀌면 바뀐 곳만 다시 그린다. 그러면 모서리의 색이 처음부터 그린 것과 달라지기도 한다. 어디까지 그려진 뒤에 화면이 바뀌는지는 그때그때 다르다 | `--disable-partial-raster`(`playwright.config.ts`) |
-| 고르기 상자의 글자가 세로로 1px | 처음 배치한 자리와 다시 배치한 자리가 다르다. `fullPage`로 찍는 동안 다시 배치되기도 하고 안 되기도 한다 | 찍기 전에 늘 다시 배치한다(`screenshots.test.ts`의 `layOutAgain`) |
+| 둥근 모서리와 글자의 색(대개 1~3단계) | Chromium은 화면이 바뀌면 바뀐 곳만 다시 그린다. 그러면 모서리나 글자의 색이 처음부터 그린 것과 달라지기도 한다. 어디까지 그려진 뒤에 화면이 바뀌는지는 그때그때 다르다 | `--disable-partial-raster`(`playwright.config.ts`) |
+| 고르기 상자의 글자가 세로로 1px | 처음 배치한 자리와 다시 배치한 자리가 다르다. `fullPage`로 찍는 동안 다시 배치되기도 하고 안 되기도 한다 | 찍기 전에 늘 다시 배치한다(`screens.ts`의 `layOutAgain`) |
+
+- 한계: 다시 배치한 뒤에 찍으므로 처음 배치만 틀리는 결함은 그림에 나오지 않는다. `layout.test.ts`가 화면마다 처음 배치와 다시 배치한 것의 요소 자리를 견준다(#121). 요소 안에서 글자만 움직인 것은 이 시험도 보지 못한다.
 
 - CI의 Linux 이미지에서 첫째 조건을 빼면 20번 가운데 16번 그림이 달라졌다. 둘째 원인은 macOS의 같은 Chromium에서만 재현했다. Linux에서는 둘째 조건을 빼고 20번 돌려도 모두 통과했다. #35 때 CI에서 정렬 상자의 글자가 1px 움직인 것과 증상이 같아 함께 고정한다.
 - 브라우저 인자는 `run-server`를 `--unsafe`로 띄워야 브라우저에 닿는다. 빼면 오류 없이 버려진다(`scripts/ui-shots.mjs`). `screenshots.test.ts`가 브라우저의 명령줄을 읽어 확인한다.
@@ -87,7 +89,7 @@
 - 로그에 `connect failed: 10055`가 있고 "드라이버는 떴지만 앱을 열지 못했습니다: … unable to connect to renderer"로 실패하면 앱의 문제가 아니다. Windows 11과 Server 2025에서 msedgedriver의 소켓에 자동 할당된 포트가 65535번이면 연결이 실패한다. CI는 `smoke` job에서 이 포트를 자동 할당 범위에서 뺀다. 내 PC의 설정은 바꾸지 않으므로 로컬에서는 드물게 날 수 있다. msedgedriver 161부터는 고쳐져 있어, 그 버전이 되면 `ci.yml`의 단계와 이 항목을 지운다(#112).
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
-- 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다.
+- 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다. 예외: 네트워크를 먼저 막고 앱을 띄우는 시험은 켤 수 있다(`scenario.test.mjs`의 "네트워크가 막힌 실제 앱").
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
