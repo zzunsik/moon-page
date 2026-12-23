@@ -19,7 +19,7 @@ for (const scale of [1, 1.5, 2.5]) {
     scaledTest('글자와 아이콘이 또렷하고 가로로 넘치지 않는다', async ({ page }) => {
       const look = async (name: string, locators: ReturnType<Page['locator']>[]) => {
         await openScreen(page, named(name), { theme: 'light' });
-        // 막대가 미끄러져 들어오는 동안에는 아이콘 자리가 비어 있다.
+        // 막대는 투명한 채로 미끄러져 들어온다. 그동안 찍으면 아이콘 자리가 비어 있다.
         await settled(page);
         for (const locator of locators) {
           const png = (await locator.first().screenshot()).toString('base64');
@@ -92,5 +92,6 @@ test('읽는 중에 배율이 바뀌어도 읽던 쪽을 지키고 글이 잘리
       )
       .toEqual({ kept: true, cut: '' });
   }
-  expect(await visible(page)).toEqual(before);
+  // 175%의 화면에도 읽던 글이 들어 있어, 위의 확인은 다시 나누기 전에도 통과한다.
+  await expect.poll(() => visible(page)).toEqual(before);
 });
