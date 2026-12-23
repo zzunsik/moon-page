@@ -817,7 +817,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | `::1:80` 2건 | 앱 화면의 주소 `tauri.localhost`로 미리 여는 연결. 화면은 Tauri가 바로 주므로 쓰이지 않는다 | 남음 | 없어짐 |
 
 - `--host-resolver-rules="MAP * ^NOTFOUND, EXCLUDE localhost"`: 웹뷰 안에서는 어떤 이름도 주소로 바뀌지 않는다. `localhost`는 개발 서버 때문에 뺀다. `tauri.localhost`는 다른 이름이라 함께 막힌다. 앱 화면과 IPC는 연결하기 전에 Tauri가 가로채므로 그대로 된다.
-- `--disable-background-networking`: 막힌 연결을 되풀이해 시도하지 않게 한다. 두 인자를 함께 쓰고 420초를 띄워도 연결이 0건이었다(이때는 `--disable-component-update` 등도 더했다).
+- `--disable-background-networking`: 막힌 연결을 되풀이해 시도하지 않게 한다. 두 인자를 함께 쓰고 420초를 띄워도 연결이 0건이었다. 이 측정의 인자는 지금 값과 다르다. `--host-resolver-rules`에 `EXCLUDE localhost`가 없었고, `--disable-component-update`, `--disable-domain-reliability`, `--no-pings`가 더 있었다. 지금 값으로는 연기 시험이 앱을 띄워 두는 20초쯤만 쟀다.
 - 꺼지는 보안 기능: SmartScreen. wry가 원래 끄고 있었고(`msSmartScreenProtection`) 이번에 새로 끄지 않았다. 인증서 폐기 목록 같은 브라우저 구성 요소도 웹뷰를 통해 새로 받지 못한다. 웹뷰는 앱에 묶은 화면만 열어(7.3절) 이것으로 지킬 원격 페이지가 없다. 원격 페이지를 열게 되면 다시 정한다. WebView2 런타임의 보안 업데이트는 Edge 업데이트 서비스가 따로 받으므로 그대로다.
 - `additionalBrowserArgs`를 적으면 wry의 기본 인자가 빠지므로 `--disable-features=…`를 함께 적는다. 소리를 자동으로 트는 인자도 빠지는데 앱은 소리를 쓰지 않는다. 값은 `scripts/security-check.mjs`가 지킨다.
 - Microsoft는 WebView2의 [브라우저 인자](https://learn.microsoft.com/microsoft-edge/webview2/concepts/webview-features-flags)를 배포한 앱에 권하지 않는다. 예고 없이 바뀔 수 있고, 여기 쓴 두 인자는 그 문서에 없다. 공식 정책(`ExperimentationAndConfigurationServiceControl`)은 관리자가 PC 전체에 거는 것이라 앱이 쓸 수 없다. 그래서 런타임이 바뀌어 연결이 되살아나는지 연기 시험이 CI마다 본다.
