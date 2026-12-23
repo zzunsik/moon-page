@@ -41,7 +41,10 @@ async function pick(page: Page, number: number) {
   await expect(picked(page)).toHaveAttribute('aria-posinset', String(number));
 }
 
-/** 고른 줄이 목록 밖으로 나간 px과, 목록의 가운데에서 벗어난 px. */
+/**
+ * 고른 줄이 목록 밖으로 나간 px과, 목록의 가운데에서 벗어난 px. 브라우저가 목록의 높이를 정수로 알려 주어
+ * 끝에 맞춘 줄은 1px까지 어긋난다.
+ */
 const place = (page: Page) =>
   page.evaluate(() => {
     const list = document.querySelector('aside .results')!.getBoundingClientRect();
@@ -125,7 +128,7 @@ for (const number of [1, 32, 9990, 10000]) {
     await pick(page, number);
     for (const again of [switchTabs, closeAndOpen]) {
       await again(page);
-      expect(await out(page)).toBe(0);
+      expect(await out(page)).toBeLessThanOrEqual(1);
     }
     for (const [size, height] of [
       ['200%', 720],
@@ -137,7 +140,7 @@ for (const number of [1, 32, 9990, 10000]) {
     ] as const) {
       await page.setViewportSize({ width: 960, height });
       await textSize(page, size);
-      expect(await out(page), `${size} ${height}`).toBe(0);
+      expect(await out(page), `${size} ${height}`).toBeLessThanOrEqual(1);
     }
   });
 }
@@ -155,17 +158,17 @@ test('F3과 Shift+F3으로 옮기는 동안 고른 줄이 보이고, 그 뒤에 
     for (let i = 1; i <= 20; i++) {
       await page.keyboard.press(key);
       await expect(picked(page)).toHaveAttribute('aria-posinset', String(from + step * i));
-      expect(await out(page), `${key} ${i}번`).toBe(0);
+      expect(await out(page), `${key} ${i}번`).toBeLessThanOrEqual(1);
     }
   }
   for (let i = 0; i < 9; i++) await page.keyboard.press('F3');
   await expect(picked(page)).toHaveAttribute('aria-posinset', '14');
   await textSize(page, '200%');
-  expect(await out(page)).toBe(0);
+  expect(await out(page)).toBeLessThanOrEqual(1);
   await textSize(page, '100%');
   await page.setViewportSize({ width: 960, height: 400 });
   await settle(page);
-  expect(await out(page)).toBe(0);
+  expect(await out(page)).toBeLessThanOrEqual(1);
 });
 
 test('목록에 있던 초점은 F3으로 고른 줄을 따라가고, 검색 칸의 초점은 그대로다', async ({
@@ -250,9 +253,9 @@ for (const [name, move] of Object.entries(moves)) {
 
     await page.keyboard.press('F3');
     await expect(picked(page)).toHaveAttribute('aria-posinset', '33');
-    expect(await out(page)).toBe(0);
+    expect(await out(page)).toBeLessThanOrEqual(1);
     await textSize(page, '200%');
-    expect(await out(page)).toBe(0);
+    expect(await out(page)).toBeLessThanOrEqual(1);
   });
 }
 
