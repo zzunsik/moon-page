@@ -80,7 +80,9 @@
     const focused = document.activeElement;
     if (side === 'left' || lost <= 0 || !focused || !panel.contains(focused)) return;
     if (focused.closest('footer')) return;
-    const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+    const { bottom, height } = (focused.closest('label') ?? focused).getBoundingClientRect();
+    // 창이 잠깐 아주 작아진 것이면 내려도 보이지 않고, 창이 돌아온 뒤에 내려간 자리만 남는다.
+    if (height + FOCUS_RING > usable) return;
     const covered = bottom + FOCUS_RING - (panel.getBoundingClientRect().bottom - footerHeight);
     if (covered > 0 && covered <= lost + FOCUS_RING) panel.scrollTop += Math.ceil(covered);
   });
