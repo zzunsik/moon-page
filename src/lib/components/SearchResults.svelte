@@ -79,8 +79,10 @@
   }
 
   function onscroll() {
-    scrolled = scroller!.scrollTop;
-    if (scrolledAway(scroller!, placed)) hold = null;
+    // 스크롤은 다음 프레임에 알려져, 고르자마자 서랍이 닫혔으면 그 뒤에 온다.
+    if (!scroller) return;
+    scrolled = scroller.scrollTop;
+    if (scrolledAway(scroller, placed)) hold = null;
   }
 
   /** 화면 읽기 프로그램은 키 없이 초점만 옮긴다. 화살표로 옮긴 것과 같게 다룬다. */
@@ -141,7 +143,7 @@
       moved = null;
       hold = 'near';
       // 목록에 있던 초점은 따라간다. 남겨 두면 그 줄이 사라질 때 초점도 사라진다.
-      if (scroller!.contains(document.activeElement)) void focusRow(index);
+      if (scroller?.contains(document.activeElement)) void focusRow(index);
       else reveal(index);
     });
   });

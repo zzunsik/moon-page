@@ -358,6 +358,24 @@ test('본문을 덮는 작은 창에서 서랍을 닫은 채 F3으로 옮긴 뒤
   expect(await off(page)).toBeLessThanOrEqual(1);
 });
 
+test('목록을 내리자마자 골라 서랍이 닫혀도 오류 없이 본문을 넘긴다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await find(page, 'short');
+  await page.evaluate(() => {
+    // 스크롤이 알려지기 전에 고른다.
+    document.querySelector('aside .results')!.scrollTop = 82;
+    document.querySelector<HTMLElement>('aside li[aria-posinset="4"] button')!.click();
+  });
+  await expect(field(page)).toHaveCount(0);
+  await settle(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = () =>
+    page.evaluate(() => JSON.parse(document.documentElement.dataset.shelf!).positions[1] as number);
+  const from = await saved();
+  await page.keyboard.press('PageDown');
+  await expect.poll(saved).toBeGreaterThan(from);
+});
+
 test('탭을 빠르게 오가고 여닫으며 F3을 눌러도 고른 줄이 보인다', async ({ page }) => {
   await find(page, 'short');
   await pick(page, 32);
