@@ -151,11 +151,11 @@ after(() => {
 
 test('배포 빌드에 계측과 시험용 데이터 폴더가 들어 있지 않다', () => {
   const binary = readFileSync(join(root, 'target/release/moon-page.exe'));
-  // 찾는 방법이 맞는지 배포 빌드에도 있는 글로 먼저 본다.
-  assert.ok(binary.includes('moon-page.log'), '실행 파일에서 글을 찾지 못한다');
-  for (const text of ['perf.jsonl', 'MOON_PAGE_DATA_DIR']) {
-    assert.ok(!binary.includes(text), `실행 파일에 ${text}이 있다`);
-  }
+  // 찾는 방법이 맞는지 배포 빌드에도 있는 글로 먼저 본다. 짧은 글은 컴파일러가 명령어 안에 나눠 넣어
+  // 찾지 못할 수 있어, 표로 들어가는 자원 이름을 쓴다. 고지가 실행 파일에 들어갔는지도 함께 본다.
+  assert.ok(binary.includes('/licenses/third-party.txt'), '실행 파일에 라이선스 고지가 없다');
+  const found = ['perf.jsonl', 'MOON_PAGE_DATA_DIR'].filter((text) => binary.includes(text));
+  assert.deepEqual(found, [], '실행 파일에 계측이 들어 있다');
   const assets = join(root, 'dist/assets');
   const scripts = readdirSync(assets).filter((name) => name.endsWith('.js'));
   assert.ok(scripts.length > 0);
