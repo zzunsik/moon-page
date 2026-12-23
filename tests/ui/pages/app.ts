@@ -53,6 +53,7 @@ import { themeFromUrl } from './theme-param';
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
+// &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
 // &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
 // 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
@@ -342,6 +343,9 @@ mockIPC(async (cmd, args) => {
     case 'reader_segment': {
       const { session, from, dir } = args as { session: number; from: number; dir: Direction };
       await wait('slow');
+      if (params.has('hold')) {
+        await new Promise((resolve) => addEventListener('segment-go', resolve, { once: true }));
+      }
       // 원본이 바뀌었으면 오류와 함께 알림도 온다.
       if (params.get(cmd) === 'file_changed') sendBookEvent({ type: 'file_changed' });
       failIfAsked(cmd);

@@ -183,7 +183,10 @@
 
   export function turn(direction: Direction): void {
     const step = screenStep(scroller.clientHeight, line);
+    const before = scroller.scrollTop;
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
+    // 스크롤 이벤트는 다음에 그릴 때 온다. 그 전에 조각이 붙어도 옛 자리로 되돌리지 않게 먼저 적는다.
+    if (scroller.scrollTop !== before) onscroll();
   }
 
   /** 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
