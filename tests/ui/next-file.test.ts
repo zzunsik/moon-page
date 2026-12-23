@@ -345,6 +345,27 @@ test('설정 시트가 옆에 열려도 카드가 가려지지 않고 시트의 
   await expect(card(page)).toBeVisible();
 });
 
+test('책의 끝을 연 뒤 카드가 커져도 끝까지 내려가 있고 위치가 그대로다', async ({ page }) => {
+  await openVolume(page, 7, '&settings={"reader.mode":"scroll"}');
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByText('100%')).toBeVisible();
+  // 글꼴을 다 받은 뒤라 카드의 크기만 바뀐다.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+
+  const left = () =>
+    page
+      .locator('.scroller')
+      .evaluate((each) => each.scrollHeight - each.clientHeight - each.scrollTop);
+  await expect.poll(left).toBeLessThanOrEqual(1);
+  // 멈춘 위치를 알리는 시간(150ms)이 지나도 옮긴 것으로 보지 않는다.
+  await page.waitForTimeout(400);
+  expect(await left()).toBeLessThanOrEqual(1);
+  await expect(page.getByText('100%')).toBeVisible();
+});
+
 test('최소 창과 글자 200%에서도 카드의 단추까지 볼 수 있다', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 480 });
   await openVolume(page, 7);

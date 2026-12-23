@@ -101,6 +101,13 @@
     if (tail && ended.next) untrack(() => pinned !== null && pin());
   });
 
+  /** 끝에 붙은 것의 크기가 바뀌면 내릴 수 있는 만큼도 바뀐다. 독자가 움직이기 전이면 다시 맞춘다. */
+  function watchTail(node: HTMLElement) {
+    const observer = new ResizeObserver(() => pinned !== null && pin());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
+
   /** 글꼴이 늦게 와 줄이 달라졌다. 알리지 않은 자리가 있으면 거기에 둔다. */
   function fontsLoaded() {
     flush();
@@ -249,7 +256,7 @@
     {#each segments as segment (segment.start)}
       <article data-seg={segment.start}><Article {segment} /></article>
     {/each}
-    {#if ended.next}{@render tail?.()}{/if}
+    {#if ended.next && tail}<div {@attach watchTail}>{@render tail()}</div>{/if}
   </div>
 </div>
 
