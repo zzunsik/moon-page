@@ -19,6 +19,8 @@
 
   interface Props {
     start: SegmentAt;
+    /** `end`면 `start`가 화면 끝에 오게 편다. */
+    landing: 'start' | 'end';
     box: Size;
     /** 줄 하나의 높이(px). */
     line: number;
@@ -29,7 +31,7 @@
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, box, line, typo, load, onmove, onerror }: Props = $props();
+  let { start, landing, box, line, typo, load, onmove, onerror }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -90,6 +92,10 @@
   }
 
   $effect(() => untrack(prefetch));
+  // 끝으로 왔으면 그 쪽의 첫 글자를 읽는 자리로 삼는다.
+  $effect(() => {
+    if (untrack(() => landing) === 'end') untrack(() => void tick().then(() => alive && report()));
+  });
   onDestroy(() => (alive = false));
 
   export async function turn(direction: Direction): Promise<void> {

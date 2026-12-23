@@ -40,6 +40,7 @@ test('훑는 동안 진행을 보이고 끝나면 결과로 바뀐다', async ({
   await button(page, '별을 세는 밤 새 책').click();
   await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
   await expect(lines).toHaveCount(2);
+  await page.keyboard.press('Enter');
   await button(page, '서재').click();
   // 다시 눌러도 하나만 돈다.
   await button(page, '폴더 추가').click();

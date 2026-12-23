@@ -19,7 +19,8 @@ const WRITE_DELAY: Duration = Duration::from_millis(500);
 pub(super) const REMEMBERED: usize = 8;
 
 impl<D: Databases> Reader<D> {
-    /// 화면의 위치를 저장한다. 메모리에 두고 곧 쓴다. `segment`는 조각이 시작하는 바이트다.
+    /// 화면의 위치를 저장하고 원본 바이트를 돌려준다. 메모리에 두고 곧 쓴다. `segment`는 조각이
+    /// 시작하는 바이트다.
     ///
     /// # Errors
     ///
@@ -30,7 +31,7 @@ impl<D: Databases> Reader<D> {
         session: SessionId,
         segment: u64,
         place: Place,
-    ) -> Result<(), OpenError<D::Error>> {
+    ) -> Result<u64, OpenError<D::Error>> {
         let known = self.reading(session, |session| session.position_at(segment, place))?;
         let position = match known {
             Some(position) => position,
@@ -41,9 +42,10 @@ impl<D: Databases> Reader<D> {
                 .and_then(|found| position_at(&found, place))
                 .ok_or(OpenError::NoSuchPlace)?,
         };
+        let byte = position.byte;
         self.reading(session, |session| session.unsaved = Some(position))?;
         self.write_soon();
-        Ok(())
+        Ok(byte)
     }
 
     /// 아직 쓰지 않은 위치를 바로 쓴다. 앱을 끝낼 때 저장소를 닫기 전에 부른다.

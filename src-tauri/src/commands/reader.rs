@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::ipc::{
     AppError, BookEvent, Direction, ErrorCode, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt,
-    ViewPos,
+    Toc, ViewPos,
 };
 use crate::library::Books;
 
@@ -73,13 +73,25 @@ pub async fn reader_seek(app: AppHandle, session: u64, to: SeekTo) -> Result<Seg
     .await
 }
 
-/// 읽던 위치를 저장한다. 메모리에 두고 1초 안에 쓴다.
+/// 목차. 장 색인이 끝나기 전이면 `pending`이다.
+#[tauri::command]
+pub async fn reader_toc(app: AppHandle, session: u64) -> Result<Toc, AppError> {
+    with_books(app, move |books, _| {
+        books
+            .toc(SessionId(session))
+            .map(Into::into)
+            .map_err(|error| log_failure("목차를 주지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 읽던 위치를 저장하고 원본 바이트를 돌려준다. 메모리에 두고 1초 안에 쓴다.
 #[tauri::command]
 pub async fn reader_save_position(
     app: AppHandle,
     session: u64,
     at: ViewPos,
-) -> Result<(), AppError> {
+) -> Result<u64, AppError> {
     with_books(app, move |books, _| {
         books
             .save_position(SessionId(session), at.seg, at.place())
@@ -218,7 +230,7 @@ mod tests {
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     use super::{choose, open};
-    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, ViewPos};
+    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, Toc, ViewPos};
     use crate::library::{self, Books, Library, SharedLibrary};
     use crate::logging;
 
@@ -319,6 +331,7 @@ mod tests {
                     },
                     "para": 0, "ch": 0,
                 },
+                "byte": 0, "size": TEXT.len(),
             })
         );
         assert_eq!(
@@ -328,6 +341,41 @@ mod tests {
                 json!({ "type": "index_ready", "toc_kind": "chapters" }),
             ]
         );
+    }
+
+    #[test]
+    fn toc_is_pending_until_the_index_is_ready() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        // 색인할 스레드를 모두 붙잡아 둔다.
+        let held: Vec<_> = (0..2)
+            .map(|_| {
+                let (release, held) = mpsc::channel::<()>();
+                app.jobs
+                    .spawn(move || held.recv_timeout(Duration::from_secs(30)).is_err());
+                release
+            })
+            .collect();
+        let (opened, received) = app.open(1);
+        assert!(opened.is_ok());
+        let toc = || to_value(Toc::from(app.books.toc(SessionId(1)).unwrap())).unwrap();
+        assert_eq!(toc(), json!({ "type": "pending" }));
+
+        drop(held);
+        events_until(&received, "index_ready");
+
+        assert_eq!(
+            toc(),
+            json!({
+                "type": "ready", "kind": "chapters",
+                "items": [
+                    { "title": "제1화 MARKER-TITLE", "byte": 0 },
+                    { "title": "제2화", "byte": 56 },
+                ],
+            })
+        );
+        let closed = AppError::from(app.books.toc(SessionId(9)).unwrap_err());
+        assert_eq!(closed.code, ErrorCode::InvalidInput);
     }
 
     /// 앞이 같은 책 셋. 1과 2는 읽던 책이고 3은 2의 사본이다. 2는 작품 1, 3은 작품 2에 있다.

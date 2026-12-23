@@ -41,6 +41,16 @@ export interface Size {
   height: number;
 }
 
+/** 토스트를 창 아래 끝에서 띄우는 거리. */
+export const TOAST_BOTTOM = 8;
+
+/** 아래 여백에 토스트가 다 들어가지 않으면 본문이 비켜야 하는 높이. */
+export function toastOverflow(toastHeight: number, typo: Typo): number {
+  if (toastHeight === 0) return 0;
+  const needed = TOAST_BOTTOM + toastHeight + 4;
+  return Math.max(0, needed - margins[typo['typo.margin']].bottom);
+}
+
 /** 글이 놓이는 칸의 크기. 너비가 정수여야 쪽을 아무리 넘겨도 어긋나지 않는다. */
 export function textBox(frame: Size, typo: Typo): Size {
   const { side, top, bottom } = margins[typo['typo.margin']];
