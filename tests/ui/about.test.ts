@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { mockNotices } from '../../src/lib/ipc/mock/app';
 import { expect, test } from './screens';
 
@@ -195,6 +195,50 @@ test.describe('라이선스 고지', () => {
     expect(overflow).toBe(0);
     await expect(notices(page).getByRole('button', { name: '닫기' })).toBeInViewport();
   });
+});
+
+// 창 공통의 키 처리(#41, docs/DESIGN.md 10장)를 새 대화 상자도 따르는지 본다.
+test.describe('대화 상자와 단축키', () => {
+  for (const [name, open, dialog] of [
+    ['앱 정보', openAbout, about],
+    ['라이선스 고지', openNotices, notices],
+  ] as const) {
+    test(`떠 있는 동안 F1과 Ctrl+O는 듣지 않고 F11은 듣는다: ${name}`, async ({ page }) => {
+      await open(page);
+      for (const key of ['F1', 'Control+o', 'F11']) await page.keyboard.press(key);
+      const heard = async () =>
+        (await calls(page)).filter((call) => !(call as string[]).includes('app_notices'));
+      await expect.poll(heard).toEqual([['window_set_fullscreen', true]]);
+      await expect(page.getByRole('dialog', { name: '단축키', exact: true })).toHaveCount(0);
+      await expect(dialog(page)).toBeVisible();
+    });
+  }
+
+  for (const key of ['Enter', 'Space']) {
+    test(`길게 눌러도 한 번만 열리고 한 번만 닫힌다: ${key}`, async ({ page }) => {
+      /** 단추를 길게 누른다. 초점이 `lands`로 옮겨 가 거기에 머물러야 한다. */
+      const hold = async (from: Locator, lands: Locator) => {
+        await from.focus();
+        await page.keyboard.down(key);
+        // Enter는 누를 때, Space는 뗄 때 단추가 눌린다.
+        if (key === 'Enter') await expect(lands).toBeFocused();
+        for (let i = 0; i < 5; i += 1) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        // 늦게 일어나는 것까지 본다.
+        await page.waitForTimeout(250);
+        await expect(lands).toBeFocused();
+      };
+      const close = (dialog: Locator) => dialog.getByRole('button', { name: '닫기' });
+
+      await openSheet(page, withNotices);
+      await hold(button(page, '앱 정보'), close(about(page)));
+      await hold(button(page, '라이선스 고지'), region(page));
+      await hold(close(notices(page)), button(page, '라이선스 고지'));
+      await expect(notices(page)).toHaveCount(0);
+      await hold(close(about(page)), button(page, '앱 정보'));
+      await expect(about(page)).toHaveCount(0);
+    });
+  }
 });
 
 test.describe('데이터 폴더 열기', () => {

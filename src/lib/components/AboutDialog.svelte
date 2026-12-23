@@ -27,22 +27,9 @@
       alerts.show(reason);
     }
   }
-
-  // 대화 상자를 연 키를 아직 누르고 있으면, 초점이 옮겨 온 단추까지 눌려 바로 닫힌다.
-  function onkeydown(event: KeyboardEvent) {
-    const held = event.repeat && (event.key === 'Enter' || event.key === ' ');
-    if (held && event.target instanceof HTMLButtonElement) event.preventDefault();
-  }
 </script>
 
-<!-- 안의 단추에서 올라온 키다. -->
-<dialog
-  bind:this={dialog}
-  {onclose}
-  {onkeydown}
-  data-theme={activeTheme.base}
-  aria-labelledby="{id}-title"
->
+<dialog bind:this={dialog} {onclose} data-theme={activeTheme.base} aria-labelledby="{id}-title">
   <h2 id="{id}-title">{text('about.title')}</h2>
   {#await info}
     <p>{text('start.version.loading')}</p>
