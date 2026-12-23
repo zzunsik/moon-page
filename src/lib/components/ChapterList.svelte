@@ -2,19 +2,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { TocItem } from '../ipc/types/TocItem';
+  import { rowKey } from '../reader/keys';
   import { text } from '../strings/ko';
 
   interface Props {
     items: readonly TocItem[];
     /** 지금 읽는 장의 번호. */
     current: number | null;
-    onpick: (chapter: number) => void;
+    /** `byMouse`는 키보드가 아니라 마우스로 골랐는지다. */
+    onpick: (chapter: number, byMouse: boolean) => void;
   }
 
   let { items, current, onpick }: Props = $props();
-
-  /** PgUp·PgDn이 한 번에 옮기는 줄 수. */
-  const PAGE = 10;
 
   let list: HTMLOListElement;
   /** 화살표로 옮긴 줄. 옮기지 않았으면 읽는 장이다. */
@@ -32,19 +31,11 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
-    const to = {
-      ArrowUp: stop - 1,
-      ArrowDown: stop + 1,
-      PageUp: stop - PAGE,
-      PageDown: stop + PAGE,
-      Home: 0,
-      End: items.length - 1,
-    }[event.key];
-    if (to === undefined) return;
+    const to = rowKey(event, stop, items.length);
+    if (to === null) return;
     event.preventDefault();
-    moved = Math.max(0, Math.min(items.length - 1, to));
-    rowAt(moved)?.focus();
+    moved = to;
+    rowAt(to)?.focus();
   }
 </script>
 
@@ -58,9 +49,9 @@
         class:read={current !== null && i < current}
         aria-current={i === current ? 'true' : undefined}
         tabindex={i === stop ? 0 : -1}
-        onclick={() => {
+        onclick={({ detail }) => {
           moved = null;
-          onpick(i);
+          onpick(i, detail > 0);
         }}
       >
         <span>{title}</span>

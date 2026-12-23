@@ -354,6 +354,36 @@ test.describe('넘김 애니메이션', () => {
     });
   }
 
+  test('밀리는 중에 북마크를 넣어도 넘긴 쪽의 첫 글자에 넣는다', async ({ page }) => {
+    await openBook(page, 'short', { 'reader.turn_animation': true });
+    for (const wait of [0, 20, 40, 60, 0, 30]) {
+      const moving = await page.evaluate(async (wait) => {
+        const press = (init: KeyboardEventInit) =>
+          document
+            .querySelector('main')!
+            .dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true }));
+        const sliding = () =>
+          document.querySelector('.view')!.getAnimations({ subtree: true }).length;
+        press({ key: 'PageDown', code: 'PageDown' });
+        while (sliding() === 0) await new Promise((resolve) => setTimeout(resolve));
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        const moving = sliding();
+        press({ key: 'b', code: 'KeyB', ctrlKey: true });
+        return moving;
+      }, wait);
+      expect(moving, `${wait}ms`).toBeGreaterThan(0);
+      await expect(
+        page.getByRole('toolbar').getByRole('button', { name: '북마크', exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForTimeout(300);
+      const { at, marks } = await page.evaluate(() => {
+        const shelf = JSON.parse(document.documentElement.dataset.shelf!);
+        return { at: shelf.positions[1], marks: shelf.bookmarks[1] };
+      });
+      expect(marks.at(-1), `${wait}ms`).toBe(at);
+    }
+  });
+
   test('움직임을 줄이면 켜 두었어도 바로 넘기고, 막대와 패널도 바로 나온다', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openBook(page, 'short', { 'reader.turn_animation': true });

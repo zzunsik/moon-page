@@ -25,7 +25,8 @@
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
   import CandidateDialog from './CandidateDialog.svelte';
-  import ContentsDrawer from './ContentsDrawer.svelte';
+  import type { SeekTo } from '../ipc/types/SeekTo';
+  import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import Icon from './Icon.svelte';
   import PageView from './PageView.svelte';
   import ProgressLine from './ProgressLine.svelte';
@@ -71,6 +72,10 @@
   let panel = $state<Panel | null>(null);
   /** 패널을 열 때의 글자 모양. 시트에서 글자를 키우는 동안 본문이 갑자기 덮이지 않게 한다. */
   let panelTypo = $state.raw(defaultTypo);
+  /** 목차 서랍에서 고른 탭. */
+  let tab = $state<DrawerTab>('toc');
+  /** 화면 읽기 프로그램에 알릴 말. */
+  let notice = $state('');
   let guide = $state(false);
   /** 포인터의 높이(창 위쪽부터 px). 창 밖이면 `null`이다. */
   let pointerY = $state<number | null>(null);
@@ -91,7 +96,11 @@
         resume,
         reopen: view.reopen,
         leave: view.showLibrary,
-        shows: (at) => content?.shows(at) ?? false,
+        screen: {
+          shows: (at) => content?.shows(at) ?? false,
+          top: () => content?.top() ?? null,
+          segments: () => content?.shownSegments() ?? [],
+        },
         flush: () => content?.flush(),
       }),
   );
@@ -155,6 +164,19 @@
     return () => (bodyCovered = false);
   });
 
+  // 화면에 보이는 글이나 북마크가 바뀌면 단추를 켤지 다시 본다.
+  $effect(() => {
+    void [content, book.at, book.bookmarks.items, box, look, line];
+    untrack(() => void book.bookmarks.check());
+  });
+
+  $effect(() => {
+    // 글꼴이 늦게 오면 쪽이 달라진다.
+    const check = () => void book.bookmarks.check();
+    document.fonts.addEventListener('loadingdone', check);
+    return () => document.fonts.removeEventListener('loadingdone', check);
+  });
+
   // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
   $effect(() => {
     if (!book.ready) return;
@@ -203,21 +225,43 @@
     focusBody();
   }
 
-  function togglePanel(name: Panel) {
+  function togglePanel(name: Panel, on: DrawerTab = 'toc') {
     if (name === 'toc' && !book.ready) return;
-    panel = panel === name ? null : name;
-    panelTypo = typo;
+    const same = panel === name && (name !== 'toc' || tab === on);
+    if (panel !== name) panelTypo = typo;
+    panel = same ? null : name;
+    tab = on;
     openBar();
   }
 
-  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
-  async function pickChapter(chapter: number) {
-    void book.go({ chapter }, { far: true });
-    if (!covered) return;
+  async function closeDrawer(byMouse: boolean) {
     panel = null;
+    if (!byMouse) return;
+    // 덮인 본문의 inert가 풀린 뒤에야 초점을 받는다.
     await tick();
-    closeBar();
     focusBody();
+  }
+
+  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
+  async function pick(to: SeekTo, byMouse: boolean) {
+    void book.go(to, { far: true });
+    const covering = covered;
+    if (covering) {
+      panel = null;
+      await tick();
+      closeBar();
+    }
+    // 마우스로 골랐으면 바로 키로 넘길 수 있게 한다.
+    if (covering || byMouse) focusBody();
+  }
+
+  /** 막대가 숨어 있어도 켜지고 꺼진 것이 보이게 막대를 부른다. */
+  async function toggleBookmark() {
+    if (!book.ready || covered) return;
+    openBar();
+    notice = '';
+    const done = await book.bookmarks.toggle();
+    if (done) notice = text(`bookmark.${done}`);
   }
 
   async function goBack() {
@@ -281,6 +325,8 @@
       if (event.repeat) return;
       if (command === 'library') view.showLibrary();
       else if (command === 'mode') changeMode();
+      else if (command === 'bookmark') void toggleBookmark();
+      else if (command === 'bookmarks') togglePanel('toc', 'bookmarks');
       else togglePanel(command);
       return;
     }
@@ -369,10 +415,22 @@
           <ToolbarButton
             label={text('reader.toc')}
             shortcut="Ctrl+T"
-            open={panel === 'toc'}
+            open={panel === 'toc' && tab === 'toc'}
             onclick={() => togglePanel('toc')}
           >
             {#snippet icon()}<Icon name="toc" size={20} />{/snippet}
+          </ToolbarButton>
+          <ToolbarButton
+            label={text('reader.bookmark')}
+            shortcut="Ctrl+B"
+            pressed={book.bookmarks.visible !== null}
+            onkeydown={(event) => {
+              // 누르고 있는 동안 넣고 지우기를 되풀이하지 않는다.
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            }}
+            onclick={() => void toggleBookmark()}
+          >
+            {#snippet icon()}<Icon name="bookmark" size={20} />{/snippet}
           </ToolbarButton>
         {/if}
         <ToolbarButton
@@ -400,10 +458,14 @@
         title={book.ready.title}
         toc={book.toc}
         current={book.chapter}
+        bookmarks={book.bookmarks.items}
+        byte={book.byte}
+        bind:tab
         width={panelWidths.toc}
         covering={covered}
-        onpick={(chapter) => void pickChapter(chapter)}
-        onclose={() => (panel = null)}
+        onpick={(to, byMouse) => void pick(to, byMouse)}
+        onremove={(bookmark) => book.bookmarks.remove(bookmark)}
+        onclose={(byMouse) => void closeDrawer(byMouse)}
       />
     </div>
   {:else if panel === 'settings'}
@@ -467,6 +529,7 @@
       <ProgressLine chapter={chapterTitle} progress={book.progress} margin={margin.bottom} />
     {/if}
     <ToastBar bind:height={toastHeight} />
+    <div class="notice" role="status">{notice}</div>
     {#if guide}<ReaderGuide onclose={() => void closeGuide()} />{/if}
   </main>
 </div>
@@ -579,7 +642,8 @@
   }
 
   /* 막대가 숨어 있어도 화면 읽기 프로그램이 책 제목을 읽는다. */
-  h1 {
+  h1,
+  .notice {
     position: absolute;
     overflow: hidden;
     width: 1px;

@@ -44,7 +44,7 @@ describe('Ctrl 단축키', () => {
   it('Ctrl 없이 누른 글자나 다른 조합은 쓰지 않는다', () => {
     expect(shortcut(press('m', { code: 'KeyM' }))).toBeNull();
     expect(shortcut(press('M', { ctrlKey: true, shiftKey: true, code: 'KeyM' }))).toBeNull();
-    expect(shortcut(press('b', { ctrlKey: true, code: 'KeyB' }))).toBeNull();
+    expect(shortcut(press('k', { ctrlKey: true, code: 'KeyK' }))).toBeNull();
   });
 });
 
@@ -70,6 +70,12 @@ describe('쪽보다 멀리 옮기는 키', () => {
   it('목차와 설정은 한글 입력 상태에서도 열린다', () => {
     expect(shortcut(press('ㅅ', { ctrlKey: true, code: 'KeyT' }))).toBe('toc');
     expect(shortcut(press(',', { ctrlKey: true, code: 'Comma' }))).toBe('settings');
+  });
+
+  it('북마크는 Ctrl+B로 넣고 Ctrl+Shift+B로 목록을 연다', () => {
+    expect(shortcut(press('ㅠ', { ctrlKey: true, code: 'KeyB' }))).toBe('bookmark');
+    expect(shortcut(press('B', { ctrlKey: true, shiftKey: true, code: 'KeyB' }))).toBe('bookmarks');
+    expect(shortcut(press('b', { ctrlKey: true, altKey: true, code: 'KeyB' }))).toBeNull();
   });
 
   it('단추에 초점이 있으면 Enter는 그 단추의 것이다', () => {

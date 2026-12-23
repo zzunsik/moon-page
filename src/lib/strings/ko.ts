@@ -67,6 +67,7 @@ export const ko = {
   'reader.back': '서재',
   'reader.return': '원래 자리로',
   'reader.toc': '목차',
+  'reader.bookmark': '북마크',
   'reader.fullscreen.on': '전체 화면',
   'reader.fullscreen.off': '전체 화면 끝내기',
   'reader.separator': ' · ',
@@ -81,6 +82,13 @@ export const ko = {
   'toc.current': '읽는 중',
   'toc.chapters': '장 {count}개 · 자동으로 찾음',
   'toc.parts': '부분 {count}개 · 글자 수로 나눔',
+
+  'bookmark.tab': '북마크 {count}',
+  'bookmark.empty': '북마크가 없습니다. Ctrl+B를 누르면 지금 보는 곳이 여기에 모입니다.',
+  'bookmark.remove': '북마크 지우기: {snippet}',
+  'bookmark.remove.short': '북마크 지우기',
+  'bookmark.added': '북마크를 넣었습니다.',
+  'bookmark.removed': '북마크를 지웠습니다.',
 
   'choose.title': '어느 책에서 이어 읽을까요?',
   'choose.note':

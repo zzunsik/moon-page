@@ -17,7 +17,7 @@ pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use font::FontInfo;
 pub use library::{FolderProgress, FolderResult, LibraryView};
 pub use reader::{
-    BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, Toc, ViewPos,
+    BookEvent, Bookmark, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, Toc, ViewPos,
 };
 pub use settings::Settings;
 

@@ -163,11 +163,24 @@
   }
 
   function report() {
+    const found = top();
+    if (!found) return;
+    anchor = { para: found.para, ch: found.ch };
+    onmove(found);
+  }
+
+  /** 화면 맨 위의 글자. */
+  export function top(): SegmentAt | null {
+    // 미는 동안에는 잴 수 없다. 밀기 직전에 잰 것이 넘긴 쪽의 첫 글자다.
+    if (view.getAnimations({ subtree: true }).length > 0) return { segment: current, ...anchor };
     const article = articleOf(current);
     const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
-    if (!found) return;
-    anchor = found.place;
-    onmove({ segment: current, ...anchor });
+    return found && { segment: current, ...found.place };
+  }
+
+  /** 지금 화면에 걸친 조각. */
+  export function shownSegments(): Segment[] {
+    return [current];
   }
 
   /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
