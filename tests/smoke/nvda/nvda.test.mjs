@@ -132,6 +132,6 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     const phrases = await spoken(t, async () => {
       for (let i = 0; i < 6; i++) await press('Tab');
     });
-    hears(phrases, '모든 책, list', '정류장', 'button');
+    hears(phrases, '모든 책, list', '정류장', '퍼센트', 'button');
   });
 });
