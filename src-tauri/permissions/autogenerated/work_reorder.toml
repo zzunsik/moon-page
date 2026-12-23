@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-work-reorder"
+description = "Enables the work_reorder command without any pre-configured scope."
+commands.allow = ["work_reorder"]
+
+[[permission]]
+identifier = "deny-work-reorder"
+description = "Denies the work_reorder command without any pre-configured scope."
+commands.deny = ["work_reorder"]

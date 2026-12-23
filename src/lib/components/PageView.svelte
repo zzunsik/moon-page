@@ -28,10 +28,12 @@
     typo: unknown;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     onmove: (at: SegmentAt) => void;
+    /** 책의 마지막 쪽에서 다음으로 넘겼다. */
+    onpast: () => void;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, line, typo, load, onmove, onerror }: Props = $props();
+  let { start, landing, box, line, typo, load, onmove, onpast, onerror }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -116,7 +118,10 @@
         if (!alive || mine !== turns) return;
       }
       const segment = around[direction];
-      if (!segment) return;
+      if (!segment) {
+        if (direction === 'next') onpast();
+        return;
+      }
       page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
       around = direction === 'next' ? { prev: current } : { next: current };
       current = segment;

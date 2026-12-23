@@ -228,16 +228,17 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다 | `db_*` | LIB-01~03, LIB-08, LIB-11 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
 | `library_cancel_folder` | 없음 | 없음. 돌고 있는 폴더 추가를 멈춘다. 결과는 `library_add_folder`가 돌려준다 | — | LIB-04, NF-PERF-14 |
 | `library_remove` | `book: BookId, delete_history: bool` | 없음 | `invalid_input`(없는 책) | LIB-07 |
 | `library_relocate` | `book: BookId`(Rust가 대화상자) | 없음. 웹뷰가 목록을 다시 받는다 | `cancelled`, `file_*`, `empty_file`, `not_text`, `file_in_library`, `invalid_input` | LIB-08 |
 | `library_update_meta` | `book: BookId, title: string, author: string \| null` | 없음. 제목 순서와 이어 읽기 카드도 바뀌므로 웹뷰가 목록을 다시 받는다 | `input_too_long`(제목이나 작가가 유니코드 문자로 500자 넘음), `invalid_input`(빈 제목, 없는 책) | LIB-06 |
-| `work_create` | `books: BookId[]` | `WorkId`. 처음 순서는 파일 이름 자연 정렬 | `invalid_input` | LIB-11 |
-| `work_reorder` | `work: WorkId, books: BookId[]` | 없음 | `invalid_input` | LIB-11 |
-| `work_dissolve` | `work: WorkId` | 없음 | — | LIB-11 |
+| `work_create` | `title: string, books: BookId[]` | `WorkId`. 처음 순서는 파일 이름 자연 정렬(6.2절). 다른 작품에 든 책은 옮겨 온다 | `input_too_long`(제목이 유니코드 문자로 500자 넘음), `invalid_input`(빈 제목, 두 권 미만, 되풀이된 책, 서재에 없는 책) | LIB-11 |
+| `work_add` | `work: WorkId, books: BookId[]` | 없음. 작품의 끝에 파일 이름 자연 정렬로 붙인다. 다른 작품에 든 책은 옮겨 온다 | `invalid_input`(없는 작품, 이미 든 책, 서재에 없는 책) | LIB-11 |
+| `work_reorder` | `work: WorkId, books: BookId[]`(서재에 보이는 책 전부) | 없음 | `invalid_input`(없는 작품, 빠지거나 되풀이된 책) | LIB-11 |
+| `work_dissolve` | `work: WorkId` | 없음. 책과 위치, 북마크, 제목은 그대로다 | `invalid_input`(없는 작품) | LIB-11 |
 
 읽기
 
@@ -248,6 +249,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
 | `reader_save_position` | `session, at: ViewPos` | 그 자리의 원본 바이트. 웹뷰는 이 값으로 진행률과 지금 장을 정한다. Rust는 메모리에 두고 1초 안에 DB에 쓴다. 명령은 여러 스레드에서 돌아 순서가 바뀔 수 있으므로 웹뷰는 앞의 응답이 온 뒤에 마지막 위치만 보낸다 | `invalid_input`(조각에 없는 자리) | DATA-02, READ-01 |
+| `reader_next_file` | `session` | `NextFile { finished, book, file_name, missing }`. 작품에서 지금 책 다음으로 서재에 보이는 책이다. 파일 이름은 확장자를 뺀다. 작품에 들지 않았거나 마지막 권이면 null | `invalid_input`(없는 세션) | LIB-11 |
 | `reader_toc` | `session` | `Toc`: `{ type: "ready", kind: "chapters" \| "parts", items }` 또는 `{ type: "pending" }`(색인 전. 웹뷰는 `IndexReady`를 받고 다시 부른다) | — | NAV-04, READ-03 |
 | `reader_encoding_preview` | `session` | `EncodingPreview[]`(후보마다 첫 몇 줄) | — | OPEN-07 |
 | `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
@@ -487,7 +489,7 @@ flowchart TD
 - **S가 O와 다르면, S가 정해지는 순간 P를 S로 옮긴다.** P의 `book_path` 줄을 새로 넣지 않고 그 줄의 `book_id`만 S로 바꾼다. P는 S의 주 경로가 되고, S의 예전 주 경로는 대체 경로가 된다(12.2 A). 이때 P의 캐시 키는 비운다. 전체 해시가 끝나기 전에 닫혀도 다음에 S를 열면 B가 "아니오"라 다시 확인하게 하려는 것이다.
 - 그때 O는 열어 본 기록이 있는지에 따라 다르다. 기록이 없으면 O 줄을 지운다. 위치·북마크·파일 ID가 없어 잃는 것이 없다. 고친 제목과 작품 소속은 12.2 A대로 S 것을 남기고, S가 작품에 들어 있지 않으면 O의 작품 자리를 S가 잇는다. 기록이 있으면 O는 기록을 그대로 두고 P만 잃는다. 다른 경로가 없으면 "파일 없음"(LIB-08)이 된다.
 - S가 서재에서 숨긴 책(`removed_at`, 6.2절)이면 숨김을 푼다.
-- 합치거나 연 책을 지워 작품에서 한 권이 빠지면 알린다(소유자, 2026-12-23). S가 이미 **다른** 작품에 있을 때다. `LeftWork`(3.4절)를 보낸다. S가 작품에 없으면 자리를 잇고, 같은 작품에 있으면 그 권이 그대로 있으므로 알리지 않는다. F-1에서 S를 Y에 합칠 때도 같다.
+- 합치거나 연 책을 지워 작품에서 한 권이 빠지면 알린다(소유자, 2026-12-23). S가 이미 **다른** 작품에 있을 때다. 그 작품에 한 권만 남으면 묶음도 푼다(6.2절). `LeftWork`(3.4절)를 보낸다. S가 작품에 없으면 자리를 잇고, 같은 작품에 있으면 그 권이 그대로 있으므로 알리지 않는다. F-1에서 S를 Y에 합칠 때도 같다.
 - S가 정해지면 S가 든 작품의 `work.last_book_id`를 S로 쓴다. 지운 책을 가리키던 값은 남은 책으로 바꾸고, 남은 책이 그 작품에 없으면 비운다.
 - 주 경로의 파일이 없으면 파일이 있는 대체 경로를 P로 하고 주 경로로 올린다. 주 경로를 잃은 책(1-3·1-4의 O, F-2의 S)도 대체 경로가 있으면 하나를 올린다.
 - 위치 줄은 S에만 만든다. O가 S와 다르면 O에는 만들지 않는다. 그래서 다른 책으로 열린 O가 나중에 열어 본 기록을 얻는 일이 없다.
@@ -619,6 +621,12 @@ flowchart TD
   - 넣기만 하고 열어 본 기록이 없으며 작품에 들지 않은 책: 경로를 옮기고 그 책을 지운다
   - 서재에서 뺀 책: 경로만 옮긴다. 남겨 둔 기록은 그대로다
   - 그 밖의 책: `file_in_library`로 거절하고 아무것도 바꾸지 않는다. 옮기면 그 책이 "파일 없음"이 된다
+- 작품(LIB-11, #37). 묶기와 순서는 `work`와 `book.work_id`·`work_order`에만 적는다. 원본 파일의 이름과 위치, 책의 제목·위치·북마크는 바꾸지 않는다.
+  - 처음 순서는 확장자를 뺀 파일 이름의 자연 정렬이다. NFC와 소문자로 맞추고 숫자는 자릿수와 상관없이 값으로 견준다(`2권` < `10권`). 이름이 같으면 폴더, 책 번호 순이다. `상·중·하`는 유니코드 순서가 읽는 순서와 같아 따로 다루지 않는다. 서재의 제목 순에는 쓰지 않는다.
+  - 작품은 두 권 이상이다. 다른 작품으로 옮기거나, 기록까지 지우고 빼거나, 합쳐져 한 권 이하로 남으면 묶음을 푼다.
+  - 기록을 남기고 뺀 책은 작품의 자리를 지킨다. 순서를 바꿔도 몇 번째였는지 그대로고, 다시 넣으면 그 자리로 돌아온다. 보이는 책이 한 권뿐인 동안에는 보통 책으로 보인다.
+  - 이어 읽을 책은 `work.last_book_id`다. 비었거나 보이지 않으면 마지막으로 연 책, 연 책이 없으면 첫 권이다. 묶을 때는 고른 책 가운데 마지막으로 연 책을 적는다.
+  - 작품의 진행률은 앞 권들의 파일 크기에 지금 권의 읽던 위치를 더해 전체 크기로 나눈 값이다. 크기를 하나라도 모르면 없다.
 - 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
   - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
   - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
@@ -1104,4 +1112,6 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
 - 2026-12-23: #47 반영. 7.5에 WebView2가 스스로 하는 연결과 끄는 인자, 연결 기록 시험이 보는 것을 적음.
 - 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 4.4에 창을 닫을 때 설정 저장을 기다리는 것, 7.1에 웹뷰가 받지 않는 글꼴을 적음.
+- 2026-12-23: #37 반영. 3.3에 `work_add`와 `reader_next_file`을 더하고 `work_create`의 제목, `work_*`의 오류, `library_list`의 `work`를 적음. 5.2에 합치기로 한 권만 남은 작품을, 6.2에 작품의 순서·소속·진행률 규칙을 적음.
+- 2026-12-23: #37 검증 지적 반영. 3.3 `library_list`에 `hidden_work`와 `removed`를 적음.
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.
