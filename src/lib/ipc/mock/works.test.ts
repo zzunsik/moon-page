@@ -56,6 +56,18 @@ it('기록을 남기고 뺀 책은 자리를 지킨다', () => {
   expect(mockRemoveVolume(works, 8, true)[0]).toMatchObject({ books: [7, 9], last: null });
 });
 
+it('서재에서 뺀 책의 수를 작품과, 한 권만 보이는 작품에 적는다', () => {
+  const kept = mockRemoveVolume(works, 8, false);
+  const left = mockRemove(rows, 8);
+  expect(shown()[0].work!.removed).toBe(0);
+  expect(shown(left, kept).find(({ work }) => work)!.work!.removed).toBe(1);
+
+  const alone = shown(mockRemove(left, 9), kept).find(({ book }) => book === 7)!;
+  expect(alone.work).toBeUndefined();
+  expect(alone.hidden_work).toEqual({ title: '소금바람 연대기', removed: 2 });
+  expect(shown().filter(({ hidden_work }) => hidden_work)).toEqual([]);
+});
+
 it('Rust가 거절하는 값이면 같은 코드를 던진다', () => {
   const invalid = { code: 'invalid_input', retry: false };
   for (const run of [

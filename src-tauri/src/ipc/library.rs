@@ -41,6 +41,19 @@ pub struct LibraryItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub work: Option<WorkItem>,
+    /// 다른 책을 모두 빼서 이 책만 보이는 작품. 보통 책으로 보이고 `work`가 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hidden_work: Option<HiddenWork>,
+}
+
+/// 보이는 책이 한 권뿐이라 칸으로 보이지 않는 작품.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct HiddenWork {
+    pub title: String,
+    /// 서재에서 뺐지만 자리를 지키는 책의 수.
+    pub removed: usize,
 }
 
 /// 서재에 한 칸으로 보이는 작품.
@@ -56,6 +69,8 @@ pub struct WorkItem {
     pub progress: Option<f64>,
     /// 서재에 보이는 책. 차례대로고 두 권 이상이다.
     pub volumes: Vec<Volume>,
+    /// 서재에서 뺐지만 자리를 지키는 책의 수.
+    pub removed: usize,
 }
 
 /// 작품에 든 책 하나.
@@ -157,6 +172,16 @@ impl From<open::LibraryItem> for LibraryItem {
             last_opened_at: item.last_opened_at,
             missing: item.missing,
             work: item.work.map(Into::into),
+            hidden_work: item.hidden_work.map(Into::into),
+        }
+    }
+}
+
+impl From<open::HiddenWork> for HiddenWork {
+    fn from(work: open::HiddenWork) -> Self {
+        Self {
+            title: work.title.expose().clone(),
+            removed: work.removed,
         }
     }
 }
@@ -169,6 +194,7 @@ impl From<open::WorkItem> for WorkItem {
             position: work.position,
             progress: work.progress,
             volumes: work.volumes.into_iter().map(Into::into).collect(),
+            removed: work.removed,
         }
     }
 }

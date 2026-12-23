@@ -207,14 +207,20 @@ export class OpenBook {
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
-  /** 다음 파일을 묻는다. 실패하면 알리고, 다시 시도하면 `retry`를 부른다. */
-  async loadNext(retry: () => void = () => void this.loadNext()): Promise<void> {
+  /**
+   * 다음 파일을 물어 `next`에 두고 돌려준다. 없으면 `null`이다. 실패해도 `null`이고, 알린 뒤 다시
+   * 시도하면 `retry`를 부른다.
+   */
+  async loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
     this.#askedNext = true;
     try {
       const next = await readerNextFile(this.#session!);
-      if (!this.#closed) this.next = next;
+      if (this.#closed) return null;
+      this.next = next;
+      return next;
     } catch (reason) {
       this.failed(reason, retry);
+      return null;
     }
   }
 

@@ -1,7 +1,6 @@
 <!-- 고른 책을 작품으로 묶기 전에 제목을 정하고, 다른 작품에서 옮겨 오는 책을 알린다(LIB-11). -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { WorkItem } from '../ipc/types/WorkItem';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -10,8 +9,8 @@
   interface Props {
     /** 새 작품 제목의 처음 값. 있던 작품에 더할 때는 `null`이다. */
     suggested: string | null;
-    /** 고른 책이 든 다른 작품. */
-    moving: WorkItem[];
+    /** 고른 책이 들었던 다른 작품이 어떻게 되는지. */
+    moving: string[];
     /** 묶는다. 제목이 너무 길면 `too_long`을 돌려준다. */
     onconfirm: (title: string) => Promise<'done' | 'too_long'>;
     onclose: () => void;
@@ -73,10 +72,9 @@
       {#if error}<p class="error" id="{id}-error"><Icon name="alert" />{error}</p>{/if}
       <p>{text('work.group.order')}</p>
     {/if}
-    {#each moving as work (work.work)}
-      <p class="moving">
-        {text('work.group.moves', { title: work.title, count: work.volumes.length })}
-      </p>
+    <!-- 제목이 같은 작품이 있을 수 있어 글로는 가려내지 못한다. -->
+    {#each moving as notice, index (index)}
+      <p class="moving">{notice}</p>
     {/each}
     <footer>
       <Button kind="ghost" onclick={() => dialog.close()}>{text('action.cancel')}</Button>

@@ -32,16 +32,26 @@
     await tick();
     if (document.activeElement === document.body) focus();
   }
+
+  /**
+   * 누르고 있어 되풀이된 키는 단추에 닿지 않게 한다. 카드가 나오거나 단추가 바뀌기 전부터 누르던 키로
+   * 다음 파일이 열리면 안 된다.
+   */
+  function onkeydown(event: KeyboardEvent) {
+    if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+  }
 </script>
 
 <div class="end" style:width="{width}px">
   <p class="mark" aria-hidden="true">· · ·</p>
-  <!-- 바탕이 --panel이라 글자도 정해진 테마의 색을 쓴다. -->
+  <!-- 바탕이 --panel이라 글자도 정해진 테마의 색을 쓴다. 카드의 단추에 온 키를 받는다. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
     bind:this={card}
     data-theme={activeTheme.base}
     aria-label={text('next.label')}
     aria-describedby="{id}-finished {id}-next"
+    {onkeydown}
   >
     <p id="{id}-finished">{text('next.finished', { name: next.finished })}</p>
     <p class="next" id="{id}-next">{text('next.file', { name: next.file_name })}</p>

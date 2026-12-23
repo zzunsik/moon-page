@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use moon_text::ident::aux_hash;
 
-use super::works::{WorkItem, gather};
+use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
@@ -43,6 +43,8 @@ pub struct LibraryItem {
     pub missing: bool,
     /// 이 책이 든 작품. 작품에 들지 않은 책이면 `None`이다.
     pub work: Option<WorkItem>,
+    /// 다른 책을 모두 빼서 이 책만 보이는 작품. 이때 `work`는 `None`이다.
+    pub hidden_work: Option<HiddenWork>,
 }
 
 impl<D: Databases> Reader<D> {
@@ -123,6 +125,7 @@ pub(super) fn item_of(row: ShelfRow) -> (LibraryItem, Option<u64>) {
         last_opened_at: row.last_opened_at,
         missing: found.is_none(),
         work: None,
+        hidden_work: None,
     };
     (item, size)
 }

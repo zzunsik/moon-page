@@ -16,4 +16,8 @@ progress: number | null,
 /**
  * 서재에 보이는 책. 차례대로고 두 권 이상이다.
  */
-volumes: Array<Volume>, };
+volumes: Array<Volume>, 
+/**
+ * 서재에서 뺐지만 자리를 지키는 책의 수.
+ */
+removed: number, };

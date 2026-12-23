@@ -209,6 +209,223 @@ test.describe('순서 바꾸기', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     expect(await files(page)).toEqual([one, two, three]);
   });
+
+  /** 줄의 손잡이를 눌러 `to`의 바깥쪽 끝까지 끈다. */
+  async function dragTo(page: Page, from: number, to: number) {
+    const grip = (await page.locator(`[data-volume="${from}"] .grip`).boundingBox())!;
+    const target = (await page.locator(`[data-volume="${to}"]`).boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = target.y + (from < to ? target.height - 4 : 4);
+    await page.mouse.move(x, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 8 });
+    return { x, y };
+  }
+  const lifted = (page: Page) => page.locator('.lifted');
+  const names: Record<number, string> = { 7: one, 8: two, 9: three };
+  const directions = [
+    [7, 8, [8, 7, 9]],
+    [7, 9, [8, 9, 7]],
+    [8, 9, [7, 9, 8]],
+    [8, 7, [8, 7, 9]],
+    [9, 8, [7, 9, 8]],
+    [9, 7, [9, 7, 8]],
+  ] as const;
+  const places: Record<string, (at: { x: number; y: number }) => [number, number]> = {
+    '손잡이 위': ({ x, y }) => [x, y],
+    '손잡이 밖': ({ x, y }) => [x + 90, y],
+    '창 밖': ({ y }) => [4000, y],
+  };
+  for (const [place, away] of Object.entries(places)) {
+    test(`어느 줄을 어느 쪽으로 끌든 ${place}에서 놓으면 저장된다`, async ({ page }) => {
+      for (const [from, to, books] of directions) {
+        await openWork(page);
+        const at = await dragTo(page, from, to);
+        await page.mouse.move(...away(at), { steps: 4 });
+        await page.mouse.up();
+
+        const label = `${from} → ${to}`;
+        await expect(lifted(page), label).toHaveCount(0);
+        await expect
+          .poll(() => calls(page), label)
+          .toEqual([['work_reorder', { work: 1, books: [...books] }]]);
+        expect(await files(page), label).toEqual(books.map((book) => names[book]));
+        // 이어서 단추로도 옮길 수 있다.
+        await button(page, `${names[books[0]]} 아래로`).click();
+        await expect
+          .poll(async () => (await calls(page)).at(-1), label)
+          .toEqual(['work_reorder', { work: 1, books: [books[1], books[0], books[2]] }]);
+      }
+    });
+  }
+
+  const interruptions: Record<string, (page: Page) => Promise<unknown>> = {
+    'Esc를 누르면': (page) => page.keyboard.press('Escape'),
+    '다른 창으로 가면': (page) => page.evaluate(() => dispatchEvent(new Event('blur'))),
+    '서재 목록을 다시 받으면': async (page) => {
+      const event = { type: 'files_added', added: 1, existing: 0, failed: 0 };
+      await page.evaluate(
+        (detail) => dispatchEvent(new CustomEvent('app-event', { detail })),
+        event,
+      );
+      await expect(page.getByText('10권', { exact: true })).toBeVisible();
+    },
+  };
+  for (const [name, interrupt] of Object.entries(interruptions)) {
+    test(`끄는 중에 ${name} 되돌리고 뜬 줄을 남기지 않는다`, async ({ page }) => {
+      for (const [from, to] of directions) {
+        await openWork(page);
+        const { x, y } = await dragTo(page, from, to);
+        await expect(lifted(page)).toHaveCount(1);
+        await interrupt(page);
+
+        const label = `${from} → ${to}`;
+        await expect(lifted(page), label).toHaveCount(0);
+        expect(await files(page), label).toEqual([one, two, three]);
+        // 아직 누르고 있는 포인터를 더 움직이거나 놓아도 옮기지 않는다.
+        await page.mouse.move(x, y - 30, { steps: 3 });
+        await page.mouse.up();
+        expect(await files(page), label).toEqual([one, two, three]);
+        expect(await calls(page), label).toEqual([]);
+        await button(page, `${one} 아래로`).click();
+        expect(await files(page), label).toEqual([two, one, three]);
+      }
+    });
+  }
+
+  test('놓은 것을 알지 못했어도 포인터가 돌아오면 줄을 내려놓는다', async ({ page }) => {
+    await openWork(page);
+    const { x, y } = await dragTo(page, 7, 9);
+    await page.evaluate(() => {
+      const swallow = (event: Event) => event.stopImmediatePropagation();
+      for (const type of ['pointerup', 'lostpointercapture']) {
+        addEventListener(type, swallow, { capture: true });
+      }
+    });
+    await page.mouse.up();
+    await page.mouse.move(x - 40, y - 60, { steps: 3 });
+    await expect(lifted(page)).toHaveCount(0);
+    expect(await files(page)).toEqual([two, three, one]);
+  });
+
+  for (const end of ['touchEnd', 'touchCancel'] as const) {
+    test(`손가락으로 아래로 끌다가 끝난다: ${end}`, async ({ page }) => {
+      await openWork(page);
+      const grip = (await page.locator('[data-volume="7"] .grip').boundingBox())!;
+      const target = (await page.locator('[data-volume="9"]').boundingBox())!;
+      const touch = await page.context().newCDPSession(page);
+      const send = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
+        touch.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
+      const x = grip.x + grip.width / 2;
+      const [top, bottom] = [grip.y + grip.height / 2, target.y + target.height - 4];
+      await send('touchStart', x, top);
+      for (let step = 1; step <= 8; step++) {
+        await send('touchMove', x + step * 10, top + ((bottom - top) * step) / 8);
+      }
+      await expect(lifted(page)).toHaveCount(1);
+      await expect.poll(() => files(page)).toEqual([two, three, one]);
+      await touch.send('Input.dispatchTouchEvent', { type: end, touchPoints: [] });
+
+      await expect(lifted(page)).toHaveCount(0);
+      const dropped = end === 'touchEnd';
+      await expect.poll(() => files(page)).toEqual(dropped ? [two, three, one] : [one, two, three]);
+      expect(await calls(page)).toEqual(
+        dropped ? [['work_reorder', { work: 1, books: [8, 9, 7] }]] : [],
+      );
+    });
+  }
+
+  for (const [end, name, way, back, order] of [
+    ['맨 위', three, '위로', 'ArrowDown', [one, three, two]],
+    ['맨 아래', one, '아래로', 'ArrowUp', [two, one, three]],
+  ] as const) {
+    test(`단추로 ${end}까지 옮기면 초점이 파일 이름으로 가고 키로 이어서 옮긴다`, async ({
+      page,
+    }) => {
+      await openWork(page);
+      await button(page, `${name} ${way}`).click();
+      await expect(button(page, `${name} ${way}`)).toBeFocused();
+      await button(page, `${name} ${way}`).click();
+      await expect(button(page, `${name} ${way}`)).toBeDisabled();
+      await expect(button(page, `${name} 열기`)).toBeFocused();
+
+      await page.keyboard.press(`Alt+${back}`);
+      expect(await files(page)).toEqual(order);
+      await expect(button(page, `${name} 열기`)).toBeFocused();
+    });
+  }
+});
+
+test.describe('뺀 책이 있는 작품', () => {
+  const dialog = (page: Page) => page.getByRole('dialog', { name: '작품으로 묶기' });
+
+  /** 작품에서 책을 뺀다. `forget`이면 읽기 기록도 지운다. */
+  async function removeVolume(page: Page, name: string, forget: boolean) {
+    await button(page, `${name} 책 정보`).click();
+    await button(page, '서재에서 빼기').click();
+    const dialog = page.getByRole('dialog');
+    if (forget) await dialog.getByRole('checkbox', { name: '읽기 기록도 지우기' }).check();
+    await dialog.getByRole('button', { name: '빼기' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  test('보통 책으로 보여도 묶기 전에 원래 작품이 없어진다고 알린다', async ({ page }) => {
+    await openWork(page);
+    await removeVolume(page, three, true);
+    await removeVolume(page, two, false);
+    await expect(button(page, `${one} 다 읽음`)).toBeVisible();
+
+    await startPicking(page);
+    await checkbox(page, new RegExp(`^${one}`)).click();
+    await button(page, '묶기').click();
+
+    await expect(dialog(page)).toContainText(
+      '"소금바람 연대기"의 파일 1개가 옮겨 오고, "소금바람 연대기" 묶음은 없어집니다.',
+    );
+    await expect(dialog(page)).toContainText(
+      '서재에서 뺀 파일 1개는 다시 넣어도 이 작품으로 돌아오지 않습니다.',
+    );
+    await button(page, '취소').last().click();
+    expect((await calls(page)).filter((call) => (call as unknown[])[0] === 'work_create')).toEqual(
+      [],
+    );
+  });
+
+  test('보통 책으로 보이는 책을 다른 작품에 더할 때도 먼저 알린다', async ({ page }) => {
+    await openWork(page);
+    await removeVolume(page, three, true);
+    await removeVolume(page, two, false);
+    await startPicking(page);
+    await checkbox(page, /^별을 세는 밤/).click();
+    await button(page, '묶기').click();
+    await dialog(page).getByLabel('작품 제목').fill('밤 연작');
+    await page.keyboard.press('Enter');
+    await expect(workPanel(page)).toContainText('파일 2개');
+
+    await button(page, '파일 더하기').click();
+    await checkbox(page, new RegExp(`^${one}`)).click();
+    await button(page, '더하기').click();
+    const adding = page.getByRole('dialog', { name: '파일 더하기' });
+    await expect(adding).toContainText('"소금바람 연대기" 묶음은 없어집니다.');
+    await adding.getByRole('button', { name: '더하기' }).click();
+
+    await expect(workPanel(page)).toContainText('파일 3개');
+    expect((await calls(page)).at(-1)).toEqual(['work_add', { work: 2, books: [7] }]);
+  });
+
+  test('뺀 책이 두 권이면 묶음이 남으므로 없어진다고 하지 않는다', async ({ page }) => {
+    await openWork(page);
+    await removeVolume(page, three, false);
+    await removeVolume(page, two, false);
+    await startPicking(page);
+    await checkbox(page, new RegExp(`^${one}`)).click();
+    await button(page, '묶기').click();
+
+    await expect(dialog(page)).toContainText(
+      '"소금바람 연대기"의 파일 1개가 옮겨 옵니다. 서재에서 뺀 파일 2개는 "소금바람 연대기" 묶음에 남습니다.',
+    );
+    await expect(dialog(page)).not.toContainText('없어집니다');
+  });
 });
 
 test('묶음을 풀면 책과 읽던 위치가 그대로 남는다', async ({ page }) => {

@@ -76,6 +76,124 @@ test('키를 누르고 있으면 카드에서 멈춘다', async ({ page }) => {
   expect(await opens(page)).toEqual([7]);
 });
 
+/** 누르고 있는 키처럼 되풀이해 보낸다. */
+async function hold(page: Page, key: string, times = 4) {
+  for (let i = 0; i < times; i++) await page.keyboard.down(key);
+}
+
+for (const [label, query, call] of [
+  ['이어 읽기', '', ['reader_open', 8]],
+  ['다시 찾기', '&works_missing=8', ['library_relocate', { book: 8 }]],
+] as const) {
+  test(`카드가 나오기 전부터 누르던 Space는 떼어도 [${label}]를 누르지 않는다`, async ({
+    page,
+  }) => {
+    await openVolume(page, 7, query, Math.floor(size * 0.8));
+    await expect(async () => {
+      await page.keyboard.down('Space');
+      await expect(button(page, label)).toBeFocused({ timeout: 50 });
+    }).toPass();
+    await hold(page, 'Space');
+    await page.keyboard.up('Space');
+
+    // 늦게 온 것까지 본다.
+    await page.waitForTimeout(200);
+    await expect(button(page, label)).toBeFocused();
+    expect(await calls(page)).toEqual([['reader_open', 7]]);
+    // 새로 누른 것은 듣는다. 누르고 있다가 떼어도 된다.
+    await hold(page, 'Space');
+    await page.keyboard.up('Space');
+    await expect.poll(async () => (await calls(page)).at(-1)).toEqual(call);
+  });
+}
+
+test('오류를 닫은 Enter를 누르고 있어도 뒤에 나온 카드를 넘기지 않는다', async ({ page }) => {
+  await openVolume(page, 7, '&reader_next_file=io');
+  await page.keyboard.press('PageDown');
+  await expect(page.getByRole('dialog').getByRole('button', { name: '다시 시도' })).toBeFocused();
+  await page.keyboard.down('Enter');
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await hold(page, 'Enter');
+  await page.keyboard.up('Enter');
+
+  await page.waitForTimeout(200);
+  expect(await opens(page)).toEqual([7]);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => opens(page)).toEqual([7, 8]);
+});
+
+for (const mode of ['page', 'scroll']) {
+  test(`[다시 찾기]를 누른 Enter를 계속 눌러도 이어 읽기까지 가지 않는다: ${mode}`, async ({
+    page,
+  }) => {
+    await openVolume(page, 7, `&works_missing=8&settings={"reader.mode":"${mode}"}`);
+    if (mode === 'page') await page.keyboard.press('PageDown');
+    await button(page, '다시 찾기').focus();
+    await page.keyboard.down('Enter');
+    await expect(button(page, '이어 읽기')).toBeFocused();
+    await hold(page, 'Enter');
+    await page.keyboard.up('Enter');
+
+    await page.waitForTimeout(200);
+    expect(await calls(page)).toEqual([
+      ['reader_open', 7],
+      ['library_relocate', { book: 8 }],
+    ]);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => opens(page)).toEqual([7, 8]);
+  });
+}
+
+const identity = (page: Page) =>
+  page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent('book-event', {
+        detail: { type: 'identity', kind: 'same', book: 7, saved_byte: null },
+      }),
+    ),
+  );
+
+test('다음 파일을 알아내지 못했으면 나중에 알게 돼도 책 중간에 카드가 나오지 않는다', async ({
+  page,
+}) => {
+  await openVolume(page, 7, '&reader_next_file=io');
+  await page.keyboard.press('PageDown');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageUp');
+  await identity(page);
+
+  await page.waitForTimeout(200);
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+});
+
+const moves: Record<string, (page: Page) => Promise<void>> = {
+  PageUp으로: (page) => page.keyboard.press('PageUp'),
+  '목차의 장으로': (page) =>
+    page
+      .getByRole('complementary')
+      .getByRole('button', { name: /1번째 정류장/ })
+      .click(),
+};
+for (const [name, move] of Object.entries(moves)) {
+  test(`다음 파일을 묻는 동안 ${name} 옮기면 카드가 나오지 않는다`, async ({ page }) => {
+    await openVolume(page, 7, '&next_ms=700');
+    const before = (await positions(page))[7];
+    await page.keyboard.press('Control+t');
+    await expect(page.getByRole('complementary')).toBeVisible();
+    await page.getByRole('main').focus();
+    await page.keyboard.press('PageDown');
+    await move(page);
+    await expect.poll(async () => (await positions(page))[7]).toBeLessThan(before);
+
+    await page.waitForTimeout(1000);
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  });
+}
+
 for (const [name, book] of [
   ['마지막 권', 9],
   ['작품에 들지 않은 책', 2],

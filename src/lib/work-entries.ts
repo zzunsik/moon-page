@@ -18,6 +18,18 @@ export function entryBooks({ book, work }: LibraryItem): number[] {
   return work ? work.volumes.map(({ item }) => item.book) : [book];
 }
 
+/** 칸의 책을 다른 작품으로 옮기면 그 책이 들었던 작품이 어떻게 되는지. 작품에 들지 않았으면 `null`이다. */
+export function moveNotice({ work, hidden_work }: LibraryItem): string | null {
+  const from = work ?? hidden_work;
+  if (!from) return null;
+  const { title, removed } = from;
+  const count = work?.volumes.length ?? 1;
+  // 뺀 책이 두 권 이상이면 그 책들로 작품이 남는다.
+  if (removed > 1) return text('work.group.moves.kept', { title, count, removed });
+  const notice = text('work.group.moves', { title, count });
+  return removed === 0 ? notice : `${notice} ${text('work.group.moves.removed', { removed })}`;
+}
+
 /** "2/3 파일 · 41%". 읽은 적이 없으면 "파일 3개 · 새 책"이다. */
 export function workStatus({ last_opened_at, work }: LibraryItem): string {
   if (!work) return '';

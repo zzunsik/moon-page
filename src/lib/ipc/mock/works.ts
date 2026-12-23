@@ -58,18 +58,20 @@ export function gather(rows: LibraryItem[], works: MockWork[]): LibraryItem[] {
   const done = new Set<MockWork>();
   return rows.flatMap((row) => {
     const work = works.find(({ books }) => books.includes(row.book));
-    const items = work ? shownIn(work, rows) : [];
-    if (!work || items.length < 2) return [row];
+    if (!work) return [row];
+    const items = shownIn(work, rows);
+    const removed = work.books.length - items.length;
+    if (items.length < 2) return [{ ...row, hidden_work: { title: work.title, removed } }];
     if (done.has(work)) return [];
     done.add(work);
-    return [entry(work, items)];
+    return [entry(work, items, removed)];
   });
 }
 
 const shownIn = (work: MockWork, rows: LibraryItem[]) =>
   work.books.flatMap((book) => rows.find((row) => row.book === book) ?? []);
 
-function entry(work: MockWork, items: LibraryItem[]): LibraryItem {
+function entry(work: MockWork, items: LibraryItem[], removed: number): LibraryItem {
   const latest = Math.max(...items.map((item) => item.last_opened_at ?? 0));
   const last = items.findIndex(({ book }) => book === work.last);
   const recent = latest > 0 ? items.findIndex((item) => item.last_opened_at === latest) : 0;
@@ -90,6 +92,7 @@ function entry(work: MockWork, items: LibraryItem[]): LibraryItem {
       position: current + 1,
       progress: progress === null ? null : read / sum(volumes),
       volumes,
+      removed,
     },
   };
 }

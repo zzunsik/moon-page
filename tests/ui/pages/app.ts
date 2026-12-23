@@ -80,6 +80,7 @@ import { themeFromUrl } from './theme-param';
 // &works_missing=<번호>  그 책의 파일이 없다
 // &open=<번호>         ?book=이 있을 때 여는 책. 적지 않으면 1이다
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
+// &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
 // &work_reorder=<코드>, &reader_next_file=<코드>  그 명령이 처음 한 번 실패한다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
@@ -349,6 +350,7 @@ mockIPC(async (cmd, args) => {
       return null;
     }
     case 'reader_next_file':
+      if (params.has('next_ms')) await wait('next_ms');
       failOnce(cmd);
       return mockNextFile(works, books, reader.bookOf((args as { session: number }).session));
     case 'library_update_meta': {

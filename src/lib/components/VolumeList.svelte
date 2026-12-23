@@ -1,6 +1,6 @@
 <!-- 작품의 파일 순서(docs/DESIGN.md 7.7절). 끌기, 단추, Alt+↑/↓가 같은 일을 한다. -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { Volume } from '../ipc/types/Volume';
   import { text } from '../strings/ko';
   import { moved, volumeStatus } from '../work-entries';
@@ -25,12 +25,29 @@
   let announcement = $state('');
   let saving = false;
   let list: HTMLUListElement;
-  /** 손잡이를 잡은 때의 순서와, 잡은 곳에서 줄 위쪽까지의 거리. */
-  let grab: { from: Volume[]; y: number } | null = null;
+  /** 손잡이를 잡은 포인터와 그때의 순서, 잡은 곳에서 줄 위쪽까지의 거리. */
+  let grab: { pointer: number; from: Volume[]; y: number } | null = null;
 
   const shown = $derived(draft ?? volumes);
   const indexOf = (book: number) => shown.findIndex(({ item }) => item.book === book);
   const rowOf = (book: number) => list.querySelector<HTMLElement>(`[data-volume="${book}"]`)!;
+
+  // 목록을 다시 받으면 끌던 책이 없을 수 있다.
+  $effect(() => {
+    void volumes;
+    untrack(cancel);
+  });
+
+  /** 순서를 바꿔 그린다. 줄이 옮겨지거나 단추가 꺼지면 초점을 잃으므로 다시 준다. */
+  async function arrange(order: Volume[] | null) {
+    const focused = document.activeElement;
+    draft = order;
+    await tick();
+    if (!(focused instanceof HTMLElement) || !list?.contains(focused)) return;
+    const off = focused.matches(':disabled');
+    const place = off ? focused.closest('li')?.querySelector<HTMLElement>('.name') : focused;
+    place?.focus({ preventScroll: true });
+  }
 
   async function save() {
     if (saving) return;
@@ -60,10 +77,10 @@
     const from = indexOf(book);
     const to = from + step;
     if (grab || to < 0 || to >= shown.length) return;
-    draft = moved(shown, from, to);
+    const arranged = arrange(moved(shown, from, to));
     announce(book);
     void save();
-    await tick();
+    await arranged;
     rowOf(book).scrollIntoView({ block: 'nearest' });
   }
 
@@ -72,20 +89,23 @@
     if (!altKey || ctrlKey || shiftKey || metaKey) return;
     if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
     event.preventDefault();
-    const focused = document.activeElement as HTMLElement | null;
-    void move(book, key === 'ArrowUp' ? -1 : 1).then(() => focused?.focus());
+    void move(book, key === 'ArrowUp' ? -1 : 1);
   }
 
   function start(event: PointerEvent, book: number) {
     if (event.button !== 0 || grab || saving) return;
     event.preventDefault();
-    (event.currentTarget as Element).setPointerCapture(event.pointerId);
-    grab = { from: shown, y: event.clientY - rowOf(book).getBoundingClientRect().top };
+    // 줄은 끄는 동안 DOM에서 옮겨져 포인터를 놓친다. 옮겨지지 않는 목록이 받는다.
+    list.setPointerCapture(event.pointerId);
+    const y = event.clientY - rowOf(book).getBoundingClientRect().top;
+    grab = { pointer: event.pointerId, from: shown, y };
     dragged = { book, offset: 0 };
   }
 
   async function drag(event: PointerEvent) {
-    if (!grab || !dragged) return;
+    if (!grab || !dragged || event.pointerId !== grab.pointer) return;
+    // 놓은 것을 알지 못했다. 보이는 자리에 내려놓는다.
+    if (!(event.buttons & 1)) return drop(event);
     const { book } = dragged;
     const from = indexOf(book);
     // 줄마다 높이가 다를 수 있다. 가운데를 지난 줄과 자리를 바꾼다.
@@ -97,29 +117,37 @@
     while (to > 0 && event.clientY < middles[to - 1]) to -= 1;
     while (to < shown.length - 1 && event.clientY > middles[to + 1]) to += 1;
     if (to !== from) {
-      draft = moved(shown, from, to);
-      await tick();
+      await arrange(moved(shown, from, to));
       if (!grab) return;
       rowOf(book).scrollIntoView({ block: 'nearest' });
     }
     dragged = { book, offset: event.clientY - grab.y - rowOf(book).getBoundingClientRect().top };
   }
 
-  function drop() {
-    if (!grab || !dragged) return;
+  function drop({ pointerId }: PointerEvent) {
+    if (!grab || !dragged || pointerId !== grab.pointer) return;
     const { from } = grab;
     const { book } = dragged;
-    grab = null;
-    dragged = null;
+    letGo();
     if (from.findIndex(({ item }) => item.book === book) !== indexOf(book)) announce(book);
     if (draft) void save();
   }
 
   function cancel() {
     if (!grab) return;
-    draft = null;
+    letGo();
+    void arrange(null);
+  }
+
+  function letGo() {
+    const { pointer } = grab!;
     grab = null;
     dragged = null;
+    if (list.hasPointerCapture(pointer)) list.releasePointerCapture(pointer);
+  }
+
+  function lost({ pointerId }: PointerEvent) {
+    if (pointerId === grab?.pointer) cancel();
   }
 
   function onescape(event: KeyboardEvent) {
@@ -130,9 +158,17 @@
   }
 </script>
 
-<svelte:window onkeydowncapture={onescape} />
+<svelte:window onkeydowncapture={onescape} onblur={cancel} />
 
-<ul bind:this={list} aria-labelledby={labelledby}>
+<ul
+  bind:this={list}
+  class:dragging={dragged}
+  aria-labelledby={labelledby}
+  onpointermove={(event) => void drag(event)}
+  onpointerup={drop}
+  onpointercancel={lost}
+  onlostpointercapture={lost}
+>
   {#each shown as volume, index (volume.item.book)}
     {@const { item, file_name: name } = volume}
     {@const lifted = dragged?.book === item.book}
@@ -149,14 +185,7 @@
         style:transform={lifted ? `translateY(${dragged!.offset}px)` : undefined}
       >
         <!-- 키보드로는 Alt+↑/↓와 단추로 옮긴다. -->
-        <span
-          class="grip"
-          onpointerdown={(event) => start(event, item.book)}
-          onpointermove={(event) => void drag(event)}
-          onpointerup={drop}
-          onpointercancel={cancel}
-          aria-hidden="true"
-        >
+        <span class="grip" onpointerdown={(event) => start(event, item.book)} aria-hidden="true">
           <Icon name="grip" size={18} />
         </span>
         <span class="number">{index + 1}</span>
@@ -271,6 +300,7 @@
     touch-action: none;
   }
 
+  .dragging,
   .lifted .grip {
     cursor: grabbing;
   }

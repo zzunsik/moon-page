@@ -35,7 +35,7 @@ use crate::store::{
 
 pub use resume::position_at;
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
-pub use works::{NextFile, Volume, WorkItem};
+pub use works::{HiddenWork, NextFile, Volume, WorkItem};
 
 /// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
 const UNWRAP: bool = true;

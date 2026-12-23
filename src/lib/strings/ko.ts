@@ -80,6 +80,10 @@ export const ko = {
   'work.group.order': '파일 이름 순으로 놓습니다. 순서는 묶은 뒤에 바꿀 수 있습니다.',
   'work.group.moves':
     '이미 다른 작품에 든 책이 있습니다. "{title}"의 파일 {count}개가 옮겨 오고, "{title}" 묶음은 없어집니다.',
+  'work.group.moves.removed':
+    '서재에서 뺀 파일 {removed}개는 다시 넣어도 이 작품으로 돌아오지 않습니다.',
+  'work.group.moves.kept':
+    '이미 다른 작품에 든 책이 있습니다. "{title}"의 파일 {count}개가 옮겨 옵니다. 서재에서 뺀 파일 {removed}개는 "{title}" 묶음에 남습니다.',
   'work.title.too_long': '작품 제목은 500자까지 쓸 수 있습니다.',
 
   'next.finished': '{name} 파일을 다 읽었습니다.',

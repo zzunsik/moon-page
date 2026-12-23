@@ -2,7 +2,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { LibraryItem } from '../ipc/types/LibraryItem';
-  import type { WorkItem } from '../ipc/types/WorkItem';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
   import { lastBookWritten } from '../reader/book.svelte';
@@ -12,7 +11,7 @@
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
-  import { entryBooks, entryKey, entryTitle, suggestTitle } from '../work-entries';
+  import { entryBooks, entryKey, entryTitle, moveNotice, suggestTitle } from '../work-entries';
   import BookCard from './BookCard.svelte';
   import BookPanel from './BookPanel.svelte';
   import Button from './Button.svelte';
@@ -46,7 +45,7 @@
   /** 작품으로 묶을 책을 고르는 중. `target`은 책을 더할 작품이고, 새로 묶으면 `null`이다. */
   let picking = $state.raw<{ target: number | null; picked: string[] } | null>(null);
   /** 고른 책을 묶기 전에 묻는 중. 묶는 동안 목록이 바뀌어도 물을 때의 값을 보인다. */
-  let grouping = $state.raw<{ suggested: string | null; moving: WorkItem[] } | null>(null);
+  let grouping = $state.raw<{ suggested: string | null; moving: string[] } | null>(null);
   let heading: HTMLHeadingElement;
 
   const items = $derived(library.current?.items ?? []);
@@ -181,7 +180,7 @@
 
   /** 정할 것이나 알릴 것이 없으면 묻지 않고 더한다. */
   function confirmPicking() {
-    const moving = picked.flatMap(({ work }) => work ?? []);
+    const moving = picked.flatMap((item) => moveNotice(item) ?? []);
     const suggested = target ? null : suggestTitle(picked.map(entryTitle));
     if (target && moving.length === 0) void group('');
     else grouping = { suggested, moving };

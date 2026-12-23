@@ -19,6 +19,8 @@ pub(crate) struct WorkRow {
     pub title: Redacted<String>,
     /// 마지막으로 읽은 책.
     pub last_book: Option<BookId>,
+    /// 서재에서 뺐지만 자리를 지키는 책의 수.
+    pub removed: usize,
 }
 
 /// 작품에 든 책과 그 파일.
@@ -121,14 +123,17 @@ impl Store {
 
     /// 모든 작품.
     pub(crate) fn works(&self) -> Result<Vec<WorkRow>, StoreError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT id, title, last_book_id FROM work")?;
+        let mut statement = self.conn.prepare(
+            "SELECT id, title, last_book_id,
+                    (SELECT count(*) FROM book WHERE work_id = work.id AND removed_at IS NOT NULL)
+             FROM work",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(WorkRow {
                 work: WorkId(row.get(0)?),
                 title: Redacted::new(row.get(1)?),
                 last_book: row.get::<_, Option<i64>>(2)?.map(BookId),
+                removed: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

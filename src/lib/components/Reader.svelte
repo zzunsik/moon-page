@@ -117,13 +117,14 @@
   let passed = $state(false);
   const nextPage = $derived(passed && mode === 'page' ? book.next : null);
   let nextPlace = $state<HTMLElement>();
-  /** 자리를 옮기는 키를 누른 횟수. 다음 파일을 묻는 동안 또 옮기면 카드를 띄우지 않는다. */
+  /** 자리를 옮긴 횟수. 다음 파일을 묻는 동안 또 옮기면 카드를 띄우지 않는다. */
   let turns = 0;
   /** 키를 누르고 있어 이어서 온 넘기기다. */
   let held = false;
 
   $effect.pre(() => {
     void [mode, book.jumps];
+    turns += 1;
     passed = false;
   });
 
@@ -143,8 +144,8 @@
       return;
     }
     const mine = turns;
-    await book.loadNext(() => void past());
-    if (mine === turns) passed = true;
+    const next = await book.loadNext(() => void past());
+    if (mine === turns) passed = next !== null;
   }
 
   function openNext() {

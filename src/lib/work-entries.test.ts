@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { LibraryItem } from './ipc/types/LibraryItem';
 import type { Volume } from './ipc/types/Volume';
-import { moved, suggestTitle, volumeStatus, workStatus } from './work-entries';
+import { moved, moveNotice, suggestTitle, volumeStatus, workStatus } from './work-entries';
 
 const item = (progress: number | null, last_opened_at: number | null): LibraryItem => ({
   book: 1,
@@ -35,7 +35,7 @@ it.each([
   ['파일 3개 · 새 책', null, null],
 ])('작품의 상태: %s', (expected, progress, opened) => {
   const volumes = Array.from({ length: 3 }, () => volume(item(null, null), 1));
-  const work = { work: 1, title: '달', position: 2, progress, volumes };
+  const work = { work: 1, title: '달', position: 2, progress, volumes, removed: 0 };
   expect(workStatus({ ...item(0.1, opened), work })).toBe(expected);
 });
 
@@ -51,4 +51,30 @@ it.each([
 it('한 칸을 옮기면 나머지는 차례를 지킨다', () => {
   expect(moved(['가', '나', '다', '라'], 3, 1)).toEqual(['가', '라', '나', '다']);
   expect(moved(['가', '나', '다', '라'], 0, 2)).toEqual(['나', '다', '가', '라']);
+});
+
+const [moves, goes] = ['이미 다른 작품에 든 책이 있습니다. "달"의', '"달" 묶음은 없어집니다.'];
+it.each([
+  [`${moves} 파일 2개가 옮겨 오고, ${goes}`, 2, 0],
+  [
+    `${moves} 파일 2개가 옮겨 오고, ${goes} 서재에서 뺀 파일 1개는 다시 넣어도 이 작품으로 돌아오지 않습니다.`,
+    2,
+    1,
+  ],
+  [
+    `${moves} 파일 1개가 옮겨 오고, ${goes} 서재에서 뺀 파일 1개는 다시 넣어도 이 작품으로 돌아오지 않습니다.`,
+    1,
+    1,
+  ],
+  [`${moves} 파일 1개가 옮겨 옵니다. 서재에서 뺀 파일 2개는 "달" 묶음에 남습니다.`, 1, 2],
+])('옮기기 전에 알릴 말: %s', (expected, count, removed) => {
+  const volumes = Array.from({ length: count }, () => volume(item(null, null), 1));
+  const work = { work: 1, title: '달', position: 1, progress: null, volumes, removed };
+  const book = item(null, null);
+  const entry = count > 1 ? { ...book, work } : { ...book, hidden_work: { title: '달', removed } };
+  expect(moveNotice(entry)).toBe(expected);
+});
+
+it('작품에 들지 않은 책을 옮길 때는 알릴 것이 없다', () => {
+  expect(moveNotice(item(0.5, 5))).toBeNull();
 });

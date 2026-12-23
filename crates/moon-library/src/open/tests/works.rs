@@ -5,7 +5,7 @@ use std::fs;
 use icu_normalizer::DecomposingNormalizerBorrowed;
 
 use super::{World, byte_of, dump, story};
-use crate::open::{Identity, LibraryItem, NextFile, OpenError, SessionId, WorkItem};
+use crate::open::{HiddenWork, Identity, LibraryItem, NextFile, OpenError, SessionId, WorkItem};
 use crate::redact::Redacted;
 use crate::store::{BookId, LibrarySort, StoreError, WorkId};
 
@@ -300,6 +300,64 @@ fn removed_volume_with_history_returns_to_its_seat() {
 
     world.run("UPDATE book SET removed_at = NULL");
     assert_eq!(books_of(&world.shown_work()), [three, two, one]);
+}
+
+#[test]
+fn library_tells_which_works_have_removed_volumes() {
+    let world = World::new();
+    let [one, two, three] =
+        ["1", "2", "3"].map(|name| world.add(&format!("{name}.txt"), "바람이 불었다."));
+    let alone = world.add("혼자.txt", "별이 졌다.");
+    world.group("연작", &[one, two, three]).unwrap();
+    assert_eq!(world.shown_work().removed, 0);
+    world.drop_from_library(two, false);
+    assert_eq!(world.shown_work().removed, 1);
+
+    world.drop_from_library(three, false);
+    let hidden = |book: BookId| {
+        let items = world.entries(LibrarySort::Recent);
+        let item = items.into_iter().find(|item| item.book == book).unwrap();
+        assert_eq!(item.work, None);
+        item.hidden_work
+    };
+    let expected = |removed| {
+        let title = name("연작");
+        Some(HiddenWork { title, removed })
+    };
+    assert_eq!(hidden(one), expected(2));
+    assert_eq!(hidden(alone), None, "작품에 들지 않은 책");
+    world.drop_from_library(three, true);
+    assert_eq!(hidden(one), expected(1));
+    world.drop_from_library(two, true);
+    assert_eq!(hidden(one), None, "풀린 작품");
+}
+
+/// 뺀 책의 파일을 다른 책이 가져가면 그 책의 줄이 없어진다.
+#[test]
+fn relocating_to_a_removed_volume_dissolves_a_work_left_with_one() {
+    for count in [2, 3] {
+        let world = World::new();
+        let books: Vec<BookId> = (1..=count)
+            .map(|at| world.add(&format!("{at}.txt"), &format!("{at}권이다.")))
+            .collect();
+        let other = world.known("달.txt", &story("달", "하나"), 5);
+        let work = world.group("연작", &books).unwrap();
+        world.drop_from_library(books[1], false);
+
+        let path = world.path("2.txt");
+        world.reader.relocate(other, &path).unwrap();
+
+        if count == 2 {
+            assert_eq!(world.work_count(), 0, "한 권만 남은 작품이 풀리지 않았다");
+            let items = world.entries(LibrarySort::Added);
+            let left = items.iter().find(|item| item.book == books[0]).unwrap();
+            assert_eq!((&left.work, &left.hidden_work), (&None, &None));
+        } else {
+            let shown = world.shown_work();
+            assert_eq!((shown.work, shown.removed), (work, 0));
+            assert_eq!(books_of(&shown), [books[0], books[2]]);
+        }
+    }
 }
 
 #[test]

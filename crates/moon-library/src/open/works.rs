@@ -19,6 +19,16 @@ pub struct WorkItem {
     pub progress: Option<f64>,
     /// 서재에 보이는 책. 차례대로고 두 권 이상이다.
     pub volumes: Vec<Volume>,
+    /// 서재에서 뺐지만 자리를 지키는 책의 수.
+    pub removed: usize,
+}
+
+/// 보이는 책이 한 권뿐이라 칸으로 보이지 않는 작품.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenWork {
+    pub title: Redacted<String>,
+    /// 서재에서 뺐지만 자리를 지키는 책의 수.
+    pub removed: usize,
 }
 
 /// 작품에 든 책 하나.
@@ -90,8 +100,8 @@ pub(super) fn gather(rows: Vec<ShelfRow>, works: Vec<WorkRow>) -> Vec<Entry> {
         .into_iter()
         .filter_map(|mut volumes| {
             volumes.sort_by_key(|row| row.seat.map(|(_, order)| order));
-            let work = volumes.first()?.seat.filter(|_| volumes.len() > 1);
-            let work = work.and_then(|(work, _)| works.remove(&work));
+            let seat = volumes.first()?.seat;
+            let work = seat.and_then(|(work, _)| works.remove(&work));
             Some(entry(volumes, work))
         })
         .collect()
@@ -114,7 +124,7 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
     let byte = reading.byte;
     let reading = reading.file_id.clone().zip(byte);
 
-    let mut volumes: Vec<Volume> = rows
+    let volumes: Vec<Volume> = rows
         .into_iter()
         .map(|row| {
             let file_name = file_name(&row.paths);
@@ -127,13 +137,25 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
         })
         .collect();
     let mut item = volumes[current].item.clone();
-    item.work = work.map(|work| WorkItem {
-        work: work.work,
-        title: work.title,
-        position: current + 1,
-        progress: progress(&volumes, current, byte),
-        volumes: std::mem::take(&mut volumes),
-    });
+    match work {
+        Some(work) if volumes.len() > 1 => {
+            item.work = Some(WorkItem {
+                work: work.work,
+                title: work.title,
+                position: current + 1,
+                progress: progress(&volumes, current, byte),
+                volumes,
+                removed: work.removed,
+            });
+        }
+        Some(work) => {
+            item.hidden_work = Some(HiddenWork {
+                title: work.title,
+                removed: work.removed,
+            });
+        }
+        None => {}
+    }
     Entry {
         item,
         last_opened_at,
