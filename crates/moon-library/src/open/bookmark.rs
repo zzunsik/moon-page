@@ -24,14 +24,19 @@ impl<D: Databases> Reader<D> {
         segment: u64,
         place: Place,
     ) -> Result<Bookmark, OpenError<D::Error>> {
+        let format = self.reading(session, |session| session.format)?;
         let (byte, snippet) = self.in_segment(session, segment, |shown| {
             Some((shown.byte_at(place)?, snippet(shown, place)))
         })?;
-        self.with_store(|store| match self.book(session) {
-            Some(book) => store.add_bookmark(book, byte, &snippet).map(Some),
-            None => Ok(None),
+        self.with_store(|store| {
+            let now = self.reading(session, |session| (session.book, session.format));
+            Ok(match now {
+                // 그사이 읽는 방법을 바꿨으면 옛 글이고, 뒤에서 고칠 목록에도 들지 못했다.
+                Ok((_, now)) if now != format => Err(OpenError::NoSuchPlace),
+                Ok((book, _)) => Ok(store.add_bookmark(book, byte, &snippet)?),
+                Err(error) => Err(error),
+            })
         })?
-        .ok_or(OpenError::NoSuchSession)
     }
 
     /// 책의 북마크. 책에 나오는 차례다.

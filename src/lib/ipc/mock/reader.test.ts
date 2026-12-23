@@ -2,6 +2,24 @@ import { describe, expect, it } from 'vitest';
 import type { SearchEvent } from '../types/SearchEvent';
 import { mockBook, MockReader } from './reader';
 
+describe('MockReader.rewriteBookmarks', () => {
+  it('바꾼 뒤에도 북마크의 글은 고칠 때까지 옛 글이고, 바뀐 글이 있을 때만 참이다', () => {
+    const reader = new MockReader('short', { detected: 'GBK' });
+    const { session } = reader.open(1);
+    const old = reader.mark(1, 1500).snippet;
+    reader.setEncoding(session, 'UTF-8');
+    expect(reader.listBookmarks(1)[0].snippet).toBe(old);
+
+    expect(reader.rewriteBookmarks()).toBe(true);
+
+    const { segment, para, ch } = mockBook('short').place(1500);
+    const written = mockBook('short').snippet({ seg: segment.start, para, ch });
+    expect(reader.listBookmarks(1)[0].snippet).toBe(written);
+    reader.setEncoding(session, 'UTF-8');
+    expect(reader.rewriteBookmarks()).toBe(false);
+  });
+});
+
 describe('MockReader.places', () => {
   for (const shape of ['short', 'tiny']) {
     it(`조각의 끝은 다음 조각이 아니라 마지막 문단의 끝이다: ${shape}`, () => {

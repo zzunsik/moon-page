@@ -23,4 +23,4 @@ title: string,
 /**
  * 남은 책과 그 책이 든 작품.
  */
-book: number, kept_in: number, kept_in_title: string, } | { "type": "file_changed" } | { "type": "position_not_saved" } | { "type": "job_failed", code: ErrorCode, };
+book: number, kept_in: number, kept_in_title: string, } | { "type": "bookmarks_changed" } | { "type": "file_changed" } | { "type": "position_not_saved" } | { "type": "job_failed", code: ErrorCode, };

@@ -38,6 +38,7 @@ use crate::store::{
 };
 
 pub use format::EncodingPreview;
+use format::TextSource;
 pub use resume::position_at;
 pub use search::{MAX_HITS, SearchEvent, SearchId};
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
@@ -148,6 +149,8 @@ pub enum Event<E> {
     Identity(Identity),
     /// 책을 합치면서 작품에서 한 권이 빠졌다.
     LeftWork(LeftWork),
+    /// 읽는 방법을 바꿔 북마크의 글을 다시 만들었다. 목록을 다시 받는다.
+    BookmarksChanged,
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
     /// 어느 책의 파일인지 확인하지 못했다. 이 세션의 위치는 저장소에 쓰지 않는다.
@@ -315,6 +318,13 @@ struct Task {
     aux: Digest,
     /// 이미 확인한 파일 ID. 있으면 해시하지 않고 색인만 만든다.
     verified: Option<Vec<u8>>,
+}
+
+/// 전체 해시로 책을 확인한 결과.
+struct Checked {
+    identified: Identified,
+    /// 고른 것이 확인을 기다렸으면 북마크의 글도 아직 옛 글이다. 그 글을 고칠 책이다.
+    stale: Option<TextSource>,
 }
 
 impl<E> Sessions<E> {
@@ -756,6 +766,9 @@ impl<D: Databases> Reader<D> {
 
             // 확인된 책이면 이어받은 위치를 바로 쓴다. 실패하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
+            if chosen != Overrides::default() {
+                self.spawn_rewrite(jobs, session);
+            }
             if pick.is_none()
                 && let Some(left_work) = seat.left_work.take()
             {
@@ -865,7 +878,8 @@ impl<D: Databases> Reader<D> {
             events(Event::JobFailed(error));
         };
         let _notice = PanicNotice(&failed);
-        match self.index_and_identify(task, cancel, events) {
+        let mut stale = None;
+        match self.index_and_identify(task, cancel, events, &mut stale) {
             Ok(()) => {}
             Err(_) if cancel.is_cancelled() => {}
             Err(OpenError::FileChanged) => {
@@ -873,6 +887,10 @@ impl<D: Databases> Reader<D> {
                 events(Event::FileChanged);
             }
             Err(error) => failed(Some(error)),
+        }
+        // 목차를 기다리게 하지 않는다. 그사이 닫았어도 저장한 인코딩은 새것이라 글을 맞춘다.
+        if let Some(source) = stale {
+            self.rewrite_snippets(&source, events);
         }
     }
 
@@ -884,11 +902,13 @@ impl<D: Databases> Reader<D> {
         }
     }
 
+    /// 확인을 기다리던 인코딩이나 줄 잇기를 썼으면 북마크의 글을 고칠 책을 `stale`에 적는다.
     fn index_and_identify(
         &self,
         task: &Task,
         cancel: &Cancel,
         events: &Events<D::Error>,
+        stale: &mut Option<TextSource>,
     ) -> Result<(), OpenError<D::Error>> {
         if cancel.is_cancelled() {
             return Ok(());
@@ -917,19 +937,13 @@ impl<D: Databases> Reader<D> {
 
         let full = hasher.map(|hasher| hasher.finish());
         if let Some(full) = &full {
-            // 고른 것이 확인을 기다렸으면 북마크의 글도 아직 옛 글이다.
-            let changed = self.reading(task.session, |session| {
-                session.chosen != Overrides::default()
-            })?;
-            let Some(identified) = self.identify(task, full, cancel)? else {
+            let Some(checked) = self.identify(task, full, cancel)? else {
                 return Ok(());
             };
+            *stale = checked.stale;
             // 확인하는 동안 읽은 위치를 이제 쓴다. 쓰지 못하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
-            if changed {
-                self.rewrite_snippets(task.session);
-            }
-            self.report(task.session, identified, events);
+            self.report(task.session, checked.identified, events);
         }
         let file_id = full.as_ref().map(Digest::as_bytes);
         if let Some(file_id) = file_id.or(task.verified.as_deref()) {
@@ -960,7 +974,7 @@ impl<D: Databases> Reader<D> {
         task: &Task,
         full: &Digest,
         cancel: &Cancel,
-    ) -> Result<Option<Identified>, OpenError<D::Error>> {
+    ) -> Result<Option<Checked>, OpenError<D::Error>> {
         // 파일이 있는지는 저장소를 잠그지 않고 본다. 네트워크 드라이브는 오래 걸릴 수 있다.
         let Some(book) = self.book(task.session) else {
             return Ok(None);
@@ -1014,7 +1028,13 @@ impl<D: Databases> Reader<D> {
             if let Identified::Merged { into, deleted, .. } = &identified {
                 sessions.redirect(book, file, *into, *deleted);
             }
-            Ok(Some(identified))
+            let stale = match sessions.slots.get(&task.session) {
+                Some(Slot::Reading(session)) if chosen != Overrides::default() => {
+                    session.text_source(task.session)
+                }
+                _ => None,
+            };
+            Ok(Some(Checked { identified, stale }))
         })
     }
 

@@ -252,7 +252,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `reader_next_file` | `session` | `NextFile { finished, book, file_name, missing }`. 작품에서 지금 책 다음으로 서재에 보이는 책이다. 파일 이름은 확장자를 뺀다. 작품에 들지 않았거나 마지막 권이면 null | `invalid_input`(없는 세션) | LIB-11 |
 | `reader_toc` | `session` | `Toc`: `{ type: "ready", kind: "chapters" \| "parts", items }` 또는 `{ type: "pending" }`(색인 전. 웹뷰는 `IndexReady`를 받고 다시 부른다) | — | NAV-04, READ-03 |
 | `reader_encoding_preview` | `session` | `EncodingPreview[]`: `{ encoding, lines }`. 고를 수 있는 인코딩(UTF-8, CP949, UTF-16 LE·BE, Shift_JIS, GBK, Big5와 감지한 것, 지금 쓰는 것)을 한 번에 준다. 후보마다 한글·한자처럼 ASCII가 아닌 글이 처음 나오는 줄부터 3줄, 줄마다 60자까지다. 원본은 많아야 128KB만 읽고 아무것도 저장하지 않는다 | `file_*` | OPEN-07 |
-| `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림). 위치와 북마크의 바이트는 그대로 두고 앵커와 북마크의 글만 새 글로 고친다. 하던 색인과 검색은 취소하고, 이 인코딩의 장 색인이 캐시에 없으면 다시 만든다(`IndexReady`가 다시 온다). 지금 쓰는 인코딩을 넘겨도 고른 것으로 저장한다. 그때는 글과 검색을 그대로 둔다 | `invalid_input`(고를 수 없는 이름), `file_*` | OPEN-07 |
+| `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림). 위치와 북마크의 바이트는 그대로 두고 앵커와 북마크의 글만 새 글로 고친다. 북마크의 글은 답한 뒤에 뒤 작업에서 고치고 `BookmarksChanged`로 알린다(5.2절). 하던 색인과 검색은 취소하고, 이 인코딩의 장 색인이 캐시에 없으면 다시 만든다(`IndexReady`가 다시 온다). 지금 쓰는 인코딩을 넘겨도 고른 것으로 저장한다. 그때는 글과 검색을 그대로 둔다 | `invalid_input`(고를 수 없는 이름), `file_*` | OPEN-07 |
 | `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt`. `reader_set_encoding`과 같다. 끄면 원본의 줄 하나가 문단 하나다 | `file_*` | OPEN-08, TYPO-08 |
 | `reader_close` | `session` | 없음(위치를 바로 쓴다). 끝나지 않은 뒤 작업은 취소한다. `Choose`에서 고르지 않고 그만둘 때도 부른다 | — | DATA-02 |
 | `search_start` | `session, query: string, order: number, results: Channel<SearchEvent>` | `SearchId`. `order`는 웹뷰가 세션 안에서 누른 차례대로 1부터 매긴 순번이다. 명령은 스레드 여럿에서 돌아 뒤바뀔 수 있으므로, 더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 `Cancelled`만 보낸다 | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어). 앞뒤 빈칸은 떼고 센다. 거절하면 돌던 검색은 그대로 돈다 | SEARCH-01, SEARCH-02 |
@@ -292,6 +292,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `IndexReady { toc_kind }` | 색인 완료. 웹뷰는 `reader_toc`로 목차를 받는다 |
 | | `Identity { kind: "same" \| "new_edition" \| "merged", book: BookId, saved_byte: number \| null }` | 전체 해시 완료(5.2절 표 2). `new_edition`이면 알림을 띄운다(OPEN-11). `merged`면 `book`이 새 세션의 책이고, 웹뷰는 이후 북마크·위치를 그 책 것으로 본다. `saved_byte`는 `merged`일 때 그 책의 읽던 위치다. 위치를 새로 저장하면 DB의 값은 덮이므로 "이 책의 읽던 곳으로"는 이 값으로 간다 |
 | | `LeftWork { work, work_title, title, book, kept_in, kept_in_title }` | 책을 합치면서 작품 `work`에서 `title` 한 권이 빠졌을 때(5.2절). 남은 책 `book`은 작품 `kept_in`에 있다. 웹뷰는 이 값으로 사용자에게 알린다 |
+| | `BookmarksChanged` | 인코딩이나 하드 랩 풀기를 바꿔 북마크의 글을 다시 만들었을 때. 바뀐 글이 없으면 보내지 않는다. 웹뷰는 `bookmark_list`로 목록을 다시 받는다 |
 | | `FileChanged` | 읽는 중 원본이 바뀌었을 때(5.4절) |
 | | `PositionNotSaved` | 전체 해시가 끝나기 전에 뒤 작업이 실패해 어느 책의 파일인지 확인하지 못했을 때. 이 세션의 위치는 저장되지 않고, [다시 열기]를 누르면 이어진다(4.4절). 이어서 `JobFailed`가 온다. 웹뷰는 둘을 띠 하나로 알린다 |
 | | `JobFailed { code }` | 색인이나 전체 해시 작업이 실패했을 때. 본문 읽기는 계속된다 |
@@ -1128,3 +1129,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.
 - 2026-12-23: #40 반영. 2.2에 같은 글자로 보는 규칙, 3.3에 검색어를 세는 법과 요청이 뒤바뀌어 올 때의 순번, 3.4에 `SearchEvent`의 `Failed`와 결과에서 장 이름을 뺀 까닭, 3.5·7.1에 검색 칸에도 `maxlength`를 두지 않는 것을 적음.
 - 2026-12-23: #38 반영. 3.3에 `reader_encoding_preview`·`reader_set_encoding`·`reader_set_unwrap`의 결과와 오류, `Ready`의 `unwrap`·`suspect`를, 5.2에 고른 값이 어느 책에 남는지를 적음. 3.4의 `EncodingSuspect`를 `Ready.suspect`로 바꿈.
+- 2026-12-23: #119 반영. 3.3·3.4·5.2에 북마크의 글을 뒤에서 고치는 것과 `BookmarksChanged`를, 3.4·5.2에 여러 후보에서 고른 책의 `LeftWork`를 보내는 때와 잘못 고른 책의 주 경로·작품 자리 되돌리기, 새 기록을 시작할 때 캐시 키를 적는 규칙을, 6.1에 표가 없는 `cache.db`를, 6.2에 번호를 다시 쓰지 않는 것을, 6.6에 종료 때 `-wal`이 남는 경우를, 7.4에 Windows에서 점으로 시작하는 이름을 숨김으로 보지 않는 것을 적음.
