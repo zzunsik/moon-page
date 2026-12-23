@@ -147,6 +147,9 @@ fn clean(message: &str) -> String {
 ///   구별할 수 없어 `경로는/달.txt`와 `경로는/내 책/달.txt`는 남는다.
 /// - 영문·숫자 뒤: 가리지 않는다. 패닉 위치(`src-tauri/src/logging.rs`)와 구별할 수 없어
 ///   `path/home/달.txt`는 남는다.
+///
+/// 거꾸로 경로가 아닌 글을 가릴 때도 있다. 한글 낱말을 `/`로 셋 이상 이으면(`읽기/쓰기/삭제 실패: NotFound`)
+/// 그 뒤가 메시지 끝까지 가려져 오류 종류가 남지 않는다. 로그 문구에는 그렇게 쓰지 않는다.
 fn hide_paths(message: &str) -> String {
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?s)"(?:[A-Za-z]:[\\/]|\\\\|/)(?:[^"\\]|\\.)*""#).expect("고정된 정규식")
