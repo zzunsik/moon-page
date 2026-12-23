@@ -25,13 +25,27 @@ const settled = (page: Page) =>
     await Promise.allSettled(moving.map((each) => each.finished));
   });
 
+/** 지금의 스크롤 자리를 적어 두고, 그 자리로 되돌리는 함수를 준다. */
+const holdScroll = async (page: Page) => {
+  const restore = await page.evaluateHandle(() => {
+    const scrolled = [...document.querySelectorAll('*')]
+      .filter(({ scrollTop }) => scrollTop > 0)
+      .map((element) => ({ element, top: element.scrollTop }));
+    return () => scrolled.forEach(({ element, top }) => (element.scrollTop = top));
+  });
+  return () => page.evaluate((run) => run(), restore);
+};
+
 for (const screen of screens) {
   test(`처음 배치와 다시 배치한 자리가 같다: ${screen.name}`, async ({ page }) => {
     await openScreen(page, screen, { theme: 'light' });
     await settled(page);
     const first = await places(page);
     expect(first.length).toBeGreaterThan(5);
+    const restoreScroll = await holdScroll(page);
     await layOutAgain(page);
+    // 검색 결과는 글자가 커지면 고른 줄이 보이게 스크롤한다. 배치가 아니라 스크롤이 달라진 것은 되돌린다.
+    await restoreScroll();
     // 읽기 화면은 글자 크기가 바뀐 뒤 쪽을 다시 나눈다.
     await expect.poll(() => places(page)).toEqual(first);
   });
