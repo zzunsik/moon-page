@@ -1,0 +1,27 @@
+# 앱에 들어가는 Rust 크레이트의 라이선스 고지를 만드는 설정(scripts/build-release.mjs, docs/release.md).
+# https://embarkstudios.github.io/cargo-about/cli/generate/config.html
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# 앱에 넣어도 되는 라이선스. 여기 없는 라이선스의 크레이트가 들어오면 고지를 만들지 못하고 실패한다.
+# 더하기 전에 고지만으로 배포할 수 있는 라이선스인지 확인한다. MPL-2.0은 고친 파일이 없으면 원본 소스가
+# 있는 곳을 알리면 되고, 고지에 크레이트마다 주소를 적는다.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+
+# BSD-3-Clause와 MIT 가운데 고를 수 있는데 크레이트에 든 전문은 BSD-3-Clause다.
+[brotli-decompressor.clarify]
+license = "BSD-3-Clause"
+
+[[brotli-decompressor.clarify.files]]
+path = "LICENSE"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"

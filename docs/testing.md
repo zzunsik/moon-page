@@ -15,6 +15,7 @@
 | 화면 시험 | `npm run test:ui` | Playwright. 처음에 `npx playwright install --only-shell chromium` |
 | 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
+| 설치 시험 | `npm run test:installer` | 실제로 설치하고 지우므로 CI의 Windows에서만 돈다(`installer.yml`). 먼저 `npm run build:installer`. `npm run check`에는 없다 |
 
 - Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
 - 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 `ci.yml`에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).

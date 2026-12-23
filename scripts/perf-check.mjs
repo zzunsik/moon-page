@@ -7,6 +7,7 @@
 //       node scripts/perf-check.mjs --record <파일>...     그 값들의 중앙값을 새 기준값으로 적는다
 // 종료 코드: 0 통과, 1 느려졌거나 기준값과 벤치가 어긋남, 2 사용법·cargo 오류.
 
+import './node-version.mjs';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
