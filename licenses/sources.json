@@ -6,7 +6,7 @@
     "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
   },
   {
-    "crates": ["ts-rs 12.0.0", "ts-rs-macros 12.0.1"],
+    "crates": ["ts-rs 12.0.1", "ts-rs-macros 12.0.1"],
     "license": "MIT",
     "file": "ts-rs.txt",
     "source": "https://github.com/Aleph-Alpha/ts-rs/blob/7182ad8289596097235406b715fa04506443b4ad/LICENSE"
