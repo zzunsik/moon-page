@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Columns } from '../../src/lib/ipc/types/Columns';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { change, lastSaved, openBook, plain, press, shows, spot, visible } from './reading';
+import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
 const columns = async (page: Page) => (await visible(page)).columns;
@@ -86,22 +87,28 @@ for (const shape of ['short', 'long', 'tiny']) {
 }
 
 for (const scale of [1.25, 1.5]) {
-  test.describe(`화면 배율 ${scale * 100}%`, () => {
-    test.use({ deviceScaleFactor: scale });
+  scaledTest.describe(`화면 배율 ${scale * 100}%`, () => {
+    scaledTest.use({ scale });
 
-    for (const setting of ['auto', '1'] satisfies Columns[]) {
-      test(`너비가 소수 px인 창에서도 글자가 빠지거나 잘리지 않는다: ${setting}`, async ({
-        page,
-      }) => {
-        test.slow();
-        await page.setViewportSize({ width: 1602, height: 700 });
-        await openBook(page, 'short', { 'reader.columns': setting });
-        // 배율이 정수가 아니면 창의 CSS 너비가 소수가 된다.
-        await page.evaluate(() => (document.getElementById('app')!.style.width = '1600.4px'));
-        const { columns } = await visible(page);
-        expect(columns).toBe(setting === 'auto' ? 2 : 1);
-        await readThrough(page, 'short');
-      });
+    for (const [setting, windowWidth] of [
+      ['auto', 1613],
+      ['1', 701],
+    ] as const) {
+      scaledTest(
+        `너비가 소수 px인 창에서도 글자가 빠지거나 잘리지 않는다: ${setting}, ${windowWidth}px`,
+        async ({ page }) => {
+          scaledTest.slow();
+          await page.goto('/app.html');
+          await resizeWindow(page, windowWidth, 700);
+          await openBook(page, 'short', { 'reader.columns': setting });
+          const width = await page
+            .locator('main')
+            .evaluate((main) => main.getBoundingClientRect().width);
+          expect(width % 1, `창의 너비 ${width}px`).not.toBe(0);
+          expect((await visible(page)).columns).toBe(setting === 'auto' ? 2 : 1);
+          await readThrough(page, 'short');
+        },
+      );
     }
   });
 }
