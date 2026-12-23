@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SettingsPatch } from '../ipc/commands';
 import { mockSettings } from '../ipc/mock/settings';
 import { alerts } from './alerts.svelte';
@@ -73,4 +73,44 @@ it('앞의 저장이 끝난 뒤에 다음 것을 보내고, 앞의 것이 실패
   await Promise.all([first, second]);
   expect(sent).toEqual(['dark', 'sepia']);
   expect(settings.current?.['theme.name']).toBe('sepia');
+});
+
+it('저장이 끝나기 전에도 바꾼 값이 보이고, 앞의 응답이 와도 뒤에 바꾼 값이 남는다', async () => {
+  await settings.load();
+  const replies: (() => void)[] = [];
+  let stored = mockSettings;
+  reply = (_, patch) =>
+    new Promise((resolve) =>
+      replies.push(() => {
+        stored = { ...stored, ...patch } as typeof stored;
+        resolve(stored);
+      }),
+    );
+  const first = settings.save({ 'typo.size': 20 });
+  const second = settings.save({ 'typo.size': 21 });
+  settings.preview({ 'typo.line_height': 2 });
+  expect(settings.current).toMatchObject({ 'typo.size': 21, 'typo.line_height': 2 });
+
+  await vi.waitFor(() => expect(replies).toHaveLength(1));
+  replies[0]();
+  await first;
+  expect(settings.current).toMatchObject({ 'typo.size': 21, 'typo.line_height': 2 });
+
+  await vi.waitFor(() => expect(replies).toHaveLength(2));
+  replies[1]();
+  await second;
+  expect(settings.current).toEqual({ ...mockSettings, 'typo.size': 21, 'typo.line_height': 2 });
+});
+
+it('저장하지 못한 값만 되돌리고, 뒤에 바꾼 값은 그대로 둔다', async () => {
+  await settings.load();
+  reply = (_, patch) => {
+    if ('typo.size' in patch) throw { code: 'internal', retry: false };
+    return { ...mockSettings, ...patch };
+  };
+  const failed = settings.save({ 'typo.size': 30 });
+  const saved = settings.save({ 'typo.margin': 'wide' });
+  expect(await failed).toBe(false);
+  expect(settings.current).toEqual({ ...mockSettings, 'typo.margin': 'wide' });
+  expect(await saved).toBe(true);
 });

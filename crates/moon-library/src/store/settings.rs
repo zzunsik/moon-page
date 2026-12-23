@@ -5,7 +5,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Store, StoreError, app_state};
+use super::{FontId, Store, StoreError, app_state};
 
 /// 읽기 방식(READ-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,10 +221,22 @@ impl Store {
                 None => invalid_keys.push(key),
             }
         }
+        if !self.has_font(settings.typo_font)? {
+            settings.typo_font = Settings::default().typo_font;
+            invalid_keys.push("typo.font".to_owned());
+        }
         Ok(LoadedSettings {
             settings,
             invalid_keys,
         })
+    }
+
+    /// 고를 수 있는 글꼴인지. 불러온 글꼴은 목록에 있어야 한다.
+    fn has_font(&self, font: Font) -> Result<bool, StoreError> {
+        match font {
+            Font::MaruBuri | Font::MalgunGothic => Ok(true),
+            Font::User(id) => Ok(self.font(FontId(id))?.is_some()),
+        }
     }
 
     /// `patch`에 있는 키만 바꾸고 설정 전체를 돌려준다. 값이 `null`이면 기본값으로 되돌린다.
@@ -244,6 +256,9 @@ impl Store {
             settings = settings
                 .with(key, value.clone())
                 .ok_or(StoreError::InvalidSetting)?;
+        }
+        if !self.has_font(settings.typo_font)? {
+            return Err(StoreError::InvalidSetting);
         }
 
         let values = settings.to_map();

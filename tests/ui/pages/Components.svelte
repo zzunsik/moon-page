@@ -1,11 +1,15 @@
 <!-- 공통 부품을 한 화면에 모은 시험 전용 페이지. 앱에는 들어가지 않는다. 글과 값은 모두 지어냈다. -->
 <script lang="ts">
   import Button from '../../../src/lib/components/Button.svelte';
+  import Segments from '../../../src/lib/components/Segments.svelte';
   import Slider from '../../../src/lib/components/Slider.svelte';
+  import Stepper from '../../../src/lib/components/Stepper.svelte';
   import Switch from '../../../src/lib/components/Switch.svelte';
   import Toolbar from '../../../src/lib/components/Toolbar.svelte';
   import ToolbarButton from '../../../src/lib/components/ToolbarButton.svelte';
 
+  let size = $state(32);
+  let align = $state('justify');
   let lineHeight = $state(1.85);
   let measure = $state(38);
   let followOs = $state(false);
@@ -62,6 +66,22 @@
   </section>
 
   <section class="panel" aria-label="보기 설정">
+    <Stepper
+      label="글자 크기"
+      less="글자 작게"
+      more="글자 크게"
+      bind:value={size}
+      min={14}
+      max={32}
+    />
+    <Segments
+      label="정렬"
+      bind:value={align}
+      options={[
+        { value: 'left', label: '왼쪽' },
+        { value: 'justify', label: '양쪽' },
+      ]}
+    />
     <Slider
       label="줄 간격"
       bind:value={lineHeight}
