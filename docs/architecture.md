@@ -588,7 +588,8 @@ flowchart TD
 `cache.db`가 깨졌을 때
 - 열거나 색인을 찾거나 저장하다 손상 오류(`SQLITE_CORRUPT`, `SQLITE_NOTADB`)가 나면 그 자리에서 비우고 스키마를 다시 만든다. 앱을 다시 켜지 않아도 된다. 다른 책의 색인도 함께 사라지고, 그 책을 열 때 다시 만든다.
 - 파일을 지우지 않고 SQLite의 [`SQLITE_DBCONFIG_RESET_DATABASE`](https://sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigresetdatabase)로 비운다. Windows에서는 다른 연결이 열려 있으면 파일을 지울 수 없다. 열 때 이 방법이 안 되면 파일을 지운다.
-- 잠김과 디스크 가득 참으로는 비우지 않고 오류를 돌려준다.
+- 비운 직후 디스크가 가득 차거나 꺼지면 표가 없는 `cache.db`가 남는다. 표가 없어 나는 오류도 손상처럼 다루어 다음에 쓸 때 스키마를 만든다.
+- 잠김과 디스크 가득 참으로는 비우지 않고 오류를 돌려준다. 열 때도 같다.
 - 이 처리는 `store/cache.rs`에만 있다. `library.db`는 깨져도 비우거나 지우지 않는다(6.4절).
 
 나눈 이유

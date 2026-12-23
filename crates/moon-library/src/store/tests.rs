@@ -1342,6 +1342,53 @@ fn opening_a_locked_cache_does_not_clear_it() {
     assert_eq!(index_count(&cache), 2, "잠겼을 뿐인데 비웠다");
 }
 
+/// 비우기까지만 끝나고 스키마를 만들지 못한 캐시.
+fn emptied_cache(dir: &Path) -> Cache {
+    let cache = cache_with_index(dir);
+    run_sql(&cache.conn, "DROP TABLE chapter_index; DROP TABLE meta;");
+    cache
+}
+
+#[test]
+fn cache_emptied_without_a_schema_is_made_again() {
+    let (key, toc) = (index_key(&[1; 32]), index_of(3));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    let found = cache.index(key);
+    assert!(matches!(found, Ok(None)), "읽기: {found:?}");
+    cache.save_index(key, &toc).expect("저장하지 못했다");
+    assert_eq!(cache.index(key).unwrap().as_ref(), Some(&toc));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    cache.save_index(key, &toc).expect("바로 저장하지 못했다");
+    assert_eq!(cache.index(key).unwrap().as_ref(), Some(&toc));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    let chapter = cache.chapter_at(key.file_id, 0, None, key.unwrap);
+    assert!(matches!(chapter, Ok(None)), "장 이름: {chapter:?}");
+    assert_eq!(index_count(&cache), 0, "표가 없다");
+}
+
+/// 표가 멀쩡하면 다른 까닭의 오류로 비우지 않는다.
+#[test]
+fn cache_with_its_schema_is_not_cleared_by_other_errors() {
+    let dir = temp_dir();
+    let cache = cache_with_index(dir.path());
+    run_sql(
+        &cache.conn,
+        "CREATE TRIGGER broken BEFORE INSERT ON chapter_index
+         BEGIN INSERT INTO nowhere VALUES (1); END;",
+    );
+
+    let saved = cache.save_index(index_key(&[1; 32]), &index_of(3));
+
+    assert!(matches!(saved, Err(StoreError::Sqlite(_))), "{saved:?}");
+    assert_eq!(index_count(&cache), 2);
+}
+
 /// 화면이나 열린 책이 지운 줄의 번호를 들고 있을 수 있다.
 #[test]
 fn deleted_numbers_are_not_used_again() {
