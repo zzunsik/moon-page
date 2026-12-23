@@ -1,6 +1,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
   manyBooks,
   mockAddFolder,
@@ -11,7 +12,7 @@ import {
 } from '../../../src/lib/ipc/mock/library';
 import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
-import { mockSettings } from '../../../src/lib/ipc/mock/settings';
+import { mockSaveSettings, mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
 import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
@@ -32,6 +33,12 @@ import { themeFromUrl } from './theme-param';
 // &again=sync|microtask  주 단추를 처음 누르면 같은 오류가 곧바로 다시 난다
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
+// &settings_ms=<밀리초>  설정을 늦게 저장한다
+// ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
+// &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
+// &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
+// &font_garbage       웹뷰가 받지 않는 글꼴 파일을 준다
+// &font_ms=<밀리초>    글꼴 파일을 늦게 준다
 // ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
@@ -76,6 +83,11 @@ let stored: Settings = {
   ...themeFromUrl(),
   ...JSON.parse(params.get('settings') ?? '{}'),
 };
+const fonts = new MockFonts(Number(params.get('fonts') ?? 0));
+const chosenFont = stored['typo.font'];
+if (typeof chosenFont === 'object' && !fonts.list.some(({ id }) => id === chosenFont.user)) {
+  stored = { ...stored, 'typo.font': 'maru_buri' };
+}
 if (params.has('pairs')) {
   stored = {
     ...stored,
@@ -247,12 +259,35 @@ mockIPC(async (cmd, args) => {
       if ('update.enabled' in patch) record(cmd, patch);
       failIfAsked(cmd);
       failOnce('settings_set_once');
-      for (const [key, value] of Object.entries(patch)) {
-        stored = { ...stored, [key]: value ?? mockSettings[key as keyof Settings] };
-      }
+      if (params.has('settings_ms')) await wait('settings_ms');
+      stored = mockSaveSettings(stored, patch, fonts.list);
       // 저장된 것을 시험이 읽는다.
       document.documentElement.dataset.saved = JSON.stringify(patch);
       return stored;
+    }
+    case 'font_import':
+      record(cmd);
+      failOnce(cmd);
+      return fonts.import();
+    case 'font_list':
+      return fonts.list;
+    case 'font_remove': {
+      record(cmd, args);
+      const { font } = args as { font: number };
+      fonts.remove(font);
+      const chosen = stored['typo.font'];
+      if (typeof chosen === 'object' && chosen.user === font) {
+        stored = { ...stored, 'typo.font': 'maru_buri' };
+      }
+      return null;
+    }
+    case 'font_bytes': {
+      await wait('font_ms');
+      failOnce(cmd);
+      if (params.has('font_garbage')) return new TextEncoder().encode('글꼴이 아니다').buffer;
+      // CSP가 fetch를 막아 스크립트에 넣어 둔다.
+      const file = await import('pretendard/dist/public/static/Pretendard-Bold.otf?inline');
+      return Uint8Array.from(atob(file.default.split(',')[1]), (char) => char.charCodeAt(0)).buffer;
     }
     case 'library_list':
       failOnce(cmd);

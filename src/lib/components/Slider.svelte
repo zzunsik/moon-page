@@ -7,9 +7,11 @@
     step: number;
     /** 화면에 보이고 화면 읽기 프로그램이 읽는 값. 예: 38자 */
     display: string;
+    /** 끌기를 마쳤을 때. 키보드로는 누를 때마다다. */
+    onchange?: () => void;
   }
 
-  let { label, value = $bindable(), min, max, step, display }: Props = $props();
+  let { label, value = $bindable(), min, max, step, display, onchange }: Props = $props();
 
   const id = $props.id();
   const filled = $derived(((value - min) / (max - min)) * 100);
@@ -24,6 +26,7 @@
     {max}
     {step}
     bind:value
+    {onchange}
     aria-valuetext={display}
     style:--filled="{filled}%"
   />

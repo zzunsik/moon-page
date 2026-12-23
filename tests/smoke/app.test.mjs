@@ -4,7 +4,15 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -597,6 +605,51 @@ async function waitForBackground(driver, expected, message) {
     .catch(async () => assert.equal(await read(), expected, message));
 }
 
+describe('사용자 글꼴을 고른 실제 앱', () => {
+  // 앱에 넣은 마루 부리(SIL OFL 1.1)를 불러온 것으로 한다. 이름은 내용의 BLAKE3다(docs/architecture.md 6.2절).
+  const source = new URL('../../public/fonts/maruburi/MaruBuri-Regular.otf', import.meta.url);
+  const fileName = 'b9f14dfab8f1bc969f42793b1d6a73752e2b86a5856fa82bc20cb1911563021d.otf';
+  let dataDir;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    // 저장소는 앱이 만든다.
+    app = await launchApp(dataDir);
+    await invoke(app.driver, 'settings_get');
+    await app.close();
+    app = undefined;
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    db.prepare('INSERT INTO font VALUES (?, ?, ?, ?)').run(1, '지어낸 글꼴', fileName, 1);
+    db.prepare('INSERT INTO setting VALUES (?, ?)').run('typo.font', '{"user":1}');
+    db.close();
+    mkdirSync(join(dataDir, 'fonts'), { recursive: true });
+    copyFileSync(source, join(dataDir, 'fonts', fileName));
+  });
+  afterEach(() => app?.close());
+  after(() => removeDataDir(dataDir));
+
+  const loaded = () =>
+    app.driver.executeScript(
+      "return [...document.fonts].some((font) => /user-font-1/.test(font.family) && font.status === 'loaded')",
+    );
+
+  test('복사본을 웹뷰가 불러온다', async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(loaded, 15_000, '글꼴을 불러오지 못했다');
+  });
+
+  test('복사본이 없어졌으면 앱이 뜨고 알린다', async () => {
+    rmSync(join(dataDir, 'fonts', fileName));
+    app = await launchApp(dataDir);
+    // 앞의 시험이 앱을 끝낸 방식 때문에 다른 띠도 함께 뜰 수 있다.
+    const notice = By.xpath(
+      `//*[contains(@class, 'band')][contains(., '${text('font_unusable.title')}')]`,
+    );
+    await app.driver.wait(until.elementLocated(notice), 15_000, '알리지 않았다');
+    assert.equal(await loaded(), false);
+  });
+});
+
 // docs/DESIGN.md 3.1절의 --bg
 const lightBackground = 'rgb(251, 248, 241)';
 const darkBackground = 'rgb(30, 27, 23)';
@@ -638,6 +691,12 @@ describe('실제 앱의 테마', () => {
     await (await app.driver.wait(until.elementLocated(sepia), 15_000)).click();
     const sepiaBackground = 'rgb(241, 231, 208)';
     await waitForBackground(app.driver, sepiaBackground, '고른 테마가 화면에 적용되지 않았다');
+    // 화면은 저장이 끝나기 전에 바뀐다. 드라이버는 창을 닫는 길을 거치지 않고 앱을 끝낸다.
+    await app.driver.wait(
+      async () => (await invoke(app.driver, 'settings_get')).value?.['theme.name'] === 'sepia',
+      15_000,
+      '고른 테마가 저장되지 않았다',
+    );
     await app.close();
 
     app = await launchApp(dataDir);
@@ -667,6 +726,8 @@ describe('실제 앱의 테마', () => {
         const control = await driver.wait(until.elementLocated(By.css(selector)), 15_000);
         const sheets = async () => (await driver.findElements(By.css('aside'))).length;
 
+        // 드라이버는 시트 바닥 줄에 가린 컨트롤도 화면에 있는 것으로 보고 스크롤하지 않는다.
+        await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
         await control.click();
         // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
         await driver.actions().sendKeys(Key.ESCAPE).perform();

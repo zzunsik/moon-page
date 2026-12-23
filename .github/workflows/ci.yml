@@ -267,12 +267,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # app-build가 만든 실제 앱을 띄워 시작 화면과 IPC를 본다.
+  # app-build가 만든 실제 앱을 띄워 연기 시험(tests/smoke/)을 돌린다.
   smoke:
     needs: [build-plan, app-build]
     if: needs.build-plan.outputs.run-build == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -301,10 +304,62 @@ jobs:
       # 러너는 관리자 권한으로 돌고, WebView2 150부터는 관리자 권한 앱에서 msedgedriver가 환경 변수로 넘긴
       # 디버그 포트를 버린다. 정책(HKLM)으로 넘기면 받는다: https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640
       - name: WebView2 디버그 포트 허용
+        shell: pwsh
         run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
 
       - name: 실제 앱 연기 시험
-        run: npm run test:smoke:ci
+        run: npm run test:smoke:ci 2>&1 | tee "$RUNNER_TEMP/smoke-test.log"
+
+      # 어느 Windows에서 무엇이 돌았는지 단계 요약에 남긴다. 돈 시험이 0개면 실패한다.
+      - name: 시험 결과
+        if: success() || failure()
+        run: |
+          log="$RUNNER_TEMP/smoke-test.log"
+          count() { grep -E "^(ℹ|#) $1 [0-9]+" "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true; }
+          {
+            echo "### 실제 앱 연기 시험"
+            echo "- $(powershell -NoProfile -Command '$os = Get-CimInstance Win32_OperatingSystem; "$($os.Caption) $($os.Version) $env:PROCESSOR_ARCHITECTURE"')"
+            echo "- 시험 $(count tests)개, 통과 $(count pass)개, 실패 $(count fail)개, 건너뜀 $(count skipped)개"
+            echo
+            echo '```'
+            grep -E '^ *(✔|✖|▶|﹣|연결 기록)' "$log" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          tests=$(count tests)
+          [ "${tests:-0}" -gt 0 ] || { echo "실행된 연기 시험이 없습니다."; exit 1; }
+
+  # develop에 머지된 뒤 연기 시험이 통과하지 못하면 이슈를 연다(NF-TEST-01). 같은 이슈가 열려 있으면 댓글을 단다.
+  # 앱을 빌드하지 못해 시험이 돌지 않은 것도 통과하지 못한 것이다. 새 머지가 취소한 실행은 새 실행이 대신 본다.
+  # 공개 이슈이므로 커밋과 실행 주소만 적는다. 로그에는 러너의 경로와 환경 값이 있을 수 있다.
+  smoke-issue:
+    needs: smoke
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.smoke.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: 이슈 열기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: 'develop의 실제 앱 연기 시험이 통과하지 못함'
+          BODY: |
+            develop에 머지된 뒤 실제 앱 연기 시험이 통과하지 못했습니다(NF-TEST-01).
+
+            - 커밋: ${{ github.sha }}
+            - 연기 시험 결과: `${{ needs.smoke.result }}`(`skipped`면 앱을 빌드하지 못한 것입니다)
+            - 실행: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # 제목이 같아도 다른 사람이 연 이슈에는 달지 않는다.
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.title == env.TITLE) | .number')
+          number=$(echo "$open" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY" --label bug
+          fi
 
   # 기존 테스트를 지우거나 약하게 바꾸지 않았는지 본다. PR에서만 판정한다.
   # 판정 스크립트 자체 테스트는 web job의 test:scripts에서 돈다.
@@ -347,7 +402,7 @@ jobs:
   # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build-plan, rust, web, ui, app-build, smoke, test-guard]
+    needs: [build-plan, rust, web, ui, app-build, smoke, smoke-issue, test-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -371,6 +426,10 @@ jobs:
                 else
                   echo "$job: $result"
                 fi ;;
+              smoke-issue)
+                # 연기 시험이 통과했거나 develop push가 아니면 할 일이 없어 건너뛴다. 연기 시험의 결과는 smoke가 정한다.
+                echo "$job: $result"
+                [ "$result" != skipped ] || result=success ;;
               *) echo "$job: $result" ;;
             esac
             [ "$result" = success ] || fail=1

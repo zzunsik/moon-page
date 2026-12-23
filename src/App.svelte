@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import AlertBand from './lib/components/AlertBand.svelte';
   import DropTarget from './lib/components/DropTarget.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
@@ -9,6 +10,7 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { alerts } from './lib/state/alerts.svelte';
   import { files } from './lib/state/files.svelte';
+  import { fonts } from './lib/state/fonts.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view } from './lib/state/view.svelte';
@@ -21,6 +23,16 @@
 
   $effect(() => {
     if (settings.current) setTheme(settings.current);
+  });
+
+  // 책을 열기 전에 미리 받아, 여는 순간 글꼴이 바뀌지 않게 한다.
+  const userFont = $derived.by(() => {
+    const font = settings.current?.['typo.font'];
+    return typeof font === 'object' ? font.user : null;
+  });
+  $effect(() => {
+    const id = userFont;
+    untrack(() => void fonts.use(id));
   });
 
   function onkeydown(event: KeyboardEvent) {

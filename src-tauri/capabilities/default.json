@@ -31,6 +31,10 @@
     "allow-reader-places",
     "allow-reader-close",
     "allow-settings-get",
-    "allow-settings-set"
+    "allow-settings-set",
+    "allow-font-import",
+    "allow-font-list",
+    "allow-font-remove",
+    "allow-font-bytes"
   ]
 }

@@ -267,12 +267,12 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 |---|---|---|---|---|
 | `settings_get` | 없음 | `Settings`(전체, 기본값 채움). JSON 필드 이름은 6.3절의 키(`typo.size` 등)다 | `db_*` | TYPO-04~06, THEME-01~06, READ-05, READ-08 |
 | `settings_set` | `patch: SettingsPatch`. 바꿀 키만 담고, `null`은 기본값으로 되돌린다. 하나라도 잘못됐으면 아무것도 바꾸지 않는다 | `Settings` | `invalid_input`, `db_*` | 같음 |
-| `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
-| `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음 | — | TYPO-03 |
-| `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid` | TYPO-03, 7.3절 |
+| `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다. 같은 글꼴이 이미 있으면 그것을 돌려주고 복사본을 다시 채운다. 읽지 못한 파일도 `font_invalid`다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
+| `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음. 빼면 복사본도 지우고, 쓰던 글꼴이면 `typo.font`를 기본값으로 되돌린다 | `db_*` | TYPO-03 |
+| `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid`(복사본이 없거나 내용의 해시가 이름과 다를 때도) | TYPO-03, 7.3절 |
 | `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
-| `app_close_ready` | 없음 | 없음. `CloseRequested`를 받은 웹뷰가 읽던 위치를 다 보낸 뒤 부른다. Rust가 창을 닫는다(4.4절) | — | DATA-02 |
+| `app_close_ready` | 없음 | 없음. `CloseRequested`를 받은 웹뷰가 읽던 위치와 바꾼 설정을 다 보낸 뒤 부른다. Rust가 창을 닫는다(4.4절) | — | DATA-02 |
 | `app_update_check_now` | 없음 | `UpdateStatus { type: "available", version } \| up_to_date \| rate_limited \| off`. 간격과 상관없이 바로 확인한다. 꺼져 있거나 첫 실행 질문에 답하기 전이면 요청하지 않고 `off`다 | `network_unavailable`, `db_*` | APP-02 |
 | `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
 | `app_take_reader_guide` | 없음 | 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`이고, 부른 것을 `app_state`에 남긴다 | `db_*` | READ-07 |
@@ -409,7 +409,7 @@ type Segment = {
 - Rust가 `Ready`를 돌려줄 때(`reader_open`이 바로 열 때, 또는 `Choose` 뒤 `reader_choose`) 세션의 책(5.2절의 S. 넘긴 책이 아니라 실제로 읽는 책)에 위치 줄(`reading_position`)이 없으면 `Ready.start`의 위치로 만든다. 웹뷰가 첫 화면을 그린 순간은 Rust가 따로 알지 못하므로 `Ready`를 시점으로 삼는다. 넘기기 전에 닫아도 위치 줄이 남아 다음에 열 때 5.2절 (1)을 탄다.
 - 쪽을 넘기거나 스크롤이 멈추면(150ms) `reader_save_position`을 부른다. 쉬지 않고 스크롤하는 동안에는 1초에 한 번 부르고, 화면이 바뀌기 전에 남은 것을 부른다. Rust는 마지막 값을 메모리에 두고 0.5초 동안 모아 1초 안에 DB에 쓴다. 전체 해시로 어느 책의 파일인지 확인하기 전에는 메모리에만 두고, 확인되면 쓴다(5.2절). 확인하지 못하고 끝나면 그 세션의 위치는 저장되지 않고, `PositionNotSaved`로 알린다. 책을 닫거나 창을 닫을 때는 바로 쓴다. 갑자기 꺼져도 잃는 것은 마지막 1초 안의 넘김뿐이다(DATA-02). 쉬지 않고 스크롤하던 중이면 마지막 2초다.
 - 창 크기나 글자 설정이 바뀌면 글을 다시 배치하기 전에 알리지 않은 자리를 먼저 알린다. 앞서 알린 자리로 되돌아가지 않게 하려는 것이다. 글꼴이 늦게 와 줄이 달라졌을 때도 지금 자리를 알린 뒤 맞춘다.
-- 창을 닫을 때(`CloseRequested`) Rust는 닫기를 한 번 미루고 웹뷰에 알린다. 웹뷰는 알리지 않은 자리까지 `reader_save_position`으로 보내고 `app_close_ready`를 부른다. 0.5초 안에 답이 없거나 닫기를 다시 누르면 기다리지 않고 닫는다. 웹뷰가 멈춰도 창은 닫힌다. Windows를 끄거나 로그아웃할 때는 이 길을 거치지 않는다.
+- 창을 닫을 때(`CloseRequested`) Rust는 닫기를 한 번 미루고 웹뷰에 알린다. 웹뷰는 알리지 않은 자리까지 `reader_save_position`으로 보내고, 아직 끝나지 않은 `settings_set`까지 기다린 뒤 `app_close_ready`를 부른다. 0.5초 안에 답이 없거나 닫기를 다시 누르면 기다리지 않고 닫는다. 웹뷰가 멈춰도 창은 닫힌다. Windows를 끄거나 로그아웃할 때는 이 길을 거치지 않는다.
 - 확인하지 못하고 닫은 세션이 읽던 곳은 마지막 것 하나만 Rust 메모리에 둔다. [다시 열기]가 그 세션을 `resume`으로 넘기고 경로, 크기, 수정 시각, 보조 해시, 세션의 책이 모두 같으면 그 자리에서 연다. 하나라도 다르면 저장된 곳에서 연다. 이어받은 자리도 전체 해시로 확인한 뒤에만 DB에 쓴다. 서재에서 새로 열 때는 이어받지 않는다.
 - 서재로 돌아오면 앞의 책이 닫힌 뒤에 목록을 받는다. 먼저 받으면 진행률이 방금 읽은 곳이 아니다.
 - 위치와 함께 그 자리부터 40자 정도의 **앵커 글**을 저장한다. 새 판(OPEN-11)에서 앞부분이 조금 바뀌어 바이트가 어긋났을 때, 저장된 바이트 앞뒤 64KB에서 앵커 글을 찾아 위치를 바로잡는 데 쓴다. 못 찾으면 저장된 바이트를 그대로 쓴다.
@@ -609,7 +609,7 @@ flowchart TD
 | `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
 | `meta` | `key`, `value` | 캐시 스키마 판 |
 
-- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호도 화면이 들지만 두었다. 화면은 북마크 명령을 하나씩 차례로 보내고, 지운 번호는 목록에서 바로 뺀다. 책을 합치면 목록을 다시 받는다. `font`의 번호는 아직 쓰는 명령이 없어 두었다. 나머지 표는 스스로 매기는 번호가 없다.
+- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호도 화면이 들지만 두었다. 화면은 북마크 명령을 하나씩 차례로 보내고, 지운 번호는 목록에서 바로 뺀다. 책을 합치면 목록을 다시 받는다. `font`의 번호는 `typo.font` 설정이 들고 있어, 글꼴을 뺄 때 같은 트랜잭션에서 그 설정을 지운다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
@@ -633,6 +633,8 @@ flowchart TD
 - 설정은 Rust `Settings` 구조체 하나가 정의한다. 필드마다 `#[serde(default)]`로 기본값을 둔다. `setting` 표에는 바꾼 값만 키별 JSON으로 저장한다.
 - 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다. `moon-library`는 잘못된 키 이름을 돌려주고 로그는 `src-tauri`가 남긴다.
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
+- 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
+- 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
 - 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
 
 ### 6.4 마이그레이션 규칙
@@ -708,7 +710,7 @@ flowchart TD
 | IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 검색 칸은 `maxlength`로 먼저 막고(제목·작가 칸은 막지 않는다, 3.5절), 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
 | Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
 | 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
-| 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다 | TYPO-03, NF-SEC-08 |
+| 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다. 실패하면 기본 글꼴로 보이고 띠로 알린다. 불러오는 중에 실패한 글꼴은 목록에 두지 않는다 | TYPO-03, NF-SEC-08 |
 | 네트워크 | — | 업데이트 응답 | 한 곳만, Rust에서만, 응답은 버전 문자열만 쓴다 | NF-SEC-01·02 |
 | 로그·보고서 | 사용자 밖으로 나갈 수 있음 | — | 경로·제목·본문을 남기지 않는다 | NF-SEC-07, APP-03 |
 
@@ -775,7 +777,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 첫 실행 질문에 답하기 전에는 요청하지 않는다. `settings_set`으로 `update.enabled`를 고르면 답한 것이고, `null`(기본값으로 되돌리기)은 답이 아니다. 기본값과 같은 설정은 저장하지 않으므로(6.3절) 답했는지는 `app_state`에 따로 둔다.
 - 확인한 시각은 요청하기 전에 남긴다. 실패해도 그날은 다시 요청하지 않아, 앱을 여러 번 켜도 하루 한 번을 넘지 않는다. "지금 확인"과 첫 실행 질문의 [확인하기]는 간격을 보지 않는다.
 - 릴리스가 없는 것(404)은 새 버전이 없는 것으로, 요청 제한(403·429)은 알 수 없는 것으로 본다. 둘 다 오류로 알리지 않는다. 시험판과 버전 모양이 아닌 태그는 알리지 않는다.
-- 업데이트 확인이 꺼져 있으면 앱 프로세스는 네트워크를 쓰지 않는다(NF-SEC-02). 예외가 될 수 있는 것은 WebView2 런타임 자체의 통신이다. Tauri는 WebView2에 기본으로 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`을 넘긴다고 알려져 있다(확인 필요). 연결 기록 시험(아래)에서 남는 통신이 있으면 `additionalBrowserArgs`로 끈다.
+- 업데이트 확인이 꺼져 있으면 앱과 WebView2 모두 네트워크를 쓰지 않는다(NF-SEC-02). WebView2가 스스로 하는 연결은 `tauri.conf.json`의 `additionalBrowserArgs`로 끈다(아래 "WebView2가 스스로 하는 연결"). 이 인자는 Rust가 하는 업데이트 확인에는 닿지 않는다.
 
 확인 방법(NF-SEC-02)
 
@@ -785,7 +787,22 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | 정적: capabilities | 같은 스크립트가 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
 | 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`(다른 파일의 `#[allow]`와 `Cargo.toml`의 `[lints]`는 `scripts/security-check.mjs`가 잡는다). 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` 등을 `src/`에서 막는다. 규칙을 끄는 `eslint-disable`은 같은 스크립트가 잡는다 | `npm run check` |
 | 정적: 의존성 | 같은 스크립트가 Windows 기준 `cargo tree --edges normal`에서 `ureq`를 의존하는 크레이트가 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper` 등)가 들어오면 실패. Tauri는 모바일에서만 `reqwest`를 쓴다 | `npm run check` |
-| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결, 이 컴퓨터 안의 `::1:80`으로 가는 연결 2건을 만들었다. 이 컴퓨터 안의 연결을 "0건"에 셀지는 #47에서 정한다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
+| 동적 | 실제 앱 연기 시험(`tests/smoke/scenario.test.mjs`)이 앱과 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 책을 열고 닫기까지 0건이어야 한다. 컴퓨터 안의 연결도 앱이 만든 것이면 센다. 상대가 시험 도구(msedgedriver)인 것만 따로 센다. 켠 실행은 앱의 연결을 방화벽으로 막고, 443 포트로 나가려던 `moon-page.exe`의 시도만 있는지 본다. 기록 도구: 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157, `tests/smoke/connections.mjs`). `auditpol`로 켜며 관리자 권한이 필요하다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 쓰지 않는다 | PR과 develop 머지 뒤 CI |
+
+#### WebView2가 스스로 하는 연결
+
+2026-12-23에 `windows-latest` 러너(Windows Server 2025, WebView2 158.0.4370.61)에서 새 데이터 폴더로 앱을 60초씩 띄우고 연결 감사 로그와 WebView2의 넷로그(`--log-net-log`)로 쟀다([기록](https://github.com/zzunsik/moon-page/actions/runs/51209507796)).
+
+| 연결 | 무엇인지 | `--disable-background-networking`만 | `--host-resolver-rules`만 |
+|---|---|---|---|
+| `config.edge.skype.com:443`과 그 주소를 찾는 DNS | Edge가 켜질 때 받는 설정과 실험 목록 | 없어짐 | 없어짐 |
+| `::1:80` 2건 | 앱 화면의 주소 `tauri.localhost`로 미리 여는 연결. 화면은 Tauri가 바로 주므로 쓰이지 않는다 | 남음 | 없어짐 |
+
+- `--host-resolver-rules="MAP * ^NOTFOUND, EXCLUDE localhost"`: 웹뷰 안에서는 어떤 이름도 주소로 바뀌지 않는다. `localhost`는 개발 서버 때문에 뺀다. `tauri.localhost`는 다른 이름이라 함께 막힌다. 앱 화면과 IPC는 연결하기 전에 Tauri가 가로채므로 그대로 된다.
+- `--disable-background-networking`: 막힌 연결을 되풀이해 시도하지 않게 한다. 두 인자를 함께 쓰고 420초를 띄워도 연결이 0건이었다(이때는 `--disable-component-update` 등도 더했다).
+- 꺼지는 보안 기능: SmartScreen. wry가 원래 끄고 있었고(`msSmartScreenProtection`) 이번에 새로 끄지 않았다. 인증서 폐기 목록 같은 브라우저 구성 요소도 웹뷰를 통해 새로 받지 못한다. 웹뷰는 앱에 묶은 화면만 열어(7.3절) 이것으로 지킬 원격 페이지가 없다. 원격 페이지를 열게 되면 다시 정한다. WebView2 런타임의 보안 업데이트는 Edge 업데이트 서비스가 따로 받으므로 그대로다.
+- `additionalBrowserArgs`를 적으면 wry의 기본 인자가 빠지므로 `--disable-features=…`를 함께 적는다. 소리를 자동으로 트는 인자도 빠지는데 앱은 소리를 쓰지 않는다. 값은 `scripts/security-check.mjs`가 지킨다.
+- Microsoft는 WebView2의 [브라우저 인자](https://learn.microsoft.com/microsoft-edge/webview2/concepts/webview-features-flags)를 배포한 앱에 권하지 않는다. 예고 없이 바뀔 수 있고, 여기 쓴 두 인자는 그 문서에 없다. 공식 정책(`ExperimentationAndConfigurationServiceControl`)은 관리자가 PC 전체에 거는 것이라 앱이 쓸 수 없다. 그래서 런타임이 바뀌어 연결이 되살아나는지 연기 시험이 CI마다 본다.
 
 ### 7.6 로그에서 가리기
 
@@ -1044,7 +1061,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 실행: 같은 페이지에서 마루 부리 파일의 바이트로 만든 `FontFace`를 불러 글자를 그렸고, 그 글꼴이 쓰였다. 위반은 없었다. 견주려고 `data:` 주소로 만든 `FontFace`를 불러 보니 `font-src` 위반으로 막혔다. `tests/ui/csp.test.ts`가 계속 본다.
   - 미검증: 실제 앱의 WebView2.
 - [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
-- [ ] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). 실제 앱 연결 기록 시험에서 확인.
+- [x] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). **있었고 인자로 껐다**(#47, 2026-12-23).
 - [ ] 기준 PC(Ryzen 5 3600, Windows 11)에서 BLAKE3·SHA-256 해시 속도, 콜드 캐시(5.1절). scratch 측정은 Apple M4 Pro에서만 했다.
 - [ ] 2021년 이전 Intel 데스크톱 CPU의 SHA 확장 명령 지원 범위(5.1절의 BLAKE3 선택 근거 중 하나).
 - [ ] Tauri IPC로 조각(약 100KB 문자열)을 넘기는 시간과, 조각 상한 약 43K자가 장 경계 넘김 목표(NF-PERF-06)에 맞는지, 더 올려도 되는지(4.1절). 실제 앱 없이 재지 못했다. 이 세션은 앱 창을 띄우지 않았다.
@@ -1085,4 +1102,6 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
 - 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
 - 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
+- 2026-12-23: #47 반영. 7.5에 WebView2가 스스로 하는 연결과 끄는 인자, 연결 기록 시험이 보는 것을 적음.
+- 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 4.4에 창을 닫을 때 설정 저장을 기다리는 것, 7.1에 웹뷰가 받지 않는 글꼴을 적음.
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.

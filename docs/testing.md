@@ -52,7 +52,7 @@
 - 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. `csp.html`은 배포 CSP에서 쓸 수 있는 방법(`csp.test.ts`)을 볼 때만 쓰고 `screens.ts`에 넣지 않는다. 모두 앱 빌드에 들어가지 않는다.
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - 포트는 4173이다. 여러 워크트리에서 함께 돌릴 때는 `UI_TEST_PORT=4273 npm run test:ui`처럼 서로 다른 포트를 준다. `test:ui:shots`도 같다(`scripts/ui-port.mjs`).
-- 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
+- 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 사용자 글꼴은 `?fonts=<개수>`로 넣는다. CSP가 `fetch`를 막아 글꼴 파일은 스크립트에 넣어 둔다(`tests/ui/pages/app.ts`). 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
@@ -77,14 +77,17 @@
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
+- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
-- 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`).
+- 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
 - 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다.
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
+- 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
+- 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`).
 
 ## scripts(node --test)

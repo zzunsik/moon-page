@@ -25,7 +25,9 @@ function main() {
     const built = node('node_modules/@tauri-apps/cli/tauri.js', 'build', '--debug', '--no-bundle');
     if (built !== 0) return built;
   }
-  return node('--test', 'tests/smoke/app.test.mjs');
+  // 앱과 드라이버의 포트가 하나뿐이라 파일을 차례로 돌린다.
+  const files = ['tests/smoke/app.test.mjs', 'tests/smoke/scenario.test.mjs'];
+  return node('--test', '--test-concurrency=1', ...files);
 }
 
 process.exitCode = main();

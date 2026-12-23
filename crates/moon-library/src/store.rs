@@ -8,6 +8,7 @@ mod backup;
 mod books;
 mod cache;
 mod error;
+mod fonts;
 mod migrate;
 pub(crate) mod path_key;
 mod settings;
@@ -27,6 +28,7 @@ pub(crate) use books::{
 pub use books::{BookId, Bookmark, BookmarkId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};
 pub use cache::{Cache, IndexKey};
 pub use error::StoreError;
+pub use fonts::{FontId, UserFont};
 pub use settings::{
     Align, Columns, CustomTheme, Font, LibrarySort, LoadedSettings, Margin, ReaderMode, Settings,
     Theme,
