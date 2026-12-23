@@ -792,6 +792,28 @@ describe('처음 책을 여는 실제 앱', () => {
     await waitFor('main > p', /^제1화 등대\s*·\s*0%$/);
   });
 
+  test('북마크는 껐다 켜도 남고, 고르면 그 자리로 간다', async () => {
+    const before = readFileSync(novel);
+    await open();
+    await waitFor('main > p', /^제1화 등대/);
+    await press(Key.CONTROL, Key.END);
+    await waitFor('main > p', /^제3화 정류장/);
+    await press(Key.CONTROL, 'b');
+    const lit = By.css('[role="toolbar"] [aria-pressed="true"]');
+    await app.driver.wait(until.elementLocated(lit), 15_000);
+    await press(Key.CONTROL, Key.HOME);
+    await waitFor('main > p', /^제1화 등대/);
+    await app.close();
+
+    await open();
+    await waitFor('main > p', /^제1화 등대/);
+    await press(Key.CONTROL, Key.SHIFT, 'b');
+    await waitFor('aside .go', /제3화 정류장[^]*정류장에서/);
+    await app.driver.findElement(By.css('aside .go')).click();
+    await waitFor('main > p', /^제3화 정류장/);
+    assert.deepEqual(readFileSync(novel), before, '원본이 바뀌었다');
+  });
+
   test('다시 켜면 안내하지 않는다', async () => {
     await open();
     await waitFor('main > p', /^제1화 등대/);

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use moon_text::segment::Place;
+use moon_text::segment::{Place, Segment};
 
 use super::{Databases, OpenError, Reader, Session, SessionId, Sessions, Slot, position_at};
 use crate::store::Position;
@@ -32,20 +32,28 @@ impl<D: Databases> Reader<D> {
         segment: u64,
         place: Place,
     ) -> Result<u64, OpenError<D::Error>> {
-        let known = self.reading(session, |session| session.position_at(segment, place))?;
-        let position = match known {
-            Some(position) => position,
-            None => self
-                // 긴 문단을 나눈 조각은 그 안의 바이트로 찾으면(`at`) 다른 곳에서 시작한다.
-                .read(session, |segments, _| Ok(segments.next(segment)?))?
-                .filter(|found| found.range.start == segment)
-                .and_then(|found| position_at(&found, place))
-                .ok_or(OpenError::NoSuchPlace)?,
-        };
+        let position = self.in_segment(session, segment, |shown| position_at(shown, place))?;
         let byte = position.byte;
         self.reading(session, |session| session.unsaved = Some(position))?;
         self.write_soon();
         Ok(byte)
+    }
+
+    /// `segment`에서 시작하는 조각에서 `find`로 찾는다. 오래전에 보낸 조각이면 원본을 다시 읽는다.
+    pub(super) fn in_segment<T>(
+        &self,
+        session: SessionId,
+        segment: u64,
+        find: impl Fn(&Segment) -> Option<T>,
+    ) -> Result<T, OpenError<D::Error>> {
+        if let Some(found) = self.reading(session, |session| session.in_sent(segment, &find))? {
+            return Ok(found);
+        }
+        // 긴 문단을 나눈 조각은 그 안의 바이트로 찾으면(`at`) 다른 곳에서 시작한다.
+        self.read(session, |segments, _| Ok(segments.next(segment)?))?
+            .filter(|found| found.range.start == segment)
+            .and_then(|found| find(&found))
+            .ok_or(OpenError::NoSuchPlace)
     }
 
     /// 아직 쓰지 않은 위치를 바로 쓴다. 앱을 끝낼 때 저장소를 닫기 전에 부른다.
@@ -111,17 +119,17 @@ impl<E> Session<E> {
 
     /// 보낸 조각에서 찾는다. 색인이 끝나면 같은 곳에서 시작하고 끝이 다른 조각이 올 수 있어,
     /// 자리가 있는 조각을 새것부터 본다. 찾은 조각은 화면에 있으므로 나중에 잊게 맨 뒤로 옮긴다.
-    fn position_at(&mut self, segment: u64, place: Place) -> Option<Position> {
-        let (index, position) = self
+    fn in_sent<T>(&mut self, segment: u64, find: impl Fn(&Segment) -> Option<T>) -> Option<T> {
+        let (index, found) = self
             .sent
             .iter()
             .enumerate()
             .rev()
             .filter(|(_, sent)| sent.range.start == segment)
-            .find_map(|(index, sent)| Some((index, position_at(sent, place)?)))?;
+            .find_map(|(index, sent)| Some((index, find(sent)?)))?;
         if let Some(shown) = self.sent.remove(index) {
             self.sent.push_back(shown);
         }
-        Some(position)
+        Some(found)
     }
 }

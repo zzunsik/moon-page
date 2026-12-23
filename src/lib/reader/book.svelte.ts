@@ -23,6 +23,7 @@ import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
+import { Bookmarks, type Screen } from './bookmarks.svelte';
 import { chapterAt, destination, type Move } from './chapters';
 import { PositionSaver } from './position-saver';
 
@@ -34,8 +35,7 @@ interface Options {
   reopen: (book: number, resume: number | null) => void;
   /** 열지 못했거나 열지 않기로 해 서재로 돌아간다. */
   leave: () => void;
-  /** 그 자리가 지금 화면에 보이는지. */
-  shows: (at: SegmentAt) => boolean;
+  screen: Screen;
   /** 화면이 아직 알리지 않은 자리를 알리게 한다. */
   flush: () => void;
 }
@@ -53,6 +53,9 @@ let written: Promise<void> = Promise.resolve();
 /** 지금 열린 책의 위치를 보내는 것. */
 let currentSaver: PositionSaver | null = null;
 
+/** 지금 열린 책의 북마크. */
+let currentBookmarks: Bookmarks | null = null;
+
 /** 닫은 책의 마지막 위치가 서재 목록에 나올 때까지 기다린다. */
 export async function lastBookWritten(): Promise<void> {
   // 화면을 바꾸면 새 화면이 먼저 만들어진다. 앞의 책이 닫기를 시작한 뒤에 본다.
@@ -60,9 +63,10 @@ export async function lastBookWritten(): Promise<void> {
   await written;
 }
 
-/** 열린 책과 닫는 중인 책의 위치를 Rust에 다 보낼 때까지 기다린다. */
+/** 열린 책과 닫는 중인 책의 위치와 북마크를 Rust에 다 보낼 때까지 기다린다. */
 export async function positionsSent(): Promise<void> {
   await currentSaver?.finish();
+  await currentBookmarks?.finish();
   await written;
 }
 
@@ -99,6 +103,8 @@ export class OpenBook {
       : null,
   );
 
+  readonly bookmarks: Bookmarks;
+
   readonly #options: Options;
   readonly #events = openChannel<BookEvent>((event) => {
     // 응답보다 먼저 온 알림은 책이 보인 뒤에 다룬다.
@@ -129,6 +135,13 @@ export class OpenBook {
     this.#options = options;
     this.#book = options.book;
     currentSaver = this.#saver;
+    this.bookmarks = new Bookmarks({
+      screen: options.screen,
+      session: () => this.#session!,
+      book: () => this.#book,
+      onerror: (reason, retry) => this.failed(reason, retry),
+    });
+    currentBookmarks = this.bookmarks;
     // 화면을 바꿀 때 새 화면이 먼저 만들어지고 앞의 화면이 닫힌다. 앞의 책이 닫기를 시작한 뒤에 본다.
     this.#opening = Promise.resolve()
       .then(() => (this.#closed ? undefined : previous))
@@ -218,7 +231,8 @@ export class OpenBook {
         await this.#saver.finish();
       }
       if (this.#closed || mine !== this.#goes) return;
-      if (options.far && !this.#options.shows(at)) this.returns = [...this.returns, this.byte];
+      if (options.far && !this.#options.screen.shows(at))
+        this.returns = [...this.returns, this.byte];
       this.landing = options.landing ?? 'start';
       this.byte = heading;
       this.#heading = null;
@@ -264,12 +278,14 @@ export class OpenBook {
   close(): void {
     this.#closed = true;
     if (currentSaver === this.#saver) currentSaver = null;
+    if (currentBookmarks === this.bookmarks) currentBookmarks = null;
     this.#events.close();
     toasts.clear();
     this.#dismissNotSaved?.();
     previous = this.#opening.then(async () => {
       if (this.#session === null) return;
       await this.#saver.finish();
+      await this.bookmarks.finish();
       // 닫지 못해도 할 수 있는 일이 없고, 다음 책은 열려야 한다.
       await readerClose(this.#session).catch(() => {});
     });
@@ -282,6 +298,7 @@ export class OpenBook {
     this.byte = ready.byte;
     this.ready = ready;
     void this.#loadToc();
+    void this.bookmarks.load();
     for (const event of this.#early.splice(0)) this.#handle(event);
   }
 
@@ -315,10 +332,14 @@ export class OpenBook {
         if (event.kind === 'new_edition') {
           toasts.show({
             message: text('edition.new'),
-            action: { label: text('edition.restart'), run: () => void this.go('start') },
+            action: {
+              label: text('edition.restart'),
+              run: () => void this.go('start', { far: true }),
+            },
           });
-        } else if (event.kind === 'merged' && event.saved_byte !== null) {
-          void this.#offer(event.saved_byte);
+        } else if (event.kind === 'merged') {
+          void this.bookmarks.load();
+          if (event.saved_byte !== null) void this.#offer(event.saved_byte);
         }
         return;
       case 'left_work':
@@ -355,10 +376,10 @@ export class OpenBook {
   async #offer(byte: number): Promise<void> {
     try {
       const at = await readerSeek(this.#session!, { byte });
-      if (this.#closed || this.#options.shows(at)) return;
+      if (this.#closed || this.#options.screen.shows(at)) return;
       toasts.show({
         message: text('merged.elsewhere'),
-        action: { label: text('merged.go'), run: () => void this.go({ byte }) },
+        action: { label: text('merged.go'), run: () => void this.go({ byte }, { far: true }) },
       });
     } catch (reason) {
       this.failed(reason, () => void this.#offer(byte));

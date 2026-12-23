@@ -255,9 +255,10 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `reader_close` | `session` | 없음(위치를 바로 쓴다). 끝나지 않은 뒤 작업은 취소한다. `Choose`에서 고르지 않고 그만둘 때도 부른다 | — | DATA-02 |
 | `search_start` | `session, query: string, results: Channel<SearchEvent>` | `SearchId` | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어) | SEARCH-01, SEARCH-02 |
 | `search_cancel` | `search: SearchId` | 없음 | — | SEARCH-02 |
-| `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }` | — | MARK-01 |
-| `bookmark_list` | `book: BookId` | `Bookmark[]` | — | MARK-01 |
-| `bookmark_remove` | `bookmark: BookmarkId` | 없음 | — | MARK-01 |
+| `reader_places` | `session, segment: number, bytes: number[]` | `ViewPos[]`. `segment`에서 시작하는 조각 안에서 원본 바이트마다의 자리. 웹뷰는 인코딩을 몰라 스스로 바꾸지 못한다. 북마크가 화면에 보이는지 볼 때 쓴다 | `invalid_input`(하나라도 조각 밖) | MARK-01 |
+| `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }`. `snippet`은 그 자리부터 40자고, 조각의 끝이라 모자라면 앞의 글로 채운다. 같은 바이트에 이미 있으면 그것을 준다 | `invalid_input`(조각에 없는 자리), `db_*` | MARK-01 |
+| `bookmark_list` | `book: BookId` | `Bookmark[]`. 바이트 차례 | `db_*` | MARK-01 |
+| `bookmark_remove` | `bookmark: BookmarkId` | 없음. 이미 없으면 아무 일도 하지 않는다 | `db_*` | MARK-01 |
 | `window_set_fullscreen` | `on: boolean` | 없음 | — | READ-09 |
 
 설정·앱
@@ -608,7 +609,7 @@ flowchart TD
 | `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
 | `meta` | `key`, `value` | 캐시 스키마 판 |
 
-- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`와 `font`의 번호도 화면이 들게 되지만 아직 쓰는 명령이 없어 두었다. 나머지 표는 스스로 매기는 번호가 없다.
+- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호도 화면이 들지만 두었다. 화면은 북마크 명령을 하나씩 차례로 보내고, 지운 번호는 목록에서 바로 뺀다. 책을 합치면 목록을 다시 받는다. `font`의 번호는 아직 쓰는 명령이 없어 두었다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
@@ -1084,3 +1085,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
 - 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
 - 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
+- 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.

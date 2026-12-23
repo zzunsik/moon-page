@@ -9,11 +9,13 @@
     shortcut?: string;
     /** 이 단추가 여는 패널이 열려 있는지. 패널을 여는 단추가 아니면 비운다. */
     open?: boolean;
+    /** 켜고 끄는 단추가 켜져 있는지. 켜고 끄는 단추가 아니면 비운다. */
+    pressed?: boolean;
     showLabel?: boolean;
     icon: Snippet;
   }
 
-  let { label, shortcut, open, showLabel = false, icon, ...rest }: Props = $props();
+  let { label, shortcut, open, pressed, showLabel = false, icon, ...rest }: Props = $props();
 </script>
 
 <button
@@ -21,6 +23,7 @@
   type="button"
   aria-label={label}
   aria-expanded={open}
+  aria-pressed={pressed}
   title={shortcut ? `${label} ${shortcut}` : label}
 >
   {@render icon()}
@@ -48,7 +51,8 @@
     background: var(--hover);
   }
 
-  button[aria-expanded='true'] {
+  button[aria-expanded='true'],
+  button[aria-pressed='true'] {
     background: var(--hover);
     color: var(--accent);
   }

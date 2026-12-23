@@ -2,6 +2,7 @@ import { invoke, type Channel } from '@tauri-apps/api/core';
 import type { AppEvent } from './types/AppEvent';
 import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
+import type { Bookmark } from './types/Bookmark';
 import type { Direction } from './types/Direction';
 import type { ExternalPage } from './types/ExternalPage';
 import type { FolderProgress } from './types/FolderProgress';
@@ -152,6 +153,30 @@ export function readerToc(session: number): Promise<Toc> {
  */
 export function readerSavePosition(session: number, at: ViewPos): Promise<number> {
   return invoke<number>('reader_save_position', { session, at });
+}
+
+/** 원본 바이트마다 조각 안의 자리. 모두 `segment`에서 시작하는 조각 안의 바이트여야 한다. */
+export function readerPlaces(
+  session: number,
+  segment: number,
+  bytes: number[],
+): Promise<ViewPos[]> {
+  return invoke<ViewPos[]>('reader_places', { session, segment, bytes });
+}
+
+/** 화면의 자리에 북마크를 더한다. 같은 바이트에 이미 있으면 그것이 온다. */
+export function bookmarkAdd(session: number, at: ViewPos): Promise<Bookmark> {
+  return invoke<Bookmark>('bookmark_add', { session, at });
+}
+
+/** 책의 북마크. 책에 나오는 차례다. */
+export function bookmarkList(book: number): Promise<Bookmark[]> {
+  return invoke<Bookmark[]>('bookmark_list', { book });
+}
+
+/** 북마크를 지운다. 이미 없으면 아무 일도 없다. */
+export function bookmarkRemove(bookmark: number): Promise<void> {
+  return invoke('bookmark_remove', { bookmark });
 }
 
 /** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */
