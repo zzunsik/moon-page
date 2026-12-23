@@ -248,7 +248,8 @@ for (const [name, move] of Object.entries(moves)) {
     for (const size of ['200%', '100%']) {
       await textSize(page, size);
       await expect(line(page, number), size).toBeInViewport({ ratio: 0.9 });
-      expect(await out(page), size).toBeGreaterThan(0);
+      // 멀리 있는 줄은 그리지 않으므로 자리를 재지 않는다.
+      await expect(picked(page), size).not.toBeInViewport({ ratio: 0.9 });
     }
 
     await page.keyboard.press('F3');
@@ -320,6 +321,63 @@ test('찾는 동안 결과가 더 나와도 고른 줄이 움직이지 않는다
   await settle(page);
 
   expect(await top(page)).toBe(before);
+});
+
+test('마우스로 고른 결과도 크기가 바뀐 뒤에 보이고, 목록을 옮긴 채 닫았다 열면 가운데에 있다', async ({
+  page,
+}) => {
+  await find(page, 'short');
+  await pick(page, 32);
+  await moves['초점 없이 스크롤만'](page);
+  const number = await firstVisible(page);
+  await line(page, number + 3).click();
+  await expect(picked(page)).toHaveAttribute('aria-posinset', String(number + 3));
+  await expect(page.getByRole('main')).toBeFocused();
+  for (const size of ['200%', '100%']) {
+    await textSize(page, size);
+    expect(await out(page), size).toBeLessThanOrEqual(1);
+  }
+
+  await moves['휠'](page);
+  await expect(picked(page)).not.toBeInViewport();
+  await page.keyboard.press('Control+f');
+  await closeAndOpen(page);
+  expect(await off(page)).toBeLessThanOrEqual(1);
+});
+
+test('본문을 덮는 작은 창에서 서랍을 닫은 채 F3으로 옮긴 뒤 열어도 보인다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await find(page, 'short');
+  await line(page, 4).click();
+  await expect(field(page)).toHaveCount(0);
+  for (let i = 0; i < 30; i++) await page.keyboard.press('F3');
+  await page.keyboard.press('Control+f');
+  await expect(field(page)).toBeFocused();
+  await settle(page);
+  await expect(picked(page)).toHaveAttribute('aria-posinset', '34');
+  expect(await off(page)).toBeLessThanOrEqual(1);
+});
+
+test('탭을 빠르게 오가고 여닫으며 F3을 눌러도 고른 줄이 보인다', async ({ page }) => {
+  await find(page, 'short');
+  await pick(page, 32);
+  await page.evaluate(() => {
+    const press = (key: string, code: string, ctrlKey: boolean) =>
+      dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey }));
+    for (let i = 0; i < 10; i++) {
+      press('t', 'KeyT', true);
+      press('F3', 'F3', false);
+      press('f', 'KeyF', true);
+      press('F3', 'F3', false);
+      press('Escape', 'Escape', false);
+      press('f', 'KeyF', true);
+    }
+  });
+  await settle(page);
+  await expect(picked(page)).toHaveAttribute('aria-posinset', '52');
+  expect(await out(page)).toBeLessThanOrEqual(1);
+  await textSize(page, '200%');
+  expect(await out(page)).toBeLessThanOrEqual(1);
 });
 
 for (const scale of [1.25, 1.5]) {
