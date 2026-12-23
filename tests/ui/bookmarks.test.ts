@@ -615,6 +615,8 @@ test.describe('북마크 목록을 연 채 크기가 바뀜', () => {
     await openBook(page, `many&marks=${bytes.join()}&at=${bytes[700]}`);
     await page.keyboard.press('Control+Shift+b');
     await expect(rows(page).nth(700)).toBeFocused();
+    // 서랍이 들어오는 동안 누르면 Playwright가 단추를 보이려고 목록을 스크롤한다.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
   }
 
   async function change(page: Page, size: string, height: number) {
