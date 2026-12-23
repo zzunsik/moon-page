@@ -453,21 +453,3 @@ for (const { scale, chapter, window, size } of [
     );
   });
 }
-
-test('임시: 스크롤 보정을 켜 둔 채 크기를 잇달아 바꿈', async ({ page }) => {
-  await page.addInitScript(() => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync('aside .content { overflow-anchor: auto !important }');
-    document.adoptedStyleSheets = [sheet];
-  });
-  await openContents(page, 'many', 3211);
-  for (const [size, height] of [
-    ['200%', 480],
-    ['90%', 1000],
-    ['100%', 300],
-    ['100%', 720],
-  ] as const) {
-    await change(page, size, height);
-    await expect.poll(() => offCenter(page), `${size} ${height}`).toBeLessThanOrEqual(1);
-  }
-});

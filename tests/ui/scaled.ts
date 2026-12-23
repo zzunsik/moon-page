@@ -12,7 +12,8 @@ export const scaledTest = test.extend<{ scale: number }>({
       args: [`--force-device-scale-factor=${scale}`, '--window-size=960,720'],
     });
     try {
-      const page = await browser.newPage({ baseURL, viewport: null });
+      // 창의 배율을 그대로 쓰게, 시험 설정의 deviceScaleFactor를 지운다.
+      const page = await browser.newPage({ baseURL, viewport: null, deviceScaleFactor: undefined });
       expect(await page.evaluate(() => devicePixelRatio), '화면 배율').toBe(scale);
       await use(page);
     } finally {
