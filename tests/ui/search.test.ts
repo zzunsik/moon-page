@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import { expect, test } from './screens';
 
+// 서랍이 본문을 덮지 않고 비키는 너비다.
+test.use({ viewport: { width: 1200, height: 640 } });
+
 async function openBook(page: Page, query: string, mode: 'page' | 'scroll' = 'page') {
   const saved = encodeURIComponent(JSON.stringify({ 'reader.mode': mode }));
   await page.goto(`/app.html?book=${query}&settings=${saved}`);
@@ -208,6 +211,8 @@ for (const mode of ['page', 'scroll'] as const) {
     test('북마크로 옮긴 뒤에도 다음 결과를 강조하고, 떠난 차례의 거꾸로 돌아온다', async ({
       page,
     }) => {
+      // 가장 가까운 결과가 처음부터 보이지는 않는 높이다.
+      await page.setViewportSize({ width: 1200, height: 520 });
       await openBook(page, `short&at=5000&marks=${far}`, mode);
       const seen = [await savedByte(page)];
       const moved = async () => {

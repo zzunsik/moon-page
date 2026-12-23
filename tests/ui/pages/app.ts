@@ -74,6 +74,7 @@ import { themeFromUrl } from './theme-param';
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
+// &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
 // &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
 // &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
@@ -103,7 +104,8 @@ import { themeFromUrl } from './theme-param';
 // &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
 // &library_add_folder=<코드>  폴더를 고르다가 처음 한 번 그 오류로 끝난다
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
-// 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
+// 업데이트, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -440,6 +442,9 @@ mockIPC(async (cmd, args) => {
     case 'reader_segment': {
       const { session, from, dir } = args as { session: number; from: number; dir: Direction };
       await wait('slow');
+      if (params.has('hold')) {
+        await new Promise((resolve) => addEventListener('segment-go', resolve, { once: true }));
+      }
       // 원본이 바뀌었으면 오류와 함께 알림도 온다.
       if (params.get(cmd) === 'file_changed') sendBookEvent({ type: 'file_changed' });
       failIfAsked(cmd);
@@ -545,6 +550,10 @@ mockIPC(async (cmd, args) => {
       record(cmd, args);
       reader.close((args as { session: number }).session);
       recordRead('close');
+      return null;
+    case 'window_set_fullscreen':
+      record(cmd, (args as { on: boolean }).on);
+      failOnce(cmd);
       return null;
     case 'app_close_ready':
       recordRead('close_ready');

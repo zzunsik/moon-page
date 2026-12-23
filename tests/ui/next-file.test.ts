@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import { expect, test } from './screens';
 
+// 시트와 서랍이 본문을 덮지 않고 비키는 너비다.
+test.use({ viewport: { width: 1280, height: 720 } });
+
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const card = (page: Page) => page.getByRole('region', { name: '다음 파일 이어 읽기' });
 const calls = async (page: Page) =>
@@ -596,7 +599,7 @@ for (const mode of ['page', 'scroll']) {
 test('설정 시트가 옆에 열려도 카드가 가려지지 않고 시트의 키로 넘어가지 않는다', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.setViewportSize({ width: 1200, height: 720 });
   await openVolume(page, 7);
   await page.keyboard.press('PageDown');
   await page.keyboard.press('Control+,');
@@ -605,7 +608,7 @@ test('설정 시트가 옆에 열려도 카드가 가려지지 않고 시트의 
   await expect
     .poll(async () => {
       const box = (await card(page).boundingBox())!;
-      return box.x + box.width <= 1100 - 380;
+      return box.x + box.width <= 1200 - 380;
     })
     .toBe(true);
   await page.keyboard.press('PageDown');
@@ -646,4 +649,131 @@ test('최소 창과 글자 200%에서도 카드의 단추까지 볼 수 있다',
   const box = (await card(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(640);
+});
+
+// 휠과 클릭으로 넘길 때(#31).
+const last = async (page: Page) => (await positions(page))[7];
+const goneBack = async (page: Page) => {
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+};
+
+test('휠로 마지막 쪽을 넘기면 카드가 나오고, 위로 돌리면 본문으로 돌아간다', async ({ page }) => {
+  await openVolume(page, 7);
+  const before = await last(page);
+  await page.mouse.move(480, 400);
+  await page.mouse.wheel(0, 120);
+  await expect(card(page)).toBeVisible();
+  await expect(body(page)).toBeHidden();
+
+  // 여러 칸을 굴려도 다음 파일로 넘어가지는 않는다.
+  for (let i = 0; i < 4; i += 1) await page.mouse.wheel(0, 120);
+  await page.waitForTimeout(300);
+  await expect(card(page)).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+
+  await page.mouse.wheel(0, -120);
+  await goneBack(page);
+  expect(await last(page)).toBe(before);
+  // 돌아온 뒤에는 다시 책 안에서 넘긴다.
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => last(page)).toBeLessThan(before);
+});
+
+test('한 이벤트로 합쳐진 휠은 카드에서 멈추고, 위로 굴린 칸 수만큼 돌아온다', async ({ page }) => {
+  const roll = (notches: number) =>
+    page.evaluate((notches) => {
+      const wheel = { deltaY: 100 * notches, wheelDeltaY: -120 * notches };
+      const init = { ...wheel, bubbles: true, cancelable: true };
+      document.querySelector('main')!.dispatchEvent(new WheelEvent('wheel', init));
+    }, notches);
+  await openVolume(page, 7);
+  const end = await last(page);
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => last(page)).toBeLessThan(end);
+  const previous = await last(page);
+
+  await roll(5);
+  await expect(card(page)).toBeVisible();
+  expect(await last(page)).toBeGreaterThan(previous);
+  await roll(3);
+  await page.waitForTimeout(300);
+  await expect(card(page)).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+
+  // 한 칸은 카드를 닫고, 한 칸은 마지막 쪽에서 앞으로 넘긴다.
+  await roll(-2);
+  await goneBack(page);
+  await expect.poll(() => last(page)).toBe(previous);
+});
+
+test('클릭으로 마지막 쪽을 넘기면 카드가 나오고, 왼쪽을 누르면 돌아간다', async ({ page }) => {
+  await openVolume(page, 7);
+  const before = await last(page);
+  await page.mouse.click(1200, 500);
+  await expect(card(page)).toBeVisible();
+  await page.waitForTimeout(500);
+
+  // 카드의 글과 오른쪽은 눌러도 그대로다.
+  await card(page)
+    .getByText('다음 파일: ')
+    .click({ position: { x: 5, y: 5 } });
+  await page.mouse.click(1200, 600);
+  await page.waitForTimeout(500);
+  await expect(card(page)).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+
+  await page.mouse.click(60, 600);
+  await goneBack(page);
+  expect(await last(page)).toBe(before);
+  expect(await opens(page)).toEqual([7]);
+});
+
+for (const [name, settings] of [
+  ['애니메이션', '&settings={"reader.turn_animation":true}'],
+  ['2단', '&settings={"reader.columns":"2"}'],
+]) {
+  test(`${name}에서도 카드가 나온 동안 본문은 보이지 않고, 돌아오면 다시 보인다`, async ({
+    page,
+  }) => {
+    await openVolume(page, 7, settings);
+    const before = await last(page);
+    for (let i = 0; i < 3; i += 1) {
+      await page.keyboard.press('PageDown');
+      await expect(card(page)).toBeVisible();
+      await expect(page.locator('[data-seg]:visible')).toHaveCount(0);
+      await page.keyboard.press('PageUp');
+      await goneBack(page);
+      expect(await last(page)).toBe(before);
+    }
+  });
+}
+
+for (const [key, result] of [
+  ['Space', '한 화면 내려간다'],
+  ['Enter', '막대가 열린다'],
+]) {
+  test(`스크롤 모드에서 휠로 올라가 카드가 보이지 않으면 ${key}로 ${result}`, async ({ page }) => {
+    await openVolume(page, 7, scroll);
+    await expect(card(page)).toBeInViewport();
+    await button(page, '이어 읽기').focus();
+    await page.mouse.move(480, 400);
+    await page.mouse.wheel(0, -2500);
+    await expect(card(page)).not.toBeInViewport();
+    await page.waitForTimeout(300);
+    const before = await last(page);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(400);
+    expect(await opens(page)).toEqual([7]);
+    if (key === 'Enter') await expect(page.getByRole('toolbar')).toBeVisible();
+    else expect(await last(page)).toBeGreaterThan(before);
+  });
+}
+
+test('스크롤 모드에서 카드의 단추가 보이면 Space로 연다', async ({ page }) => {
+  await openVolume(page, 7, scroll);
+  await expect(card(page)).toBeInViewport({ ratio: 1 });
+  await button(page, '이어 읽기').focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => opens(page)).toEqual([7, 8]);
 });

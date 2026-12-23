@@ -90,6 +90,9 @@ pub struct Settings {
     pub reader_mode: ReaderMode,
     #[serde(rename = "reader.columns")]
     pub reader_columns: Columns,
+    /// 넘김 애니메이션. OS가 애니메이션을 끄면 켜 두었어도 움직이지 않는다.
+    #[serde(rename = "reader.turn_animation")]
+    pub reader_turn_animation: bool,
     #[serde(rename = "typo.font")]
     pub typo_font: Font,
     /// px
@@ -130,6 +133,7 @@ impl Default for Settings {
         Self {
             reader_mode: ReaderMode::Page,
             reader_columns: Columns::Auto,
+            reader_turn_animation: false,
             typo_font: Font::MaruBuri,
             typo_size: 19,
             typo_line_height: 1.85,

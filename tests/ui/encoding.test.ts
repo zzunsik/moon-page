@@ -4,6 +4,9 @@ import { mockBook, type Reading } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { expect, test } from './screens';
 
+// 이보다 좁은 창에서는 옆 패널이 본문과 배너를 덮어 배너를 누를 수 없다(#31).
+test.use({ viewport: { width: 1200, height: 720 } });
+
 async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
   const saved = encodeURIComponent(JSON.stringify(settings));
   await page.goto(`/app.html?book=${query}&settings=${saved}`);
@@ -565,7 +568,7 @@ for (const [name, key] of [
   ['목차', 'Control+t'],
   ['설정', 'Control+,'],
 ]) {
-  for (const width of [960, 800]) {
+  for (const width of [1200, 800]) {
     test(`배너가 떠 있거나 사라져도 옆 패널의 바닥이 창에 맞는다: ${name}, ${width}px`, async ({
       page,
     }) => {

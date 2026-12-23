@@ -43,4 +43,5 @@ pub const COMMAND_NAMES: &[&str] = &[
     "font_list",
     "font_remove",
     "font_bytes",
+    "window_set_fullscreen",
 ];

@@ -261,7 +261,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }`. `snippet`은 그 자리부터 40자고, 조각의 끝이라 모자라면 앞의 글로 채운다. 같은 바이트에 이미 있으면 그것을 준다 | `invalid_input`(조각에 없는 자리), `db_*` | MARK-01 |
 | `bookmark_list` | `book: BookId` | `Bookmark[]`. 바이트 차례 | `db_*` | MARK-01 |
 | `bookmark_remove` | `bookmark: BookmarkId` | 없음. 이미 없으면 아무 일도 하지 않는다 | `db_*` | MARK-01 |
-| `window_set_fullscreen` | `on: boolean` | 없음 | — | READ-09 |
+| `window_set_fullscreen` | `on: boolean` | 없음. 끄면 앞의 크기와 최대화 상태로 돌아간다 | `internal` | READ-09, 7.2절 |
 
 설정·앱
 
@@ -370,7 +370,7 @@ type Segment = {
 결정: **조각 DOM + CSS 다단(columns).**
 
 - 조각 하나를 `<article>`에 문단 `<p data-b="…">`로 넣는다. 페이지 모드에서는 이 컨테이너에 `column-width`(쪽 너비)와 `height`(창 높이)를 주고 `overflow: hidden`으로 둔 뒤, `transform: translateX(-쪽 번호 × 쪽 간격)`으로 넘긴다.
-- 2단(READ-08)은 한 화면에 열 두 개를 보이고 쪽 간격을 열 두 개 너비로 한다. 단 수, 최대 줄 길이, 여백은 CSS 변수로만 바꾼다.
+- 2단(READ-08)은 한 화면에 열 두 개를 보이고 쪽 간격을 열 두 개 너비로 한다. 조각의 열이 홀수면 마지막 쪽은 왼쪽 열만 차고, 다음 조각은 새 쪽에서 시작한다. 열의 너비는 정수 px로 맞춰 쪽을 아무리 넘겨도 어긋나지 않게 한다. 단 수, 최대 줄 길이, 여백은 CSS 변수로만 바꾼다.
 - 쪽 수는 `scrollWidth / 쪽 간격`으로 얻는다. 글꼴·창 크기·설정이 바뀌면 다시 재고, 4.4절대로 같은 글자가 있는 쪽으로 간다.
 - 장 경계(NF-PERF-06): 다음 조각을 미리 받아 보이지 않는 컨테이너(`visibility: hidden`, 같은 크기)에 배치까지 마쳐 둔다. 마지막 쪽에서 넘기면 컨테이너만 바꾼다. 목표는 장 경계에서도 장 안과 같은 100ms다.
 - 상한보다 긴 문단을 나눈 조각은 새 쪽에서 시작한다. `Segment.continued`가 참이면 첫 문단을 들여쓰지 않아 새 문단으로 보이지 않게 한다.
@@ -402,8 +402,10 @@ type Segment = {
 결정: **둘 사이 변환은 Rust가 한다.** 문단 안 글자 위치를 원본 바이트로 바꾸려면 인코딩, 줄바꿈 정규화, 하드 랩 풀기(줄을 이을 때 지운 바이트)를 알아야 한다. 이 변환을 한 곳이 Rust(`moon-text::segment`)이므로, 변환도 거기 둔다. 조각을 만들 때 문단마다 "출력 UTF-16 위치 → 원본 바이트" 대응을 함께 만들 수 있다. 세션은 최근 조각 몇 개의 대응표를 들고 있고, 없으면 그 조각만 `start`부터 다시 읽어 만든다. 위치를 저장한 조각은 화면에 있으므로 늦게 잊는다.
 
 화면에서 위치 구하기
-- 페이지 모드: 지금 쪽의 첫 줄 첫 글자. 쪽의 왼쪽 위 안쪽 점에서 `document.caretPositionFromPoint`(Chromium 128부터, 없으면 `caretRangeFromPoint`)로 텍스트 노드와 위치를 얻고, 그 문단의 `data-b`와 문단 안 위치로 `ViewPos`를 만든다.
-- 스크롤 모드: 화면 맨 위 줄의 첫 글자. 같은 방법이다.
+- 페이지 모드: 지금 쪽의 첫 글자. 글자마다 `Range.getClientRects()`로 놓인 쪽을 알 수 있고 글의 순서와 쪽의 순서가 같으므로, 지금 쪽에 있는 첫 글자를 문단과 글자에서 이분 탐색으로 찾는다. 그 문단의 번호와 문단 안 위치로 `ViewPos`를 만든다.
+- 스크롤 모드: 위가 잘리지 않은 첫 줄의 첫 글자. 같은 방법이다. 화면에 다음 파일 카드만 있으면 책의 마지막 글자다.
+- 그려진 글자가 없는 문단: U+200B처럼 폭 없는 글자만 있는 줄도 Rust는 문단으로 준다. 이런 문단은 문단이 놓인 자리로 앞뒤를 가른다. 건너뛰거나 한쪽으로 치면 이분 탐색이 지금 쪽을 지나친다. 찾은 문단이 이런 문단이면 같은 화면에서 글자가 있는 다음 문단을 쓰고, 화면에 이런 문단만 있으면 그 문단을 읽는 자리로 삼는다(#31).
+- 화면의 점에서 글자를 찾는 `document.caretPositionFromPoint`는 쓰지 않는다. 패널이나 대화 상자가 떠서 본문이 `inert`이면 글자를 주지 않아, 그 사이에 넘어간 쪽을 저장하지 못했다(#31).
 - 위치로 가기: 그 문단의 텍스트 노드에서 `Range`를 만들고 `getClientRects()[0]`의 x(페이지 모드) 또는 y(스크롤 모드)로 쪽 번호나 스크롤 값을 구한다.
 
 버린 후보
@@ -413,6 +415,7 @@ type Segment = {
 저장
 - Rust가 `Ready`를 돌려줄 때(`reader_open`이 바로 열 때, 또는 `Choose` 뒤 `reader_choose`) 세션의 책(5.2절의 S. 넘긴 책이 아니라 실제로 읽는 책)에 위치 줄(`reading_position`)이 없으면 `Ready.start`의 위치로 만든다. 웹뷰가 첫 화면을 그린 순간은 Rust가 따로 알지 못하므로 `Ready`를 시점으로 삼는다. 넘기기 전에 닫아도 위치 줄이 남아 다음에 열 때 5.2절 (1)을 탄다.
 - 쪽을 넘기거나 스크롤이 멈추면(150ms) `reader_save_position`을 부른다. 쉬지 않고 스크롤하는 동안에는 1초에 한 번 부르고, 화면이 바뀌기 전에 남은 것을 부른다. Rust는 마지막 값을 메모리에 두고 0.5초 동안 모아 1초 안에 DB에 쓴다. 전체 해시로 어느 책의 파일인지 확인하기 전에는 메모리에만 두고, 확인되면 쓴다(5.2절). 확인하지 못하고 끝나면 그 세션의 위치는 저장되지 않고, `PositionNotSaved`로 알린다. 책을 닫거나 창을 닫을 때는 바로 쓴다. 갑자기 꺼져도 잃는 것은 마지막 1초 안의 넘김뿐이다(DATA-02). 쉬지 않고 스크롤하던 중이면 마지막 2초다.
+- 쪽을 넘기면 그리기를 기다리지 않고 바로 알린다. 고른 검색 결과를 보이느라 알린 자리가 화면에 없는 채로 책이나 창을 닫거나, 모드나 인코딩을 바꾸거나, 다른 자리로 멀리 가면 그 전에 편 쪽의 자리를 알린다(#31).
 - 창 크기나 글자 설정이 바뀌면 글을 다시 배치하기 전에 알리지 않은 자리를 먼저 알린다. 앞서 알린 자리로 되돌아가지 않게 하려는 것이다. 글꼴이 늦게 와 줄이 달라졌을 때도 지금 자리를 알린 뒤 맞춘다.
 - 창을 닫을 때(`CloseRequested`) Rust는 닫기를 한 번 미루고 웹뷰에 알린다. 웹뷰는 알리지 않은 자리까지 `reader_save_position`으로 보내고, 아직 끝나지 않은 `settings_set`까지 기다린 뒤 `app_close_ready`를 부른다. 0.5초 안에 답이 없거나 닫기를 다시 누르면 기다리지 않고 닫는다. 웹뷰가 멈춰도 창은 닫힌다. Windows를 끄거나 로그아웃할 때는 이 길을 거치지 않는다.
 - 확인하지 못하고 닫은 세션이 읽던 곳은 마지막 것 하나만 Rust 메모리에 둔다. [다시 열기]가 그 세션을 `resume`으로 넘기고 경로, 크기, 수정 시각, 보조 해시, 세션의 책이 모두 같으면 그 자리에서 연다. 하나라도 다르면 저장된 곳에서 연다. 이어받은 자리도 전체 해시로 확인한 뒤에만 DB에 쓴다. 서재에서 새로 열 때는 이어받지 않는다.
@@ -657,7 +660,7 @@ flowchart TD
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
 - 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
 
 ### 6.4 마이그레이션 규칙
 
@@ -742,7 +745,7 @@ flowchart TD
 - `src-tauri/capabilities/default.json`은 `main` 창에 **앱 명령만** 명령마다 허용한다(`allow-<명령>`)([Tauri capabilities]). #18처럼 `core:default`를 포함한 core 권한과 플러그인 권한을 하나도 넣지 않는다.
 - 플러그인은 Rust 쪽 API로만 쓴다. 웹뷰가 플러그인 명령을 부를 수 없으니 capabilities에 플러그인 권한이 필요 없다.
 - `withGlobalTauri: false`, 에셋 프로토콜(`assetProtocol`) 끔.
-- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다.
+- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다. 전체 화면인지는 웹뷰가 기억하고 저장하지 않는다. 웹뷰가 화면을 새로 불러오면 잊으므로, 그때 Rust가 보통 창으로 되돌린다. 창 상태를 기억하는 기능(APP-05, #44)도 전체 화면은 저장하지 않는다.
 
 | 플러그인 | 버전·라이선스 | 쓰는 곳 | 웹뷰 권한 |
 |---|---|---|---|
@@ -1090,6 +1093,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - [ ] Tauri IPC로 조각(약 100KB 문자열)을 넘기는 시간과, 조각 상한 약 43K자가 장 경계 넘김 목표(NF-PERF-06)에 맞는지, 더 올려도 되는지(4.1절). 실제 앱 없이 재지 못했다. 이 세션은 앱 창을 띄우지 않았다.
 - [x] `caretPositionFromPoint`가 다단 컨테이너의 `transform` 안에서 맞는 위치를 주는지(4.4절). **준다**(#30, 2026-12-23).
   - 실행: 배포 CSP를 붙인 시험용 페이지를 Playwright의 Chromium으로 열었다. 쪽을 넘길 때마다 저장한 위치의 글이 그 쪽의 첫 글자와 같았다. `tests/ui/reader.test.ts`가 계속 본다.
+  - 지금은 쓰지 않는다. 본문이 `inert`이면 글자를 주지 않아 글자가 놓인 자리로 계산한다(#31, 4.4절).
   - 미검증: 실제 앱의 WebView2(#66).
 - [x] WebView2가 Windows 밝게·어둡게 설정 변화를 `prefers-color-scheme`으로 바로 알리는지(THEME-03). **알린다**(#34, 2026-12-23). 그래서 Rust의 창 테마 이벤트는 쓰지 않는다.
   - 실행: CI의 Windows 러너에서 실제 앱을 띄운 채 레지스트리의 `AppsUseLightTheme`을 바꾸고 설정 앱처럼 `WM_SETTINGCHANGE`를 보냈다. 앱을 다시 켜지 않아도 바탕색이 어둡게로, 다시 밝게로 바뀌었다. `tests/smoke/app.test.mjs`가 계속 본다.
@@ -1130,6 +1134,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #37 반영. 3.3에 `work_add`와 `reader_next_file`을 더하고 `work_create`의 제목, `work_*`의 오류, `library_list`의 `work`를 적음. 5.2에 합치기로 한 권만 남은 작품을, 6.2에 작품의 순서·소속·진행률 규칙을 적음.
 - 2026-12-23: #37 검증 지적 반영. 3.3 `library_list`에 `hidden_work`와 `removed`를 적음.
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.
+- 2026-12-23: #31 반영. 3.3 `window_set_fullscreen`의 오류, 4.2에 2단에서 조각의 마지막 쪽, 6.3에 `reader.turn_animation`, 7.2에 전체 화면 상태를 누가 기억하는지 적음. 검증 지적으로 4.4에 위치를 글자가 놓인 자리로 구하는 것, 그려진 글자가 없는 문단, 떠나기 전에 알리는 자리를 적고, 13장의 `caretPositionFromPoint` 항목을 고침.
 - 2026-12-23: #40 반영. 2.2에 같은 글자로 보는 규칙, 3.3에 검색어를 세는 법과 요청이 뒤바뀌어 올 때의 순번, 3.4에 `SearchEvent`의 `Failed`와 결과에서 장 이름을 뺀 까닭, 3.5·7.1에 검색 칸에도 `maxlength`를 두지 않는 것을 적음.
 - 2026-12-23: #38 반영. 3.3에 `reader_encoding_preview`·`reader_set_encoding`·`reader_set_unwrap`의 결과와 오류, `Ready`의 `unwrap`·`suspect`를, 5.2에 고른 값이 어느 책에 남는지를 적음. 3.4의 `EncodingSuspect`를 `Ready.suspect`로 바꿈.
 - 2026-12-23: #119 반영. 3.3·3.4·5.2에 북마크의 글을 뒤에서 고치는 것과 `BookmarksChanged`를, 3.4·5.2에 여러 후보에서 고른 책의 `LeftWork`를 보내는 때와 잘못 고른 책의 주 경로·작품 자리 되돌리기, 새 기록을 시작할 때 캐시 키를 적는 규칙을, 6.1에 표가 없는 `cache.db`를, 6.2에 번호를 다시 쓰지 않는 것을, 6.6에 종료 때 `-wal`이 남는 경우를, 7.4에 Windows에서 점으로 시작하는 이름을 숨김으로 보지 않는 것을 적음.

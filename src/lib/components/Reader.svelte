@@ -1,4 +1,4 @@
-<!-- 읽기 화면(docs/DESIGN.md 7.1·7.2절). 2단과 전체 화면은 #31이 더한다. -->
+<!-- 읽기 화면(docs/DESIGN.md 7.1·7.2절). -->
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -6,17 +6,22 @@
   import { appTakeReaderGuide } from '../ipc/commands';
   import { markPage } from '../perf';
   import { belongsToControl, moveKey, resultKey, shortcut, turnKey } from '../reader/keys';
+  import { ClickTurns, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
   import {
     defaultTypo,
     margins,
+    mustCover,
+    singleColumn,
+    spreadFor,
     textBox,
     toastOverflow,
     type Direction,
     type Typo,
   } from '../reader/layout';
   import { fonts } from '../state/fonts.svelte';
+  import { fullscreen } from '../state/fullscreen.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
@@ -44,19 +49,21 @@
     bookId: number;
     /** 다시 연 것이면 앞의 세션. */
     resume: number | null;
-    /** 작은 창이라 옆 패널이 본문을 덮는지. */
+    /** 작은 창이라 옆 패널이 늘 본문을 덮는지. */
     covering: boolean;
-    /** 옆 패널이 열려 있는지. */
-    panelOpen: boolean;
+    /** 열린 패널이 본문을 덮고 있는지. */
+    bodyCovered: boolean;
   }
 
-  let { bookId, resume, covering, panelOpen = $bindable() }: Props = $props();
+  let { bookId, resume, covering, bodyCovered = $bindable() }: Props = $props();
 
   /** 옆 패널의 너비(px). 설정 시트의 것은 SettingsSheet가 정한 값이다. */
   const panelWidths = { toc: 360, settings: 380 };
   type Panel = keyof typeof panelWidths;
   /** 포인터가 이만큼 안으로 오면 막대가 나온다(px). */
   const EDGE = 8;
+  /** 켰을 때 쪽을 미는 시간(docs/DESIGN.md 11.3절). */
+  const TURN_MS = 120;
   /** 막대 밖에서 포인터가 이만큼 멈추면 막대가 숨는다. */
   const IDLE_MS = 3000;
 
@@ -71,6 +78,8 @@
   let barOpen = $state(false);
   let barHeight = $state(52);
   let panel = $state<Panel | null>(null);
+  /** 패널을 열 때의 글자 모양. 시트에서 글자를 키우는 동안 본문이 갑자기 덮이지 않게 한다. */
+  let panelTypo = $state.raw(defaultTypo);
   /** 목차 서랍에서 고른 탭. */
   let tab = $state<DrawerTab>('toc');
   let drawer = $state<ContentsDrawer>();
@@ -85,7 +94,7 @@
 
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
-    content?.flush();
+    content?.leave();
     view.lastBook = book.id;
   });
 
@@ -98,11 +107,10 @@
         leave: view.showLibrary,
         screen: {
           shows: (at, whole) => content?.shows(at, whole) ?? false,
-          // 다음 파일 카드가 나와 있으면 본문이 가려져 글자를 찾지 못한다. 읽던 자리는 마지막 쪽이다.
-          top: () => (nextPage ? book.at : (content?.top() ?? null)),
+          top: () => content?.top() ?? null,
           segments: () => content?.shownSegments() ?? [],
         },
-        flush: () => content?.flush(),
+        flush: () => content?.leave(),
       }),
   );
   onDestroy(() => book.close());
@@ -113,12 +121,21 @@
 
   const typo = $derived<Typo>(settings.current ?? defaultTypo);
   const mode = $derived(settings.current?.['reader.mode'] ?? 'page');
-  const covered = $derived(panel !== null && covering);
+  /** 패널이 본문을 덮는지. 비킨 본문이 너무 좁아지면 덮는다(docs/DESIGN.md 6.1절). */
+  const covered = $derived(
+    panel !== null && (covering || mustCover(width, panelWidths[panel], panelTypo)),
+  );
   /** 옆 패널이 차지해 본문이 비키는 너비. */
   const inset = $derived({
-    left: panel === 'toc' && !covering ? panelWidths.toc : 0,
-    right: panel === 'settings' && !covering ? panelWidths.settings : 0,
+    left: panel === 'toc' && !covered ? panelWidths.toc : 0,
+    right: panel === 'settings' && !covered ? panelWidths.settings : 0,
   });
+  /** 패널이 열려 있거나 스크롤 모드면 한 단으로 본다. */
+  const spread = $derived(
+    panel !== null || mode === 'scroll'
+      ? singleColumn
+      : spreadFor(width, typo, settings.current?.['reader.columns'] ?? 'auto'),
+  );
   const box = $derived(
     textBox(
       {
@@ -126,6 +143,7 @@
         height: height - toastOverflow(toastHeight, typo),
       },
       typo,
+      spread,
     ),
   );
   const margin = $derived(margins[typo['typo.margin']]);
@@ -200,9 +218,13 @@
     opacity: 1,
   }));
 
+  const turnMs = $derived(
+    settings.current?.['reader.turn_animation'] && !prefersReducedMotion.current ? TURN_MS : 0,
+  );
+
   $effect(() => {
-    panelOpen = panel !== null;
-    return () => (panelOpen = false);
+    bodyCovered = covered;
+    return () => (bodyCovered = false);
   });
 
   // 화면에 보이는 글이나 북마크가 바뀌면 단추를 켤지 다시 본다.
@@ -271,6 +293,7 @@
   function togglePanel(name: Panel, on: DrawerTab = 'toc') {
     if (name === 'toc' && !book.ready) return;
     const same = panel === name && (name !== 'toc' || tab === on);
+    if (panel !== name) panelTypo = typo;
     panel = same ? null : name;
     tab = on;
     openBar();
@@ -317,6 +340,7 @@
 
   /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
   async function leaveDrawer(byMouse: boolean) {
+    const covering = covered;
     if (covering) {
       panel = null;
       await tick();
@@ -399,6 +423,38 @@
     openBar();
   }
 
+  /** 휠과 클릭으로 넘긴다. 굴리던 휠이나 이어 누른 클릭으로 다음 파일까지 열리지는 않는다. */
+  function turn(direction: Direction, pages = 1) {
+    turns += 1;
+    if (nextPage) {
+      if (direction === 'next') return;
+      // 한 쪽은 카드에서 마지막 쪽으로 돌아오는 데 쓴다.
+      passed = false;
+      pages -= 1;
+    }
+    if (pages > 0) void content?.turn(direction, { pages });
+  }
+
+  /** 초점은 카드의 단추에 있는데 휠로 스크롤해 그 단추가 화면 밖에 있는지. */
+  function isScrolledAway(target: EventTarget | null): boolean {
+    if (mode !== 'scroll' || !(target instanceof Element)) return false;
+    if (!target.closest('[data-next-file]')) return false;
+    const { top, bottom } = target.getBoundingClientRect();
+    const start = main.getBoundingClientRect().top + margin.top;
+    return bottom <= start || top >= start + box.height;
+  }
+
+  const wheel = new WheelTurns();
+  const clicks = new ClickTurns(() => mode === 'page' && !barOpen && panel === null, turn);
+  onDestroy(() => clicks.cancel());
+
+  function onwheel(event: WheelEvent) {
+    // 스크롤 모드에서는 휠이 글을 스크롤한다.
+    if (mode !== 'page') return;
+    const turned = wheel.turn(event);
+    if (turned) turn(turned.direction, turned.pages);
+  }
+
   async function enterBar() {
     openBar();
     await tick();
@@ -410,6 +466,10 @@
     if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) {
       return;
     }
+    // 보이지 않는 단추를 누르지 않게, 본문에서 누른 키로 듣는다.
+    const away = isScrolledAway(event.target);
+    if (away) focusBody();
+    const target = away ? main : event.target;
     const command = shortcut(event);
     if (command) {
       event.preventDefault();
@@ -429,16 +489,17 @@
       return;
     }
     if (event.key === 'Escape') {
-      // 패널은 스스로 닫는다. 안내, 막대 순으로 하나씩 닫는다.
+      // 패널은 스스로 닫는다. 안내, 막대, 전체 화면 순으로 하나씩 닫는다.
       if (panel !== null) return;
       if (guide) void closeGuide();
       else if (barOpen) closeBar();
+      else if (fullscreen.on) fullscreen.toggle();
       return;
     }
     const move = moveKey(event);
     // Home·End처럼 혼자 누르는 키는 초점이 있는 부품이 먼저 쓴다.
     const plain = !event.ctrlKey && !event.altKey;
-    if (move && !(plain && belongsToControl(event.target, event.key))) {
+    if (move && !(plain && belongsToControl(target, event.key))) {
       event.preventDefault();
       turns += 1;
       if (move === 'back') void goBack();
@@ -449,7 +510,7 @@
       return;
     }
     if (event.key === 'Enter' && plain && !event.shiftKey && !event.metaKey) {
-      if (belongsToControl(event.target, event.key)) return;
+      if (belongsToControl(target, event.key)) return;
       event.preventDefault();
       if (!event.repeat) void enterBar();
       return;
@@ -458,15 +519,15 @@
     // 카드와 배너의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
     const leaving =
       direction === 'prev' &&
-      event.target instanceof Element &&
-      event.target.closest('[data-next-file], [data-suspect]') !== null;
+      target instanceof Element &&
+      target.closest('[data-next-file], [data-suspect]') !== null;
     if (!direction || !content) return;
-    if (!leaving && belongsToControl(event.target, event.key)) return;
+    if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
     turns += 1;
     held = event.repeat;
     if (!nextPage) {
-      void content.turn(direction);
+      void content.turn(direction, { held });
       // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
       if (leaving) focusBody();
     } else if (direction === 'prev') passed = false;
@@ -474,7 +535,7 @@
   }
 
   function changeMode() {
-    content?.flush();
+    content?.leave();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
     // 저장을 기다리지 않고 바로 바꾼다.
     settings.preview(change);
@@ -570,6 +631,13 @@
         >
           {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
         </ToolbarButton>
+        <ToolbarButton
+          label={text(fullscreen.on ? 'reader.fullscreen.off' : 'reader.fullscreen.on')}
+          shortcut="F11"
+          onclick={fullscreen.toggle}
+        >
+          {#snippet icon()}<Icon name="full" size={20} />{/snippet}
+        </ToolbarButton>
       </Toolbar>
     </div>
   {/if}
@@ -586,7 +654,7 @@
         byte={book.byte}
         bind:tab
         width={panelWidths.toc}
-        {covering}
+        covering={covered}
         onpick={(to, byMouse) => void pick(to, byMouse)}
         onfound={(index, byMouse) => void pickFound(index, byMouse)}
         onremove={(bookmark) => book.bookmarks.remove(bookmark)}
@@ -608,7 +676,7 @@
         />
       {/snippet}
       <SettingsSheet
-        {covering}
+        covering={covered}
         book={book.ready ? bookSection : undefined}
         onclose={() => (panel = null)}
       />
@@ -622,9 +690,14 @@
     style:left="{inset.left}px"
     style:right="{inset.right}px"
     {oncontextmenu}
+    {onwheel}
   >
+    <!-- 클릭으로 하는 일은 키로도 된다. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="text"
+      onmousedown={(event) => clicks.mousedown(event)}
+      onclick={(event) => clicks.click(event, main.getBoundingClientRect())}
       style:padding-top="{margin.top}px"
       style:font-family={font}
       style:font-size="{typo['typo.size']}px"
@@ -655,8 +728,10 @@
               start={book.at}
               landing={book.landing}
               {box}
+              {spread}
               {line}
               typo={look}
+              slide={turnMs}
               label={text('reader.body')}
               load={(from, direction) => book.segment(from, direction)}
               onmove={(at) => book.moved(at)}
@@ -674,7 +749,10 @@
     {#if nextPage}
       <div
         class="next"
+        role="presentation"
         bind:this={nextPlace}
+        onmousedown={(event) => clicks.mousedown(event)}
+        onclick={(event) => clicks.click(event, main.getBoundingClientRect())}
         style:height="{margin.top + box.height}px"
         style:padding-top="{margin.top}px"
       >
@@ -819,7 +897,9 @@
     display: contents;
   }
 
-  .passed {
+  /* 페이지 모드의 글은 보임을 직접 적어 두어 물려받지 않는다. */
+  .passed,
+  .passed :global(article) {
     visibility: hidden;
   }
 
