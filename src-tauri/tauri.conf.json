@@ -20,6 +20,7 @@
         "height": 720,
         "minWidth": 800,
         "minHeight": 600,
+        "visible": false,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --host-resolver-rules=\"MAP * ^NOTFOUND, EXCLUDE localhost\""
       }
     ],

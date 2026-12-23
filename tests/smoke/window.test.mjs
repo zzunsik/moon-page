@@ -1,10 +1,13 @@
-// 실제 앱의 창과 OS 설정(#31). 전체 화면은 Windows에서만, OS 설정을 바꾸는 시험은 CI에서만 돈다.
+// 실제 앱의 창과 OS 설정(#31, #44). 전체 화면과 창 상태는 Windows에서만, OS 설정을 바꾸는 시험은 CI에서만 돈다.
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { By, Key, until } from 'selenium-webdriver';
 import { powershell } from './connections.mjs';
-import { launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
+import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
 
 const windows = process.platform === 'win32';
 const ci = Boolean(process.env.CI) && windows;
@@ -121,6 +124,165 @@ describe('실제 앱의 전체 화면', { skip: !windows }, () => {
     await enter();
     await press(Key.F11);
     await returnsTo(before);
+  });
+});
+
+describe('실제 앱의 창 상태 기억', { skip: !windows }, () => {
+  let dataDir;
+  let app;
+  beforeEach(() => {
+    dataDir = makeDataDir();
+  });
+  afterEach(async () => {
+    await app?.close().catch(() => {});
+    app = undefined;
+    removeDataDir(dataDir);
+  });
+
+  const start = async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+    return waitForWindow(({ rect }) => rect[2] > rect[0], '창이 보이지 않는다');
+  };
+  /** 제목 표시줄의 닫기를 누른 것처럼 닫는다. */
+  const close = async () => {
+    assert.equal(powershell('(Get-Process moon-page).CloseMainWindow()'), 'True');
+    await waitForNoApp();
+    await app.close().catch(() => {});
+    app = undefined;
+  };
+  const move = async () => {
+    inWindow('$null = $native::MoveWindow($window, 40, 30, 880, 650, $true)');
+    return waitForWindow(({ rect }) => rect[0] === 40, '창을 옮기지 못했다');
+  };
+  const show = (command) => inWindow(`$null = $native::ShowWindow($window, ${command})`);
+  const [RESTORE, MAXIMIZE, MINIMIZE] = [9, 3, 6];
+  /** 바뀐 창을 앱이 저장할 때까지 기다린다. 0.3초 가만히 있으면 저장한다. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1_500));
+  /** 앱이 꺼진 동안 저장된 창 상태를 읽거나 바꾼다. */
+  const stored = (value) => {
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    try {
+      if (value !== undefined) {
+        db.prepare(`INSERT OR REPLACE INTO setting (key, value) VALUES ('window.state', ?)`).run(
+          value,
+        );
+      }
+      return db.prepare(`SELECT value FROM setting WHERE key = 'window.state'`).get()?.value;
+    } finally {
+      db.close();
+    }
+  };
+
+  test('옮기고 닫았다 켜면 같은 자리와 크기이고, 키보드 초점이 화면에 있다', async () => {
+    await start();
+    const moved = await move();
+    await close();
+    const opened = await start();
+    assert.deepEqual(opened, moved);
+    await app.driver.wait(
+      () => app.driver.executeScript('return document.hasFocus()'),
+      15_000,
+      '화면이 초점을 받지 못했다',
+    );
+    // 건드리지 않고 닫으면 저장된 값이 그대로다.
+    await close();
+    const before = stored();
+    await start();
+    await close();
+    assert.equal(stored(), before);
+  });
+
+  test('최대화한 채 닫으면 최대화로 뜨고, 풀면 그 앞의 창이다', async () => {
+    await start();
+    const normal = await move();
+    await settle();
+    show(MAXIMIZE);
+    const maximized = await waitForWindow((now) => now.maximized, '최대화하지 못했다');
+    await close();
+    assert.deepEqual(await start(), maximized);
+    show(RESTORE);
+    await waitForWindow(({ rect }) => rect.join() === normal.rect.join(), '앞의 크기가 아니다');
+  });
+
+  test('전체 화면이나 최소화로 닫으면 그 앞의 창으로 뜬다', async () => {
+    await start();
+    const normal = await move();
+    await settle();
+    await app.driver.actions().sendKeys(Key.F11).perform();
+    await waitForWindow(({ fullscreen }) => fullscreen, '전체 화면이 되지 않았다');
+    await settle();
+    await close();
+    assert.deepEqual(await start(), normal);
+
+    show(MINIMIZE);
+    await waitForWindow(({ rect }) => rect[0] < -10_000, '최소화하지 못했다');
+    await settle();
+    await close();
+    assert.deepEqual(await start(), normal);
+  });
+
+  test('갑자기 끝나도 마지막 창을 기억한다', async () => {
+    await start();
+    const moved = await move();
+    await settle();
+    powershell('Stop-Process -Name moon-page -Force');
+    await waitForNoApp();
+    await app.close().catch(() => {});
+    assert.deepEqual(await start(), moved);
+  });
+
+  test('저장한 자리가 화면 밖이면 화면 안에, 값이 깨졌으면 기본 크기로 뜬다', async () => {
+    const first = await start();
+    await close();
+    const state = { x: -20_000, y: 300, width: 860, height: 610, maximized: false };
+    stored(JSON.stringify(state));
+    const { rect } = await start();
+    const [l, t, r, b] = rect;
+    assert.ok(l >= 0 && t >= 0, `화면 안이 아니다: ${rect}`);
+    assert.ok(r - l < first.rect[2] - first.rect[0] && b > t, `크기가 다르다: ${rect}`);
+    await close();
+
+    stored('{"x":');
+    const opened = await start();
+    const size = ([left, top, right, bottom]) => [right - left, bottom - top];
+    assert.deepEqual(size(opened.rect), size(first.rect));
+    const log = readFileSync(join(dataDir, 'logs', 'moon-page.log'), 'utf8');
+    assert.match(log, /깨진 설정 값이라 쓰지 않는다: window\.state/);
+  });
+
+  test('처음 보일 때부터 저장한 창이고 보이기까지 오래 걸리지 않는다', async () => {
+    await start();
+    const { rect } = await move();
+    await close();
+    // 창이 보이는 순간의 자리와, 프로세스가 생긴 뒤 걸린 시간을 잰다.
+    const seen = powershell(
+      `$ErrorActionPreference = 'Stop'
+      $native = Add-Type -Name First -Namespace Moon -PassThru -MemberDefinition '
+        [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);' | Where-Object Name -eq 'First'
+      $rect = New-Object 'Moon.First+Rect'
+      $app = Start-Process $env:MOON_PAGE_APP -PassThru
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      while ($clock.ElapsedMilliseconds -lt 15000) {
+        $app.Refresh()
+        if ($app.MainWindowHandle -ne 0) {
+          $null = $native::GetWindowRect($app.MainWindowHandle, [ref]$rect)
+          break
+        }
+      }
+      $at = $clock.ElapsedMilliseconds
+      Start-Sleep -Milliseconds 1500
+      $null = $app.CloseMainWindow()
+      ($rect.L, $rect.T, $rect.R, $rect.B, $at) -join ' '`,
+      { MOON_PAGE_APP: application, MOON_PAGE_DATA_DIR: dataDir },
+    )
+      .split(' ')
+      .map(Number);
+    await waitForNoApp();
+    console.log(`창이 보이기까지 ${seen[4]}ms`);
+    assert.deepEqual(seen.slice(0, 4), rect);
+    assert.ok(seen[4] < 10_000, `${seen[4]}ms`);
   });
 });
 

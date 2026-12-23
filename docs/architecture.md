@@ -131,7 +131,8 @@ flowchart TB
 - `ipc/`: IPC 타입과 오류 코드(`#[derive(Serialize, TS)]`)
 - `closing.rs`: 창을 닫기 전에 웹뷰가 아직 보내지 않은 읽던 위치를 받는다(4.4절)
 - `files.rs`: 대화상자, 끌어다 놓기, 명령줄 인자, 단일 인스턴스로 들어온 파일을 한 줄로 세워 서재에 넣고 결과를 알린다(7.4절)
-- `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 창 상태 저장·복원(APP-05), 닫을 때 위치 저장
+- `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 닫을 때 위치 저장
+- `window_state.rs`: 창 상태 저장·복원(APP-05, 6.6절)
 - `library.rs`: 앱이 쓰는 저장소(`Library`)와 열린 책(`Books`). `library.db`와 `cache.db`를 시작할 때 뒤 작업으로 열고 종료할 때 닫는다. 명령은 `with_store`로, 장 색인은 `with_cache`로 쓴다(2.5절). 둘은 따로 잠근다
 - `os.rs`: 대화상자, 클립보드, 외부 링크, 데이터 폴더 열기
 - `update.rs`: 업데이트 확인. 네트워크 코드는 이 파일에만 둔다(7.5절)
@@ -272,14 +273,15 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다. 같은 글꼴이 이미 있으면 그것을 돌려주고 복사본을 다시 채운다. 읽지 못한 파일도 `font_invalid`다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
 | `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음. 빼면 복사본도 지우고, 쓰던 글꼴이면 `typo.font`를 기본값으로 되돌린다 | `db_*` | TYPO-03 |
 | `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid`(복사본이 없거나 내용의 해시가 이름과 다를 때도) | TYPO-03, 7.3절 |
-| `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
+| `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12, `/licenses/third-party.txt`)이 앱에 들어 있는지다. 앱에 든 파일의 이름으로 본다. Tauri는 없는 파일을 달라고 하면 `index.html`을 주므로 읽어서 확인하지 않는다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
 | `app_close_ready` | 없음 | 없음. `CloseRequested`를 받은 웹뷰가 읽던 위치와 바꾼 설정을 다 보낸 뒤 부른다. Rust가 창을 닫는다(4.4절) | — | DATA-02 |
 | `app_update_check_now` | 없음 | `UpdateStatus { type: "available", version } \| up_to_date \| rate_limited \| off`. 간격과 상관없이 바로 확인한다. 꺼져 있거나 첫 실행 질문에 답하기 전이면 요청하지 않고 `off`다 | `network_unavailable`, `db_*` | APP-02 |
 | `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
 | `app_take_reader_guide` | 없음 | 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`이고, 부른 것을 `app_state`에 남긴다 | `db_*` | READ-07 |
-| `app_open_external` | `target: "releases"`(`new_issue`, `repository`는 쓰는 이슈가 더한다) | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | `internal` | NF-SEC-09 |
-| `app_open_data_folder` | 없음 | 없음 | — | DATA-06 |
+| `app_open_external` | `target: "releases" \| "new_issue" \| "repository"` | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | `internal` | NF-SEC-09 |
+| `app_notices` | 없음 | 라이선스 고지의 글(약 40만 자). 화면이 `fetch`로 읽으려면 CSP `connect-src`를 넓혀야 해서 명령으로 준다. 화면은 `notices_available`이 참일 때만 부르고, HTML로 해석하지 않는다 | `internal` | APP-04 |
+| `app_open_data_folder` | 없음 | 없음. 폴더를 탐색기로 연다. 경로는 웹뷰에 주지 않고 로그에도 남기지 않는다 | `data_folder_missing`, `data_folder_failed` | DATA-06 |
 | `app_report_ui_error` | `code: UiErrorCode` | 없음. 코드만 로그에 남긴다(문자열 메시지를 받지 않음) | — | APP-03, NF-SEC-07 |
 
 - #18의 `app_version`(버전 문자열)은 남기지 않는다. `app_info`가 같은 값을 주므로 세팅 이슈에서 `app_version`을 지우고 capabilities의 `allow-app-version`을 `allow-app-info`로 바꾼다(11장). 같은 값을 주는 명령이 둘이면 허용 목록과 목만 늘어난다.
@@ -315,7 +317,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 ### 3.5 오류 코드와 사용자 문구
 
-Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경로, 제목, 본문, 운영체제 오류 문자열을 담지 않는다. `retry`는 같은 일을 그대로 다시 하면 될 수도 있는지이고, `file_permission`, `file_locked`, `io`, `network_unavailable`만 참이다. 문구는 `strings/ko.ts`의 `error.<code>.title`, `error.<code>.action`에서 고른다. 문구 규칙, 보이는 곳, 주 단추는 [DESIGN.md 12장](DESIGN.md#12-문구-규칙)이 정한다.
+Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경로, 제목, 본문, 운영체제 오류 문자열을 담지 않는다. `retry`는 같은 일을 그대로 다시 하면 될 수도 있는지이고, `file_permission`, `file_locked`, `io`, `network_unavailable`, `data_folder_failed`만 참이다. 문구는 `strings/ko.ts`의 `error.<code>.title`, `error.<code>.action`에서 고른다. 문구 규칙, 보이는 곳, 주 단추는 [DESIGN.md 12장](DESIGN.md#12-문구-규칙)이 정한다.
 
 | 코드 | 생기는 때 | 문구(초안) | 할 일 | ID |
 |---|---|---|---|---|
@@ -336,6 +338,8 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `db_corrupt` | `quick_check` 실패, 또는 `library.db`가 내용을 잃었다(6.4절 규칙 6) | 저장된 데이터가 손상되었습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | 6.6절 |
 | `index_pending` | 색인이 필요한 일을 색인 전에 했다 | (문구 없음. 해당 표시를 "준비 중"으로 둔다) | — | READ-03 |
 | `network_unavailable` | 업데이트 확인 실패 | 업데이트를 확인하지 못했습니다. | 나중에 다시 시도하세요. | APP-02 |
+| `data_folder_missing` | 데이터 폴더 열기: 폴더가 없다 | 데이터 폴더를 찾지 못했습니다. | 앱을 다시 시작하세요. | DATA-06 |
+| `data_folder_failed` | 데이터 폴더 열기: 탐색기가 열지 못했다 | 데이터 폴더를 열지 못했습니다. | 다시 시도하세요. | DATA-06 |
 | `cancelled` | 사용자가 대화상자를 닫거나 작업을 취소했다 | (문구 없음) | — | — |
 | `invalid_input` | 웹뷰가 잘못된 값을 보냈다(버그). 길이 상한은 `input_too_long`이 따로 맡는다 | 요청을 처리하지 못했습니다. | 문제 보고서를 보내 주세요. | APP-03 |
 | `internal` | 예상하지 못한 오류, 작업 패닉, 데이터 폴더나 DB를 읽고 쓰지 못함(위의 `db_*`가 아닌 것) | 예상하지 못한 문제가 생겼습니다. | 문제 보고서를 보내 주세요. | APP-03 |
@@ -660,7 +664,7 @@ flowchart TD
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
 - 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
 
 ### 6.4 마이그레이션 규칙
 
@@ -715,6 +719,11 @@ flowchart TD
 - 정상 종료 때 저장소를 닫아 WAL을 `library.db`에 합친다. 뒤 작업이 끝난 뒤에 닫으면 `-wal`과 `-shm`이 남지 않는다. 저장소를 여는 중이나 하루 사본을 만드는 중에 끝내면 그 작업의 연결이 남아 `-wal`, `-shm`과 쓰다 만 사본의 `.tmp`가 남을 수 있다. 잃는 기록은 없다. 다음 실행이 이어받아 합치고 `.tmp`를 지운다(#70).
 - 로밍 폴더(`%APPDATA%`)가 아니라 로컬을 고른 이유: 도메인 환경의 로밍 프로필 동기화가 열려 있는 SQLite 파일을 복사하면 깨질 수 있다. 장 색인 캐시와 WebView2 데이터도 기기마다 다시 만들면 되는 것이다. 모두 한 폴더에 두면 "데이터 폴더 열기"(DATA-06) 하나로 사용자가 전부 볼 수 있다.
 - 창 상태(APP-05)는 `tauri-plugin-window-state`를 쓰지 않고 `setting`의 `window.state`에 직접 저장한다. 플러그인은 설정 폴더(`%APPDATA%`)에 따로 파일을 만든다(확인 필요). 데이터를 한 폴더에 모으려고 직접 한다. 저장한 위치가 지금 연결된 모니터 밖이면 주 모니터 가운데로 옮긴다.
+  - 값은 `{ x, y, width, height, maximized }`다. 자리는 테두리를 포함한 창의 왼쪽 위(실제 픽셀)이고, 크기는 테두리를 빼고 화면 배율로 나눈 값이라 배율이 바뀌어도 보이는 크기가 같다. 최대화한 창은 최대화하기 전의 자리와 크기를 함께 둔다. 최소화와 전체 화면은 저장하지 않고 그 앞의 창을 남긴다.
+  - 제목 표시줄을 마우스로 잡을 수 있으면 조금 벗어난 창도 옮기지 않는다. 잡을 수 없으면 가장 많이 겹친 모니터 안으로 옮긴다. 작업 영역보다 크면 줄이되 가장 작은 창(800×600)보다 작아지지는 않는다.
+  - 창은 숨긴 채로 만들고(`tauri.conf.json`의 `visible: false`), 저장소에서 읽은 자리와 크기로 맞춘 뒤 보인다. 저장소를 여는 일은 창을 만들기 전에 시작하므로 보통 기다릴 것이 없다. 0.5초 안에 읽지 못하면(스키마 올리기, 손상 등) 기본 크기로 보이고, 보인 뒤에는 바꾸지 않는다.
+  - 창이 바뀌고 0.3초 동안 가만히 있으면 저장하고, 끝날 때 바뀐 것이 있으면 읽던 위치를 쓴 뒤에 한 번 더 저장한다. 바꾸지 않았으면 쓰지 않는다. 모니터를 잠시 뺀 채로 켰다 꺼도 전에 저장한 자리가 남는다.
+  - 값이 깨졌으면 기본 크기로 뜨고 로그에 키 이름만 남긴다.
 - 수동 백업: 사용자는 앱을 닫고 폴더를 복사하면 된다(DATA-06). 앱이 켜져 있어도 `library.db`만 복사하면 WAL 때문에 최근 기록이 빠질 수 있다. 설정 화면의 "데이터 폴더 열기" 옆에 "앱을 닫고 복사하세요"를 적는다.
 - 자동 백업: 결정(소유자, 2026-12-16): [12.5](#125-db-auto-backup--db-자동-백업) B. 앱을 켠 날 처음 한 번, SQLite 백업 API(`rusqlite::backup`)로 `backups/library-daily-<날짜>.db`를 만들고 최근 3개만 남긴다. 백업 API라 앱이 켜져 있어도 일관된 사본이다. `cache.db`는 복사하지 않는다. 마이그레이션 사본(6.4절 규칙 7)과는 따로 센다. 되돌리기 화면은 v1에 두지 않고, `db_corrupt` 문구(3.5절)처럼 "데이터 폴더 열기"로 안내한다. DATA-07에 반영했다.
   - 하루 사본은 `quick_check`(6.4절 규칙 6)를 통과한 뒤에만 만든다. 깨진 DB의 사본이 좋은 사본을 밀어내지 않게 하려는 것이다.
@@ -745,7 +754,7 @@ flowchart TD
 - `src-tauri/capabilities/default.json`은 `main` 창에 **앱 명령만** 명령마다 허용한다(`allow-<명령>`)([Tauri capabilities]). #18처럼 `core:default`를 포함한 core 권한과 플러그인 권한을 하나도 넣지 않는다.
 - 플러그인은 Rust 쪽 API로만 쓴다. 웹뷰가 플러그인 명령을 부를 수 없으니 capabilities에 플러그인 권한이 필요 없다.
 - `withGlobalTauri: false`, 에셋 프로토콜(`assetProtocol`) 끔.
-- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다. 전체 화면인지는 웹뷰가 기억하고 저장하지 않는다. 웹뷰가 화면을 새로 불러오면 잊으므로, 그때 Rust가 보통 창으로 되돌린다. 창 상태를 기억하는 기능(APP-05, #44)도 전체 화면은 저장하지 않는다.
+- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다. 전체 화면인지는 웹뷰가 기억하고 저장하지 않는다. 웹뷰가 화면을 새로 불러오면 잊으므로, 그때 Rust가 보통 창으로 되돌린다. 창 상태를 기억하는 기능(APP-05, 6.6절)도 전체 화면은 저장하지 않는다. 창 상태는 Rust만 다루므로 새 권한이 없다.
 
 | 플러그인 | 버전·라이선스 | 쓰는 곳 | 웹뷰 권한 |
 |---|---|---|---|
@@ -941,7 +950,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | SEARCH-02 | [2.5](#25-스레드와-작업), [3.4](#34-채널로-오는-것) |
 | TYPO-03 | [3.3](#33-명령-표) `font_import`, [3.5](#35-오류-코드와-사용자-문구) `font_too_large`, [7.1](#71-경계), [7.3](#73-csp), [12.6](#126-user-visible-limits--사용자에게-보이는-상한) |
 | APP-02, APP-03 | [7.5](#75-네트워크), [8.2](#82-로그), [8.3](#83-패닉) |
-| APP-04 | [11](#11-세팅-이슈-초안) 라이선스 고지 |
+| APP-04 | [3.3](#33-명령-표) `app_info`, `app_notices`, [11](#11-세팅-이슈-초안) 라이선스 고지 |
 | APP-05 | [6.6](#66-데이터-폴더와-백업) 창 상태 |
 | NF-TEST-01 | [7.4](#74-파일-접근)(원본 불변 검사), [7.5](#75-네트워크)(연결 기록) |
 
@@ -1138,3 +1147,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #40 반영. 2.2에 같은 글자로 보는 규칙, 3.3에 검색어를 세는 법과 요청이 뒤바뀌어 올 때의 순번, 3.4에 `SearchEvent`의 `Failed`와 결과에서 장 이름을 뺀 까닭, 3.5·7.1에 검색 칸에도 `maxlength`를 두지 않는 것을 적음.
 - 2026-12-23: #38 반영. 3.3에 `reader_encoding_preview`·`reader_set_encoding`·`reader_set_unwrap`의 결과와 오류, `Ready`의 `unwrap`·`suspect`를, 5.2에 고른 값이 어느 책에 남는지를 적음. 3.4의 `EncodingSuspect`를 `Ready.suspect`로 바꿈.
 - 2026-12-23: #119 반영. 3.3·3.4·5.2에 북마크의 글을 뒤에서 고치는 것과 `BookmarksChanged`를, 3.4·5.2에 여러 후보에서 고른 책의 `LeftWork`를 보내는 때와 잘못 고른 책의 주 경로·작품 자리 되돌리기, 새 기록을 시작할 때 캐시 키를 적는 규칙을, 6.1에 표가 없는 `cache.db`를, 6.2에 번호를 다시 쓰지 않는 것을, 6.6에 종료 때 `-wal`이 남는 경우를, 7.4에 Windows에서 점으로 시작하는 이름을 숨김으로 보지 않는 것을 적음.
+- 2026-12-23: #44 반영. 2.3에 `window_state.rs`, 3.3에 `app_notices`와 `app_open_external`의 세 대상, 3.5에 `data_folder_missing`·`data_folder_failed`, 6.3·6.6에 `window.state`의 값과 저장하는 때, 화면 밖 창을 옮기는 규칙, 7.2에 창 상태의 권한을 적음.
