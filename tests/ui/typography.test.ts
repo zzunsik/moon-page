@@ -141,7 +141,7 @@ for (const mode of ['page', 'scroll'] as const) {
             await new Promise(requestAnimationFrame);
           }
         },
-        [...sizes.toReversed(), ...steps, ...sizes] as Partial<Settings>[],
+        [...[...sizes].reverse(), ...steps, ...sizes] as Partial<Settings>[],
       );
       await expect.poll(() => shows(page, at), { message: '프레임마다' }).toBe(true);
       await page.waitForTimeout(1200);
@@ -424,3 +424,89 @@ for (const scale of [100, 200]) {
     expect(await sheet.evaluate((e) => e.scrollWidth - e.clientWidth), '옆으로 넘침').toBe(0);
   });
 }
+
+test('설정을 바꾸면 본문의 계산된 스타일이 바로 바뀐다', async ({ page }) => {
+  await openBook(page, { 'typo.indent': true });
+  const look = () =>
+    paragraph(page).evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        size: style.fontSize,
+        line: style.lineHeight,
+        gap: getComputedStyle(element.nextElementSibling!).marginTop,
+        align: style.textAlign,
+        indent: style.textIndent,
+        width: Math.round(element.getBoundingClientRect().width),
+      };
+    });
+  const before = await look();
+  expect(before).toMatchObject({
+    size: '19px',
+    line: '35.15px',
+    gap: '0px',
+    align: 'justify',
+    indent: '19px',
+    width: 38 * 19,
+  });
+
+  await change(page, { 'typo.size': 20 });
+  await expect.poll(look).toMatchObject({ size: '20px', line: '37px', indent: '20px' });
+  await change(page, { 'typo.line_height': 2 });
+  await expect.poll(look).toMatchObject({ line: '40px' });
+  await change(page, { 'typo.max_line': 30 });
+  await expect.poll(look).toMatchObject({ width: 600 });
+  await change(page, { 'typo.paragraph_spacing': 1.5 });
+  await expect.poll(look).toMatchObject({ gap: '30px' });
+  await change(page, { 'typo.align': 'left' }, { 'typo.indent': false });
+  await expect.poll(look).toMatchObject({ align: 'left', indent: '0px' });
+  await change(page, { 'typo.font': 'malgun_gothic' });
+  await expect.poll(() => family(paragraph(page))).toContain('Malgun Gothic');
+});
+
+test('시트의 컨트롤마다 그 설정 하나를 저장한다', async ({ page }) => {
+  await openSheet(page);
+  const slider = (name: string) => page.getByRole('slider', { name });
+  const controls: [Partial<Settings>, () => Promise<void>][] = [
+    [{ 'typo.size': 18 }, () => page.getByRole('button', { name: '글자 작게' }).click()],
+    [{ 'typo.line_height': 2.4 }, () => slider('줄 간격').press('End')],
+    [{ 'reader.mode': 'scroll' }, () => page.getByRole('radio', { name: '스크롤' }).check()],
+    [{ 'typo.max_line': 39 }, () => slider('최대 줄 길이').press('ArrowRight')],
+    [{ 'typo.margin': 'narrow' }, () => slider('여백').press('Home')],
+    [{ 'typo.paragraph_spacing': 0.25 }, () => slider('문단 간격').press('ArrowRight')],
+    [{ 'typo.align': 'left' }, () => page.getByRole('radio', { name: '왼쪽' }).check()],
+    [
+      { 'typo.indent': false },
+      () => page.getByRole('switch', { name: '첫 줄 들여쓰기' }).press('Space'),
+    ],
+  ];
+  for (const [patch, act] of controls) {
+    await act();
+    await expect.poll(() => saved(page)).toEqual(patch);
+  }
+});
+
+test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', async ({ page }) => {
+  await openSheet(page, {
+    ...largest,
+    'typo.font': 'malgun_gothic',
+    'typo.align': 'left',
+    'typo.indent': false,
+    'reader.mode': 'scroll',
+  });
+  await page.getByRole('button', { name: '기본값으로 되돌리기' }).click();
+  await expect(page.getByRole('radio', { name: '마루 부리' })).toBeChecked();
+  await expect(page.getByRole('group', { name: '글자 크기' }).locator('output')).toHaveText('19');
+  await expect(page.getByRole('slider', { name: '줄 간격' })).toHaveValue('1.85');
+  await expect(page.getByRole('slider', { name: '최대 줄 길이' })).toHaveValue('38');
+  await expect(page.getByRole('slider', { name: '여백' })).toHaveAttribute(
+    'aria-valuetext',
+    '보통',
+  );
+  await expect(page.getByRole('slider', { name: '문단 간격' })).toHaveValue('0');
+  await expect(page.getByRole('radio', { name: '양쪽' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: '첫 줄 들여쓰기' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '스크롤' })).toBeChecked();
+  const patch = (await saved(page)) as Record<string, unknown>;
+  expect(Object.keys(patch).every((key) => key.startsWith('typo.'))).toBe(true);
+  expect(new Set(Object.values(patch))).toEqual(new Set([null]));
+});
