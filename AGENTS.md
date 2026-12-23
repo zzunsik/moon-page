@@ -172,7 +172,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`    |
 | `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
 | `node scripts/security-check.mjs`                                                 | `check:security`  | `rust`: `npm run check:security`  |
-| eslint, prettier --check, svelte-check, vitest, vite build                        | `check:web`       | `web`: `npm run check:web`        |
+| eslint, prettier --check, svelte-check, vitest, vite build, 글꼴 라이선스         | `check:web`       | `web`: `npm run check:web`        |
 | `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
 | 화면 시험: axe-core, 키보드, 테마, 글꼴(`playwright test`)                        | `test:ui`         | `ui`: `npm run test:ui`           |
 | 스크린샷 비교(`node scripts/ui-shots.mjs`)                                        | `test:ui:shots`   | `ui`: `npm run test:ui:shots`     |
