@@ -1,64 +1,50 @@
+import { actionOf, type Action } from '../keys/key-map';
 import type { Move } from './chapters';
 import type { Direction } from './layout';
 
 type Key = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
 
-const turns: Record<string, Direction> = {
-  ArrowRight: 'next',
-  ArrowDown: 'next',
-  PageDown: 'next',
-  ArrowLeft: 'prev',
-  ArrowUp: 'prev',
-  PageUp: 'prev',
-};
+/** `names`에 있는 동작이면 그 이름을 준다. */
+const among =
+  <T extends Action>(names: readonly T[]) =>
+  (event: KeyboardEvent): T | null => {
+    const action = actionOf(event);
+    return names.find((name) => name === action) ?? null;
+  };
 
-/** 쪽을 넘기는 키(docs/DESIGN.md 10장). 나머지 키 지도는 #41이 더한다. */
-export function turnKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direction | null {
-  if (ctrlKey || altKey || metaKey) return null;
-  if (key === ' ') return shiftKey ? 'prev' : 'next';
-  return shiftKey ? null : (turns[key] ?? null);
-}
+/** 쪽을 넘기는 키. */
+export const turnKey: (event: KeyboardEvent) => Direction | null = among(['next', 'prev']);
 
-export type Shortcut =
-  'mode' | 'library' | 'toc' | 'settings' | 'search' | 'bookmark' | 'bookmarks';
+/** 읽기 화면의 Ctrl 단축키. */
+export const shortcut = among([
+  'mode',
+  'library',
+  'toc',
+  'settings',
+  'search',
+  'bookmark',
+  'bookmarks',
+  'larger',
+  'smaller',
+  'default_size',
+]);
 
-const shortcuts: Record<string, Shortcut> = {
-  KeyM: 'mode',
-  KeyW: 'library',
-  KeyT: 'toc',
-  Comma: 'settings',
-  KeyF: 'search',
-  KeyB: 'bookmark',
-};
-
-const shiftShortcuts: Record<string, Shortcut> = { KeyB: 'bookmarks' };
-
-/** 읽기 화면의 Ctrl 단축키. 한글 입력 상태에서도 되게 글자가 아니라 자판의 자리를 본다. */
-export function shortcut(event: Key & Pick<KeyboardEvent, 'code'>): Shortcut | null {
-  if (!event.ctrlKey || event.altKey || event.metaKey) return null;
-  return (event.shiftKey ? shiftShortcuts : shortcuts)[event.code] ?? null;
-}
-
-const moves: Record<string, Move> = {
-  Home: 'chapter_start',
-  End: 'chapter_end',
-  'Ctrl+PageDown': 'next_chapter',
-  'Ctrl+PageUp': 'prev_chapter',
-  'Ctrl+Home': 'book_start',
-  'Ctrl+End': 'book_end',
-  'Alt+ArrowLeft': 'back',
-};
-
-/** 쪽보다 멀리 옮기는 키(docs/DESIGN.md 10장). */
-export function moveKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Move | null {
-  if (shiftKey || metaKey) return null;
-  return moves[`${ctrlKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${key}`] ?? null;
-}
+/** 쪽보다 멀리 옮기는 키. */
+export const moveKey: (event: KeyboardEvent) => Move | null = among([
+  'next_chapter',
+  'prev_chapter',
+  'chapter_start',
+  'chapter_end',
+  'book_start',
+  'book_end',
+  'back',
+]);
 
 /** 다음이나 앞의 검색 결과로 가는 키. */
-export function resultKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direction | null {
-  if (key !== 'F3' || ctrlKey || altKey || metaKey) return null;
-  return shiftKey ? 'prev' : 'next';
+export function resultKey(event: KeyboardEvent): Direction | null {
+  const action = actionOf(event);
+  if (action === 'next_result') return 'next';
+  return action === 'prev_result' ? 'prev' : null;
 }
 
 /** PgUp·PgDn이 목록에서 한 번에 옮기는 줄 수. */
@@ -83,4 +69,10 @@ export function belongsToControl(target: EventTarget | null, key: string): boole
   if (!(target instanceof Element)) return false;
   if (target.closest('aside, dialog, input, select, textarea, [role="toolbar"]')) return true;
   return (key === ' ' || key === 'Enter') && target.closest('button, a') !== null;
+}
+
+/** 글자 칸에서 글을 고치는 데 쓰는 키인지. Ctrl을 함께 눌러도 커서를 칸의 처음과 끝으로 옮긴다. */
+export function editsText(target: EventTarget | null, key: string): boolean {
+  const typing = 'input:is([type="text"], [type="search"], :not([type])), textarea';
+  return target instanceof Element && target.matches(typing) && (key === 'Home' || key === 'End');
 }

@@ -35,7 +35,7 @@ export class WheelTurns {
 
   /** 이 휠로 넘길 쪽. 넘기지 않으면 `null`이다. */
   turn({ deltaX, deltaY, ctrlKey, timeStamp, wheelDeltaY = 0 }: Wheel): Turns | null {
-    // Ctrl+휠은 글자 크기를 바꾸는 데 쓴다(#41).
+    // Ctrl+휠은 넘기는 데 쓰지 않는다.
     if (ctrlKey) return null;
     const first = timeStamp - this.#last > REST_MS;
     if (first) {

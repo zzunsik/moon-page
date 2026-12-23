@@ -70,9 +70,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     if ((event.key === 'Enter' || event.key === ' ') && onRemove(event)) {
-      // 누르고 있는 키가 지운 뒤 초점을 받은 다음 줄까지 누르지 않게 한다.
-      if (event.repeat) event.preventDefault();
-      else pressed = event.timeStamp;
+      if (!event.repeat) pressed = event.timeStamp;
       return;
     }
     const to = rowKey(event, stop, items.length);

@@ -1,6 +1,7 @@
 <!-- 설정 시트의 크기와 간격 구역(docs/DESIGN.md 7.3절). 값의 범위는 4.2절이고 Rust도 확인한다. -->
 <script lang="ts">
   import type { Settings } from '../ipc/types/Settings';
+  import { sizeRange } from '../reader/layout';
   import { settings } from '../state/settings.svelte';
   import { text } from '../strings/ko';
   import SettingsSection from './SettingsSection.svelte';
@@ -18,8 +19,7 @@
     less={text('typo.size.smaller')}
     more={text('typo.size.larger')}
     bind:value={() => current['typo.size'], (size) => void settings.save({ 'typo.size': size })}
-    min={14}
-    max={32}
+    {...sizeRange}
   />
   <Slider
     label={text('typo.line_height')}

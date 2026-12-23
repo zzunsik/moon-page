@@ -13,6 +13,7 @@
     type Size,
   } from '../reader/layout';
   import { firstPlace, rectAt } from '../reader/places';
+  import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
 
   interface Props {
@@ -27,7 +28,8 @@
     /** 글을 읽는 화면의 이름. */
     label: string;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
-    onmove: (at: SegmentAt) => void;
+    /** `byReader`가 거짓이면 끝으로 온 화면의 맨 위를 알린 것이다. 독자는 아직 움직이지 않았다. */
+    onmove: (at: SegmentAt, byReader: boolean) => void;
     /** 책의 끝까지 붙였다. */
     onend: () => void;
     /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
@@ -208,7 +210,7 @@
     const found = top();
     if (!found) return;
     anchor = found;
-    onmove(found);
+    onmove(found, pinned === null);
   }
 
   /**
@@ -239,8 +241,7 @@
 
   /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
   export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
-    const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    if (direction === 'next' && ended.next && left <= 1) return onpast();
+    if (direction === 'next' && ended.next && isAtBottom(scroller)) return onpast();
     const step = screenStep(scroller.clientHeight, line);
     const before = scroller.scrollTop;
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
