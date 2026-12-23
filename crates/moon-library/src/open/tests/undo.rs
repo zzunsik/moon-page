@@ -1,6 +1,6 @@
 //! 잘못 고른 책 되돌리기(F-2)와 "새 책"을 확인 전에 닫은 경우. 주 경로와 작품의 자리까지 본다.
 
-use super::{Identity, Pick, World, fresh_with_two_candidates, story};
+use super::{Identity, Pick, World, byte_of, fresh_with_two_candidates, story};
 use crate::store::{BookId, Store, StoreError, WorkId};
 
 impl World {
@@ -17,6 +17,7 @@ impl World {
         (self.work(title, &[sides[0], book, sides[1]]), sides)
     }
 }
+
 #[test]
 fn undone_choice_gets_its_primary_path_back() {
     let (world, [_, star, fresh]) = fresh_with_two_candidates();
@@ -265,4 +266,47 @@ fn new_book_closed_before_the_hash_leaves_no_empty_card() {
         let empty = books.iter().filter(|book| book.contains("[]")).count();
         assert_eq!(empty, usize::from(case == "1-7"), "{case}: {books:?}");
     }
+}
+
+/// 묻지 않고 찾은 책이라도 읽던 기록이 다른 파일의 것이면 합쳐서 지우지 않는다.
+#[test]
+fn case_f2_book_found_without_asking_is_not_merged_away() {
+    let mut world = World::new();
+    let (first, second) = (story("달", "하나"), story("달", "둘"));
+    world.label("달1", &first);
+    world.label("달2", &second);
+    let real = world.known("달.txt", &first, 5);
+    // `달`은 다른 파일로 다시 찾아 두고 아직 열지 않았다. 앞부분으로는 찾을 수 없다.
+    world.write("다시 찾음.txt", &story("해", "하나"));
+    world
+        .reader
+        .relocate(real, &world.path("다시 찾음.txt"))
+        .unwrap();
+    // 읽다가 전체 해시가 끝나기 전에 닫은 책이다.
+    let byte = byte_of(&second, "달 100번째");
+    let star = world.known("별.txt", &second, byte);
+    world.run(&format!(
+        "UPDATE book SET file_id = NULL WHERE id = {}",
+        star.0
+    ));
+    world.mark(star, 40);
+    let fresh = world.add("새것.txt", &first);
+    let held = world.hold_jobs();
+    let (ready, events) = world.open(fresh);
+    assert_eq!(ready.book, star, "후보가 하나라 묻지 않는다");
+    drop(held);
+
+    assert_eq!(
+        events.identity(),
+        Identity::Merged {
+            book: real,
+            saved_byte: 5
+        }
+    );
+    assert_eq!(
+        world.books()[1],
+        format!("별: -/달 @{byte} [별.txt*=]"),
+        "고른 책은 열기 전과 같다"
+    );
+    assert_eq!(world.marks(star), [40]);
 }
