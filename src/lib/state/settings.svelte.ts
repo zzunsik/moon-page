@@ -60,6 +60,11 @@ export class SettingsState {
     return saved;
   }
 
+  /** 지금까지 부른 저장이 모두 끝날 때까지 기다린다. 저장하지 못한 것도 끝난 것이다. */
+  async sent(): Promise<void> {
+    await this.#last;
+  }
+
   #accept(settings: Settings): void {
     this.#saved = settings;
     this.#show();

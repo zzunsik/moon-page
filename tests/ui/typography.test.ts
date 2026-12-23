@@ -552,3 +552,19 @@ for (const mode of ['page', 'scroll'] as const) {
     expect(await savedPlace(page)).toEqual(at);
   });
 }
+
+test('설정을 바꾸자마자 창을 닫으면 저장이 끝난 뒤에 닫아도 된다고 답한다', async ({ page }) => {
+  await openSheet(page, {}, { settings_ms: '200' });
+  const [early, late] = await page.evaluate(async () => {
+    const { dataset } = document.documentElement;
+    const state = () => [dataset.saved, dataset.reads ?? '[]'];
+    document.querySelector<HTMLElement>('[aria-label="글자 크게"]')!.click();
+    dispatchEvent(new CustomEvent('app-event', { detail: { type: 'close_requested' } }));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const early = state();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return [early, state()];
+  });
+  expect(early).toEqual([undefined, '[]']);
+  expect(late).toEqual(['{"typo.size":20}', '[["close_ready"]]']);
+});

@@ -71,7 +71,7 @@
   aria-modal={covering ? 'true' : undefined}
   aria-labelledby="{id}-title"
   style:width="{width}px"
-  style:scroll-padding-bottom="{footerHeight}px"
+  style:scroll-padding-bottom={side === 'right' ? `${footerHeight}px` : undefined}
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
@@ -170,15 +170,18 @@
     white-space: nowrap;
   }
 
-  /* 왼쪽 서랍은 내용만, 오른쪽 패널은 전체가 스크롤한다. */
   footer {
-    position: sticky;
-    bottom: 0;
     flex: none;
     padding: var(--space-12) var(--space-20);
     border-top: 1px solid var(--line);
-    background: var(--panel);
     color: var(--muted);
     font-size: var(--ui-sm);
+  }
+
+  /* 왼쪽 서랍은 내용만, 오른쪽 패널은 전체가 스크롤한다. */
+  .right > footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
   }
 </style>

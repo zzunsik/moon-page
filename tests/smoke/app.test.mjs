@@ -691,6 +691,12 @@ describe('실제 앱의 테마', () => {
     await (await app.driver.wait(until.elementLocated(sepia), 15_000)).click();
     const sepiaBackground = 'rgb(241, 231, 208)';
     await waitForBackground(app.driver, sepiaBackground, '고른 테마가 화면에 적용되지 않았다');
+    // 화면은 저장이 끝나기 전에 바뀐다. 드라이버는 창을 닫는 길을 거치지 않고 앱을 끝낸다.
+    await app.driver.wait(
+      async () => (await invoke(app.driver, 'settings_get')).value?.['theme.name'] === 'sepia',
+      15_000,
+      '고른 테마가 저장되지 않았다',
+    );
     await app.close();
 
     app = await launchApp(dataDir);

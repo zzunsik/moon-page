@@ -34,7 +34,7 @@ export function appSubscribe(events: Channel<AppEvent>): Promise<void> {
   return invoke('app_subscribe', { events });
 }
 
-/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치를 다 보낸 뒤에 부른다. */
+/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치와 바꾼 설정을 다 보낸 뒤에 부른다. */
 export function appCloseReady(): Promise<void> {
   return invoke('app_close_ready');
 }
