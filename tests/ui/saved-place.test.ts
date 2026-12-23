@@ -421,3 +421,121 @@ test.describe('인코딩과 줄 잇기', () => {
     expect(await lastSaved(page)).toEqual(at);
   });
 });
+
+/**
+ * 화면에 있는 첫 글자. 그려진 글자가 없는 화면이면 맨 위의 문단이다. `firstSeen`처럼 적는다.
+ * 앱처럼 이분 탐색하지 않고 처음부터 모두 본다.
+ */
+const firstOnScreen = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+    const onScreen = ({ left, right, top, bottom }: DOMRect) => {
+      const middle = (left + right) / 2;
+      return (
+        middle > view.left &&
+        middle < view.right &&
+        top >= view.top - 2 &&
+        top < view.bottom &&
+        bottom > view.top
+      );
+    };
+    const range = document.createRange();
+    let blank: string | null = null;
+    for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (getComputedStyle(paragraph.closest('.clip') ?? paragraph).visibility === 'hidden')
+        continue;
+      const { b } = paragraph.dataset;
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      let before = 0;
+      let drawn = false;
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        for (let i = 0; i < node.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const [rect] = range.getClientRects();
+          if (!rect?.width) continue;
+          drawn = true;
+          if (onScreen(rect)) return `${b} ${before + i}`;
+        }
+        before += node.length;
+      }
+      if (!drawn && onScreen(paragraph.getClientRects()[0])) blank ??= `${b} 0`;
+    }
+    return blank;
+  });
+
+const views: ['1단' | '2단' | '스크롤', number, Partial<Settings>][] = [
+  ['1단', 960, { 'reader.columns': '1' }],
+  ['2단', 1700, { 'reader.columns': '2' }],
+  ['스크롤', 960, { 'reader.mode': 'scroll' }],
+];
+
+for (const [name, width, settings] of views) {
+  test.describe(`그려지지 않는 문단이 섞인 책: ${name}`, () => {
+    test.use({ viewport: { width, height: 720 } });
+
+    // 셋째는 넘기는 횟수다. 책의 끝을 넘지 않게 정한다.
+    for (const [where, book, turns] of [
+      ['문단 사이', 'short.mixed', { '1단': 8, '2단': 8, 스크롤: 8 }],
+      ['높이가 없는 문단', 'short.space', { '1단': 5, '2단': 5, 스크롤: 5 }],
+      ['조각의 처음과 끝', 'parts.edges', { '1단': 9, '2단': 9, 스크롤: 9 }],
+      ['장 제목 뒤와 장의 끝', 'short.edges', { '1단': 6, '2단': 6, 스크롤: 6 }],
+      ['조각 전체', 'short.whole', { '1단': 9, '2단': 4, 스크롤: 8 }],
+      ['여러 쪽에 걸친 문단 사이', 'long.mixed', { '1단': 8, '2단': 6, 스크롤: 8 }],
+    ] as const) {
+      test(`넘길 때마다 화면의 첫 글자를 저장하고 다시 열면 그대로다: ${where}`, async ({
+        page,
+      }) => {
+        test.setTimeout(90_000);
+        await open(page, book, settings);
+        for (let i = 1; i <= turns[name]; i += 1) {
+          const before = await firstOnScreen(page);
+          await page.keyboard.press('PageDown');
+          await expect.poll(() => firstOnScreen(page), `${i}번째`).not.toBe(before);
+          await settled(page);
+          const seen = await firstOnScreen(page);
+          expect(await savedPlace(page), `${i}번째에 저장한 자리`).toBe(seen);
+          await exits['서재로 가기'](page);
+          expect(await firstOnScreen(page), `${i}번째에 다시 연 자리`).toBe(seen);
+        }
+      });
+    }
+
+    for (const book of ['short.mixed', 'parts.edges']) {
+      test(`북마크를 화면의 첫 글자에 넣고, 창 너비를 바꿔도 읽던 자리가 남는다: ${book}`, async ({
+        page,
+      }) => {
+        await open(page, book, settings);
+        for (let i = 0; i < 2; i += 1) {
+          await page.keyboard.press('PageDown');
+          await settled(page);
+        }
+        const seen = await firstOnScreen(page);
+        await page.keyboard.press('Control+b');
+        await expect(
+          page.getByRole('toolbar').getByRole('button', { name: '북마크', exact: true }),
+        ).toHaveAttribute('aria-pressed', 'true');
+        const [b, ch] = seen!.split(' ').map(Number);
+        const { t } = mockBook(book)
+          .segments.flatMap(({ paragraphs }) => paragraphs)
+          .find((each) => each.b === b)!;
+        const byte = b + new TextEncoder().encode(t.slice(0, ch)).length;
+        const kept = await page.evaluate(() => {
+          const { positions, bookmarks } = JSON.parse(document.documentElement.dataset.shelf!);
+          return { position: positions[3], bookmarks: bookmarks[3] };
+        });
+        expect(kept).toEqual({ position: byte, bookmarks: [byte] });
+
+        await page.setViewportSize({ width: width - 1, height: 720 });
+        await settled(page);
+        expect(await firstOnScreen(page), '1px 줄임').toBe(seen);
+        await page.setViewportSize({ width: 800, height: 720 });
+        await settled(page);
+        await page.setViewportSize({ width, height: 720 });
+        await settled(page);
+        expect(await firstOnScreen(page), '줄였다가 되돌림').toBe(seen);
+      });
+    }
+  });
+}

@@ -213,11 +213,16 @@
 
   /**
    * 화면에서 위가 잘리지 않은 첫 줄의 첫 글자. 화면에 다음 파일 카드만 있으면 책의 마지막 글자다. 붙인
-   * 조각에 글자가 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다.
+   * 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다.
    */
   export function top(): SegmentAt | null {
-    const start = scroller.getBoundingClientRect().top - OVERHANG;
-    const found = firstPlace(scroller, (rect) => rect.top < start);
+    const view = scroller.getBoundingClientRect();
+    const start = view.top - OVERHANG;
+    const found = firstPlace(
+      scroller,
+      (rect) => rect.top < start,
+      (rect) => rect.top >= view.bottom,
+    );
     const segment =
       found && segments.find(({ start }) => String(start) === found.article.dataset.seg);
     return segment ? { segment, ...found.place } : null;

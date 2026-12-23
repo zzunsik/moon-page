@@ -67,6 +67,39 @@ const shapes = {
   },
 } satisfies Record<string, Shape>;
 
+/** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
+const unseen = {
+  zwsp: '\u200b',
+  zwnj: '\u200c',
+  zwj: '\u200d',
+  wj: '\u2060',
+  bom: '\ufeff',
+  /** 높이도 없는 문단이 된다. Rust는 주지 않는다. */
+  space: ' ',
+};
+/** `edges`에서 조각의 처음과 끝에 잇는 문단 수. 한 쪽을 넘는다. */
+const EDGE = 45;
+
+/**
+ * 그려지지 않는 문단을 섞는다. 책 이름 뒤에 점을 찍고 적는다(`short.zwsp`).
+ *
+ * - `unseen`의 이름: 문단마다 뒤에 하나씩 넣는다. `mixed`면 높이가 있는 다섯 가지를 번갈아 넣는다.
+ * - `edges`: 조각의 처음과 끝에 이어서 넣는다. 장 제목은 맨 앞에 둔다.
+ * - `whole`: 둘째 조각을 모두 바꾼다.
+ */
+function hollow(texts: string[], how: string, segment: number, heading: boolean): string[] {
+  const { zwsp, space, ...others } = unseen;
+  if (how === 'edges') {
+    const edge = Array<string>(EDGE).fill(zwsp);
+    const head = heading ? 1 : 0;
+    return [...texts.slice(0, head), ...edge, ...texts.slice(head), ...edge];
+  }
+  if (how === 'whole') return segment === 1 ? texts.map(() => zwsp) : texts;
+  const kinds =
+    how === 'mixed' ? [zwsp, ...Object.values(others)] : [{ zwsp, space, ...others }[how]!];
+  return texts.flatMap((text, i) => [text, kinds[i % kinds.length]]);
+}
+
 /** 한 쪽짜리 책. 여는 흐름을 볼 때 쓴다. */
 const lighthouse = ['제1화 등대', '바람이 불자 등대의 불빛이 흔들렸다.'];
 
@@ -83,13 +116,14 @@ const folded = (chars: string[]) => chars.map((c) => (c === '\n' ? ' ' : c.toLow
 /** 글자 수로 나눈 부분의 이름. */
 const partTitle = (index: number) => `${index + 1}부분`;
 
-function write(shape: Shape): Segment[] {
+function write(shape: Shape, how?: string): Segment[] {
   const segments: Segment[] = [];
   let at = 0;
   let turn = 0;
   const add = (chapter: number, texts: string[], { heading = false, continued = false } = {}) => {
     const start = at;
-    const paragraphs = texts.map((t, i): Paragraph => {
+    const all = how ? hollow(texts, how, segments.length, heading) : texts;
+    const paragraphs = all.map((t, i): Paragraph => {
       const b = at;
       at += bytes(t) + BLANK;
       return heading && i === 0 ? { b, t, heading } : { b, t };
@@ -183,9 +217,10 @@ export interface Reading {
 }
 
 /** 지어낸 책의 조각과 그 안의 자리. */
-export function mockBook(shape: string, { encoding = 'UTF-8', unwrap = true }: Reading = {}) {
+export function mockBook(name: string, { encoding = 'UTF-8', unwrap = true }: Reading = {}) {
+  const [shape, how] = name.split('.');
   const written =
-    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes]);
+    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes], how);
   const right = encoding === 'UTF-8';
   /** 잘못 읽은 문단의 글자마다 시작하는 바이트. 문단의 처음부터 센다. */
   const misreadStarts = new Map<Paragraph, number[]>();

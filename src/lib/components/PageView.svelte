@@ -224,10 +224,14 @@
     onmove(found);
   }
 
-  /** 편 쪽의 첫 글자. 조각에 글자가 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
+  /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
   export function top(): SegmentAt | null {
     const article = articleOf(current);
-    const found = firstPlace(article, (rect) => pageOf(article, rect) < page);
+    const found = firstPlace(
+      article,
+      (rect) => pageOf(article, rect) < page,
+      (rect) => pageOf(article, rect) > page,
+    );
     return found && { segment: current, ...found.place };
   }
 

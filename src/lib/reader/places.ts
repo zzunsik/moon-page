@@ -51,10 +51,20 @@ function glyphAt(paragraph: Element, ch: number): Glyph | null {
   return null;
 }
 
-/** 글자가 그려진 곳. 그려지지 않는 빈칸이면 다음 글자, 문단 끝이면 마지막 글자다. */
+/**
+ * `ch`의 글자가 놓인 자리. 그려진 글자가 없는 문단(U+200B만 있는 줄 등)이면 문단이 놓인 자리다. 글이
+ * 없는 문단도 자리는 있어, 문단의 차례와 자리의 차례가 늘 같다.
+ */
+const spotAt = (paragraph: Element, ch: number): Glyph =>
+  glyphAt(paragraph, ch) ?? { ch: 0, rect: paragraph.getClientRects()[0] };
+
+/**
+ * 글자가 그려진 곳. 그려지지 않는 빈칸이면 다음 글자, 문단 끝이면 마지막 글자, 그려진 글자가 없는
+ * 문단이면 문단이 놓인 곳이다.
+ */
 export function rectAt(article: Element, { para, ch }: Place): DOMRect | null {
   const paragraph = article.querySelector(`[data-p="${para}"]`);
-  return (paragraph && glyphAt(paragraph, ch)?.rect) ?? null;
+  return (paragraph && spotAt(paragraph, ch).rect) ?? null;
 }
 
 /** 문단에서 `ch`부터 `length`만큼의 글. */
@@ -84,7 +94,8 @@ function firstWhere(from: number, to: number, test: (at: number) => boolean): nu
 }
 
 /**
- * `root`의 글에서 화면보다 앞에 있지 않은 첫 글자. 모두 앞에 있으면 마지막 글자다.
+ * `root`의 글에서 화면에 있는 첫 글자. 화면에 그려진 글자가 없으면 화면의 첫 문단이고, 글이 모두 화면보다
+ * 앞에 있으면 마지막 문단의 마지막 글자다.
  *
  * 화면의 점으로 찾지 않고 글자가 놓인 자리를 본다. 점으로 찾으면(`caretPositionFromPoint`) 본문이
  * `inert`이거나 패널, 대화 상자에 가렸을 때 글자가 나오지 않는다(#31).
@@ -92,26 +103,30 @@ function firstWhere(from: number, to: number, test: (at: number) => boolean): nu
 export function firstPlace(
   root: Element,
   isBefore: (rect: DOMRect) => boolean,
+  isAfter: (rect: DOMRect) => boolean,
 ): { article: HTMLElement; place: Place } | null {
-  const paragraphs = [...root.querySelectorAll<HTMLElement>('[data-p]')].filter((each) =>
-    each.textContent.trim(),
-  );
-  const isPast = (paragraph: Element) => {
-    const last = glyphAt(paragraph, Infinity);
-    return !last || isBefore(last.rect);
-  };
+  const paragraphs = [...root.querySelectorAll<HTMLElement>('[data-p]')];
+  // 화면에서 빠진 글에는 자리가 없다.
+  if (paragraphs.length === 0 || root.getClientRects().length === 0) return null;
+  const isPast = (paragraph: Element) => isBefore(spotAt(paragraph, Infinity).rect);
   const index = firstWhere(0, paragraphs.length, (at) => !isPast(paragraphs[at]));
-  const paragraph = paragraphs[index] ?? paragraphs.at(-1);
-  if (!paragraph) return null;
-  const { length } = paragraph.textContent;
-  const from = firstWhere(0, length, (ch) => {
-    const glyph = glyphAt(paragraph, ch);
-    return !!glyph && !isBefore(glyph.rect);
+  let paragraph = paragraphs[index] ?? paragraphs.at(-1)!;
+  // 그려지지 않는 문단이면 화면 안에서 글자가 있는 다음 문단을 찾는다. 화면을 벗어나면 멈추므로 긴
+  // 조각에서도 몇 번만 잰다.
+  if (!glyphAt(paragraph, 0)) {
+    for (const next of paragraphs.slice(index + 1)) {
+      const glyph = glyphAt(next, 0);
+      if (isAfter((glyph ?? spotAt(next, 0)).rect)) break;
+      if (!glyph || isPast(next)) continue;
+      paragraph = next;
+      break;
+    }
+  }
+  const from = firstWhere(0, paragraph.textContent.length, (ch) => {
+    return !isBefore(spotAt(paragraph, ch).rect);
   });
-  const glyph = glyphAt(paragraph, from);
-  if (!glyph) return null;
   return {
     article: paragraph.closest<HTMLElement>('[data-seg]')!,
-    place: { para: Number(paragraph.dataset.p), ch: glyph.ch },
+    place: { para: Number(paragraph.dataset.p), ch: spotAt(paragraph, from).ch },
   };
 }
