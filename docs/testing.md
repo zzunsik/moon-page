@@ -58,6 +58,7 @@
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
 - Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 
 ### 스크린샷이 늘 같게 그려지는 조건
