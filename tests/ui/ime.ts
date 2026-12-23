@@ -30,6 +30,12 @@ export class KoreanIme {
    * keyup은 없다.
    */
   async down(code: Key): Promise<void> {
+    await this.end(code);
+    await this.#keydown(code, false);
+  }
+
+  /** 조합 중의 keydown과 compositionend까지만 보낸다. 맥에서는 둘째 keydown이 오지 않는다. */
+  async end(code: Key): Promise<void> {
     await this.#cdp.send('Input.dispatchKeyEvent', {
       type: 'rawKeyDown',
       key: 'Process',
@@ -37,7 +43,6 @@ export class KoreanIme {
       windowsVirtualKeyCode: 229,
     });
     await this.#cdp.send('Input.insertText', { text: this.#composing });
-    await this.#keydown(code, false);
   }
 
   /** 누르고 있어 되풀이된 키. */

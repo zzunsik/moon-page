@@ -205,3 +205,32 @@ test('Space로 조합을 끝내면 빈칸이 한 번 들어가고, 이어 누른
   await page.keyboard.press('Enter');
   await expect(button(page, '달 빛 책 정보')).toBeFocused();
 });
+
+test('둘째 keydown이 오지 않았으면, 뗀 뒤 다시 누른 Enter를 바로 듣는다', async ({ page }) => {
+  await openInfo(page);
+  const ime = await KoreanIme.on(page);
+  await ime.compose('ㄷ', '다', '달');
+  await ime.end('Enter');
+  await ime.up('Enter');
+  await settle(page);
+  await expect(infoTitle(page)).toHaveValue('달');
+
+  await page.keyboard.press('Enter');
+  await expect(button(page, '달 책 정보')).toBeFocused();
+});
+
+test('조합 중에 창을 떠나 keyup이 오지 않았으면, 돌아와 누른 Enter를 바로 듣는다', async ({
+  page,
+}) => {
+  await openInfo(page);
+  const ime = await KoreanIme.on(page);
+  await ime.compose('ㄷ', '다', '달');
+  await ime.end('Enter');
+  // 헤드리스 브라우저의 창은 초점을 잃지 않아 이벤트를 직접 보낸다.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await settle(page);
+  await expect(infoTitle(page)).toHaveValue('달');
+
+  await page.keyboard.press('Enter');
+  await expect(button(page, '달 책 정보')).toBeFocused();
+});
