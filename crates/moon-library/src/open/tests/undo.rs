@@ -1,7 +1,22 @@
 //! 잘못 고른 책 되돌리기(F-2)와 "새 책"을 확인 전에 닫은 경우. 주 경로와 작품의 자리까지 본다.
 
-use super::{Pick, fresh_with_two_candidates, story};
+use super::{Identity, Pick, World, fresh_with_two_candidates, story};
+use crate::store::{BookId, Store, StoreError, WorkId};
 
+impl World {
+    fn store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T, StoreError>) -> T {
+        work(&mut self.reader.dbs.store.lock().unwrap()).unwrap()
+    }
+
+    /// 다른 파일 하나와 묶은 작품. `book`은 가운데 자리다.
+    fn work_around(&self, title: &str, book: BookId) -> (WorkId, [BookId; 2]) {
+        let sides = ["앞", "뒤"].map(|side| {
+            let name = format!("{title} {side}.txt");
+            self.add(&name, &format!("{title}의 {side} 권이다."))
+        });
+        (self.work(title, &[sides[0], book, sides[1]]), sides)
+    }
+}
 #[test]
 fn undone_choice_gets_its_primary_path_back() {
     let (world, [_, star, fresh]) = fresh_with_two_candidates();
@@ -33,4 +48,179 @@ fn undone_choice_keeps_a_path_relocated_meanwhile() {
     events.identity();
 
     assert_eq!(world.books()[1], "별: 달2/달 @9 [별.txt= 별2.txt*?]");
+}
+
+/// 작품 A의 새 파일을 열고 작품 B의 책을 잘못 골랐다.
+#[test]
+fn seat_lost_to_a_wrong_choice_goes_to_the_real_book() {
+    for volumes in [2, 3] {
+        let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+        let (wrong_work, _) = world.work_around("나", star);
+        let (work, sides) = world.work_around("가", fresh);
+        if volumes == 2 {
+            world.store(|store| store.remove(sides[1], true));
+        }
+        let wrong_before = world.volumes(wrong_work);
+        let held = world.hold_jobs();
+        let (session, _, events) = world.open_choosing(fresh);
+        world.choose(session, Pick::Book(star));
+        drop(held);
+
+        let done = events.finish();
+
+        let case = format!("{volumes}권");
+        assert!(matches!(done.identity, Some(Identity::Merged { book, .. }) if book == moon));
+        let mut expected = vec!["가 앞".to_owned(), "달".to_owned(), "가 뒤".to_owned()];
+        expected.truncate(volumes);
+        assert_eq!(
+            world.volumes(work),
+            (expected, Some("달".to_owned())),
+            "{case}"
+        );
+        assert_eq!(world.volumes(wrong_work), wrong_before, "{case}");
+        assert_eq!(done.left_work, None, "{case}: 빠진 권이 없다");
+    }
+}
+
+#[test]
+fn left_work_names_the_real_book_after_a_wrong_choice() {
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    let (real_work, _) = world.work_around("다", moon);
+    let (wrong_work, _) = world.work_around("나", star);
+    let (work, _) = world.work_around("가", fresh);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    drop(held);
+
+    let left = events.finish().left_work.expect("알리지 않았다");
+
+    assert_eq!(
+        (left.work, left.book, left.kept_in),
+        (work, moon, real_work)
+    );
+    assert_eq!(left.title.expose(), "새것", "빠진 책의 제목");
+    assert_eq!(world.volumes(work).0, ["가 앞", "가 뒤"]);
+    assert_eq!(world.volumes(wrong_work).0, ["나 앞", "별", "나 뒤"]);
+}
+
+/// 잘못 고른 책이 자리를 이었다가 진짜 책이 다른 작품에 있는 것이 밝혀졌다.
+#[test]
+fn left_work_after_an_inherited_seat_names_the_opened_file() {
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    let (real_work, _) = world.work_around("다", moon);
+    let (work, _) = world.work_around("가", fresh);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    drop(held);
+
+    let left = events.finish().left_work.expect("알리지 않았다");
+
+    assert_eq!((left.work, left.kept_in), (work, real_work));
+    assert_eq!(left.title.expose(), "새것");
+    assert_eq!(world.volumes(work).0, ["가 앞", "가 뒤"]);
+}
+
+#[test]
+fn seat_in_the_same_work_as_the_wrong_choice_goes_to_the_real_book() {
+    let (world, [_, star, fresh]) = fresh_with_two_candidates();
+    let work = world.work("가", &[fresh, star]);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    drop(held);
+
+    assert_eq!(events.finish().left_work, None);
+    assert_eq!(
+        world.volumes(work),
+        (
+            vec!["달".to_owned(), "별".to_owned()],
+            Some("달".to_owned())
+        )
+    );
+}
+
+/// 진짜 책이 연 책과 같은 작품에 있었으면 권이 줄 뿐이다. 한 권만 남아 풀린 것도 그대로 둔다.
+#[test]
+fn seat_is_dropped_when_the_real_book_was_in_the_same_work() {
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    world.work_around("나", star);
+    let work = world.work("가", &[moon, fresh]);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    drop(held);
+
+    assert_eq!(events.finish().left_work, None);
+    assert_eq!(world.volumes(work), (vec![], None));
+}
+
+/// 해시를 기다리는 동안 사용자가 작품을 고친 것이 이긴다.
+#[test]
+fn works_changed_while_waiting_are_kept() {
+    // 남은 한 권을 다른 책과 다시 묶었다.
+    let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+    world.work_around("나", star);
+    let rest = world.add("남은 권.txt", "남은 권이다.");
+    let other = world.add("다른 권.txt", "다른 권이다.");
+    let work = world.work("가", &[rest, fresh]);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    let regrouped = world.store(|store| store.create_work("새로 묶음", &[rest, other]));
+    drop(held);
+    events.finish();
+    assert_eq!(world.volumes(regrouped).0, ["남은 권", "다른 권"]);
+    assert_eq!(world.volumes(work).0, [""; 0]);
+
+    // 자리를 이은 책을 다른 작품으로 옮겼다.
+    let (world, [_, star, fresh]) = fresh_with_two_candidates();
+    let other = world.add("다른 권.txt", "다른 권이다.");
+    let (work, _) = world.work_around("가", fresh);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    let regrouped = world.store(|store| store.create_work("새로 묶음", &[star, other]));
+    drop(held);
+    events.finish();
+    assert_eq!(world.volumes(regrouped).0, ["다른 권", "별"]);
+    assert_eq!(world.volumes(work).0, ["가 앞", "가 뒤"]);
+
+    // 자리를 잃은 작품의 순서를 바꿨다.
+    let (world, [moon_again, star, fresh]) = fresh_with_two_candidates();
+    world.work_around("나", star);
+    let (work, sides) = world.work_around("가", fresh);
+    let held = world.hold_jobs();
+    let (session, _, events) = world.open_choosing(fresh);
+    world.choose(session, Pick::Book(star));
+    world.store(|store| store.reorder_work(work, &[sides[1], sides[0]]));
+    drop(held);
+    events.finish();
+    assert_eq!(world.volumes(work).0, ["가 뒤", "달", "가 앞"]);
+    assert_eq!(moon, moon_again);
+}
+
+/// 고른 책이 맞았으면 확인이 끝난 뒤에 알린다. 확인하지 못해도 알린다.
+#[test]
+fn left_work_of_a_choice_is_told_once_the_file_is_known() {
+    for breaks in [false, true] {
+        let (world, [moon, _, fresh]) = fresh_with_two_candidates();
+        let (kept_in, _) = world.work_around("나", moon);
+        let (work, _) = world.work_around("가", fresh);
+        let held = world.hold_jobs();
+        let (session, _, events) = world.open_choosing(fresh);
+        world.choose(session, Pick::Book(moon));
+        assert!(events.0.try_recv().is_err(), "아직 모른다");
+        if breaks {
+            world.write("새것.txt", "바뀐 글이다.");
+        }
+        drop(held);
+
+        let done = events.finish();
+
+        assert_eq!(done.file_changed, breaks);
+        let left = done.left_work.expect("알리지 않았다");
+        assert_eq!((left.work, left.book, left.kept_in), (work, moon, kept_in));
+    }
 }

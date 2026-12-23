@@ -173,12 +173,27 @@ pub(crate) struct Before {
     last_opened_at: Option<i64>,
     removed_at: Option<i64>,
     work_last_book: Option<i64>,
-    /// 지운 O의 작품 자리를 이었다.
-    took_seat: bool,
+    /// 지운 O가 있던 작품의 자리. 진짜 책이 밝혀지면 그 책에 넘긴다.
+    seat: Option<OpenedSeat>,
     /// 열어 본 기록이 있는 책을 골랐다. 다른 책의 파일이었어도 합쳐서 지우지 않는다.
     chosen_with_record: bool,
     /// 연 뒤에 읽은 곳. 아직 쓰지 않았고, 합칠 책에 위치가 없으면 이것을 적는다.
     pub read_to: Option<Position>,
+}
+
+/// 열면서 지운 O가 있던 작품의 자리.
+#[derive(Clone)]
+struct OpenedSeat {
+    work: WorkId,
+    work_title: String,
+    created_at: i64,
+    order: i64,
+    /// O의 제목.
+    title: Redacted<String>,
+    /// S가 작품에 없어 이 자리를 이었다.
+    taken: bool,
+    /// O가 빠지며 작품이 풀렸을 때 혼자 남은 책과 그 차례.
+    rest: Option<(BookId, i64)>,
 }
 
 #[derive(Clone)]
@@ -493,8 +508,15 @@ fn seat(
         move_file(tx, opening.file, book)?;
         if deleted_opened {
             let had_work = work_of(tx, book)?.is_some();
+            let mut lost = opened_seat(tx, opened)?;
             left_work = hand_over_work(tx, opened, book)?;
-            before.took_seat = !had_work && work_of(tx, book)?.is_some();
+            if let Some(lost) = &mut lost {
+                lost.taken = !had_work;
+                if works::exists(tx, lost.work)? {
+                    lost.rest = None;
+                }
+            }
+            before.seat = lost;
             delete_book(tx, opened)?;
         } else {
             promote_if_needed(tx, opened, opening.missing)?;
@@ -606,7 +628,12 @@ fn merge(tx: &Connection, hashed: &Hashed<'_>, into: BookId) -> Result<Identifie
         "UPDATE bookmark SET book_id = ?2 WHERE book_id = ?1",
         [book.0, into.0],
     )?;
-    let left_work = hand_over_work(tx, book, into)?;
+    let mut left_work = hand_over_work(tx, book, into)?;
+    if let Some(seat) = hashed.before.and_then(|before| before.seat.as_ref())
+        && !seat.taken
+    {
+        left_work = left_work.or(return_seat(tx, seat, book, into)?);
+    }
     let saved_byte = keep_or_copy_position(tx, hashed, into)?;
     delete_book(tx, book)?;
     become_current(tx, hashed, into)?;
@@ -630,8 +657,8 @@ fn return_file(
     let saved_byte = keep_or_copy_position(tx, hashed, into)?;
     let mut left_work = None;
     if let Some(before) = hashed.before {
-        if before.took_seat {
-            left_work = hand_over_work(tx, book, into)?;
+        if let Some(seat) = &before.seat {
+            left_work = return_seat(tx, seat, book, into)?;
         }
         restore(tx, book, before)?;
     }
@@ -912,6 +939,98 @@ fn hand_over_work(
     }))
 }
 
+/// 곧 지울 O의 자리. 작품에 없으면 `None`이다.
+fn opened_seat(tx: &Connection, opened: BookId) -> Result<Option<OpenedSeat>, StoreError> {
+    let seat = tx.query_row(
+        "SELECT work.id, work.title, work.created_at, coalesce(work_order, 1), book.title
+         FROM book JOIN work ON work.id = work_id WHERE book.id = ?1",
+        [opened.0],
+        |row| {
+            Ok(OpenedSeat {
+                work: WorkId(row.get(0)?),
+                work_title: row.get(1)?,
+                created_at: row.get(2)?,
+                order: row.get(3)?,
+                title: Redacted::new(row.get(4)?),
+                taken: false,
+                rest: None,
+            })
+        },
+    );
+    let Some(mut seat) = seat.optional()? else {
+        return Ok(None);
+    };
+    let rest = tx.query_row(
+        "SELECT id, coalesce(work_order, 1) FROM book WHERE work_id = ?1 AND id <> ?2",
+        [seat.work.0, opened.0],
+        |row| Ok((BookId(row.get(0)?), row.get(1)?)),
+    );
+    seat.rest = rest.optional()?;
+    Ok(Some(seat))
+}
+
+/// O의 자리를 진짜 책 Y(`into`)에 넘긴다. `book`은 잘못 고른 S다.
+///
+/// Y가 다른 작품에 있으면 O의 작품에서 한 권이 빠진 것이므로 알릴 것을 돌려준다.
+/// 확인하는 동안 사용자가 묶음을 바꿨으면 바꾼 것을 따른다.
+fn return_seat(
+    tx: &Connection,
+    seat: &OpenedSeat,
+    book: BookId,
+    into: BookId,
+) -> Result<Option<LeftWork>, StoreError> {
+    let work = seat.work;
+    let mut order = seat.order;
+    if seat.taken {
+        let now: Option<i64> = tx
+            .query_row(
+                "SELECT coalesce(work_order, 1) FROM book WHERE id = ?1 AND work_id = ?2",
+                [book.0, work.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(now) = now else {
+            return Ok(None);
+        };
+        order = now;
+        tx.execute(
+            "UPDATE book SET work_id = NULL, work_order = NULL WHERE id = ?1",
+            [book.0],
+        )?;
+        tx.execute(
+            "UPDATE work SET last_book_id = NULL WHERE id = ?1 AND last_book_id = ?2",
+            [work.0, book.0],
+        )?;
+    }
+    if let Some((kept_in, kept_in_title)) = work_of(tx, into)? {
+        works::dissolve_if_too_small(tx, work)?;
+        return Ok((kept_in != work).then(|| LeftWork {
+            work,
+            work_title: Redacted::new(seat.work_title.clone()),
+            title: seat.title.clone(),
+            book: into,
+            kept_in,
+            kept_in_title: Redacted::new(kept_in_title),
+        }));
+    }
+    if !works::exists(tx, work)? {
+        // 우리가 풀었고 남은 책이 아직 혼자일 때만 되살린다. 남은 책이 Y면 두 권이 한 권이 된 것이다.
+        let Some((rest, rest_order)) = seat.rest.filter(|(rest, _)| *rest != into) else {
+            return Ok(None);
+        };
+        if find_book(tx, rest)?.is_none() || work_of(tx, rest)?.is_some() {
+            return Ok(None);
+        }
+        tx.execute(
+            "INSERT INTO work (id, title, created_at) VALUES (?1, ?2, ?3)",
+            params![work.0, seat.work_title, seat.created_at],
+        )?;
+        works::insert_at(tx, work, rest, rest_order)?;
+    }
+    works::insert_at(tx, work, into, order)?;
+    Ok(None)
+}
+
 fn position_row(row: &Row<'_>) -> rusqlite::Result<PositionRow> {
     Ok(PositionRow {
         position: Position {
@@ -989,7 +1108,7 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         last_opened_at,
         removed_at,
         work_last_book,
-        took_seat: false,
+        seat: None,
         chosen_with_record: false,
         read_to: None,
     })
@@ -1012,7 +1131,8 @@ fn restore(tx: &Connection, book: BookId, before: &Before) -> Result<(), StoreEr
         params![book.0, before.primary.map(|file| file.0)],
     )?;
     tx.execute(
-        "UPDATE work SET last_book_id = ?2
+        // 그 책이 그사이 지워졌거나 이 작품에 없으면 비운다.
+        "UPDATE work SET last_book_id = (SELECT id FROM book WHERE id = ?2 AND work_id = work.id)
          WHERE id = (SELECT work_id FROM book WHERE id = ?1) AND last_book_id = ?1",
         params![book.0, before.work_last_book],
     )?;

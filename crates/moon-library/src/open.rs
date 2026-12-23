@@ -255,6 +255,8 @@ struct Session<E> {
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
     before: Option<Before>,
+    /// 후보 가운데 고르면서 작품에서 한 권이 빠졌다. 잘못 골랐을 수 있어 확인한 뒤에 알린다.
+    left_work: Option<LeftWork>,
     /// `book`의 파일인 것을 확인했다. 그 전에는 읽던 위치를 저장소에 쓰지 않는다.
     confirmed: bool,
     /// 화면이 알렸고 아직 쓰지 않은 위치.
@@ -346,6 +348,8 @@ impl<E> Sessions<E> {
                 session.book = into;
                 session.before = None;
                 session.unsaved = None;
+                // 저장소가 다시 정했고, 먼저 확인한 세션이 알린다.
+                session.left_work = None;
             }
         }
         if deleted {
@@ -737,13 +741,14 @@ impl<D: Databases> Reader<D> {
                             }
                             session.byte = kept;
                             session.unsaved = unsaved;
+                            session.left_work = seat.left_work.clone().filter(|_| pick.is_some());
                         }
                         Ok((session, seat))
                     }
                     other => Err(other),
                 }))
             })?;
-            let (session, seat) = match settled {
+            let (session, mut seat) = match settled {
                 Some(Ok(registered)) => registered,
                 Some(Err(other)) => return Ok(other.into()),
                 None => continue,
@@ -751,7 +756,9 @@ impl<D: Databases> Reader<D> {
 
             // 확인된 책이면 이어받은 위치를 바로 쓴다. 실패하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
-            if let Some(left_work) = seat.left_work {
+            if pick.is_none()
+                && let Some(left_work) = seat.left_work.take()
+            {
                 events(Event::LeftWork(left_work));
             }
             match toc_kind {
@@ -806,6 +813,7 @@ impl<D: Databases> Reader<D> {
             file_id: seat.verified.clone(),
             toc,
             before: Some(before),
+            left_work: None,
             confirmed: seat.verified.is_some(),
             unsaved: None,
             sent: VecDeque::from([first]),
@@ -849,6 +857,7 @@ impl<D: Databases> Reader<D> {
     /// 뒤 작업: 색인을 만들며 전체 해시를 구하고 책을 확인한다.
     fn run(&self, task: &Task, cancel: &Cancel, events: &Events<D::Error>) {
         let failed = |error| {
+            self.tell_left_work(task.session, events);
             // 닫힌 세션은 알릴 것이 없다.
             if let Ok(false) = self.reading(task.session, |session| session.confirmed) {
                 events(Event::PositionNotSaved);
@@ -859,8 +868,19 @@ impl<D: Databases> Reader<D> {
         match self.index_and_identify(task, cancel, events) {
             Ok(()) => {}
             Err(_) if cancel.is_cancelled() => {}
-            Err(OpenError::FileChanged) => events(Event::FileChanged),
+            Err(OpenError::FileChanged) => {
+                self.tell_left_work(task.session, events);
+                events(Event::FileChanged);
+            }
             Err(error) => failed(Some(error)),
+        }
+    }
+
+    /// 고른 책이 맞았거나 끝내 확인하지 못했으면 고른 대로 알린다.
+    fn tell_left_work(&self, session: SessionId, events: &Events<D::Error>) {
+        let left_work = self.reading(session, |session| session.left_work.take());
+        if let Ok(Some(left_work)) = left_work {
+            events(Event::LeftWork(left_work));
         }
     }
 
@@ -1002,6 +1022,9 @@ impl<D: Databases> Reader<D> {
         let Some(book) = self.book(session) else {
             return;
         };
+        if identified != Identified::Gone {
+            self.tell_left_work(session, events);
+        }
         let identity = match identified {
             Identified::Same => Identity::Same { book },
             Identified::NewEdition => Identity::NewEdition { book },
