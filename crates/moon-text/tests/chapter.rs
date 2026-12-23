@@ -1621,3 +1621,27 @@ fn titles_after_a_late_part_are_kept_once_its_number_is_followed() {
     ];
     assert_chapters(&book(&titles), &titles, "순서대로 받은 2부 여름의 다음");
 }
+
+#[test]
+fn side_stories_of_a_late_part_are_kept_after_contents() {
+    let part = |unit: &str| -> Vec<String> { (1..=3).map(|n| format!("2{unit} {n}")).collect() };
+    let chapters = |numbers: std::ops::RangeInclusive<u32>| -> Vec<String> {
+        numbers.map(|number| format!("{number}화")).collect()
+    };
+    for last in [
+        part("부 외전"),
+        [vec!["2부 에필로그".to_owned()], part("부 외전")].concat(),
+    ] {
+        let titles = [
+            chapters(1..=10),
+            vec!["제2부".to_owned()],
+            chapters(11..=20),
+            last,
+        ]
+        .concat();
+        let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+        assert_chapters(&book(&titles), &titles, "목차 없음");
+        let text = format!("목차\n{}\n\n{}", titles.join("\n"), book(&titles));
+        assert_chapters(&text, &titles, "목차 있음");
+    }
+}

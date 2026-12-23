@@ -18,6 +18,10 @@ async function openBook(page: Page, query: string, settings: Partial<Settings> =
 /** 스크롤 모드에서 다음 조각까지 붙은 때. 붙이는 동안 누른 키는 자리를 옮기지 못할 수 있다. */
 const attached = (page: Page) => expect(page.locator('.scroller [data-seg]').nth(1)).toBeAttached();
 
+/** 글이 놓이는 곳의 높이. 창 크기를 바꾸면 조금 뒤에 따라 바뀐다. */
+const bodyHeight = (page: Page) =>
+  page.locator('.scroller, .view').evaluate((body) => body.clientHeight);
+
 const mark = (page: Page) =>
   page.getByRole('toolbar').getByRole('button', { name: '북마크', exact: true });
 const drawer = (page: Page) => page.locator('aside');
@@ -66,14 +70,21 @@ for (const mode of ['page', 'scroll'] as const) {
     // 포인터가 막대 위에 있는 동안은 막대가 숨지 않는다.
     await page.mouse.move(640, 1);
     await expect(mark(page)).toBeVisible();
-    for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+    for (let i = 0; i < 3; i += 1) {
+      // 다음 조각은 끝에 가까워져야 붙는다. 붙기 전에는 한 화면을 다 내려가지 못한다.
+      if (mode === 'scroll' && i === 2) await attached(page);
+      await page.keyboard.press('PageDown');
+    }
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+b');
     await lit(page, true);
     const [byte] = await saved(page);
 
     await send(page, 'change-settings', { 'typo.size': 30 });
+    const height = await bodyHeight(page);
     await page.setViewportSize({ width: 1300, height: 640 });
+    // 다시 배치되기 전에 쪽을 넘기면, 작아진 창에 맞추며 북마크한 글이 넘긴 쪽에 들어온다.
+    await expect.poll(() => bodyHeight(page)).toBe(height - 80);
     await lit(page, true);
     await page.keyboard.press('Control+m');
     await expect(page.locator(mode === 'page' ? '.scroller' : '.view')).toBeVisible();
@@ -267,6 +278,13 @@ test.describe('한 번 누르면 하나만 지운다', () => {
   test.use({ hasTouch: true });
   const bytes = [1, 3, 5, 7, 9].map((para) => segments[1].paragraphs[para].b);
 
+  // 가끔 실패하는 까닭을 아직 모른다. 누른 것이 어떻게 왔는지 실패 기록에 남긴다(#121).
+  test.afterEach(async ({ page }, testInfo) => {
+    if (testInfo.status === testInfo.expectedStatus) return;
+    const events = await page.evaluate(() => document.documentElement.dataset.pointer);
+    await testInfo.attach('포인터 이벤트', { body: events ?? '없음', contentType: 'text/plain' });
+  });
+
   /** 북마크 다섯을 두고 연 뒤 시계를 멈춘다. 맥이 바빠도 누른 간격이 달라지지 않는다. */
   async function openList(page: Page, query = '') {
     await page.clock.install();
@@ -279,6 +297,12 @@ test.describe('한 번 누르면 하나만 지운다', () => {
       dataset.clicks = '0';
       const count = () => (dataset.clicks = String(Number(dataset.clicks) + 1));
       addEventListener('click', count, true);
+      dataset.pointer = '';
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+        const record = (event: Event) =>
+          (dataset.pointer += `${type} detail=${(event as UIEvent).detail}\n`);
+        addEventListener(type, record, true);
+      }
     });
     // 서랍이 다 들어온 뒤의 자리를 잰다. 들어오는 움직임은 멈춘 시계를 따르지 않는다.
     await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
