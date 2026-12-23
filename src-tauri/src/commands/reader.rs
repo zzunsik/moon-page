@@ -8,8 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use crate::ipc::{
-    AppError, BookEvent, Direction, ErrorCode, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt,
-    Toc, ViewPos,
+    AppError, BookEvent, Direction, ErrorCode, NextFile, OpenResult, ReadyBook, SeekTo, Segment,
+    SegmentAt, Toc, ViewPos,
 };
 use crate::library::Books;
 
@@ -96,6 +96,17 @@ pub async fn reader_save_position(
         books
             .save_position(SessionId(session), at.seg, at.place())
             .map_err(|error| log_failure("위치를 저장하지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다.
+#[tauri::command]
+pub async fn reader_next_file(app: AppHandle, session: u64) -> Result<Option<NextFile>, AppError> {
+    with_books(app, move |books, _| {
+        let next = books.next_file(SessionId(session));
+        next.map(|next| next.map(Into::into))
+            .map_err(|error| log_failure("다음 파일을 찾지 못했다", error.into()))
     })
     .await
 }

@@ -7,10 +7,9 @@ use moon_text::ident::Digest;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    BookId, NOW, PathId, delete_book, find_book, find_position, make_primary, move_file,
-    promote_if_needed, work_of,
+    BookId, NOW, PathId, WorkId, delete_book, find_book, find_position, make_primary, move_file,
+    promote_if_needed, work_of, works,
 };
-use crate::nfc::nfc;
 use crate::redact::Redacted;
 use crate::store::path_key::path_key;
 use crate::store::{LibrarySort, Store, StoreError};
@@ -31,20 +30,22 @@ pub(crate) struct ShelfRow {
     pub size: Option<u64>,
     /// 주 경로가 먼저다.
     pub paths: Vec<PathBuf>,
+    /// 든 작품과 그 안의 차례.
+    pub seat: Option<(WorkId, i64)>,
 }
 
 impl Store {
-    /// 서재에 보이는 책. 숨긴 책은 뺀다.
+    /// 서재에 보이는 책. 숨긴 책은 뺀다. 제목 순은 작품 제목을 알아야 해서 부른 쪽이 맞춘다.
     pub(crate) fn shelf(&self, sort: LibrarySort) -> Result<Vec<ShelfRow>, StoreError> {
         // 시각이 같거나 읽은 적이 없으면 나중에 넣은 것이 앞이다. SQLite는 NULL을 가장 작게 본다.
         let order = match sort {
             LibrarySort::Recent => "last_opened_at DESC, added_at DESC, book.id DESC",
-            // 제목은 아래에서 다시 맞춘다. SQLite는 NFC를 모른다.
             LibrarySort::Title => "book.id",
             LibrarySort::Added => "added_at DESC, book.id DESC",
         };
         let mut statement = self.conn.prepare(&format!(
-            "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path
+            "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path,
+                    work_id, work_order
              FROM book
              LEFT JOIN reading_position ON reading_position.book_id = book.id
              LEFT JOIN book_path ON book_path.book_id = book.id
@@ -70,10 +71,8 @@ impl Store {
                 byte: row.get(5)?,
                 size: row.get(6)?,
                 paths: path.into_iter().collect(),
+                seat: row.get::<_, Option<i64>>(8)?.map(WorkId).zip(row.get(9)?),
             });
-        }
-        if sort == LibrarySort::Title {
-            books.sort_by_cached_key(|row| nfc(row.title.expose()).to_ascii_lowercase());
         }
         Ok(books)
     }
@@ -92,16 +91,9 @@ impl Store {
         title: &str,
         author: Option<&str>,
     ) -> Result<(), StoreError> {
-        let title = title.trim();
+        let title = checked_title(title)?;
         let author = author.map(str::trim).filter(|author| !author.is_empty());
-        if title.is_empty() {
-            return Err(StoreError::EmptyTitle);
-        }
-        if [Some(title), author]
-            .into_iter()
-            .flatten()
-            .any(|text| text.chars().count() > MAX_CHARS)
-        {
+        if author.is_some_and(|author| author.chars().count() > MAX_CHARS) {
             return Err(StoreError::InputTooLong);
         }
         let changed = self.conn.execute(
@@ -117,7 +109,7 @@ impl Store {
     /// 책을 서재에서 뺀다. 원본 파일은 건드리지 않는다.
     ///
     /// `delete_history`면 경로, 읽던 위치, 북마크까지 지운다. 아니면 숨기기만 해서, 같은 파일을 다시
-    /// 넣었을 때 읽던 곳에서 잇는다.
+    /// 넣었을 때 읽던 곳에서 잇는다. 작품의 자리도 그대로 둔다.
     ///
     /// # Errors
     ///
@@ -133,7 +125,11 @@ impl Store {
                 "UPDATE work SET last_book_id = NULL WHERE last_book_id = ?1",
                 [book.0],
             )?;
+            let work = work_of(&tx, book)?;
             delete_book(&tx, book)?;
+            if let Some((work, _)) = work {
+                works::dissolve_if_too_small(&tx, work)?;
+            }
         } else {
             tx.execute(
                 &format!("UPDATE book SET removed_at = {NOW} WHERE id = ?1"),
@@ -200,6 +196,18 @@ impl Store {
     }
 }
 
+/// 앞뒤 빈칸을 뗀 제목.
+pub(super) fn checked_title(title: &str) -> Result<&str, StoreError> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(StoreError::EmptyTitle);
+    }
+    if title.chars().count() > MAX_CHARS {
+        return Err(StoreError::InputTooLong);
+    }
+    Ok(title)
+}
+
 /// 다른 책의 파일을 `book`으로 옮긴다. 파일만 넣어 둔 책은 줄을 지우고 `true`를 돌려준다.
 ///
 /// 서재에 보이는 책이 읽던 파일이거나 작품에 든 파일이면 옮기지 않는다. 옮기면 그 책이 "파일 없음"이
@@ -223,7 +231,11 @@ fn take_file(
     if recorded {
         promote_if_needed(tx, owner, &[])?;
     } else {
+        let work = work_of(tx, owner)?;
         delete_book(tx, owner)?;
+        if let Some((work, _)) = work {
+            works::dissolve_if_too_small(tx, work)?;
+        }
     }
     Ok(!recorded)
 }
