@@ -13,7 +13,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [before, after]
         profile: [debug, release]
     runs-on: windows-latest
     timeout-minutes: 40
@@ -32,8 +31,15 @@ jobs:
       - run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
-      - name: 고치기 전의 앱 코드
-        if: matrix.code == 'before'
-        run: git checkout fdab6e5 -- src src-tauri
-      - run: npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
-      - run: node scripts/measure-135.mjs "$(cygpath -m "$PWD")/target/${{ matrix.profile }}/moon-page.exe" 2
+      - name: 고친 앱
+        run: |
+          npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
+          mkdir after && cp target/${{ matrix.profile }}/moon-page.exe after/
+      - name: 고치기 전의 앱
+        run: |
+          rm -rf src src-tauri/src && git checkout fdab6e5 -- src src-tauri
+          npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
+          mkdir before && cp target/${{ matrix.profile }}/moon-page.exe before/
+      - run: |
+          here=$(cygpath -m "$PWD")
+          node scripts/measure-135.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"

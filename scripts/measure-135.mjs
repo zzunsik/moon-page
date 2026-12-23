@@ -5,7 +5,7 @@ import { powershell } from '../tests/smoke/connections.mjs';
 import { makeDataDir, removeDataDir, waitForNoApp } from '../tests/smoke/launch.mjs';
 import { watchColors } from '../tests/smoke/window-colors.mjs';
 
-const [app, repeat = '2'] = process.argv.slice(2);
+const apps = { before: process.argv[2], after: process.argv[3] };
 const key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
 const setOs = (os) =>
   powershell(`if (-not (Test-Path '${key}')) { New-Item -Path '${key}' -Force | Out-Null }
@@ -18,36 +18,37 @@ const themes = {
   custom: fixed('custom', { 'theme.custom': { background: '#123a5c', text: '#f0f0f0' } }),
   follow: {},
 };
+const shownAt = { before: [], after: [] };
+const settledAt = { before: [], after: [] };
+const median = (list) => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)];
 
 for (const os of ['light', 'dark']) {
   setOs(os);
   for (const [name, settings] of Object.entries(themes)) {
     const dataDir = makeDataDir();
-    if (name !== 'follow') {
-      watchColors(app, dataDir, 300);
-      await waitForNoApp();
-      const db = new DatabaseSync(join(dataDir, 'library.db'));
-      for (const [k, v] of Object.entries(settings)) {
-        db.prepare('INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)').run(
-          k,
-          JSON.stringify(v),
-        );
-      }
-      db.close();
+    watchColors(apps.before, dataDir, 300);
+    await waitForNoApp();
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    for (const [k, v] of Object.entries(settings)) {
+      db.prepare('INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)').run(
+        k,
+        JSON.stringify(v),
+      );
     }
-    for (let i = 0; i < Number(repeat); i++) {
-      const { shown, frames, changes } = watchColors(app, dataDir, 2500);
+    db.close();
+    for (const code of ['before', 'after', 'after', 'before']) {
+      const { shown, frames, changes } = watchColors(apps[code], dataDir, 1000);
       await waitForNoApp();
-      console.log(`${os} ${name} shown=${shown} frames=${frames}`);
-      for (const { at, colors } of changes.slice(0, 14)) {
-        console.log(
-          `    ${at}ms ${colors
-            .slice(0, 4)
-            .map(([c, p]) => `${c}:${p}`)
-            .join(' ')}`,
-        );
-      }
+      shownAt[code].push(shown);
+      settledAt[code].push(shown + changes.at(-1).at);
+      const line = changes.map(({ at, colors }) => `${at}ms ${colors[0]?.join(':')}`).join(' | ');
+      console.log(`${code} os=${os} ${name} shown=${shown} frames=${frames} | ${line}`);
     }
     removeDataDir(dataDir);
   }
+}
+for (const code of ['before', 'after']) {
+  console.log(
+    `median ${code}: shown=${median(shownAt[code])} settled=${median(settledAt[code])} n=${shownAt[code].length}`,
+  );
 }
