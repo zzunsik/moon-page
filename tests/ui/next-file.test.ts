@@ -151,6 +151,72 @@ test('카드가 아닌 단추에서 Shift+Space는 그 단추를 누른다', asy
   await expect(page.getByRole('complementary', { name: '보기 설정' })).toBeVisible();
 });
 
+const mark = (page: Page) => page.getByRole('toolbar').getByRole('button', { name: '북마크' });
+const marks = async (page: Page) =>
+  (
+    JSON.parse((await page.locator('html').getAttribute('data-shelf')) ?? '{}') as {
+      bookmarks: Record<number, number[]>;
+    }
+  ).bookmarks;
+const lit = (page: Page, on: boolean) =>
+  expect(mark(page)).toHaveAttribute('aria-pressed', String(on));
+const markRows = (page: Page) => page.getByRole('complementary').locator('.go');
+
+for (const mode of ['page', 'scroll']) {
+  test(`카드에서도 책의 마지막 쪽에 북마크를 넣고 지운다: ${mode}`, async ({ page }) => {
+    await focusCard(page, mode, cards[0]);
+    await page.keyboard.press('Control+b');
+    await lit(page, true);
+    const [at, ...others] = (await marks(page))[7];
+    expect(others).toEqual([]);
+    expect(at).toBeGreaterThan(size * 0.8);
+    expect(at).toBeLessThan(size);
+    await expect(card(page)).toBeVisible();
+
+    await mark(page).click();
+    await lit(page, false);
+    expect((await marks(page))[7]).toEqual([]);
+    await expect(card(page)).toBeVisible();
+    expect(await opens(page)).toEqual([7]);
+  });
+
+  test(`다음 파일로 넘어가면 그 책의 북마크만 보인다: ${mode}`, async ({ page }) => {
+    await focusCard(page, mode, cards[0]);
+    await page.keyboard.press('Control+b');
+    await lit(page, true);
+    const before = (await marks(page))[7];
+    expect(before).toHaveLength(1);
+    await button(page, '이어 읽기').press('Enter');
+    await expect.poll(() => opens(page)).toEqual([7, 8]);
+
+    // 새 책에는 북마크가 없다.
+    await page.keyboard.press('Control+Shift+B');
+    await expect(page.getByRole('complementary')).toContainText('북마크가 없습니다.');
+    await lit(page, false);
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Control+b');
+    await expect(markRows(page)).toHaveCount(1);
+    await lit(page, true);
+    expect(await marks(page)).toEqual({ 7: before, 8: [0] });
+  });
+}
+
+test('카드가 나온 채로 북마크를 고르면 카드가 닫히고 그 자리로 간다', async ({ page }) => {
+  await openVolume(page, 7, '', 0);
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+End');
+  await expect.poll(async () => (await positions(page))[7]).toBeGreaterThan(size * 0.85);
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.keyboard.press('Control+Shift+B');
+  await markRows(page).click();
+
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(async () => (await positions(page))[7]).toBe(0);
+  await expect(page.getByRole('main')).toBeFocused();
+  await lit(page, true);
+});
+
 test('키를 누르고 있으면 카드에서 멈춘다', async ({ page }) => {
   await openVolume(page, 7);
   await page.keyboard.down('PageDown');

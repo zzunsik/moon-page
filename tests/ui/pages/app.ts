@@ -59,6 +59,9 @@ import { themeFromUrl } from './theme-param';
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
+// &marks=<바이트,…>   책 1에 미리 넣어 둔 북마크
+// &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
+// &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
 // &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
@@ -139,9 +142,16 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   unconfirmed: params.has('unconfirmed'),
   indexing: params.has('indexing'),
 });
+for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
-  const shelf = { positions: Object.fromEntries(reader.positions), sessions: reader.sessions };
+  const shelf = {
+    positions: Object.fromEntries(reader.positions),
+    sessions: reader.sessions,
+    bookmarks: Object.fromEntries(
+      [...reader.bookmarks].map(([book, marks]) => [book, marks.map(({ byte }) => byte)]),
+    ),
+  };
   document.documentElement.dataset.shelf = JSON.stringify(shelf);
 };
 const sendBookEvent = (event: BookEvent) => {
@@ -423,6 +433,31 @@ mockIPC(async (cmd, args) => {
       recordRead('save', at);
       return byte;
     }
+    case 'reader_places': {
+      const { session, segment, bytes } = args as {
+        session: number;
+        segment: number;
+        bytes: number[];
+      };
+      return reader.places(session, segment, bytes);
+    }
+    case 'bookmark_add': {
+      const { session, at } = args as { session: number; at: ViewPos };
+      if (params.has('mark_ms')) await wait('mark_ms');
+      failOnce(cmd);
+      const added = reader.addBookmark(session, at);
+      recordShelf();
+      return added;
+    }
+    case 'bookmark_list':
+      failOnce(cmd);
+      return reader.listBookmarks((args as { book: number }).book);
+    case 'bookmark_remove':
+      if (params.has('mark_ms')) await wait('mark_ms');
+      failOnce(cmd);
+      reader.removeBookmark((args as { bookmark: number }).bookmark);
+      recordShelf();
+      return null;
     case 'reader_close':
       record(cmd, args);
       reader.close((args as { session: number }).session);

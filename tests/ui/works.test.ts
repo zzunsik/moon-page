@@ -504,6 +504,52 @@ test('묶음을 풀면 책과 읽던 위치가 그대로 남는다', async ({ pa
   expect(await calls(page)).toEqual([['work_dissolve', { work: 1 }]]);
 });
 
+test('북마크한 책을 묶고 풀어도 북마크가 그 책에 남는다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  const rows = page.getByRole('complementary').locator('.go');
+  const read = async () => {
+    await expect(page.locator('[data-seg]').first()).toBeAttached();
+    await page.keyboard.press('Control+Shift+B');
+    await expect(page.getByRole('complementary')).toBeVisible();
+  };
+  const leave = async () => {
+    await page.keyboard.press('Control+w');
+    await expect(page.getByText('6권', { exact: true })).toBeVisible();
+  };
+  const open = (title: string) => page.getByRole('button', { name: new RegExp(`^${title} `) });
+  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().click();
+  await read();
+  await page.keyboard.press('Control+b');
+  await expect(rows).toHaveCount(1);
+  const snippet = await rows.textContent();
+  await leave();
+
+  await startPicking(page);
+  await checkbox(page, /^별을 세는 밤/).click();
+  await button(page, '묶기').click();
+  await page.getByRole('dialog').getByLabel('작품 제목').fill('밤 연작');
+  await page.keyboard.press('Enter');
+  await button(page, '달빛 정류장 열기').click();
+  await read();
+  await expect(rows).toHaveText([snippet!]);
+  await leave();
+
+  // 같은 작품의 다른 책에는 없다.
+  await button(page, '밤 연작 작품 정보').click();
+  await button(page, '별을 세는 밤 열기').click();
+  await read();
+  await expect(rows).toHaveCount(0);
+  await leave();
+
+  await button(page, '밤 연작 작품 정보').click();
+  await button(page, '묶음 풀기').click();
+  await page.getByRole('dialog').getByRole('button', { name: '묶음 풀기' }).click();
+  await expect(workPanel(page)).toHaveCount(0);
+  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().click();
+  await read();
+  await expect(rows).toHaveText([snippet!]);
+});
+
 test('작품은 마지막으로 읽은 책을 열고 카드에 몇 번째인지 보인다', async ({ page }) => {
   await page.goto('/app.html?library=6&works');
   const card = page.getByRole('region', { name: '소금바람 연대기' });

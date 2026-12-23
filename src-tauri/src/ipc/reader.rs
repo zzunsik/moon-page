@@ -80,7 +80,7 @@ pub struct SegmentAt {
 }
 
 /// 화면의 자리. `SegmentAt`처럼 세고, 조각은 시작 바이트로 가리킨다.
-#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ViewPos {
     /// 조각의 `start`.
@@ -97,6 +97,22 @@ impl ViewPos {
             unit: self.ch,
         }
     }
+}
+
+/// 북마크 하나.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Bookmark {
+    #[ts(type = "number")]
+    pub id: i64,
+    /// 원본 바이트.
+    #[ts(type = "number")]
+    pub byte: u64,
+    /// 북마크할 때 그 자리에 있던 글. 새 판에서는 지금 글과 다를 수 있다.
+    pub snippet: String,
+    /// 유닉스 밀리초.
+    #[ts(type = "number")]
+    pub created_at: i64,
 }
 
 /// `reader_segment`로 받을 조각의 방향.
@@ -370,6 +386,17 @@ impl From<open::NextFile> for NextFile {
             book: next.book.0,
             file_name: text(&next.file_name),
             missing: next.missing,
+        }
+    }
+}
+
+impl From<store::Bookmark> for Bookmark {
+    fn from(bookmark: store::Bookmark) -> Self {
+        Self {
+            id: bookmark.id.0,
+            byte: bookmark.byte,
+            snippet: text(&bookmark.snippet),
+            created_at: bookmark.created_at,
         }
     }
 }

@@ -197,10 +197,18 @@
     clearTimeout(still);
     still = undefined;
     atEnd = false;
+    const found = top();
+    if (!found) return;
+    anchor = found;
+    onmove(found);
+  }
+
+  /** 화면 맨 위의 글자. */
+  export function top(): SegmentAt | null {
     const all = articles();
     const box = scroller.getBoundingClientRect();
     const column = all[0]?.getBoundingClientRect();
-    if (!column) return;
+    if (!column) return null;
     const found = firstPlace(
       new DOMRect(column.left, box.top, column.width, box.height),
       (y) => all.find((article) => article.getBoundingClientRect().bottom > y) ?? null,
@@ -208,9 +216,16 @@
     );
     const segment =
       found && segments.find(({ start }) => String(start) === found.article.dataset.seg);
-    if (!segment) return;
-    anchor = { segment, ...found.place };
-    onmove(anchor);
+    return segment ? { segment, ...found.place } : null;
+  }
+
+  /** 지금 화면에 걸친 조각. */
+  export function shownSegments(): Segment[] {
+    const { top, bottom } = scroller.getBoundingClientRect();
+    return segments.filter((segment) => {
+      const rect = articleOf(segment)?.getBoundingClientRect();
+      return rect && rect.bottom > top && rect.top < bottom;
+    });
   }
 
   export function turn(direction: Direction): void {

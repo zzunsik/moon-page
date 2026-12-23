@@ -18,6 +18,14 @@ async function layOutAgain(page: Page): Promise<void> {
     await painted();
     style.fontSize = size;
     await painted();
+    // 서랍의 목록은 보이지 않는 줄의 높이를 어림한다. 줄이 그려지기 전에 글자를 키웠는지에 따라 스크롤이
+    // 달라지므로(#39, macOS에서 387~646px), 초점이 있는 줄을 가운데에 다시 둔다.
+    const row = document.activeElement?.closest('aside li');
+    for (let i = 0; row && i < 3; i += 1) {
+      row.closest('.content')!.scrollTop = 0;
+      row.scrollIntoView({ block: 'center' });
+      await painted();
+    }
   });
 }
 

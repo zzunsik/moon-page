@@ -4,6 +4,7 @@
 //! 뒤 작업에 태우고, 끝나면 같은 파일인지 새 판인지 다른 책과 합칠 것인지 정한다.
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
+mod bookmark;
 mod position;
 mod resume;
 mod shelf;

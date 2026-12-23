@@ -3,6 +3,7 @@
 use std::fs;
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
+use moon_text::segment::{Place, Segment};
 
 use super::{World, byte_of, dump, story};
 use crate::open::{HiddenWork, Identity, LibraryItem, NextFile, OpenError, SessionId, WorkItem};
@@ -503,6 +504,37 @@ fn next_file_follows_the_order_and_skips_removed_books() {
 
     let closed = world.reader.next_file(SessionId(999));
     assert!(matches!(closed, Err(OpenError::NoSuchSession)));
+}
+
+#[test]
+fn bookmarks_stay_with_each_volume_through_grouping_reading_on_and_dissolving() {
+    let world = World::new();
+    let first = world.known("1.txt", &story("달", "하나"), 0);
+    let second = world.known("2.txt", &story("별", "둘"), 0);
+    let add = |session: SessionId, segment: &Segment, paragraph: usize| {
+        let place = Place { paragraph, unit: 0 };
+        let start = segment.range.start;
+        world.reader.add_bookmark(session, start, place).unwrap()
+    };
+    let listed = |book: BookId| world.reader.bookmarks(book).unwrap();
+
+    let (ready, _events) = world.open(first);
+    let before = add(ready.session, &ready.segment, 0);
+    let work = world.group("연작", &[first, second]).unwrap();
+    assert_eq!(listed(first), [before.clone()], "묶기");
+
+    // 묶은 뒤에도 열려 있던 책에 넣고, 다음 파일에 넣은 것은 그 책의 것이다.
+    let after = add(ready.session, &ready.segment, 1);
+    let next = world.reader.next_file(ready.session).unwrap().unwrap();
+    assert_eq!(next.book, second);
+    let (ready, _events) = world.open(next.book);
+    assert_eq!(listed(second), []);
+    let other = add(ready.session, &ready.segment, 1);
+    world.reorder(work, &[second, first]).unwrap();
+    world.dissolve(work).unwrap();
+
+    assert_eq!(listed(first), [before, after], "풀기");
+    assert_eq!(listed(second), [other], "풀기");
 }
 
 #[test]
