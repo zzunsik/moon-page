@@ -184,7 +184,7 @@ export const screens = [
     ready: '0%',
     key: 'Control+,',
     width: 1280,
-    height: 1600,
+    height: 1900,
   },
   {
     name: 'encoding-band',

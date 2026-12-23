@@ -171,6 +171,22 @@ for (const mode of ['page', 'scroll'] as const) {
   });
 }
 
+test('넘기자마자 그리기 전에 떠나도 넘어간 쪽이 열린다', async ({ page }) => {
+  await open(page, 'tiny');
+  await press(page, 'PageDown', 2);
+  // 다음 장을 미리 받아 두어 기다리지 않고 넘어간다.
+  await expect(page.locator('.clip')).toHaveCount(3);
+  await page.evaluate(() => {
+    for (const init of [{ key: 'PageDown' }, { key: 'w', code: 'KeyW', ctrlKey: true }]) {
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      document.querySelector('main')!.dispatchEvent(event);
+    }
+  });
+  await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+  await reopen(page);
+  expect(await chapter(page)).toBe('제4화');
+});
+
 for (const [exit, leave] of Object.entries(exits)) {
   test(`쪽이 밀리는 중에 떠나도 넘어간 쪽이 열린다: ${exit}`, async ({ page }) => {
     await open(page, 'tiny', { 'reader.turn_animation': true });
@@ -272,12 +288,15 @@ for (const [exit, leave] of Object.entries(exits)) {
     page,
   }) => {
     // 장 하나가 화면보다 길어 끝으로 가면 장의 뒷부분이 보인다.
-    await open(page, 'short&slow=3000', { 'reader.mode': 'scroll' });
+    await open(page, 'short&slow=1000', { 'reader.mode': 'scroll' });
     await page.keyboard.press('End');
     await settled(page);
     const seen = await firstSeen(page);
     expect(seen).not.toBe('0 0');
     await leave(page);
+    // 다음 장이 붙으면 저장한 글자를 맨 위에 둘 수 있게 된다.
+    await expect(page.locator('[data-seg]')).not.toHaveCount(1);
+    await settled(page);
     expect(await firstSeen(page)).toBe(seen);
   });
 }
