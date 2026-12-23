@@ -52,3 +52,32 @@ export async function sharpness(png: string): Promise<number> {
   }
   return step / (most - least);
 }
+
+/** 자리마다 가장 밝은 픽셀과 가장 어두운 픽셀의 명암비. 글이 바탕과 같은 색이면 1이다. */
+export async function contrasts({ png, areas }: { png: string; areas: Area[] }): Promise<number[]> {
+  const bytes = Uint8Array.from(atob(png), (each) => each.charCodeAt(0));
+  const image = await createImageBitmap(new Blob([bytes]));
+  const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  return areas.map(({ x, y, width, height }) => {
+    const { data } = context.getImageData(x, y, width, height);
+    let [least, most] = [Infinity, -Infinity];
+    for (let at = 0; at < data.length; at += 4) {
+      const [red, green, blue] = [0, 1, 2].map((i) => {
+        const value = data[at + i] / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      least = Math.min(least, luminance);
+      most = Math.max(most, luminance);
+    }
+    return (most + 0.05) / (least + 0.05);
+  });
+}
+
+export interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}

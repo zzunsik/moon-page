@@ -60,7 +60,7 @@
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
 - Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
-- 대비 테마는 `screens.ts`의 `contrastCases`로 본다. `contrastScreens`에 적은 화면마다 밝은 것과 어두운 것(`<화면>-contrast-light`, `-dark`)을 만든다. 스크린샷과 axe가 함께 돈다.
+- 대비 테마는 `screens.ts`의 모든 화면을 밝은 것과 어두운 것(`<화면>-contrast-light`, `-dark`)으로 열어 글과 초점 표시가 보이는지 본다(`contrast.test.ts`). 스크린샷과 axe는 `contrastScreens`에 적은 화면만 돈다.
 - 초점 표시나 그림의 또렷함처럼 CSS 값으로 알 수 없는 것은 찍은 그림의 픽셀로 잰다(`tests/ui/pixels.ts`). 대비 테마는 색을 그릴 때 바꾸므로 `getComputedStyle`로는 부족하다.
 - 글자 200%는 두 가지로 본다. 루트 글자만 키우는 것(`openScreen`의 글자 크기)과 창을 절반으로 줄이는 것이다. Windows의 "텍스트 크기"는 뒤의 것과 같다(`large-text.test.ts`).
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.

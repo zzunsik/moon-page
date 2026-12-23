@@ -262,7 +262,10 @@ export const screens = [
 export const themes = ['light', 'dark', 'sepia'] as const;
 export const textScales = [100, 200] as const;
 
-/** Windows 대비 테마로도 보는 화면(NF-A11Y-09). 컨트롤과 골랐다는 표시가 종류마다 한 번은 나온다. */
+/**
+ * Windows 대비 테마의 스크린샷과 axe 검사까지 하는 화면(NF-A11Y-09). 컨트롤과 골랐다는 표시가 종류마다
+ * 한 번은 나온다. 나머지 화면도 글과 초점이 보이는지는 contrast.test.ts가 본다.
+ */
 const contrastScreens: readonly (typeof screens)[number]['name'][] = [
   'components',
   'error-dialog',
@@ -276,22 +279,23 @@ const contrastScreens: readonly (typeof screens)[number]['name'][] = [
   'reader-bar',
   'reader-toc',
   'reader-search',
+  'reader-edition',
   'shortcuts',
   'folder-adding',
 ];
 
 /** 밝은 대비 테마와 어두운 대비 테마. 브라우저가 흉내 내는 시스템 색을 쓴다. */
-export const contrastCases = screens
-  .filter(({ name }) => contrastScreens.includes(name))
-  .flatMap((screen) =>
-    (['light', 'dark'] as const).map((colorScheme) => ({
-      name: `${screen.name}-contrast-${colorScheme}`,
-      open: async (page: Page) => {
-        await page.emulateMedia({ forcedColors: 'active', colorScheme });
-        await openScreen(page, screen, { theme: colorScheme });
-      },
-    })),
-  );
+export const allContrastCases = screens.flatMap((screen) =>
+  (['light', 'dark'] as const).map((colorScheme) => ({
+    screen: screen.name,
+    name: `${screen.name}-contrast-${colorScheme}`,
+    open: async (page: Page) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      await openScreen(page, screen, { theme: colorScheme });
+    },
+  })),
+);
+const contrastCases = allContrastCases.filter(({ screen }) => contrastScreens.includes(screen));
 
 export const cases = [
   ...screens.flatMap((screen) =>
