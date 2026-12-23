@@ -1,9 +1,20 @@
-<!-- 창 아래의 토스트(docs/DESIGN.md 8장). 화면 읽기 프로그램이 읽게, 비어 있어도 자리를 둔다. -->
+<!--
+  본문 아래 여백의 토스트(docs/DESIGN.md 8장). 높이를 알려 읽기 화면이 본문을 가리지 않게 비킨다.
+  화면 읽기 프로그램이 읽게, 비어 있어도 자리를 둔다.
+-->
 <script lang="ts">
+  import { TOAST_BOTTOM } from '../reader/layout';
   import { activeTheme } from '../state/theme.svelte';
   import { toasts, type Toast } from '../state/toasts.svelte';
   import { text } from '../strings/ko';
   import Icon from './Icon.svelte';
+
+  interface Props {
+    /** 토스트가 차지한 높이(px). 없으면 0이다. */
+    height?: number;
+  }
+
+  let { height = $bindable(0) }: Props = $props();
 
   const SHOWN_MS = 6000;
 
@@ -22,7 +33,13 @@
   }
 </script>
 
-<div class="place" role="status" data-theme={activeTheme.base}>
+<div
+  class="place"
+  role="status"
+  data-theme={activeTheme.base}
+  bind:clientHeight={height}
+  style:bottom="{TOAST_BOTTOM}px"
+>
   {#if toast}
     <div class="toast">
       <span>{toast.message}</span>
@@ -38,10 +55,8 @@
 
 <style>
   .place {
-    position: fixed;
-    z-index: 3;
+    position: absolute;
     right: var(--space-24);
-    bottom: 64px;
     left: var(--space-24);
     display: flex;
     justify-content: center;

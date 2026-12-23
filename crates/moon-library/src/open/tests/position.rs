@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use moon_text::chapter::RULES_VERSION;
+use moon_text::chapter::{RULES_VERSION, TocKind};
 use moon_text::segment::{Place, Segment};
 
 use super::{
@@ -556,4 +556,49 @@ fn deleted_book_is_not_written() {
         Ok(store.conn().query_row(count, [], |row| row.get(0))?)
     });
     assert_eq!(left.unwrap(), 0);
+}
+
+#[test]
+fn chapters_can_be_reached_only_after_the_index_is_ready() {
+    let world = World::new();
+    let text = format!("{}제2화 별\n\n별이 떴다.\n", story("달", "하나"));
+    let book = world.add("달.txt", &text);
+    let held = world.hold_jobs();
+    let (ready, events) = world.open(book);
+    let seek = |to| world.reader.seek(ready.session, to);
+
+    assert!(matches!(
+        seek(Target::Chapter(1)),
+        Err(OpenError::IndexPending)
+    ));
+    assert_eq!(world.reader.toc(ready.session).unwrap(), None);
+    assert!(seek(Target::End).is_ok(), "장이 아닌 곳은 색인 전에도 간다");
+
+    drop(held);
+    assert_eq!(events.finish().index, Some(TocKind::Chapters));
+
+    let second = byte_of(&text, "제2화");
+    let toc = world.reader.toc(ready.session).unwrap().unwrap();
+    let starts: Vec<u64> = toc.entries.iter().map(|entry| entry.offset).collect();
+    assert_eq!(starts, [0, second]);
+    let (segment, place) = seek(Target::Chapter(1)).unwrap();
+    assert_eq!(segment.byte_at(place), Some(second));
+}
+
+#[test]
+fn opening_and_saving_tell_the_byte_of_the_place() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let byte = byte_of(&text, "달 900번째");
+    let book = world.known("달.txt", &text, byte);
+
+    let (ready, _events) = world.open(book);
+
+    assert_eq!((ready.byte, ready.size), (byte, text.len() as u64));
+    let needle = "901번째 등불";
+    let place = place_in(&ready.segment, needle);
+    let saved = world
+        .reader
+        .save_position(ready.session, ready.segment.range.start, place);
+    assert_eq!(saved.unwrap(), byte_of(&text, needle));
 }

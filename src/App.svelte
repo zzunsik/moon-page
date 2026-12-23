@@ -18,7 +18,7 @@
 
   let panelOpen = $state(false);
   let windowWidth = $state(window.innerWidth);
-  // 작은 창에서는 오른쪽 패널이 본문을 덮는다(docs/DESIGN.md 6.1절).
+  // 작은 창에서는 옆 패널이 본문을 덮는다(docs/DESIGN.md 6.1절).
   const covering = $derived(windowWidth < 960);
 
   $effect(() => {
@@ -65,7 +65,7 @@
 {#if view.current.name === 'reader'}
   <!-- 책을 바꾸면 화면도 새로 만든다. 같은 책을 다시 열 때도 그렇다. -->
   {#key view.current}
-    <Reader bookId={view.current.bookId} resume={view.current.resume} />
+    <Reader bookId={view.current.bookId} resume={view.current.resume} {covering} bind:panelOpen />
   {/key}
 {:else}
   <Library {covering} bind:panelOpen />

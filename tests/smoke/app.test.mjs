@@ -787,3 +787,70 @@ describe(
     });
   },
 );
+
+describe('처음 책을 여는 실제 앱', () => {
+  let dataDir;
+  let novels;
+  let novel;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    novel = join(novels, '장이 셋인 책.txt');
+    const chapters = ['등대', '항구', '정류장'].map((name, i) => {
+      const lines = Array.from({ length: 60 }, (_, n) => `${name}에서 ${n + 1}번째 밤이 지났다.`);
+      return `제${i + 1}화 ${name}\n\n${lines.join('\n\n')}`;
+    });
+    writeFileSync(novel, `${chapters.join('\n\n')}\n`);
+  });
+  afterEach(() => app?.close());
+  after(() => {
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  const guide = By.xpath(`//button[normalize-space()='${text('reader.guide.close')}']`);
+  const waitFor = (css, pattern) =>
+    app.driver.wait(
+      async () => {
+        const [found] = await app.driver.findElements(By.css(css));
+        return found && pattern.test(await found.getText().catch(() => ''));
+      },
+      15_000,
+      `${css}가 ${pattern}이 아니다`,
+    );
+  const open = async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000);
+    await promisify(execFile)(application, [novel], {
+      timeout: 15_000,
+      env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+    });
+  };
+  const press = (...keys) => {
+    const actions = app.driver.actions();
+    for (const key of keys) actions.keyDown(key);
+    for (const key of [...keys].reverse()) actions.keyUp(key);
+    return actions.perform();
+  };
+
+  test('안내를 한 번 보이고, 목차로 옮긴 뒤 원래 자리로 돌아온다', async () => {
+    await open();
+    await (await app.driver.wait(until.elementLocated(guide), 15_000)).click();
+    await waitFor('main > p', /^제1화 등대\s*·\s*0%$/);
+
+    await press(Key.CONTROL, 't');
+    const third = By.xpath("//aside//button[contains(., '제3화 정류장')]");
+    await (await app.driver.wait(until.elementLocated(third), 15_000)).click();
+    await waitFor('main > p', /^제3화 정류장/);
+    await press(Key.ALT, Key.ARROW_LEFT);
+    await waitFor('main > p', /^제1화 등대\s*·\s*0%$/);
+  });
+
+  test('다시 켜면 안내하지 않는다', async () => {
+    await open();
+    await waitFor('main > p', /^제1화 등대/);
+    await app.driver.sleep(1_000);
+    assert.deepEqual(await app.driver.findElements(guide), []);
+  });
+});

@@ -243,12 +243,12 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, start: SegmentAt }` 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
 | `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4). 성공하면 새 `session`을 받는다. 실패하면 아무 줄도 바꾸지 않고 그대로 두어 다시 고를 수 있다 | `file_changed`(고르는 사이에 파일이 바뀌었거나 다른 책으로 갔다. 다시 연다), `invalid_input`(후보가 아닌 책) | READ-04 (3) |
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
-| `reader_save_position` | `session, at: ViewPos` | 없음. Rust는 메모리에 두고 1초 안에 DB에 쓴다. 명령은 여러 스레드에서 돌아 순서가 바뀔 수 있으므로 웹뷰는 앞의 응답이 온 뒤에 마지막 위치만 보낸다 | `invalid_input`(조각에 없는 자리) | DATA-02, READ-01 |
-| `reader_toc` | `session` | `Toc { kind: "chapters" \| "parts", items }` 또는 `Pending` | — | NAV-04, READ-03 |
+| `reader_save_position` | `session, at: ViewPos` | 그 자리의 원본 바이트. 웹뷰는 이 값으로 진행률과 지금 장을 정한다. Rust는 메모리에 두고 1초 안에 DB에 쓴다. 명령은 여러 스레드에서 돌아 순서가 바뀔 수 있으므로 웹뷰는 앞의 응답이 온 뒤에 마지막 위치만 보낸다 | `invalid_input`(조각에 없는 자리) | DATA-02, READ-01 |
+| `reader_toc` | `session` | `Toc`: `{ type: "ready", kind: "chapters" \| "parts", items }` 또는 `{ type: "pending" }`(색인 전. 웹뷰는 `IndexReady`를 받고 다시 부른다) | — | NAV-04, READ-03 |
 | `reader_encoding_preview` | `session` | `EncodingPreview[]`(후보마다 첫 몇 줄) | — | OPEN-07 |
 | `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
 | `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt` | — | OPEN-08, TYPO-08 |
@@ -274,6 +274,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `app_close_ready` | 없음 | 없음. `CloseRequested`를 받은 웹뷰가 읽던 위치를 다 보낸 뒤 부른다. Rust가 창을 닫는다(4.4절) | — | DATA-02 |
 | `app_update_check_now` | 없음 | `UpdateStatus { type: "available", version } \| up_to_date \| rate_limited \| off`. 간격과 상관없이 바로 확인한다. 꺼져 있거나 첫 실행 질문에 답하기 전이면 요청하지 않고 `off`다 | `network_unavailable`, `db_*` | APP-02 |
 | `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
+| `app_take_reader_guide` | 없음 | 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`이고, 부른 것을 `app_state`에 남긴다 | `db_*` | READ-07 |
 | `app_open_external` | `target: "releases"`(`new_issue`, `repository`는 쓰는 이슈가 더한다) | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | `internal` | NF-SEC-09 |
 | `app_open_data_folder` | 없음 | 없음 | — | DATA-06 |
 | `app_report_ui_error` | `code: UiErrorCode` | 없음. 코드만 로그에 남긴다(문자열 메시지를 받지 않음) | — | APP-03, NF-SEC-07 |
@@ -598,7 +599,7 @@ flowchart TD
 | `bookmark` | `id` PK, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
 | `font` | `id` PK, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
-| `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 첫 실행 안내 표시 여부. 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
+| `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 읽기 화면의 첫 실행 안내를 보였는지(`reader.guide_shown`). 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
 
 `cache.db`
 
@@ -805,7 +806,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - `moon-text`와 `moon-library`는 `thiserror`로 만든 자기 오류 타입을 돌려준다. `src-tauri`가 이것을 `AppError { code, retry }`로 바꾼다(3.5절). 변환 표는 한 파일(`src-tauri/src/ipc/error.rs`)에 둔다.
 - `unwrap()`·`expect()`는 시험과 "일어나면 버그"인 곳에만 쓴다. clippy `unwrap_used`를 `moon-text`·`moon-library`에서 경고로 켠다(`-D warnings`라 사실상 금지).
 - 웹뷰는 명령 래퍼에서 `AppError`를 받아 `strings/ko.ts`로 문구를 고른다. 화면을 막는 오류(책 열기 실패)는 대화상자로, 그렇지 않은 것(색인 실패, 업데이트 확인 실패)은 짧은 알림으로 보인다. 둘 다 "문제 보고서 복사"를 단다(APP-03).
-- 뒤 작업이 실패해도 본문 읽기는 계속된다. 예: 색인 실패 → 목차와 장 이름만 "준비 중"으로 남고 `JobFailed`로 알린다.
+- 뒤 작업이 실패해도 본문 읽기는 계속된다. 예: 색인 실패 → 목차는 만들지 못했다고 보이고 장 이름 없이 진행률만 남으며 `JobFailed`로 알린다.
 
 ### 8.2 로그
 
@@ -1084,4 +1085,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #29 반영. 2.3에 `files.rs`, 3.3 `library_pick_files`의 결과를 `AppEvent`로 받는 것, 3.4에 `FilesAdded`·`OpenFailed`·`FileDrag`, 7.4에 파일을 넣기 전에 보는 것과 명령줄 인자 규칙, 8.3에 단일 인스턴스 플러그인의 순서를 적음.
 - 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
 - 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
+- 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
 - 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 7.1에 웹뷰가 받지 않는 글꼴을 적음.

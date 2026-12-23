@@ -22,6 +22,7 @@ test('읽고 돌아오면 카드와 진행률이 새 위치로 바뀌고 초점�
   await page.goto('/app.html?library=6&shape=short&save_ms=300');
   await button(page, '달빛 정류장 42% · 어제').click();
   await read(page, 4);
+  await page.keyboard.press('Enter');
   await button(page, '서재').click();
 
   const percent = () =>

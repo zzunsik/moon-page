@@ -8,6 +8,8 @@ use super::{Store, StoreError};
 pub(super) const UPDATE_ANSWERED: &str = "update.answered";
 /// 마지막으로 업데이트를 확인한 시각(유닉스 초).
 const UPDATE_LAST_CHECK: &str = "update.last_check";
+/// 읽기 화면의 첫 실행 안내를 보였으면 줄이 있다.
+const READER_GUIDE_SHOWN: &str = "reader.guide_shown";
 
 /// 업데이트를 확인해도 되는지(APP-02).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,19 @@ impl Store {
     /// DB에 쓰지 못하면 오류다.
     pub fn record_update_check(&mut self, now: i64) -> Result<(), StoreError> {
         write(&self.conn, UPDATE_LAST_CHECK, &now.to_string())
+    }
+
+    /// 읽기 화면의 첫 실행 안내를 보일지(READ-07). 처음 부를 때만 `true`다.
+    ///
+    /// # Errors
+    ///
+    /// DB를 읽거나 쓰지 못하면 오류다.
+    pub fn take_reader_guide(&mut self) -> Result<bool, StoreError> {
+        let first = read(&self.conn, READER_GUIDE_SHOWN)?.is_none();
+        if first {
+            write(&self.conn, READER_GUIDE_SHOWN, "true")?;
+        }
+        Ok(first)
     }
 }
 

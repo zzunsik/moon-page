@@ -524,3 +524,31 @@ test('글자가 200%여도 분할 단추의 이름이 한 줄이다', async ({ p
   );
   expect(lines).toEqual([1, 1, 1, 1]);
 });
+
+for (const mode of ['page', 'scroll'] as const) {
+  test(`읽기 화면의 시트에서 바꾸면 본문이 바로 바뀌고 읽던 글자가 남는다: ${mode}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openBook(page, { 'reader.mode': mode });
+    const at = await read(page, 3);
+    await page.keyboard.press('Control+,');
+    await expect(page.getByRole('heading', { name: '보기 설정' })).toBeVisible();
+    await expect.poll(() => shows(page, at), { message: '시트를 연 뒤' }).toBe(true);
+
+    const larger = page.getByRole('button', { name: '글자 크게' });
+    for (let i = 0; i < 6; i += 1) await larger.click({ delay: 0 });
+    const size = () => paragraph(page).evaluate((element) => getComputedStyle(element).fontSize);
+    await expect.poll(size).toBe('25px');
+    await page.getByRole('slider', { name: '줄 간격' }).press('End');
+    await page.getByRole('slider', { name: '여백' }).press('End');
+    await page.waitForTimeout(400);
+    expect(await shows(page, at), '바꾼 뒤').toBe(true);
+
+    await page.getByRole('button', { name: '기본값으로 되돌리기' }).click();
+    await expect.poll(size).toBe('19px');
+    await page.waitForTimeout(400);
+    expect(await shows(page, at), '되돌린 뒤').toBe(true);
+    expect(await savedPlace(page)).toEqual(at);
+  });
+}

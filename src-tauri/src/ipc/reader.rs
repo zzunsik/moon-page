@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use moon_library::index::Progress;
 use moon_library::open::{Event, Identity, Opened, Ready, Target};
 use moon_library::redact::Redacted;
@@ -35,6 +37,35 @@ pub struct ReadyBook {
     pub title: String,
     pub encoding: String,
     pub start: SegmentAt,
+    /// `start`의 원본 바이트.
+    #[ts(type = "number")]
+    pub byte: u64,
+    /// 원본의 크기(바이트). 진행률은 `byte / size`다.
+    #[ts(type = "number")]
+    pub size: u64,
+}
+
+/// `reader_toc`의 결과.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Toc {
+    Ready {
+        kind: TocKind,
+        items: Vec<TocItem>,
+    },
+    /// 장 색인을 만드는 중이다. `index_ready`가 오면 다시 받는다.
+    Pending,
+}
+
+/// 목차 한 줄. 몇 번째인지가 `reader_seek`의 장 번호다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct TocItem {
+    pub title: String,
+    /// 장이 시작하는 원본 바이트. 다음 장 앞까지가 이 장이다.
+    #[ts(type = "number")]
+    pub byte: u64,
 }
 
 /// 조각과 그 안의 자리.
@@ -236,6 +267,24 @@ impl From<Ready> for ReadyBook {
             title: text(&ready.title),
             encoding: ready.encoding.name().to_owned(),
             start: (ready.segment, ready.place).into(),
+            byte: ready.byte,
+            size: ready.size,
+        }
+    }
+}
+
+impl From<Option<Arc<chapter::Toc>>> for Toc {
+    fn from(toc: Option<Arc<chapter::Toc>>) -> Self {
+        let Some(toc) = toc else {
+            return Self::Pending;
+        };
+        let items = toc.entries.iter().map(|entry| TocItem {
+            title: entry.title.clone(),
+            byte: entry.offset,
+        });
+        Self::Ready {
+            kind: toc.kind.into(),
+            items: items.collect(),
         }
     }
 }
