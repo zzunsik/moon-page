@@ -41,7 +41,9 @@
   const id = $props.id();
   let panel: HTMLElement;
   let close: HTMLButtonElement;
-  /** 패널이 쓸 수 있는 높이(px). 창에서 패널 위의 머리와 알림 띠를 뺀 만큼이다. */
+  /** 창 안에서 패널 위에 있는 머리와 알림 띠의 높이(px). */
+  let above = $state(0);
+  /** 패널이 쓸 수 있는 높이(px). 얼마나 줄었는지 볼 때만 쓴다. 패널의 높이는 CSS가 정한다. */
   let room = $state(window.innerHeight);
   let bottomLine = $state<HTMLElement>();
   let footerHeight = $state(0);
@@ -49,7 +51,7 @@
 
   function fit() {
     // 패널은 창 위에 붙어 멈추므로, 함께 밀려 올라가는 부모로 잰다.
-    const above = Math.max(0, panel.parentElement!.getBoundingClientRect().top);
+    above = Math.max(0, panel.parentElement!.getBoundingClientRect().top);
     // 글자를 키우고 띠가 여럿 뜨면 남는 곳이 거의 없다. 그때는 절반을 쓰고 문서를 내려서 본다.
     room = Math.max(window.innerHeight - above, window.innerHeight / 2);
     footerHeight = bottomLine?.offsetHeight ?? 0;
@@ -121,7 +123,7 @@
   aria-modal={covering ? 'true' : undefined}
   aria-labelledby="{id}-title"
   style:width="{width}px"
-  style:--room="{room}px"
+  style:--above="{above}px"
   style:scroll-padding-bottom={side === 'right' ? `${footerHeight + FOCUS_RING}px` : undefined}
 >
   <header>
@@ -145,6 +147,12 @@
 
 <style>
   aside {
+    /*
+     * 위의 room과 같은 셈이다. innerHeight는 정수라, 화면 배율이 125%이면 실제 창보다 커서 문서가 1px쯤
+     * 길어지기도 한다(#108). vh는 반올림하지 않는다.
+     */
+    --room: max(100vh - var(--above), 50vh);
+
     /* 서재를 한참 내린 뒤에 열어도 보이는 자리에 온다. */
     position: sticky;
     top: 0;

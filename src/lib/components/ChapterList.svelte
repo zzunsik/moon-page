@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { TocItem } from '../ipc/types/TocItem';
+  import { holdRow } from '../reader/hold-row';
   import { rowKey } from '../reader/keys';
   import { text } from '../strings/ko';
 
@@ -33,57 +34,7 @@
     for (let i = Math.max(0, stop - near); i <= stop + near && i < items.length; i++) {
       (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
     }
-    const panel = list.closest('aside')!;
-    const scroller = list.closest<HTMLElement>('.content')!;
-    let row = rowAt(stop);
-    /** 우리가 맞춘 스크롤 자리. */
-    let placed = 0;
-
-    const center = () => {
-      const now = rowAt(stop);
-      // 열 때의 줄에 둔 초점은 읽는 장을 따라간다. 남겨 두면 보이지 않는 곳에 있게 된다.
-      const follow = now !== row && document.activeElement === row;
-      row = now;
-      if (follow) row?.focus({ preventScroll: true });
-      // 줄이 목록보다 길면 가운데로 맞출 때 장 이름의 첫머리가 잘린다.
-      const long = row && row.offsetHeight > scroller.clientHeight;
-      row?.scrollIntoView({ block: long ? 'start' : 'center' });
-      placed = scroller.scrollTop;
-    };
-
-    /** 스크롤이나 초점이 우리가 맞춘 자리에서 벗어났는지. */
-    const left = () => {
-      const focused = document.activeElement;
-      if (focused !== row && list.contains(focused)) return true;
-      // 목록이 짧아지면 브라우저가 스크롤을 끝으로 당긴다. 독자가 옮긴 것이 아니다.
-      const end = scroller.scrollHeight - scroller.clientHeight;
-      return Math.abs(scroller.scrollTop - Math.min(placed, end)) > 1;
-    };
-
-    // 글자나 창의 크기가 바뀌면 줄의 높이도 바뀐다. 독자가 자리를 옮기기 전까지는 읽는 장을 가운데에 둔다.
-    // 브라우저의 스크롤 보정에 맡기면 그때그때 다른 자리에 멈춘다(#108). 그동안은 보정을 꺼 둔다.
-    // 켜 두면 보정이 옮긴 자리를 독자가 옮긴 것과 구분할 수 없다.
-    scroller.style.overflowAnchor = 'none';
-    const observer = new ResizeObserver(() => (left() ? release() : center()));
-    const holding = new AbortController();
-    const release = () => {
-      observer.disconnect();
-      holding.abort();
-      scroller.style.overflowAnchor = '';
-    };
-    // 화면 읽기 프로그램은 키나 휠 없이 초점과 스크롤을 옮긴다. 무엇으로 옮겼는지가 아니라 옮겨졌는지를 본다.
-    const check = () => {
-      if (left()) release();
-    };
-    scroller.addEventListener('scroll', check, { passive: true, signal: holding.signal });
-    list.addEventListener('focusin', check, { signal: holding.signal });
-
-    center();
-    // 목차를 기다리는 동안 서랍 안의 다른 곳으로 옮긴 초점은 빼앗지 않는다.
-    if (!panel.contains(document.activeElement)) row?.focus({ preventScroll: true });
-    observer.observe(list);
-    observer.observe(panel);
-    return release;
+    return holdRow(list, () => rowAt(stop));
   });
 
   function onkeydown(event: KeyboardEvent) {
