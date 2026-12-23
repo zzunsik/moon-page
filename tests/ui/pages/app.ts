@@ -12,6 +12,18 @@ import {
 } from '../../../src/lib/ipc/mock/library';
 import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
+import {
+  mockAddToWork,
+  mockCreateWork,
+  mockDissolveWork,
+  mockNextFile,
+  mockReadVolume,
+  mockRemoveVolume,
+  mockReorderWork,
+  mockSeries,
+  mockSeriesWork,
+  type MockWork,
+} from '../../../src/lib/ipc/mock/works';
 import { mockSaveSettings, mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
@@ -68,6 +80,12 @@ import { themeFromUrl } from './theme-param';
 // ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
 // &shape=<모양>        서재에서 여는 책의 모양. 적지 않으면 한 쪽짜리다
 // &missing             이어 읽을 책의 파일이 없다
+// &works               책 7, 8, 9를 묶은 작품도 있다
+// &works_missing=<번호>  그 책의 파일이 없다
+// &open=<번호>         ?book=이 있을 때 여는 책. 적지 않으면 1이다
+// &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
+// &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
+// &work_reorder=<코드>, &reader_next_file=<코드>  그 명령이 처음 한 번 실패한다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
@@ -171,14 +189,29 @@ addEventListener('fail-open', (event) => {
 
 let books = manyBooks(Number(params.get('library')));
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
+let works: MockWork[] = [];
+if (params.has('works')) {
+  const missing = Number(params.get('works_missing'));
+  books = [...books, ...mockSeries.map((each) => ({ ...each, missing: each.book === missing }))];
+  works = [mockSeriesWork];
+}
+/** 작품에 관한 명령을 받아 적고 하나씩 처리한다. */
+async function changeWorks(cmd: string, args: unknown, change: () => MockWork[]) {
+  record(cmd, args);
+  if (params.has('work_ms')) await wait('work_ms');
+  failOnce(cmd);
+  works = change();
+}
 for (const { book, progress } of books) {
   if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
 }
+if (params.has('at')) reader.positions.delete(Number(params.get('open')));
 /** 읽기 화면에서 연 책. 이 책들의 진행률은 읽던 위치에서 나온다. */
 const opened = new Set<number>();
 /** 연 책은 서재에서 마지막으로 읽은 책이 된다. */
 const readNow = (book: number) => {
   opened.add(book);
+  works = mockReadVolume(works, book);
   books = books.map((each) =>
     each.book === book ? { ...each, last_opened_at: Date.now() } : each,
   );
@@ -293,7 +326,7 @@ mockIPC(async (cmd, args) => {
     }
     case 'library_list':
       failOnce(cmd);
-      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort);
+      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
     case 'library_relocate': {
       record(cmd, args);
       failOnce(cmd);
@@ -303,10 +336,35 @@ mockIPC(async (cmd, args) => {
     }
     case 'library_remove': {
       record(cmd, args);
-      const { book } = args as { book: number };
+      const { book, deleteHistory } = args as { book: number; deleteHistory: boolean };
       books = mockRemove(books, book);
+      works = mockRemoveVolume(works, book, deleteHistory);
       return null;
     }
+    case 'work_create': {
+      const { title, books: picked } = args as { title: string; books: number[] };
+      await changeWorks(cmd, args, () => mockCreateWork(works, books, title, picked));
+      return works.at(-1)!.work;
+    }
+    case 'work_add': {
+      const { work, books: picked } = args as { work: number; books: number[] };
+      await changeWorks(cmd, args, () => mockAddToWork(works, books, work, picked));
+      return null;
+    }
+    case 'work_reorder': {
+      const { work, books: order } = args as { work: number; books: number[] };
+      await changeWorks(cmd, args, () => mockReorderWork(works, books, work, order));
+      return null;
+    }
+    case 'work_dissolve': {
+      const { work } = args as { work: number };
+      await changeWorks(cmd, args, () => mockDissolveWork(works, work));
+      return null;
+    }
+    case 'reader_next_file':
+      if (params.has('next_ms')) await wait('next_ms');
+      failOnce(cmd);
+      return mockNextFile(works, books, reader.bookOf((args as { session: number }).session));
     case 'library_update_meta': {
       record(cmd, args);
       const { book, title, author } = args as {
@@ -437,7 +495,7 @@ addEventListener('change-settings', (event) => {
 
 if (params.has('book')) {
   const { view } = await import('../../../src/lib/state/view.svelte');
-  view.openBook(1);
+  view.openBook(Number(params.get('open') ?? 1));
 }
 
 const code = params.get('error');

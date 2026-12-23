@@ -20,6 +20,7 @@
   } from '../reader/layout';
   import { fonts } from '../state/fonts.svelte';
   import { fullscreen } from '../state/fullscreen.svelte';
+  import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
   import { view } from '../state/view.svelte';
@@ -28,6 +29,7 @@
   import type { SeekTo } from '../ipc/types/SeekTo';
   import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import Icon from './Icon.svelte';
+  import NextFileCard from './NextFileCard.svelte';
   import PageView from './PageView.svelte';
   import ProgressLine from './ProgressLine.svelte';
   import ReaderGuide from './ReaderGuide.svelte';
@@ -89,7 +91,7 @@
     view.lastBook = book.id;
   });
 
-  const book = untrack(
+  const book: OpenBook = untrack(
     () =>
       new OpenBook({
         book: bookId,
@@ -98,7 +100,8 @@
         leave: view.showLibrary,
         screen: {
           shows: (at) => content?.shows(at) ?? false,
-          top: () => content?.top() ?? null,
+          // 다음 파일 카드가 나와 있으면 본문이 가려져 글자를 찾지 못한다. 읽던 자리는 마지막 쪽이다.
+          top: () => (nextPage ? book.at : (content?.top() ?? null)),
           segments: () => content?.shownSegments() ?? [],
         },
         flush: () => content?.flush(),
@@ -145,6 +148,49 @@
     void [box, look, line];
     untrack(() => content?.flush());
   });
+
+  /** 페이지 모드에서 마지막 쪽을 넘겨 다음 파일 카드가 나왔다. 읽던 위치는 마지막 쪽 그대로다. */
+  let passed = $state(false);
+  const nextPage = $derived(passed && mode === 'page' ? book.next : null);
+  let nextPlace = $state<HTMLElement>();
+  /** 자리를 옮긴 횟수. 다음 파일을 묻는 동안 또 옮기면 카드를 띄우지 않는다. */
+  let turns = 0;
+  /** 키를 누르고 있어 이어서 온 넘기기다. */
+  let held = false;
+
+  $effect.pre(() => {
+    void [mode, book.jumps];
+    turns += 1;
+    passed = false;
+  });
+
+  // 카드의 단추에 있던 초점을 잃지 않게 한다.
+  $effect(() => {
+    if (!nextPage) return;
+    return () =>
+      void tick().then(() => {
+        if (!nextPage && document.activeElement === document.body)
+          main?.focus({ preventScroll: true });
+      });
+  });
+
+  async function past() {
+    if (mode === 'scroll') {
+      if (!held) openNext();
+      return;
+    }
+    const mine = turns;
+    const next = await book.loadNext(() => void past());
+    if (mine === turns) passed = next !== null;
+  }
+
+  function openNext() {
+    if (book.next && !book.next.missing) view.openBook(book.next.book);
+  }
+
+  async function relocateNext(id: number) {
+    if (await library.relocate(id)) await book.loadNext();
+  }
 
   const chapterTitle = $derived(
     book.toc === 'pending' ? text('reader.pending') : book.chapterTitle,
@@ -215,8 +261,10 @@
     if (focused) focusBody();
   }
 
+  /** 다음 파일 카드가 나와 있으면 Enter로 넘어가게 카드의 단추에 둔다. */
   function focusBody() {
-    main.focus({ preventScroll: true });
+    const place = nextPlace?.querySelector('button') ?? main;
+    place.focus({ preventScroll: true });
   }
 
   async function closeGuide() {
@@ -292,9 +340,20 @@
     openBar();
   }
 
-  /** 키, 휠, 클릭이 모두 여기로 넘긴다. */
+  /** 휠과 클릭으로 넘긴다. 굴리던 휠이나 이어 누른 클릭으로 다음 파일까지 열리지는 않는다. */
   function turn(direction: Direction) {
-    void content?.turn(direction);
+    turns += 1;
+    if (!nextPage) void content?.turn(direction);
+    else if (direction === 'prev') passed = false;
+  }
+
+  /** 초점은 카드의 단추에 있는데 휠로 스크롤해 그 단추가 화면 밖에 있는지. */
+  function isScrolledAway(target: EventTarget | null): boolean {
+    if (mode !== 'scroll' || !(target instanceof Element)) return false;
+    if (!target.closest('[data-next-file]')) return false;
+    const { top, bottom } = target.getBoundingClientRect();
+    const start = main.getBoundingClientRect().top + margin.top;
+    return bottom <= start || top >= start + box.height;
   }
 
   const wheel = new WheelTurns();
@@ -319,6 +378,10 @@
     if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) {
       return;
     }
+    // 보이지 않는 단추를 누르지 않게, 본문에서 누른 키로 듣는다.
+    const away = isScrolledAway(event.target);
+    if (away) focusBody();
+    const target = away ? main : event.target;
     const command = shortcut(event);
     if (command) {
       event.preventDefault();
@@ -341,22 +404,39 @@
     const move = moveKey(event);
     // Home·End처럼 혼자 누르는 키는 초점이 있는 부품이 먼저 쓴다.
     const plain = !event.ctrlKey && !event.altKey;
-    if (move && !(plain && belongsToControl(event.target, event.key))) {
+    if (move && !(plain && belongsToControl(target, event.key))) {
       event.preventDefault();
+      turns += 1;
       if (move === 'back') void goBack();
-      else book.move(move);
+      else {
+        passed = false;
+        book.move(move);
+      }
       return;
     }
     if (event.key === 'Enter' && plain && !event.shiftKey && !event.metaKey) {
-      if (belongsToControl(event.target, event.key)) return;
+      if (belongsToControl(target, event.key)) return;
       event.preventDefault();
       if (!event.repeat) void enterBar();
       return;
     }
     const direction = turnKey(event);
-    if (!direction || !content || belongsToControl(event.target, event.key)) return;
+    // 카드의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
+    const leaving =
+      direction === 'prev' &&
+      target instanceof Element &&
+      target.closest('[data-next-file]') !== null;
+    if (!direction || !content) return;
+    if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
-    turn(direction);
+    turns += 1;
+    held = event.repeat;
+    if (!nextPage) {
+      void content.turn(direction);
+      // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
+      if (leaving) focusBody();
+    } else if (direction === 'prev') passed = false;
+    else if (!held) openNext();
   }
 
   function changeMode() {
@@ -504,26 +584,62 @@
       {#if book.ready && book.at && height > 0}
         {@const Content = mode === 'page' ? PageView : ScrollView}
         <h1>{book.ready.title}</h1>
+        {#snippet tail()}
+          {#if book.next}
+            {@const { book: next } = book.next}
+            <NextFileCard
+              next={book.next}
+              width={box.width}
+              onopen={openNext}
+              onrelocate={() => relocateNext(next)}
+            />
+          {/if}
+        {/snippet}
         {#key book.jumps}
-          <Content
-            bind:this={content}
-            start={book.at}
-            landing={book.landing}
-            {box}
-            {spread}
-            {line}
-            typo={look}
-            slide={turnMs}
-            label={text('reader.body')}
-            load={(from, direction) => book.segment(from, direction)}
-            onmove={(at) => book.moved(at)}
-            onerror={(reason, retry) => book.failed(reason, retry)}
-          />
+          <!-- 카드 쪽이 나와도 본문은 그 자리에 두어 돌아오면 그대로 보인다. -->
+          <div class="content" class:passed={nextPage} inert={!!nextPage}>
+            <Content
+              bind:this={content}
+              start={book.at}
+              landing={book.landing}
+              {box}
+              {spread}
+              {line}
+              typo={look}
+              slide={turnMs}
+              label={text('reader.body')}
+              load={(from, direction) => book.segment(from, direction)}
+              onmove={(at) => book.moved(at)}
+              onend={() => void book.loadNext()}
+              onpast={() => void past()}
+              tail={book.next ? tail : undefined}
+              onerror={(reason, retry) => book.failed(reason, retry)}
+            />
+          </div>
         {/key}
       {:else if !book.candidates}
         <p class="opening" role="status">{text('reader.opening')}</p>
       {/if}
     </div>
+    {#if nextPage}
+      <div
+        class="next"
+        role="presentation"
+        bind:this={nextPlace}
+        onmousedown={(event) => clicks.mousedown(event)}
+        onclick={(event) => clicks.click(event, main.getBoundingClientRect())}
+        style:height="{margin.top + box.height}px"
+        style:padding-top="{margin.top}px"
+      >
+        <NextFileCard
+          next={nextPage}
+          width={box.width}
+          page
+          onopen={openNext}
+          onrelocate={() => relocateNext(nextPage.book)}
+        />
+      </div>
+    {/if}
     <!-- 토스트가 같은 자리에 뜬다. -->
     {#if book.ready && toastHeight === 0}
       <ProgressLine chapter={chapterTitle} progress={book.progress} margin={margin.bottom} />
@@ -639,6 +755,24 @@
     line-break: strict;
     overflow-wrap: anywhere;
     word-break: normal;
+  }
+
+  .content {
+    display: contents;
+  }
+
+  /* 페이지 모드의 글은 보임을 직접 적어 두어 물려받지 않는다. */
+  .passed,
+  .passed :global(article) {
+    visibility: hidden;
+  }
+
+  .next {
+    position: absolute;
+    overflow: hidden auto;
+    box-sizing: border-box;
+    top: 0;
+    width: 100%;
   }
 
   /* 막대가 숨어 있어도 화면 읽기 프로그램이 책 제목을 읽는다. */

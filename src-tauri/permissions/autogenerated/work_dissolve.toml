@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-work-dissolve"
+description = "Enables the work_dissolve command without any pre-configured scope."
+commands.allow = ["work_dissolve"]
+
+[[permission]]
+identifier = "deny-work-dissolve"
+description = "Denies the work_dissolve command without any pre-configured scope."
+commands.deny = ["work_dissolve"]

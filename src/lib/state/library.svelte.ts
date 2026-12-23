@@ -1,4 +1,13 @@
-import { libraryList, libraryRelocate, libraryRemove, libraryUpdateMeta } from '../ipc/commands';
+import {
+  libraryList,
+  libraryRelocate,
+  libraryRemove,
+  libraryUpdateMeta,
+  workAdd,
+  workCreate,
+  workDissolve,
+  workReorder,
+} from '../ipc/commands';
 import type { LibrarySort } from '../ipc/types/LibrarySort';
 import type { LibraryView } from '../ipc/types/LibraryView';
 import { toAppError } from '../errors';
@@ -53,6 +62,46 @@ export class LibraryState {
   async remove(book: number, deleteHistory: boolean): Promise<boolean> {
     try {
       await libraryRemove(book, deleteHistory);
+    } catch (reason) {
+      alerts.show(reason);
+      return false;
+    }
+    await this.load();
+    return true;
+  }
+
+  /** 책을 작품으로 묶고 작품 번호를 돌려준다. 제목이 너무 길면 알리지 않고 `too_long`을 돌려준다. */
+  async createWork(title: string, books: number[]): Promise<number | 'too_long' | 'failed'> {
+    let work: number;
+    try {
+      work = await workCreate(title, books);
+    } catch (reason) {
+      if (toAppError(reason).code === 'input_too_long') return 'too_long';
+      alerts.show(reason);
+      return 'failed';
+    }
+    await this.load();
+    return work;
+  }
+
+  /** 작품의 끝에 책을 더한다. 더했는지를 돌려준다. */
+  addToWork(work: number, books: number[]): Promise<boolean> {
+    return this.#change(() => workAdd(work, books));
+  }
+
+  /** 작품의 순서를 바꾼다. 바꿨는지를 돌려준다. */
+  reorderWork(work: number, books: number[]): Promise<boolean> {
+    return this.#change(() => workReorder(work, books));
+  }
+
+  /** 묶음을 푼다. 풀었는지를 돌려준다. */
+  dissolveWork(work: number): Promise<boolean> {
+    return this.#change(() => workDissolve(work));
+  }
+
+  async #change(run: () => Promise<void>): Promise<boolean> {
+    try {
+      await run();
     } catch (reason) {
       alerts.show(reason);
       return false;

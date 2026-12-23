@@ -85,7 +85,7 @@ export class ClickTurns {
   ) {}
 
   mousedown(event: MouseEvent): void {
-    const { button, detail, clientX: x, clientY: y } = event;
+    const { button, detail, clientX: x, clientY: y, target } = event;
     const plain =
       button === 0 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
     // 넘긴 뒤에 이어서 누르면 OS는 두 번 클릭으로 센다. 새 쪽의 낱말을 고르지 않고 또 넘긴다.
@@ -93,7 +93,9 @@ export class ClickTurns {
     if (again) event.preventDefault();
     this.#justTurned = false;
     // 고른 글을 푸는 클릭으로는 넘기지 않는다.
-    const turns = plain && (detail === 1 || again) && !hasSelection() && this.allowed();
+    // 다음 파일 카드는 누르는 부품이다.
+    const onCard = target instanceof Element && target.closest('[data-next-file]') !== null;
+    const turns = plain && !onCard && (detail === 1 || again) && !hasSelection() && this.allowed();
     this.#pressed = turns ? { x, y } : null;
     // 다른 자리를 눌렀으면 앞의 것은 한 번 클릭이다. 같은 자리면 두 번 클릭이다.
     if (detail === 1) this.#go();

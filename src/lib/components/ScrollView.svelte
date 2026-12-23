@@ -1,6 +1,6 @@
 <!-- 스크롤 모드(docs/architecture.md 4.3절). 조각을 세로로 잇고, 화면에서 먼 것은 뺀다. -->
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -27,10 +27,29 @@
     label: string;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     onmove: (at: SegmentAt) => void;
+    /** 책의 끝까지 붙였다. */
+    onend: () => void;
+    /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
+    onpast: () => void;
+    /** 책의 끝에 이어 보일 것. */
+    tail?: Snippet;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, line, typo, label, load, onmove, onerror }: Props = $props();
+  let {
+    start,
+    landing,
+    box,
+    line,
+    typo,
+    label,
+    load,
+    onmove,
+    onend,
+    onpast,
+    tail,
+    onerror,
+  }: Props = $props();
 
   /** 스크롤이 이만큼 멈추면 위치를 저장한다(docs/architecture.md 4.4절). */
   const STILL_MS = 150;
@@ -43,7 +62,7 @@
   /** 독자가 움직이기 전이면 우리가 맞춰 둔 스크롤 값. */
   let pinned: number | null = null;
   /** 책의 처음과 끝에 닿았는지. */
-  const ended = { prev: false, next: false };
+  const ended = $state({ prev: false, next: false });
   let filling = false;
   /** 끝으로 와서 `anchor`를 맨 아래에 두는 동안이다. 위쪽 글이 다 붙으면 맨 위 글자로 바꾼다. */
   let atEnd = untrack(() => landing === 'end');
@@ -76,6 +95,18 @@
       void fill();
     });
   });
+
+  // 끝에 붙은 것만큼 더 내릴 수 있다. 모자라서 맨 위에 두지 못한 줄을 다시 맞춘다.
+  $effect(() => {
+    if (tail && ended.next) untrack(() => pinned !== null && pin());
+  });
+
+  /** 끝에 붙은 것의 크기가 바뀌면 내릴 수 있는 만큼도 바뀐다. 독자가 움직이기 전이면 다시 맞춘다. */
+  function watchTail(node: HTMLElement) {
+    const observer = new ResizeObserver(() => pinned !== null && pin());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 
   /** 글꼴이 늦게 와 줄이 달라졌다. 알리지 않은 자리가 있으면 거기에 둔다. */
   function fontsLoaded() {
@@ -124,6 +155,7 @@
           await trim();
         } else {
           ended[direction] = true;
+          if (direction === 'next') onend();
         }
       }
     } catch (reason) {
@@ -197,6 +229,8 @@
   }
 
   export function turn(direction: Direction): void {
+    const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    if (direction === 'next' && ended.next && left <= 1) return onpast();
     const step = screenStep(scroller.clientHeight, line);
     const before = scroller.scrollTop;
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
@@ -240,6 +274,7 @@
     {#each segments as segment (segment.start)}
       <article data-seg={segment.start}><Article {segment} /></article>
     {/each}
+    {#if ended.next && tail}<div {@attach watchTail}>{@render tail()}</div>{/if}
   </div>
 </div>
 

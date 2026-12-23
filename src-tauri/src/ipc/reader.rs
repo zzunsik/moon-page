@@ -190,6 +190,19 @@ pub struct Candidate {
     pub last_opened_at: Option<i64>,
 }
 
+/// 작품에서 지금 읽는 책 다음의 파일. 이름은 확장자를 뺀 파일 이름이다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct NextFile {
+    /// 다 읽은 파일.
+    pub finished: String,
+    #[ts(type = "number")]
+    pub book: i64,
+    pub file_name: String,
+    /// 파일이 하나도 없다. "다시 찾기"를 보인다.
+    pub missing: bool,
+}
+
 /// 열린 책이 웹뷰로 보내는 알림. `reader_open`의 채널로 보낸다(docs/architecture.md 3.4절).
 /// `reader_open`이나 `reader_choose`의 응답보다 먼저 올 수 있다.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -362,6 +375,17 @@ impl From<store::Candidate> for Candidate {
             byte: candidate.byte,
             size: candidate.size,
             last_opened_at: candidate.last_opened_at,
+        }
+    }
+}
+
+impl From<open::NextFile> for NextFile {
+    fn from(next: open::NextFile) -> Self {
+        Self {
+            finished: text(&next.finished),
+            book: next.book.0,
+            file_name: text(&next.file_name),
+            missing: next.missing,
         }
     }
 }
