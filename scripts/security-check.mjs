@@ -11,6 +11,7 @@
 // 사용: node scripts/security-check.mjs
 // 종료 코드: 0 통과, 1 검사 실패, 2 cargo·git 오류.
 
+import './node-version.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';

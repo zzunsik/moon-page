@@ -61,7 +61,7 @@
 
 - Rust: `tests/` 폴더 아래의 `.rs`, `#[cfg(test)] mod tests;`로 뺀 `tests.rs`, `.rs` 파일 안의 `#[cfg(test)] mod … { }` 블록
 - TypeScript: `src/**/*.test.ts`, `scripts/*.test.mjs`
-- 화면 시험과 연기 시험: `tests/ui/`(기준 이미지 포함), `tests/smoke/`
+- 화면 시험과 연기 시험: `tests/ui/`(기준 이미지 포함), `tests/smoke/`, `tests/installer/`
 - 고정 파일: `tests/fixtures/` 아래(어느 폴더의 `tests/fixtures/`든)
 - 목 응답: `src/lib/ipc/mock/` 아래. 역할별 쓰기 범위에만 해당한다. test-guard는 이 폴더의 변경을 판정하지 않으므로 검증 세션이 diff에서 본다.
 
@@ -159,7 +159,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 ### 환경 `release`
 
 - 태그 `v*`에서만 배포할 수 있다. 승인자는 두지 않았고, 관리자는 이 규칙을 건너뛸 수 있다.
-- 서명 키는 이 환경에만 둔다. 지금은 시크릿이 없고 [#12](https://github.com/zzunsik/moon-page/issues/12)에서 채운다.
+- 지금은 쓰지 않는다. 코드 서명과 앱 안 업데이트를 하지 않아 서명 키가 없다([docs/release.md](docs/release.md) "코드 서명"). 서명 키가 생기면 이 환경에만 둔다.
 
 ## 검사 명령
 
@@ -206,8 +206,11 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `build-plan`의 조건으로 건너뛰는 job이면 `build-plan`의 결과 목록·개수와 `ci-passed`의 `case`에도 넣는다. `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
 - **`run`에서 `명령 | tee`를 쓰는 job에는 `defaults.run.shell: bash`를 둔다.** 없으면 `pipefail`이 꺼져 앞 명령의 실패가 가려진다. 값이 정확히 `bash`여야 한다(`bash -l {0}`은 `pipefail`을 켜지 않는다). `echo`로 시작하는 파이프는 예외다. 같은 테스트가 확인한다. 한계: 줄 단위로 `| tee`만 찾는다. `tee`가 아닌 파이프(`npm test | tail` 등)와 `|` 뒤에서 줄을 바꾼 `tee`는 잡지 못하므로 검증 세션이 diff에서 본다.
 - `.github/workflows/perf.yml`은 실제 앱과 화면을 재는 참고 측정이다. 손으로 돌리거나 측정 도구를 바꾼 PR에서만 돌고 머지 판단에 쓰지 않는다.
+- `test-guard`는 PR에 변경 기록 조각이 있는지도 본다(아래 "릴리스").
+- `.github/workflows/installer.yml`은 설치 파일을 만들어 설치부터 지우기까지 시험한다. 설치 파일이 달라질 수 있는 PR과 릴리스에서만 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
+- `.github/workflows/release.yml`은 `v*` 태그에서만 돈다(아래 "릴리스").
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
-- 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 릴리스는 태그 커밋의 `ci-passed`를 확인한다([#12](https://github.com/zzunsik/moon-page/issues/12)).
+- 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 `release.yml`은 태그 커밋의 `ci-passed`를 확인한다.
 - `smoke-issue`가 연 이슈는 공개된다. 본문에는 커밋과 실행 주소만 적고 로그를 옮기지 않는다.
 
 ## 테스트
@@ -255,6 +258,43 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 예외: 동작을 일부러 바꿔 기존 테스트를 고쳐야 하면 PR 본문 줄 맨 앞(목록 기호 `- `는 허용)에 `테스트 기대값 변경: <사유>`를 적는다. 사유를 비우지 않는다. 본문을 고치면 CI가 다시 돌고 사유가 로그와 단계 요약에 남는다.
 
+## 릴리스
+
+설치 파일이 하는 일, 라이선스 고지, 코드 서명은 [docs/release.md](docs/release.md)에 있다.
+
+### 변경 기록 조각
+
+- 제목이 `feat`나 `fix`인 PR은 `changelog.d/<이슈번호>-<요약>.md`를 하나 더한다. 형식은 [changelog.d/README.md](changelog.d/README.md)에 있다. CI(`test-guard` job)가 확인한다.
+- 앱을 쓰는 사람에게 달라지는 것이 없으면 제목을 `chore`, `docs`, `test` 등으로 쓴다.
+- 작업 PR에서 버전과 `CHANGELOG.md`를 고치지 않는다. 릴리스 PR에서만 고친다.
+
+### 버전
+
+- SemVer를 쓰고 당분간 0.x에 머문다. 사용자에게 달라지는 기능이 있으면 MINOR, 고친 것만 있으면 PATCH를 올린다.
+- 태그는 `v0.2.0` 모양이다. 시험판은 `v0.2.0-rc.1`이고 Pre-release로 올라간다. 앱은 시험판을 새 버전으로 알리지 않는다.
+- 버전은 `Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`에 있다. 손으로 고치지 않고 `release.mjs`로 바꾼다. 서로 다르면 `test:scripts`가 실패한다.
+
+### 순서
+
+`release.mjs`는 `.nvmrc`의 Node 26으로 돌린다(`nvm use`). 낮은 Node에서는 오류로 끝난다.
+
+1. `node scripts/release.mjs prepare`가 제안하는 버전을 보고 정한다.
+2. `develop`에서 작업 브랜치를 만들고 `node scripts/release.mjs prepare <버전>`을 실행한다. 버전을 모두 바꾸고 `docs/releases/v<버전>.md`(릴리스 노트)를 만든다. 정식 버전이면 `CHANGELOG.md`에도 적고 조각을 지운다. 시험판은 조각을 남긴다.
+3. 릴리스 노트를 읽고 문장을 다듬는다. `{{SHA256}}`은 CI가 채우므로 그대로 둔다. v0.1.0을 준비하는 PR에서는 README "상태"의 "아직 정식으로 낸 버전은 없습니다"도 고친다. `chore` PR로 `develop`에 머지한다.
+4. `develop` → `main` PR을 머지 커밋으로 머지한다. 앞 릴리스 뒤에 핫픽스를 냈으면 아래 "핫픽스 다음 릴리스"대로 한다.
+5. 소유자가 `main`의 머지 커밋에 태그를 달고 올린다: `git fetch && git tag -a v<버전> -m v<버전> origin/main && git push origin v<버전>`
+6. `release.yml`이 태그, 버전, 릴리스 노트, `ci-passed`를 확인하고, 설치 파일을 만들어 시험한 뒤 GitHub Releases에 올린다. `ci-passed`가 아직 돌고 있으면 60분까지 기다린다.
+7. 올라간 설치 파일을 받아 해시와 출처 증명을 확인하고 한 번 설치해 본다.
+
+- 핫픽스는 `main`에서 `hotfix/*`를 만들어 2~3단계를 같은 PR에서 하고 `main`에 머지한다. 태그를 단 뒤 같은 변경(버전, `CHANGELOG.md`, 릴리스 노트 포함)을 `develop`에도 PR로 넣는다.
+- 핫픽스 다음 릴리스: `develop`은 squash만 받아 `main`의 핫픽스 커밋이 이력에 들어오지 않는다. 그대로 `develop` → `main` PR을 열면 버전 파일과 `CHANGELOG.md`가 충돌한다. 4단계를 이렇게 바꾼다.
+  1. 3단계까지 `develop`에 머지한 뒤 릴리스 브랜치에 `main`을 머지한다: `git fetch && git switch --no-track -c chore/<이슈번호>-release-<버전> origin/develop && git merge origin/main`
+  2. 충돌한 파일이 버전 파일 5개와 `CHANGELOG.md`뿐이면 `develop` 쪽을 쓴다: `git checkout --ours -- <파일>`. `git add <파일>` 뒤 `git commit`한다. 다른 파일도 충돌하면 그 핫픽스가 `develop`에 들어갔는지 먼저 본다. 넣지 않은 변경을 `develop` 쪽으로 덮으면 3에서 드러나지 않는다.
+  3. `git diff origin/develop HEAD`에 아무것도 나오지 않아야 한다. 나오면 `develop`에 넣지 않은 핫픽스 변경이다. `develop`에 PR로 먼저 넣고 1부터 다시 한다.
+  4. 이 브랜치에서 `main`으로 PR을 열어 머지 커밋으로 머지한다. 그다음 릴리스부터는 4단계 그대로 한다.
+- 확인에서 멈추면 릴리스는 생기지 않는다. GitHub 장애처럼 저장소와 관계없는 실패면 그 실행을 다시 돌린다. 저장소를 고쳐야 하면 다음 버전으로 다시 낸다. 올린 태그를 다른 커밋으로 옮기지 않는다.
+- 올린 릴리스에 문제가 있으면 파일을 바꾸지 않고 다음 PATCH를 낸다.
+
 ## 화면 작업
 
 검토 기준과 화면 목록은 `docs/ui.md`에 있다.
@@ -279,6 +319,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 테스트를 쓰기 전: `docs/testing.md`
 - 구조를 바꾸기 전: `docs/architecture.md`(#10)
 - 화면을 고치기 전: `docs/ui.md`와 `docs/DESIGN.md`(#9)
+- 설치 파일이나 릴리스 워크플로를 고치기 전: `docs/release.md`
 
 `code-conventions.md`와 `testing.md`에는 실제로 확인한 규칙만 적고 추측은 적지 않는다.
 

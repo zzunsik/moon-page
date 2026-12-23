@@ -5,6 +5,7 @@
 // 사용: node scripts/bundle-licenses.mjs [폴더]
 // 종료 코드: 0 통과, 1 검사 실패.
 
+import './node-version.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 

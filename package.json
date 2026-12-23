@@ -11,6 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:release": "node scripts/build-release.mjs",
+    "build:installer": "tauri build --bundles nsis --config src-tauri/windows/installer.conf.json -- --locked",
     "preview": "vite preview",
     "tauri": "tauri",
     "prepare": "node scripts/install-hooks.mjs",
@@ -34,6 +36,7 @@
     "ui:update-shots": "node scripts/ui-shots.mjs --update",
     "test:smoke": "node scripts/smoke.mjs",
     "test:smoke:ci": "node scripts/smoke.mjs --no-build",
+    "test:installer": "node --test tests/installer/installer.test.mjs",
     "perf:rust": "cargo bench --locked -p moon-text --bench encoding --bench ident --bench reading --bench search",
     "perf:web": "node scripts/perf-web.mjs",
     "perf:app": "node scripts/perf-app.mjs",
