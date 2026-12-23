@@ -89,7 +89,7 @@
 
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
-    content?.flush();
+    content?.leave();
     view.lastBook = book.id;
   });
 
@@ -102,8 +102,7 @@
         leave: view.showLibrary,
         screen: {
           shows: (at, whole) => content?.shows(at, whole) ?? false,
-          // 다음 파일 카드가 나와 있으면 본문이 가려져 글자를 찾지 못한다. 읽던 자리는 마지막 쪽이다.
-          top: () => (nextPage ? book.at : (content?.top() ?? null)),
+          top: () => content?.top() ?? null,
           segments: () => content?.shownSegments() ?? [],
         },
         flush: () => content?.flush(),
@@ -492,7 +491,7 @@
   }
 
   function changeMode() {
-    content?.flush();
+    content?.leave();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
     // 저장을 기다리지 않고 바로 바꾼다.
     settings.preview(change);

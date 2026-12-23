@@ -144,7 +144,9 @@ test.describe('기다리지 않고 굴린 휠', () => {
     });
     await merged(page, count + 1);
     await expect.poll(() => pageNumber(page)).toBe(count - 1);
-    expect(await shows(page, (await lastSaved(page))!)).toBe(true);
+    const at = await lastSaved(page);
+    expect(at, '넘긴 쪽의 자리를 저장했다').toBeDefined();
+    expect(await shows(page, at!)).toBe(true);
     const seg = await page.locator('.clip:not(.hidden) article').getAttribute('data-seg');
     await page.evaluate(() => dispatchEvent(new Event('segment-go')));
     await expect

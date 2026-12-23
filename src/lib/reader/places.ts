@@ -1,5 +1,5 @@
 /**
- * 화면의 점과 글자 사이를 오간다(docs/architecture.md 4.4절).
+ * 화면의 자리와 글자 사이를 오간다(docs/architecture.md 4.4절).
  *
  * 문단 요소에는 `data-p`(조각 안 문단 번호)가 있다. `Article.svelte`가 적는다.
  */
@@ -17,50 +17,44 @@ function textNodes(element: Element): Text[] {
   return nodes;
 }
 
-/** 점에 가장 가까운 글자. 문단이 아닌 곳이면 `null`이다. */
-function placeAt(x: number, y: number): Place | null {
-  let node: Node | null = null;
-  let offset = 0;
-  // Chromium 128부터 있다.
-  if (document.caretPositionFromPoint) {
-    const caret = document.caretPositionFromPoint(x, y);
-    if (caret) [node, offset] = [caret.offsetNode, caret.offset];
-  } else {
-    const caret = document.caretRangeFromPoint(x, y);
-    if (caret) [node, offset] = [caret.startContainer, caret.startOffset];
-  }
-  if (!(node instanceof Text)) return null;
-  const paragraph = node.parentElement?.closest<HTMLElement>('[data-p]');
-  if (!paragraph) return null;
+/** 화면에 자리를 차지하는 글자. */
+interface Glyph {
+  ch: number;
+  rect: DOMRect;
+}
+
+/** 문단에서 `ch`부터 처음으로 그려진 글자. 뒤에 없으면 마지막으로 그려진 글자다. */
+function glyphAt(paragraph: Element, ch: number): Glyph | null {
+  const range = document.createRange();
+  const nodes = textNodes(paragraph);
+  const glyphIn = (node: Text, at: number, before: number): Glyph | null => {
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    const [rect] = range.getClientRects();
+    return rect?.width ? { ch: before + at, rect } : null;
+  };
   let before = 0;
-  for (const each of textNodes(paragraph)) {
-    if (each === node) break;
-    before += each.length;
+  for (const node of nodes) {
+    for (let at = Math.max(0, ch - before); at < node.length; at += 1) {
+      const glyph = glyphIn(node, at, before);
+      if (glyph) return glyph;
+    }
+    before += node.length;
   }
-  return { para: Number(paragraph.dataset.p), ch: before + offset };
+  for (const node of nodes.reverse()) {
+    before -= node.length;
+    for (let at = node.length - 1; at >= 0; at -= 1) {
+      const glyph = glyphIn(node, at, before);
+      if (glyph) return glyph;
+    }
+  }
+  return null;
 }
 
 /** 글자가 그려진 곳. 그려지지 않는 빈칸이면 다음 글자, 문단 끝이면 마지막 글자다. */
 export function rectAt(article: Element, { para, ch }: Place): DOMRect | null {
   const paragraph = article.querySelector(`[data-p="${para}"]`);
-  if (!paragraph) return null;
-  const range = document.createRange();
-  let skip = ch;
-  let last: Text | null = null;
-  for (const node of textNodes(paragraph)) {
-    last = node;
-    for (let at = skip; at < node.length; at += 1) {
-      range.setStart(node, at);
-      range.setEnd(node, at + 1);
-      const [rect] = range.getClientRects();
-      if (rect?.width) return rect;
-    }
-    skip = Math.max(0, skip - node.length);
-  }
-  if (!last) return null;
-  range.setStart(last, Math.max(0, last.length - 1));
-  range.setEnd(last, last.length);
-  return [...range.getClientRects()].at(-1) ?? null;
+  return (paragraph && glyphAt(paragraph, ch)?.rect) ?? null;
 }
 
 /** 문단에서 `ch`부터 `length`만큼의 글. */
@@ -79,24 +73,45 @@ export function rangeOf(article: Element, { para, ch }: Place, length: number): 
   return range.collapsed ? null : range;
 }
 
-/** 글자는 줄보다 조금 위로 넘칠 수 있다. */
-const OVERHANG = 2;
+/** `from`부터 `to` 앞까지에서 `test`가 처음 참이 되는 수. 한 번 참이면 뒤로도 참이어야 한다. */
+function firstWhere(from: number, to: number, test: (at: number) => boolean): number {
+  while (from < to) {
+    const middle = Math.floor((from + to) / 2);
+    if (test(middle)) to = middle;
+    else from = middle + 1;
+  }
+  return from;
+}
 
 /**
- * `box` 안에서 위가 잘리지 않은 첫 줄의 첫 글자.
+ * `root`의 글에서 화면보다 앞에 있지 않은 첫 글자. 모두 앞에 있으면 마지막 글자다.
  *
- * 맨 위가 문단 사이거나 줄이 위에 걸쳐 있으면 조금씩 내려가며 찾는다.
+ * 화면의 점으로 찾지 않고 글자가 놓인 자리를 본다. 점으로 찾으면(`caretPositionFromPoint`) 본문이
+ * `inert`이거나 패널, 대화 상자에 가렸을 때 글자가 나오지 않는다(#31).
  */
-export function firstPlace<T extends Element>(
-  box: DOMRect,
-  articleAt: (y: number) => T | null,
-  step: number,
-): { article: T; place: Place } | null {
-  for (let y = box.top + 2; y < box.bottom; y += step) {
-    const article = articleAt(y);
-    const place = article && placeAt(box.left + 1, y);
-    const rect = place && rectAt(article, place);
-    if (rect && rect.top >= box.top - OVERHANG) return { article, place };
-  }
-  return null;
+export function firstPlace(
+  root: Element,
+  isBefore: (rect: DOMRect) => boolean,
+): { article: HTMLElement; place: Place } | null {
+  const paragraphs = [...root.querySelectorAll<HTMLElement>('[data-p]')].filter((each) =>
+    each.textContent.trim(),
+  );
+  const isPast = (paragraph: Element) => {
+    const last = glyphAt(paragraph, Infinity);
+    return !last || isBefore(last.rect);
+  };
+  const index = firstWhere(0, paragraphs.length, (at) => !isPast(paragraphs[at]));
+  const paragraph = paragraphs[index] ?? paragraphs.at(-1);
+  if (!paragraph) return null;
+  const { length } = paragraph.textContent;
+  const from = firstWhere(0, length, (ch) => {
+    const glyph = glyphAt(paragraph, ch);
+    return !!glyph && !isBefore(glyph.rect);
+  });
+  const glyph = glyphAt(paragraph, from);
+  if (!glyph) return null;
+  return {
+    article: paragraph.closest<HTMLElement>('[data-seg]')!,
+    place: { para: Number(paragraph.dataset.p), ch: glyph.ch },
+  };
 }

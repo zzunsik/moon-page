@@ -25,8 +25,6 @@
     landing: 'start' | 'end';
     box: Size;
     spread: Spread;
-    /** 줄 하나의 높이(px). */
-    line: number;
     /** 바뀌면 글을 다시 배치한 것이다. */
     typo: unknown;
     /** 넘길 때 미는 시간(ms). 0이면 바로 바꾼다. */
@@ -38,8 +36,7 @@
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, line, typo, slide, load, onmove, onpast, onerror }: Props =
-    $props();
+  let { start, landing, box, spread, typo, slide, load, onmove, onpast, onerror }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -51,8 +48,8 @@
   let page = $state(0);
   /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘기거나 검색 결과를 고를 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
-  /** 마지막으로 넘긴 쪽의 첫 글자. */
-  let first = anchor;
+  /** 마지막으로 알린 자리. */
+  let reported = untrack(() => start);
   let loading: Partial<Record<Direction, Promise<void>>> = {};
   /** 아직 넘기지 못한 쪽 수. 다음 조각을 기다리는 동안에만 남는다. */
   let rest = 0;
@@ -72,14 +69,16 @@
     view.querySelector<HTMLElement>(`[data-seg="${start}"]`)!;
   const pagesOf = (article: HTMLElement) => pageCount(article.scrollWidth, box.width, spread);
 
+  /** 글자가 있는 쪽. 글과 함께 움직이므로 미는 중에 재도 같다. */
+  const pageOf = (article: HTMLElement, rect: DOMRect) =>
+    pageAt(rect.left - article.getBoundingClientRect().left, box.width, spread);
+
   /** `anchor`가 있는 쪽을 편다. */
   function settle() {
     stopSliding();
     const article = articleOf(current);
     const rect = rectAt(article, anchor);
-    if (!rect) return;
-    const x = rect.left - article.getBoundingClientRect().left;
-    page = Math.min(pageAt(x, box.width, spread), pagesOf(article) - 1);
+    if (rect) page = Math.min(pageOf(article, rect), pagesOf(article) - 1);
   }
 
   $effect(() => {
@@ -163,9 +162,10 @@
       if (!before) return;
       const from = before;
       before = null;
+      // 그리기를 기다리지 않는다. 그 사이에 책을 닫거나 창이 바뀌어도 넘긴 쪽이 남아야 한다.
+      report();
       await tick();
       if (!alive) return;
-      report();
       if (slide > 0 && mine === turns) slideFrom(from.segment, from.page, direction);
     };
 
@@ -219,16 +219,15 @@
   function report() {
     const found = top();
     if (!found) return;
-    first = anchor = { para: found.para, ch: found.ch };
+    anchor = { para: found.para, ch: found.ch };
+    reported = found;
     onmove(found);
   }
 
-  /** 화면 맨 위의 글자. */
+  /** 편 쪽의 첫 글자. 조각에 글자가 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
   export function top(): SegmentAt | null {
-    // 미는 동안에는 잴 수 없다. 밀기 직전에 잰 것이 넘긴 쪽의 첫 글자다.
-    if (view.getAnimations({ subtree: true }).length > 0) return { segment: current, ...first };
     const article = articleOf(current);
-    const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
+    const found = firstPlace(article, (rect) => pageOf(article, rect) < page);
     return found && { segment: current, ...found.place };
   }
 
@@ -239,6 +238,14 @@
 
   /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
   export function flush(): void {}
+
+  /**
+   * 이 화면을 떠나기 전에 부른다. 고른 검색 결과를 보이느라 알린 자리가 화면에 없으면, 돌아왔을 때 보던
+   * 쪽이 나오게 편 쪽을 알린다.
+   */
+  export function leave(): void {
+    if (!shows(reported)) report();
+  }
 
   /** 지금 조각에서 그 자리. 없으면 `null`이다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
   function placeOf({ segment, para, ch }: SegmentAt): Place | null {
@@ -252,8 +259,7 @@
     const place = placeOf(at);
     const article = articleOf(current);
     const rect = place && rectAt(article, place);
-    if (!rect) return false;
-    return pageAt(rect.left - article.getBoundingClientRect().left, box.width, spread) === page;
+    return !!rect && pageOf(article, rect) === page;
   }
 
   // 이미 보이는 검색 결과를 고르면 쪽은 그대로다. 그 뒤에 단이나 창이 바뀌어도 고른 글이 보이게 한다.
