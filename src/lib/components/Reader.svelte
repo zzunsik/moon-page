@@ -311,12 +311,21 @@
       return;
     }
     const direction = turnKey(event);
-    if (!direction || !content || belongsToControl(event.target, event.key)) return;
+    // 카드의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
+    const leaving =
+      direction === 'prev' &&
+      event.target instanceof Element &&
+      event.target.closest('[data-next-file]') !== null;
+    if (!direction || !content) return;
+    if (!leaving && belongsToControl(event.target, event.key)) return;
     event.preventDefault();
     turns += 1;
     held = event.repeat;
-    if (!nextPage) void content.turn(direction);
-    else if (direction === 'prev') passed = false;
+    if (!nextPage) {
+      void content.turn(direction);
+      // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
+      if (leaving) focusBody();
+    } else if (direction === 'prev') passed = false;
     else if (!held) openNext();
   }
 

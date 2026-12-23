@@ -48,6 +48,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
     bind:this={card}
+    data-next-file
     data-theme={activeTheme.base}
     aria-label={text('next.label')}
     aria-describedby="{id}-finished {id}-next"

@@ -65,6 +65,92 @@ for (const key of ['Enter', 'PageDown', 'Space', 'ArrowRight']) {
   });
 }
 
+/** 쪽을 넘기는 키 전부(docs/DESIGN.md 10장). */
+const turnKeys = {
+  next: ['ArrowRight', 'ArrowDown', 'PageDown', 'Space'],
+  prev: ['ArrowLeft', 'ArrowUp', 'PageUp', 'Shift+Space'],
+};
+const cards = [
+  { label: '이어 읽기', query: '' },
+  { label: '다시 찾기', query: '&works_missing=8' },
+];
+
+/** 책의 끝에서 카드의 단추에 초점을 둔다. */
+async function focusCard(page: Page, mode: string, { label, query }: (typeof cards)[number]) {
+  await openVolume(page, 7, `${query}&settings={"reader.mode":"${mode}"}`);
+  if (mode === 'page') await page.keyboard.press('PageDown');
+  else {
+    await expect(card(page)).toBeInViewport({ ratio: 1 });
+    await button(page, label).focus();
+  }
+  await expect(button(page, label)).toBeFocused();
+}
+/** 스크롤 모드에서 책의 끝까지 남은 거리. 앞쪽 글이 더 붙어도 그대로다. */
+const toEnd = (page: Page) =>
+  page
+    .locator('.scroller')
+    .evaluate((each) => each.scrollHeight - each.clientHeight - each.scrollTop);
+
+for (const mode of ['page', 'scroll']) {
+  for (const each of cards) {
+    for (const key of turnKeys.prev) {
+      test(`[${each.label}]에서 ${key}를 누르면 본문으로 돌아간다: ${mode}`, async ({ page }) => {
+        await focusCard(page, mode, each);
+        const before = (await positions(page))[7];
+        await page.keyboard.press(key);
+
+        await expect(page.getByRole('main')).toBeFocused();
+        if (mode === 'page') {
+          await expect(card(page)).toHaveCount(0);
+          await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+          expect((await positions(page))[7]).toBe(before);
+        } else {
+          await expect.poll(() => toEnd(page)).toBeGreaterThan(300);
+          // 올라가서 읽다가 누른 Space는 화면 밖의 단추를 누르지 않고 한 화면 내려간다.
+          await page.keyboard.press('Space');
+          await expect.poll(() => toEnd(page)).toBeLessThanOrEqual(1);
+        }
+        // 늦게 온 것까지 본다.
+        await page.waitForTimeout(200);
+        expect(await calls(page)).toEqual([['reader_open', 7]]);
+      });
+    }
+
+    for (const key of turnKeys.next) {
+      const missing = each.label === '다시 찾기';
+      const result = !missing
+        ? '다음 파일을 연다'
+        : key === 'Space'
+          ? '다시 찾는다'
+          : '카드에 머문다';
+      test(`[${each.label}]에서 ${key}를 누르면 ${result}: ${mode}`, async ({ page }) => {
+        await focusCard(page, mode, each);
+        await page.keyboard.press(key);
+
+        const opened = ['reader_open', 7];
+        if (!missing) {
+          await expect.poll(() => opens(page)).toEqual([7, 8]);
+        } else if (key === 'Space') {
+          await expect(button(page, '이어 읽기')).toBeFocused();
+          expect(await calls(page)).toEqual([opened, ['library_relocate', { book: 8 }]]);
+        } else {
+          await page.waitForTimeout(200);
+          await expect(button(page, '다시 찾기')).toBeFocused();
+          expect(await calls(page)).toEqual([opened]);
+        }
+      });
+    }
+  }
+}
+
+test('카드가 아닌 단추에서 Shift+Space는 그 단추를 누른다', async ({ page }) => {
+  await openVolume(page, 7);
+  await page.keyboard.press('Enter');
+  await button(page, '설정').focus();
+  await page.keyboard.press('Shift+Space');
+  await expect(page.getByRole('complementary', { name: '보기 설정' })).toBeVisible();
+});
+
 test('키를 누르고 있으면 카드에서 멈춘다', async ({ page }) => {
   await openVolume(page, 7);
   await page.keyboard.down('PageDown');
