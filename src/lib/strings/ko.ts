@@ -63,7 +63,22 @@ export const ko = {
 
   'reader.opening': '책을 여는 중입니다.',
   'reader.body': '본문',
+  'reader.toolbar': '도구 막대',
   'reader.back': '서재',
+  'reader.return': '원래 자리로',
+  'reader.toc': '목차',
+  'reader.separator': ' · ',
+  'reader.pending': '준비 중',
+  'reader.percent': '{percent}%',
+  'reader.guide':
+    '위쪽으로 포인터를 옮기거나 Enter를 누르면 도구가 나옵니다. 오른쪽 클릭도 됩니다.',
+  'reader.guide.close': '알겠습니다',
+
+  'toc.pending': '목차를 만드는 중입니다.',
+  'toc.failed': '목차를 만들지 못했습니다. 책을 다시 열면 다시 만듭니다.',
+  'toc.current': '읽는 중',
+  'toc.chapters': '장 {count}개 · 자동으로 찾음',
+  'toc.parts': '부분 {count}개 · 글자 수로 나눔',
 
   'choose.title': '어느 책에서 이어 읽을까요?',
   'choose.note':

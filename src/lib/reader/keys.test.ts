@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { belongsToControl, shortcut, turnKey } from './keys';
+import { belongsToControl, moveKey, shortcut, turnKey } from './keys';
 
 const press = (key: string, modifiers: KeyboardEventInit = {}) =>
   new KeyboardEvent('keydown', { key, ...modifiers });
@@ -45,5 +45,36 @@ describe('Ctrl 단축키', () => {
     expect(shortcut(press('m', { code: 'KeyM' }))).toBeNull();
     expect(shortcut(press('M', { ctrlKey: true, shiftKey: true, code: 'KeyM' }))).toBeNull();
     expect(shortcut(press('b', { ctrlKey: true, code: 'KeyB' }))).toBeNull();
+  });
+});
+
+describe('쪽보다 멀리 옮기는 키', () => {
+  it('키 지도의 조합으로만 옮긴다', () => {
+    expect(moveKey(press('Home'))).toBe('chapter_start');
+    expect(moveKey(press('End'))).toBe('chapter_end');
+    expect(moveKey(press('PageDown', { ctrlKey: true }))).toBe('next_chapter');
+    expect(moveKey(press('PageUp', { ctrlKey: true }))).toBe('prev_chapter');
+    expect(moveKey(press('Home', { ctrlKey: true }))).toBe('book_start');
+    expect(moveKey(press('End', { ctrlKey: true }))).toBe('book_end');
+    expect(moveKey(press('ArrowLeft', { altKey: true }))).toBe('back');
+    for (const event of [
+      press('PageDown'),
+      press('ArrowLeft'),
+      press('Home', { shiftKey: true }),
+      press('ArrowLeft', { altKey: true, ctrlKey: true }),
+    ]) {
+      expect(moveKey(event)).toBeNull();
+    }
+  });
+
+  it('목차와 설정은 한글 입력 상태에서도 열린다', () => {
+    expect(shortcut(press('ㅅ', { ctrlKey: true, code: 'KeyT' }))).toBe('toc');
+    expect(shortcut(press(',', { ctrlKey: true, code: 'Comma' }))).toBe('settings');
+  });
+
+  it('단추에 초점이 있으면 Enter는 그 단추의 것이다', () => {
+    document.body.innerHTML = '<button></button><main></main>';
+    expect(belongsToControl(document.querySelector('button'), 'Enter')).toBe(true);
+    expect(belongsToControl(document.querySelector('main'), 'Enter')).toBe(false);
   });
 });

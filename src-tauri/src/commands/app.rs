@@ -2,13 +2,14 @@ use std::io;
 use std::sync::Arc;
 
 use moon_library::jobs::JobRunner;
+use moon_library::store::Store;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window};
 
 use crate::ipc::{
     AppError, AppEvent, AppInfo, ErrorCode, ExternalPage, ProblemReport, UiErrorCode, UpdateStatus,
 };
-use crate::library::Library;
+use crate::library::{Library, with_store};
 use crate::lifecycle::Lifecycle;
 use crate::{closing, files, logging, os, report, update};
 
@@ -127,6 +128,12 @@ pub async fn app_open_external(target: ExternalPage) -> Result<(), AppError> {
     }
     log::error!("{target:?} 페이지를 열지 못했다");
     Err(ErrorCode::Internal.into())
+}
+
+/// 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`다.
+#[tauri::command]
+pub async fn app_take_reader_guide(app: AppHandle) -> Result<bool, AppError> {
+    with_store(app, Store::take_reader_guide).await
 }
 
 #[cfg(test)]
