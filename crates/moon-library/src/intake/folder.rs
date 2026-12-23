@@ -198,7 +198,8 @@ impl<D: Databases> Adding<'_, D> {
 fn is_hidden(entry: &DirEntry) -> bool {
     let name = entry.file_name();
     let name = name.to_string_lossy();
-    name.starts_with('.')
+    // Windows에서 점은 숨김 표시가 아니다. 탐색기에도 보인다.
+    (cfg!(not(windows)) && name.starts_with('.'))
         || SYSTEM_FOLDERS
             .iter()
             .any(|system| name.eq_ignore_ascii_case(system))

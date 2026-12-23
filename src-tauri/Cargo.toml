@@ -50,5 +50,7 @@ windows-version = "0.1.7"
 [dev-dependencies]
 # 시험이 서재에 책을 넣는다.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# 시험이 저장소 오류의 원인을 만든다.
+rusqlite_migration = "2.9.0"
 serde_json = "1.0.157"
 tempfile = "3.27.0"

@@ -182,6 +182,33 @@ pub(super) fn dissolve_if_too_small(tx: &Connection, work: WorkId) -> Result<(),
     Ok(())
 }
 
+pub(super) fn exists(tx: &Connection, work: WorkId) -> Result<bool, StoreError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM work WHERE id = ?1)",
+        [work.0],
+        |row| row.get(0),
+    )?)
+}
+
+/// 작품에 없는 책을 `order` 자리에 넣는다. 그 자리에 다른 책이 있으면 뒤로 민다.
+pub(super) fn insert_at(
+    tx: &Connection,
+    work: WorkId,
+    book: BookId,
+    order: i64,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "UPDATE book SET work_order = work_order + 1 WHERE work_id = ?1 AND work_order >= ?2
+         AND EXISTS (SELECT 1 FROM book WHERE work_id = ?1 AND work_order = ?2)",
+        [work.0, order],
+    )?;
+    tx.execute(
+        "UPDATE book SET work_id = ?2, work_order = ?3 WHERE id = ?1",
+        [book.0, work.0, order],
+    )?;
+    Ok(())
+}
+
 fn dissolve(tx: &Connection, work: WorkId) -> Result<(), StoreError> {
     tx.execute(
         "UPDATE book SET work_id = NULL, work_order = NULL WHERE work_id = ?1",

@@ -183,6 +183,10 @@ fn save(copy: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(folder)?;
     }
     let half = copy.with_extension("tmp");
-    fs::write(&half, bytes)?;
-    fs::rename(&half, copy)
+    let saved = fs::write(&half, bytes).and_then(|()| fs::rename(&half, copy));
+    if saved.is_err() {
+        // 지우지 못해도 알릴 것은 처음의 오류다.
+        let _ = fs::remove_file(&half);
+    }
+    saved
 }

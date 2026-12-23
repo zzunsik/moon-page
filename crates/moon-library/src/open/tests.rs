@@ -4,8 +4,11 @@ mod bookmark;
 mod format;
 mod overlap;
 mod position;
+mod random;
+mod rewrite;
 mod search;
 mod shelf;
+mod undo;
 mod works;
 
 use std::collections::HashMap;
@@ -383,6 +386,19 @@ impl World {
     }
 }
 
+/// 지금까지 맡긴 뒤 작업이 모두 끝날 때까지 기다린다.
+fn finish_jobs(jobs: &JobRunner) {
+    // 작업 스레드마다 하나씩 서로 기다리므로, 다 모이면 앞의 작업은 끝났다.
+    let all = Arc::new(Barrier::new(2));
+    let waiting = [(); 2].map(|()| {
+        let all = Arc::clone(&all);
+        jobs.spawn(move || all.wait().is_leader())
+    });
+    for job in waiting {
+        job.join().unwrap();
+    }
+}
+
 fn paths(conn: &Connection, book: i64) -> Vec<String> {
     let mut statement = conn
         .prepare("SELECT path, size, mtime_ns, is_primary FROM book_path WHERE book_id = ?1 ORDER BY path")
@@ -441,7 +457,9 @@ impl Events {
         let mut outcome = Outcome::default();
         loop {
             match self.0.recv_timeout(STUCK).expect("뒤 작업이 끝나지 않았다") {
-                Event::IndexProgress(_) | Event::PositionNotSaved => continue,
+                Event::IndexProgress(_) | Event::PositionNotSaved | Event::BookmarksChanged => {
+                    continue;
+                }
                 Event::Identity(identity) => {
                     outcome.identity = Some(identity);
                     continue;
@@ -576,7 +594,7 @@ fn case_1_4_unknown_content_becomes_a_new_book() {
     assert_eq!(shown(&ready), 0);
     assert_eq!(
         world.books(),
-        ["고친 제목: 달1/달 @5 []", "달: -/별 @0 [달.txt*?]"]
+        ["고친 제목: 달1/달 @5 []", "달: -/별 @0 [달.txt*=]"]
     );
 }
 
@@ -608,7 +626,7 @@ fn cases_1_5_to_1_7_follow_the_choice() {
             vec![
                 "달: 달1/달 @5 []",
                 "사본: 달2/달 @9 [사본.txt*=]",
-                "달: -/달 @0 [달.txt*?]",
+                "달: -/달 @0 [달.txt*=]",
             ],
         ),
     ] {
