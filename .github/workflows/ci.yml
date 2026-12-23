@@ -323,6 +323,9 @@ jobs:
     if: needs.build-plan.outputs.run-build == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,6 +334,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          cache: npm
 
       - name: Rust 툴체인
         run: rustup toolchain install && rustc --version
@@ -339,6 +343,24 @@ jobs:
 
       - name: Rust 벤치 회귀 검사
         run: npm run perf:check
+
+      # web job이 Linux에서 돌리는 시험을 Windows에서도 돌린다. 프로그램을 찾는 방법과 경로가 달라 Windows에서만
+      # 깨지기도 한다(#139). Windows job 가운데 가장 짧은 이 job에 둔다. 벤치가 실패해도 결과를 함께 본다.
+      - name: 의존성(lockfile 고정)
+        if: success() || failure()
+        run: npm ci
+
+      - name: scripts 자체 테스트
+        if: success() || failure()
+        run: npm run test:scripts 2>&1 | tee "$RUNNER_TEMP/scripts-test.log"
+
+      - name: 테스트 수
+        if: success() || failure()
+        run: |
+          count() { grep -E "^(ℹ|#) $1 [0-9]+" "$RUNNER_TEMP/scripts-test.log" 2>/dev/null | tail -n 1 | grep -o '[0-9]*$' || true; }
+          scripts=$(count tests)
+          echo "### scripts 테스트(Windows): ${scripts:-없음}개, 실패 $(count fail)개, 건너뜀 $(count skipped)개" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${scripts:-0}" -gt 0 ] || { echo "실행된 scripts 테스트가 없습니다."; exit 1; }
 
   # app-build가 만든 실제 앱을 띄워 연기 시험(tests/smoke/)을 돌린다.
   smoke:

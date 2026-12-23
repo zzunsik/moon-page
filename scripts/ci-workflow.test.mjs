@@ -103,6 +103,22 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', ...CI_ONLY]);
   });
 
+  test('test:scripts는 Linux와 Windows에서 모두 돌고, 돈 시험이 0개면 실패한다', () => {
+    const jobsOn = (os) =>
+      Object.keys(all).filter(
+        (job) =>
+          all[job].includes(`\n    runs-on: ${os}\n`) && npmRuns(job).includes('test:scripts'),
+      );
+    assert.deepEqual(jobsOn('ubuntu-latest'), ['web']);
+    assert.deepEqual(jobsOn('windows-latest'), ['perf']);
+    for (const job of ['web', 'perf']) {
+      const guard = runCommands(all[job]).filter((c) =>
+        c.startsWith('[ "${scripts:-0}" -gt 0 ] ||'),
+      );
+      assert.equal(guard.length, 1, `${job}이 scripts 테스트가 0개인지 보지 않습니다`);
+    }
+  });
+
   test('ui job은 화면 시험을, ui-shots job은 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
     assert.deepEqual(npmRuns('ui'), ['test:ui']);
     assert.deepEqual(npmRuns('ui-shots'), ['test:ui:shots']);
@@ -364,10 +380,13 @@ function runStep(job, env, before = '') {
     rmSync(folder, { recursive: true });
   }
 }
-// 러너(Linux)와 macOS에는 bash와 jq가 있다. 없는 PC에서는 건너뛰고, CI에서는 건너뛰지 않고 실패한다.
-const hasShell =
-  process.platform !== 'win32' && spawnSync('bash', ['-c', 'jq --version']).status === 0;
-const skip = !hasShell && !process.env.CI && 'bash나 jq가 없습니다. CI가 같은 시험을 합니다.';
+// 두 단계는 CI의 Linux에서만 돌므로 Windows에서는 시험하지 않는다(CI의 perf job 포함).
+// bash나 jq가 없는 PC에서도 건너뛰지만, CI의 Linux(web job)에서는 건너뛰지 않고 실패한다.
+const onWindows = process.platform === 'win32';
+const hasShell = !onWindows && spawnSync('bash', ['-c', 'jq --version']).status === 0;
+const skip =
+  (onWindows && 'Linux에서만 도는 단계입니다. CI의 web job이 시험합니다.') ||
+  (!hasShell && !process.env.CI && 'bash나 jq가 없습니다. CI의 web job이 시험합니다.');
 
 describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', { skip }, () => {
   /** 모두 성공한 실행의 job과 결론. changes로 일부를 바꾼다. undefined면 그 job이 없던 실행이다. */
