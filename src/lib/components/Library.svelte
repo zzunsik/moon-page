@@ -29,9 +29,11 @@
     covering: boolean;
     /** 오른쪽 패널이 열려 있는지. */
     panelOpen: boolean;
+    /** 작품으로 묶을 책을 고르는 중인지. */
+    pickingBooks: boolean;
   }
 
-  let { covering, panelOpen = $bindable() }: Props = $props();
+  let { covering, panelOpen = $bindable(), pickingBooks = $bindable() }: Props = $props();
 
   const id = $props.id();
   const info = appInfo();
@@ -96,6 +98,11 @@
   $effect(() => {
     panelOpen = panel === 'settings' || infoItem !== undefined || workItem !== undefined;
     return () => (panelOpen = false);
+  });
+
+  $effect(() => {
+    pickingBooks = picking !== null;
+    return () => (pickingBooks = false);
   });
 
   // 서재를 열면 Enter로 이어 읽게 하고(LIB-02), 책을 열다 말고 돌아왔으면 그 책에 둔다.

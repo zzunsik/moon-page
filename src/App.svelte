@@ -18,6 +18,8 @@
   import { setTheme } from './lib/theme/theme';
 
   let panelOpen = $state(false);
+  /** 서재에서 작품으로 묶을 책을 고르는 중인지. */
+  let pickingBooks = $state(false);
   /** 읽기 화면의 패널이 본문을 덮고 있는지. 덮는 기준을 읽기 화면이 정한다. */
   let bodyCovered = $state(false);
   let windowWidth = $state(window.innerWidth);
@@ -47,7 +49,12 @@
     }
     // 읽기 화면의 Esc는 막대까지 닫은 뒤라야 하므로 Reader가 본다.
     if (event.key === 'Escape' && view.current.name === 'library') {
-      const busy = event.isComposing || panelOpen || document.querySelector('dialog[open]');
+      // 패널, 책 고르기, 대화 상자는 스스로 닫는다. 하나씩 닫게 전체 화면은 그대로 둔다.
+      const busy =
+        event.isComposing ||
+        panelOpen ||
+        pickingBooks ||
+        document.querySelector('dialog[open]') !== null;
       if (!busy && fullscreen.on) fullscreen.toggle();
       return;
     }
@@ -82,7 +89,7 @@
     <Reader bookId={view.current.bookId} resume={view.current.resume} {covering} bind:bodyCovered />
   {/key}
 {:else}
-  <Library {covering} bind:panelOpen />
+  <Library {covering} bind:panelOpen bind:pickingBooks />
 {/if}
 
 <!-- 앞의 것 하나만 보인다. close 이벤트는 다음 알림이 뜬 뒤에 오므로 onclose를 그 알림에 묶는다. -->

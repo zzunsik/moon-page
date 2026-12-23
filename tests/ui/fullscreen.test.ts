@@ -86,6 +86,21 @@ test('전체 화면에서 서재로 나가도 F11과 Esc로 나올 수 있다', 
   await expect.poll(() => asked(page)).toEqual([true, false, true, false]);
 });
 
+test('작품으로 묶을 책을 고르는 중의 Esc는 고르기만 끝낸다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await page.getByRole('button', { name: '달빛 정류장 책 정보' }).click();
+  await page.keyboard.press('F11');
+  await page.getByRole('button', { name: '작품으로 묶기', exact: true }).click();
+  const picking = page.getByRole('group', { name: '작품으로 묶기' });
+  await expect(picking).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(picking).toHaveCount(0);
+  expect(await asked(page)).toEqual([true]);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => asked(page)).toEqual([true, false]);
+});
+
 test('오류 대화 상자의 Esc는 대화 상자만 닫는다', async ({ page }) => {
   await page.goto('/app.html?error=io&later');
   await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
