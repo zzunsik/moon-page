@@ -4,16 +4,20 @@ import { openChannel } from '../ipc/channels';
 import {
   readerChoose,
   readerClose,
+  readerEncodingPreview,
   readerNextFile,
   readerOpen,
   readerSavePosition,
   readerSeek,
   readerSegment,
+  readerSetEncoding,
+  readerSetUnwrap,
   readerToc,
 } from '../ipc/commands';
 import type { BookEvent } from '../ipc/types/BookEvent';
 import type { Candidate } from '../ipc/types/Candidate';
 import type { Direction } from '../ipc/types/Direction';
+import type { EncodingPreview } from '../ipc/types/EncodingPreview';
 import type { NextFile } from '../ipc/types/NextFile';
 import type { ReadyBook } from '../ipc/types/ReadyBook';
 import type { SeekTo } from '../ipc/types/SeekTo';
@@ -94,6 +98,12 @@ export class OpenBook {
   byte = $state(0);
   /** "원래 자리로" 돌아갈 곳의 원본 바이트. 멀리 옮긴 차례대로다. */
   returns = $state.raw<number[]>([]);
+  /** 지금 읽는 인코딩의 이름. */
+  encoding = $state('');
+  /** 끊긴 줄을 이어 붙이는지. */
+  unwrap = $state(true);
+  /** 인코딩을 고르지 않았고 글자가 깨져 보일 것 같다. */
+  suspect = $state(false);
 
   /** 읽은 만큼. 장 색인이 끝나기 전에도 안다. */
   readonly progress = $derived(this.ready?.size ? this.byte / this.ready.size : 0);
@@ -133,6 +143,16 @@ export class OpenBook {
   #goes = 0;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
+  /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
+  #changing: Promise<unknown> | null = null;
+  /** 지금 인코딩을 적는 중이면 끝날 때. 뒤에 고른 것을 덮지 않게 기다린다. */
+  #keeping: Promise<unknown> | null = null;
+  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
+  #missed: SegmentAt | null = null;
+  /** 글을 바꾼 적이 있다. 책을 확인한 뒤에 북마크의 글도 바뀐다. */
+  #changed = false;
+  /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
+  #tocs = 0;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -216,6 +236,10 @@ export class OpenBook {
   /** 화면이 옮긴 자리를 적고 저장한다. */
   moved(at: SegmentAt): void {
     if (this.#closed) return;
+    if (this.#changing) {
+      this.#missed = at;
+      return;
+    }
     this.at = at;
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
@@ -247,6 +271,11 @@ export class OpenBook {
     const heading = this.#byteOf(to);
     this.#heading = heading;
     try {
+      if (this.#changing) {
+        await this.#changing;
+        // 장의 번호는 옛 목차의 것이다.
+        if (typeof to === 'object') to = { byte: heading };
+      }
       const at = await readerSeek(this.#session!, to);
       if (options.far && !this.#closed && mine === this.#goes) {
         this.#options.flush();
@@ -264,6 +293,84 @@ export class OpenBook {
       if (mine === this.#goes) this.#heading = null;
       this.failed(reason, () => void this.go(to, options));
     }
+  }
+
+  /** 고를 수 있는 인코딩과 첫 몇 줄. */
+  previews(): Promise<EncodingPreview[]> {
+    return readerEncodingPreview(this.#session!);
+  }
+
+  /** 인코딩을 바꾼다. 바꿨으면 참이다. */
+  async setEncoding(encoding: string): Promise<boolean> {
+    const done = await this.#change(
+      () => readerSetEncoding(this.#session!, encoding),
+      () => void this.setEncoding(encoding),
+    );
+    if (done) {
+      this.encoding = encoding;
+      this.suspect = false;
+    }
+    return done;
+  }
+
+  /** 끊긴 줄을 이어 붙일지 바꾼다. 바꿨으면 참이다. */
+  async setUnwrap(unwrap: boolean): Promise<boolean> {
+    const done = await this.#change(
+      () => readerSetUnwrap(this.#session!, unwrap),
+      () => void this.setUnwrap(unwrap),
+    );
+    if (done) this.unwrap = unwrap;
+    return done;
+  }
+
+  /** 지금 인코딩이 맞다고 적어 다시 묻지 않게 한다. 적지 못하면 다음에 열 때 한 번 더 묻는다. */
+  keepEncoding(): void {
+    this.suspect = false;
+    if (this.#changing) return;
+    this.#keeping = readerSetEncoding(this.#session!, this.encoding).catch(() => {});
+  }
+
+  /** 글을 다시 만들고 같은 원본 바이트에서 화면을 새로 그린다. 이어서 바꾸면 차례대로 한다. */
+  async #change(send: () => Promise<SegmentAt>, retry: () => void): Promise<boolean> {
+    while (this.#changing) await this.#changing;
+    if (this.#closed) return false;
+    // 옮기는 중이던 것은 옛 글의 자리로 가므로 그만둔다.
+    this.#goes += 1;
+    this.#heading = null;
+    this.#options.flush();
+    const work = async () => {
+      await this.#saver.finish();
+      await this.bookmarks.finish();
+      await this.#keeping;
+      return send();
+    };
+    const sent = work();
+    this.#changing = sent.catch(() => {});
+    try {
+      const at = await sent;
+      this.#changing = null;
+      if (this.#closed) return false;
+      this.#changed = true;
+      this.at = at;
+      this.landing = 'start';
+      this.toc = 'pending';
+      this.jumps += 1;
+      void this.#loadToc();
+      void this.bookmarks.load();
+      return true;
+    } catch (reason) {
+      this.#changing = null;
+      if (this.#missed) this.moved(this.#missed);
+      this.failed(reason, retry);
+      return false;
+    } finally {
+      this.#missed = null;
+    }
+  }
+
+  /** 글을 다시 만드는 중이다. 지금 보이는 자리에 북마크를 넣을 수 없다. */
+  get changing(): boolean {
+    return this.#changing !== null;
   }
 
   #byteOf(to: SeekTo): number {
@@ -318,6 +425,9 @@ export class OpenBook {
     this.#book = ready.book;
     this.at = ready.start;
     this.byte = ready.byte;
+    this.encoding = ready.encoding;
+    this.unwrap = ready.unwrap ?? true;
+    this.suspect = ready.suspect ?? false;
     this.ready = ready;
     void this.#loadToc();
     void this.bookmarks.load();
@@ -325,12 +435,15 @@ export class OpenBook {
   }
 
   async #loadToc(): Promise<void> {
+    this.#tocs += 1;
+    const mine = this.#tocs;
     try {
       const toc = await readerToc(this.#session!);
+      if (mine !== this.#tocs) return;
       if (toc.type === 'ready') this.toc = { kind: toc.kind, items: toc.items };
     } catch {
       // 까닭은 Rust가 로그에 남겼다. 읽는 데는 지장이 없다.
-      this.#tocFailed();
+      if (mine === this.#tocs) this.#tocFailed();
     }
   }
 
@@ -364,6 +477,8 @@ export class OpenBook {
         } else if (event.kind === 'merged') {
           void this.bookmarks.load();
           if (event.saved_byte !== null) void this.#offer(event.saved_byte);
+        } else if (this.#changed) {
+          void this.bookmarks.load();
         }
         return;
       case 'left_work':

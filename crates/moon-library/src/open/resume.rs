@@ -24,13 +24,14 @@ const SEARCH_BYTES: u64 = 64 * 1024;
 pub fn position_at(segment: &Segment, place: Place) -> Option<Position> {
     Some(Position {
         byte: segment.byte_at(place)?,
-        anchor: Redacted::new(
-            text_from(segment, place)
-                .chars()
-                .take(ANCHOR_CHARS)
-                .collect(),
-        ),
+        anchor: anchor_at(segment, place),
     })
+}
+
+/// 그 자리에서 시작하는 앵커 글.
+pub(super) fn anchor_at(segment: &Segment, place: Place) -> Redacted<String> {
+    let text = text_from(segment, place);
+    Redacted::new(text.chars().take(ANCHOR_CHARS).collect())
 }
 
 /// `position`을 포함한 조각과 그 안의 자리.
@@ -54,7 +55,7 @@ pub(super) fn resume(
     }
 }
 
-fn open_at<R: Read + Seek>(
+pub(super) fn open_at<R: Read + Seek>(
     segments: &mut Segments<'_, R>,
     byte: u64,
 ) -> io::Result<(Segment, Place)> {

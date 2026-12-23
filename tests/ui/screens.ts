@@ -125,6 +125,26 @@ export const screens = [
     height: 600,
   },
   { name: 'reader-settings', path: '/app.html?book=short', ready: '0%', key: 'Control+,' },
+  // 이 책에만 적용하는 구역까지 보이게 창을 늘린다.
+  {
+    name: 'reader-settings-book',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    height: 1600,
+  },
+  {
+    name: 'encoding-band',
+    path: '/app.html?book=short&detected=EUC-KR',
+    ready: '글자가 깨져 보이나요?',
+  },
+  {
+    name: 'encoding-dialog',
+    path: '/app.html?book=short&detected=EUC-KR',
+    ready: '글자가 깨져 보이나요?',
+    press: '인코딩 바꾸기',
+    shows: '어떤 글이 바르게 보이나요?',
+  },
   { name: 'reader-guide', path: '/app.html?book=short&guide', ready: '오른쪽 클릭도 됩니다.' },
   {
     name: 'reader-edition',

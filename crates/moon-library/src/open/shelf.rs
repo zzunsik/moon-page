@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use moon_text::ident::aux_hash;
 
-use super::works::{HiddenWork, WorkItem, gather};
+use super::works::{HiddenWork, LastRead, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
@@ -75,11 +75,12 @@ impl<D: Databases> Reader<D> {
     }
 
     /// 읽던 장의 제목. 색인을 읽지 못하면 보이지 않을 뿐이다.
-    fn chapter(&self, reading: Option<&(Vec<u8>, u64)>) -> Option<Redacted<String>> {
-        let (file_id, byte) = reading?;
+    fn chapter(&self, reading: Option<&LastRead>) -> Option<Redacted<String>> {
+        let last = reading?;
+        let encoding = last.encoding.as_deref();
         let chapter = self
             .dbs
-            .with_cache(|cache| cache.chapter_at(file_id, *byte));
+            .with_cache(|cache| cache.chapter_at(&last.file_id, last.byte, encoding, last.unwrap));
         chapter.ok().flatten().map(Redacted::new)
     }
 

@@ -61,6 +61,15 @@ impl Format {
         })
     }
 
+    /// 하드 랩을 풀지 않고 원본의 줄 하나를 문단 하나로 본다(OPEN-08).
+    #[must_use]
+    pub fn keep_lines(self) -> Self {
+        Self {
+            form: Form::LinePerParagraph,
+            ..self
+        }
+    }
+
     /// `bytes[at]`에서 글자가 시작하는 것이 확실한지 본다. `bytes[0]`은 원본에서 본문 시작과
     /// 짝이 맞는 자리(UTF-16)여야 한다.
     ///

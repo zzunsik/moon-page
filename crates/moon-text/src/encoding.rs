@@ -12,6 +12,15 @@ use encoding_rs::{BIG5, EUC_KR, Encoding, GBK, SHIFT_JIS, UTF_8, UTF_16BE, UTF_1
 /// 감지에 쓰는 표본 크기(64KB). 보조 해시도 같은 앞부분을 쓴다(`docs/architecture.md` 5.1절).
 pub const SAMPLE_LEN: usize = 64 * 1024;
 
+/// 사용자가 고를 수 있는 인코딩. 화면에 보이는 차례다. CP949는 `EUC_KR`이 함께 읽는다.
+pub const CHOICES: [&Encoding; 7] = [UTF_8, EUC_KR, UTF_16LE, UTF_16BE, SHIFT_JIS, GBK, BIG5];
+
+/// 깨졌다고 볼 U+FFFD의 수와 비율. 파일 끝에서 잘린 글자 하나로는 의심하지 않는다.
+const SUSPECT_REPLACEMENTS: usize = 2;
+const SUSPECT_REPLACEMENT_RATIO: f64 = 0.01;
+/// 한국어 글로 보기에는 적은 한글의 비율.
+const SUSPECT_HANGUL_RATIO: f64 = 0.1;
+
 /// 감지 결과.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Detection {
@@ -33,6 +42,21 @@ pub struct Quality {
     pub replacements: usize,
     /// 한글 음절과 자모 수.
     pub hangul: usize,
+}
+
+impl Detection {
+    /// 글자가 깨져 보일지 의심한다. 읽기 화면이 배너를 띄운다(`docs/formats.md` 4.7절).
+    ///
+    /// 한글이 적은 것은 UTF-8·UTF-16·EUC-KR이 아닐 때만 본다. 앞의 둘은 바이트로 확인했고, EUC-KR로 읽은 글은
+    /// 한자나 기호가 많을 수 있다.
+    #[must_use]
+    pub fn is_suspect(&self) -> bool {
+        let quality = &self.quality;
+        let broken = quality.replacements >= SUSPECT_REPLACEMENTS
+            && quality.replacement_ratio() >= SUSPECT_REPLACEMENT_RATIO;
+        let sure = [UTF_8, UTF_16LE, UTF_16BE, EUC_KR].contains(&self.encoding);
+        broken || (!sure && quality.hangul_ratio() < SUSPECT_HANGUL_RATIO)
+    }
 }
 
 /// 감지하지 못한 이유.

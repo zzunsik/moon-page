@@ -105,7 +105,8 @@ impl From<OpenError<AppError>> for AppError {
             OpenError::NoSuchBook
             | OpenError::NoSuchSession
             | OpenError::NotCandidate
-            | OpenError::NoSuchPlace => ErrorCode::InvalidInput,
+            | OpenError::NoSuchPlace
+            | OpenError::NoSuchEncoding => ErrorCode::InvalidInput,
             OpenError::IndexPending => ErrorCode::IndexPending,
             OpenError::EmptyFile => ErrorCode::EmptyFile,
             OpenError::NotText => ErrorCode::NotText,

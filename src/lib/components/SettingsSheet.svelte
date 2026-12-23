@@ -1,5 +1,6 @@
 <!-- 오른쪽 설정 시트(docs/DESIGN.md 7.3절). -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { SettingsPatch } from '../ipc/commands';
   import { settings } from '../state/settings.svelte';
   import { text } from '../strings/ko';
@@ -13,10 +14,12 @@
   interface Props {
     /** 작은 창이라 본문을 덮는지. */
     covering: boolean;
+    /** 지금 읽는 책에만 쓰는 구역. */
+    book?: Snippet;
     onclose: () => void;
   }
 
-  let { covering, onclose }: Props = $props();
+  let { covering, book, onclose }: Props = $props();
 
   /** 글의 모양만 되돌린다. 테마, 읽기 방식, 앱 설정은 그대로다. */
   const defaults: SettingsPatch = {
@@ -44,6 +47,7 @@
       <SizeSection current={settings.current} />
       <ThemeSection current={settings.current} />
       <AdvancedSection current={settings.current} />
+      {@render book?.()}
       <AppSection current={settings.current} />
     {:else}
       <p>{text(settings.failed ? 'settings.failed' : 'settings.loading')}</p>

@@ -143,6 +143,17 @@ export const ko = {
   'choose.cancel': '취소',
   'choose.confirm': '이어 읽기',
 
+  'encoding.suspect': '글자가 깨져 보이나요?',
+  'encoding.label': '인코딩',
+  'encoding.change': '인코딩 바꾸기',
+  'encoding.change.short': '바꾸기',
+  'encoding.title': '어떤 글이 바르게 보이나요?',
+  'encoding.note': '바르게 보이는 것을 고르세요. 파일은 바뀌지 않습니다.',
+  'encoding.current': '지금',
+  'encoding.empty': '보여 줄 글이 없습니다.',
+  'encoding.confirm': '이 인코딩으로 읽기',
+  'encoding.changed': '인코딩을 바꿨습니다.',
+
   'edition.new': '내용이 바뀐 새 판일 수 있습니다. 읽던 곳에서 이어 읽습니다.',
   'edition.restart': '처음부터',
   'merged.elsewhere': '이미 서재에 있던 책입니다. 전에 읽던 곳이 따로 있습니다.',
@@ -182,6 +193,8 @@ export const ko = {
   'settings.size': '크기와 간격',
   'settings.theme': '테마',
   'settings.advanced': '고급 설정',
+  'settings.book': '이 책에만 적용',
+  'settings.unwrap': '끊긴 줄 이어 붙이기',
   'settings.app': '앱',
   'settings.update': '업데이트 확인',
 
@@ -302,3 +315,16 @@ export function text(key: StringKey, values: Record<string, string | number> = {
     return String(value);
   });
 }
+
+/** 인코딩의 이름. 목록에 없는 것은 표준 이름 그대로 보인다. */
+const encodings: Record<string, string> = {
+  'UTF-8': '유니코드(UTF-8)',
+  'EUC-KR': '한국어(CP949, EUC-KR)',
+  'UTF-16LE': '유니코드(UTF-16 LE)',
+  'UTF-16BE': '유니코드(UTF-16 BE)',
+  Shift_JIS: '일본어(Shift_JIS)',
+  GBK: '중국어 간체(GBK)',
+  Big5: '중국어 번체(Big5)',
+};
+
+export const encodingName = (encoding: string): string => encodings[encoding] ?? encoding;

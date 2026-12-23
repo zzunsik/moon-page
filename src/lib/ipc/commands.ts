@@ -4,6 +4,7 @@ import type { AppInfo } from './types/AppInfo';
 import type { BookEvent } from './types/BookEvent';
 import type { Bookmark } from './types/Bookmark';
 import type { Direction } from './types/Direction';
+import type { EncodingPreview } from './types/EncodingPreview';
 import type { ExternalPage } from './types/ExternalPage';
 import type { FolderProgress } from './types/FolderProgress';
 import type { FolderResult } from './types/FolderResult';
@@ -189,6 +190,21 @@ export function readerPlaces(
   bytes: number[],
 ): Promise<ViewPos[]> {
   return invoke<ViewPos[]>('reader_places', { session, segment, bytes });
+}
+
+/** 고를 수 있는 인코딩마다 첫 몇 줄. 아무것도 저장하지 않는다. */
+export function readerEncodingPreview(session: number): Promise<EncodingPreview[]> {
+  return invoke<EncodingPreview[]>('reader_encoding_preview', { session });
+}
+
+/** 인코딩을 바꾸고 그 책에 저장한다. 읽던 바이트가 있는 조각이 온다. */
+export function readerSetEncoding(session: number, encoding: string): Promise<SegmentAt> {
+  return invoke<SegmentAt>('reader_set_encoding', { session, encoding });
+}
+
+/** 하드 랩을 풀지 정하고 그 책에 저장한다. 읽던 바이트가 있는 조각이 온다. */
+export function readerSetUnwrap(session: number, unwrap: boolean): Promise<SegmentAt> {
+  return invoke<SegmentAt>('reader_set_unwrap', { session, unwrap });
 }
 
 /** 화면의 자리에 북마크를 더한다. 같은 바이트에 이미 있으면 그것이 온다. */
