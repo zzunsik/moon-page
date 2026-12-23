@@ -46,6 +46,10 @@ pub enum ErrorCode {
     IndexPending,
     /// 업데이트를 확인하지 못했다.
     NetworkUnavailable,
+    /// 앱 데이터 폴더가 없다.
+    DataFolderMissing,
+    /// 앱 데이터 폴더를 파일 탐색기로 열지 못했다.
+    DataFolderFailed,
     /// 사용자가 취소했다. 화면에 문구를 보이지 않는다.
     Cancelled,
     /// 웹뷰가 잘못된 값을 보냈다(버그).
@@ -71,6 +75,7 @@ impl From<ErrorCode> for AppError {
                 | ErrorCode::FileLocked
                 | ErrorCode::Io
                 | ErrorCode::NetworkUnavailable
+                | ErrorCode::DataFolderFailed
         );
         Self { code, retry }
     }

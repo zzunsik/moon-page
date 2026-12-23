@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
@@ -173,6 +173,57 @@ async function invoke(driver, command, args = {}) {
     args,
   );
 }
+
+describe('실제 앱의 앱 정보', () => {
+  let dataDir;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close();
+    removeDataDir(dataDir);
+  });
+
+  // Tauri는 없는 파일을 달라고 하면 index.html을 준다. 그것을 고지로 보면 안 된다.
+  test('고지가 없는 빌드라고 알린다', async () => {
+    const { value } = await invoke(app.driver, 'app_info');
+    assert.equal(value?.version, version);
+    assert.match(value.webview_version, /^\d+(\.\d+)+$/);
+    assert.equal(value.notices_available, false);
+    const { error } = await invoke(app.driver, 'app_notices');
+    assert.deepEqual(error, { code: 'internal', retry: false });
+  });
+
+  test('웹뷰가 넘긴 주소는 열지 않는다', async () => {
+    for (const target of ['https://example.com', '', null, { repository: 'https://example.com' }]) {
+      const { value, error } = await invoke(app.driver, 'app_open_external', { target });
+      assert.equal(value, undefined, JSON.stringify(target));
+      assert.match(String(error), /invalid args `target`/);
+    }
+  });
+
+  // 탐색기 창을 띄우므로 CI에서만 돈다.
+  if (process.env.CI) {
+    test('데이터 폴더를 탐색기로 열고 경로를 로그에 남기지 않는다', async () => {
+      const opened = await invoke(app.driver, 'app_open_data_folder');
+      assert.deepEqual(opened, { value: null });
+      const name = basename(dataDir);
+      // 찾으면 닫는다. 남아 있으면 폴더를 지우지 못한다.
+      const found = powershell(`
+        $shell = New-Object -ComObject Shell.Application
+        for ($i = 0; $i -lt 60; $i++) {
+          $folder = @($shell.Windows() | Where-Object { $_.LocationURL -like '*${name}' })
+          if ($folder) { $folder | ForEach-Object { $_.Quit() }; 'opened'; break }
+          Start-Sleep -Milliseconds 250
+        }`);
+      assert.equal(found, 'opened', '탐색기 창이 뜨지 않았다');
+      const log = readFileSync(join(dataDir, 'logs', 'moon-page.log'), 'utf8');
+      assert.ok(!log.includes(name), log);
+    });
+  }
+});
 
 describe('앱 페이지가 열리기 전의 invoke', () => {
   /** 스크립트를 `checks`번 돌린 뒤에 앱 페이지가 열리는 가짜 WebDriver. */

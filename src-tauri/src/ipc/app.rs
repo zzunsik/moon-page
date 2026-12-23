@@ -58,6 +58,10 @@ pub enum UpdateStatus {
 pub enum ExternalPage {
     /// 가장 새 릴리스.
     Releases,
+    /// 새 이슈 쓰기.
+    NewIssue,
+    /// 저장소의 첫 페이지.
+    Repository,
 }
 
 /// 앱 정보 화면에 보일 값.
