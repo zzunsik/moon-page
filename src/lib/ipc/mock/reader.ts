@@ -138,7 +138,10 @@ function single([title, ...texts]: string[]): Segment[] {
 /** 고를 수 있는 인코딩. Rust의 `CHOICES`(crates/moon-text/src/encoding.rs)와 같다. */
 const encodings = ['UTF-8', 'EUC-KR', 'UTF-16LE', 'UTF-16BE', 'Shift_JIS', 'GBK', 'Big5'];
 
-/** UTF-8로 쓴 글을 `encoding`으로 잘못 읽은 글과, 글자마다 시작하는 바이트. */
+/**
+ * UTF-8로 쓴 글을 `encoding`으로 잘못 읽은 글과, 글자마다 시작하는 바이트. 한글과 ASCII가 아닌 글자는 모두
+ * "?"로 둔다. 그대로 두면 앱의 글꼴에 없는 글자를 OS마다 다르게 그린다.
+ */
 function misread(text: string, encoding: string): { t: string; starts: number[] } {
   const decoder = new TextDecoder(encoding);
   const raw = new TextEncoder().encode(text);
@@ -149,8 +152,9 @@ function misread(text: string, encoding: string): { t: string; starts: number[] 
     const last = i === raw.length - 1;
     const decoded = decoder.decode(raw.subarray(i, i + 1), { stream: !last });
     if (decoded) {
-      starts.push(...Array.from(decoded, (c) => Array<number>(c.length).fill(start)).flat());
-      t += decoded;
+      const shown = [...decoded].map((c) => (/[\x20-\x7e가-힣]/.test(c) ? c : '?'));
+      starts.push(...shown.map(() => start));
+      t += shown.join('');
       start = i + 1;
     }
   });

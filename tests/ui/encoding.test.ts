@@ -98,7 +98,7 @@ test('후보마다 첫 몇 줄을 보이고, 고르면 그 책에 저장하고 �
 }) => {
   await openBook(page, 'short&detected=EUC-KR&at=5000');
   // 깨진 글은 브라우저와 Node가 조금 다르게 풀어, 깨졌는지만 본다.
-  await expect.poll(() => visible(page)).toContain('�');
+  await expect.poll(() => visible(page)).toContain('?');
 
   await change(page).click();
   await expect(dialog(page).getByRole('radio')).toHaveCount(7);
@@ -152,7 +152,7 @@ test('배너를 닫으면 지금 인코딩으로 적어 두고 다시 열어도 
   await expect(body(page)).toBeFocused();
   await expect.poll(() => chosen(page)).toEqual({ encoding: 'EUC-KR' });
   expect(await savedByte(page)).toBe(5000);
-  expect(await visible(page)).toContain('�');
+  expect(await visible(page)).toContain('?');
 
   await page.keyboard.press('Control+w');
   await page.getByRole('button', { name: '이어 읽기', exact: true }).click();
@@ -237,7 +237,7 @@ test('바꾸면 북마크의 글과 목차가 새 글이 된다', async ({ page 
   await openBook(page, 'short&detected=EUC-KR&marks=1500');
   await page.keyboard.press('Control+Shift+B');
   const row = page.locator('aside .go');
-  await expect(row).toContainText('�');
+  await expect(row).toContainText('?');
   await pick(page, '유니코드(UTF-8)');
   await expect(row).toContainText(mockBook('short').snippet(at).slice(0, 20));
   await page.locator('aside').getByRole('tab', { name: '목차' }).click();
@@ -399,6 +399,25 @@ test('두 번 누르기의 둘째가 늦게 뜬 대화 상자나 다시 나온 �
   await expect(dialog(page)).toBeVisible();
   expect(await calls(page)).toEqual([['reader_encoding_preview']]);
 });
+
+for (const how of ['서재로 나가면', '창을 닫으면']) {
+  test(`고르자마자 ${how} 고른 것이 다 저장된 뒤에 닫는다`, async ({ page }) => {
+    await openBook(page, 'short&at=5000&change_ms=200&detected=GBK&library=3&open=1');
+    await pick(page, '유니코드(UTF-8)');
+    await page.keyboard.press('Control+,');
+    await unwrap(page).click();
+    if (how === '서재로 나가면') await page.keyboard.press('Control+w');
+    else await send(page, 'app-event', { type: 'close_requested' });
+    const last = how === '서재로 나가면' ? 'close' : 'close_ready';
+    await page.waitForFunction(
+      (last) =>
+        (JSON.parse(document.documentElement.dataset.reads!) as [string][]).at(-1)![0] === last,
+      last,
+    );
+    expect(await chosen(page)).toEqual({ encoding: 'UTF-8', unwrap: false });
+    expect(await savedByte(page)).toBe(5000);
+  });
+}
 
 for (const key of ['Shift+Space', 'PageUp', 'ArrowLeft']) {
   test(`고른 뒤 이전 쪽 키가 이전 쪽으로 넘긴다: ${key}`, async ({ page }) => {
