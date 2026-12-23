@@ -487,6 +487,47 @@ test('패널이 줄어도 초점이 있는 컨트롤이 바닥 줄에 가리지 
   expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
 });
 
+test('글자가 커진 바로 그때 Tab을 눌러도 다음 컨트롤이 바닥 줄에 가리지 않는다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  const { tried, covered } = await page.evaluate(async () => {
+    const panel = document.querySelector('aside')!;
+    const footer = panel.querySelector('footer')!;
+    const { style } = document.documentElement;
+    const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+    const tried: string[] = [];
+    const covered: string[] = [];
+    for (const control of panel.querySelectorAll<HTMLElement>('.content button:enabled')) {
+      style.fontSize = '100%';
+      for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+      const before = footer.offsetHeight;
+      style.fontSize = '200%';
+      // 커지기 전의 바닥 줄이라면 가리지 않았을 자리에 둔다.
+      const free = bottomOf(panel) - before - 8;
+      panel.scrollTop += bottomOf(control) - free;
+      if (Math.abs(bottomOf(control) - free) > 1) continue;
+      tried.push(control.textContent.trim());
+      // 다음 프레임이 오기 전에 누른 Tab이다. 브라우저처럼 키를 먼저 알린 뒤 초점을 옮긴다.
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
+      );
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+      control.focus();
+      if (bottomOf(control) > footer.getBoundingClientRect().top + 1) {
+        covered.push(control.textContent.trim());
+      }
+    }
+    return { tried, covered };
+  });
+
+  expect(tried.length).toBeGreaterThan(0);
+  expect(covered).toEqual([]);
+});
+
 test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 남는다', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');

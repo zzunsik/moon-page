@@ -201,3 +201,180 @@ test('읽는 장의 이름이 목록보다 길면 첫머리부터 보인다', as
     });
   await expect.poll(cut).toBeLessThanOrEqual(0);
 });
+
+/** 화면이 다시 배치되고 그 뒤의 관찰까지 끝나기를 기다린다. */
+const settle = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 6; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+
+/** 읽는 장이 목록의 가운데에서 벗어난 px. */
+const offCenter = (page: Page) =>
+  page.evaluate(() => {
+    const list = document.querySelector('aside .content')!.getBoundingClientRect();
+    const row = document.querySelector('aside [aria-current]')!.getBoundingClientRect();
+    return Math.round(Math.abs(row.top + row.height / 2 - list.top - list.height / 2));
+  });
+
+/** 제`chapter`화에서 책을 열고 목차를 연다. */
+async function openContents(page: Page, book: 'serial' | 'many', chapter: number, size = '100%') {
+  await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter - 1].byte}`);
+  await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+  await page.keyboard.press('Control+t');
+  const now = row(page, new RegExp(`^제${chapter}화.*읽는 중$`));
+  await expect(now).toBeFocused();
+  await expect(now).toBeInViewport({ ratio: 1 });
+}
+
+/**
+ * 키를 누르지 않고 초점만 한 줄씩 60번 옮기며, 멈춘 뒤 목록 밖에 남은 줄의 이름을 모은다.
+ * 화면 읽기 프로그램이 화살표를 가로채면 이렇게 옮긴다.
+ */
+const hiddenWhileFocusMoves = (page: Page, step: number) =>
+  page.evaluate(async (step) => {
+    const list = document.querySelector('aside .content')!;
+    const rows = [...list.querySelectorAll('button')];
+    let at = rows.findIndex((row) => row.getAttribute('aria-current') === 'true');
+    const hidden: (string | null)[] = [];
+    for (let i = 0; i < 60; i++) {
+      at += step;
+      rows[at].focus();
+      for (let j = 0; j < 3; j++) await new Promise((done) => requestAnimationFrame(done));
+      const row = rows[at].getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      if (row.top < box.top - 1 || row.bottom > box.bottom + 1) hidden.push(rows[at].textContent);
+    }
+    return hidden;
+  }, step);
+
+for (const { size, step } of [
+  { size: '100%', step: 1 },
+  { size: '100%', step: -1 },
+  { size: '200%', step: 1 },
+]) {
+  test(`키 없이 초점만 옮겨도 초점이 있는 줄이 보인다: ${size} ${step}`, async ({ page }) => {
+    await openContents(page, 'many', 3211, size);
+
+    expect(await hiddenWhileFocusMoves(page, step)).toEqual([]);
+  });
+}
+
+test('초점을 옮겼으면 스크롤되지 않았어도 읽는 장으로 되돌리지 않는다', async ({ page }) => {
+  await openContents(page, 'serial', 21);
+  await row(page, /^제16화/).focus();
+  await settle(page);
+  expect(await offCenter(page)).toBeLessThanOrEqual(1);
+
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await settle(page);
+
+  expect(await offCenter(page)).toBeGreaterThan(50);
+});
+
+for (const rows of [30, 190, -190]) {
+  test(`초점 없이 스크롤만 옮겨도 읽는 장으로 되돌아가지 않는다: ${rows}줄`, async ({ page }) => {
+    await openContents(page, 'many', 3211);
+    await settle(page);
+
+    const target = row(page, new RegExp(`^제${3211 + rows}화`));
+    await target.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await settle(page);
+    await expect(target).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 960, height: 640 });
+    await settle(page);
+    await expect(target).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('손가락으로 내린 뒤에는 글자 크기가 바뀌어도 되돌리지 않는다', async ({ page }) => {
+  await openContents(page, 'serial', 21);
+
+  const client = await page.context().newCDPSession(page);
+  await client.send('Input.synthesizeScrollGesture', {
+    x: 180,
+    y: 300,
+    yDistance: 350,
+    repeatCount: 2,
+    speed: 4000,
+    gestureSourceType: 'touch',
+  });
+  await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '120%'));
+  await settle(page);
+
+  await expect(row(page, /읽는 중$/)).not.toBeInViewport();
+});
+
+test('스크롤 막대를 끈 뒤에는 글자 크기가 바뀌어도 되돌리지 않는다', async ({
+  playwright,
+  baseURL,
+}) => {
+  // 시험용 브라우저는 스크롤 막대를 숨긴다. 이 시험만 막대가 보이는 브라우저를 따로 띄운다.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 960, height: 720 } });
+    await openContents(page, 'serial', 21);
+    const bar = await page.locator('aside .content').evaluate((element) => {
+      const { right, top } = element.getBoundingClientRect();
+      const { scrollTop, scrollHeight, clientHeight, offsetWidth, clientWidth } =
+        element as HTMLElement;
+      const middle = (clientHeight * (scrollTop + clientHeight / 2)) / scrollHeight;
+      return { width: offsetWidth - clientWidth, right, top, middle };
+    });
+    expect(bar.width).toBeGreaterThan(0);
+
+    const x = bar.right - bar.width / 2;
+    await page.mouse.move(x, bar.top + bar.middle);
+    await page.mouse.down();
+    await page.mouse.move(x, bar.top, { steps: 5 });
+    await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => (document.documentElement.style.fontSize = '120%'));
+    await settle(page);
+
+    await expect(row(page, /읽는 중$/)).not.toBeInViewport();
+    await page.mouse.up();
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const focus of ['목록', '본문']) {
+  test(`장을 넘긴 뒤 창이 바뀌면 지금 읽는 장이 가운데에 온다: 초점은 ${focus}`, async ({
+    page,
+  }) => {
+    await openContents(page, 'serial', 21);
+    if (focus === '본문') await row(page, /^제21화/).evaluate((element) => element.blur());
+
+    for (let chapter = 22; chapter <= 27; chapter++) {
+      await page.keyboard.press('Control+PageDown');
+      await expect(current(page)).toHaveText(new RegExp(`^제${chapter}화`));
+    }
+    await page.setViewportSize({ width: 960, height: 600 });
+
+    await expect.poll(() => offCenter(page)).toBeLessThanOrEqual(1);
+    // 열 때의 줄에 초점을 남기면 보이지 않는 곳에 있게 된다.
+    if (focus === '목록') await expect(row(page, /^제27화.*읽는 중$/)).toBeFocused();
+  });
+}
+
+test('목록이 짧아져 스크롤이 끝에서 당겨져도 독자가 옮긴 것으로 보지 않는다', async ({ page }) => {
+  await openContents(page, 'serial', 35, '200%');
+
+  for (const { size, height } of [
+    { size: '100%', height: 1400 },
+    { size: '200%', height: 720 },
+    { size: '100%', height: 1000 },
+    { size: '150%', height: 480 },
+  ]) {
+    await page.setViewportSize({ width: 960, height });
+    // 자리를 읽으면 프레임을 기다리지 않고 바로 다시 배치한다.
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+      return document.querySelector('aside .content')!.scrollTop;
+    }, size);
+    await settle(page);
+  }
+
+  await expect.poll(() => offCenter(page)).toBeLessThanOrEqual(1);
+});
