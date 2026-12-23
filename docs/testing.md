@@ -82,6 +82,7 @@
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
 - 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
 - 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
+- 로그에 `connect failed: 10055`가 있고 "드라이버는 떴지만 앱을 열지 못했습니다: … unable to connect to renderer"로 실패하면 앱의 문제가 아니다. Windows 11과 Server 2025에서 msedgedriver의 소켓에 자동 할당된 포트가 65535번이면 연결이 실패한다. CI는 `smoke` job에서 이 포트를 자동 할당 범위에서 뺀다. 내 PC의 설정은 바꾸지 않으므로 로컬에서는 드물게 날 수 있다. msedgedriver 161부터는 고쳐져 있어, 그 버전이 되면 `ci.yml`의 단계와 이 항목을 지운다(#112).
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다.
