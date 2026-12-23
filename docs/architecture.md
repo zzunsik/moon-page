@@ -266,9 +266,9 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 |---|---|---|---|---|
 | `settings_get` | 없음 | `Settings`(전체, 기본값 채움). JSON 필드 이름은 6.3절의 키(`typo.size` 등)다 | `db_*` | TYPO-04~06, THEME-01~06, READ-05, READ-08 |
 | `settings_set` | `patch: SettingsPatch`. 바꿀 키만 담고, `null`은 기본값으로 되돌린다. 하나라도 잘못됐으면 아무것도 바꾸지 않는다 | `Settings` | `invalid_input`, `db_*` | 같음 |
-| `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
-| `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음 | — | TYPO-03 |
-| `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid` | TYPO-03, 7.3절 |
+| `font_import` | 없음(Rust가 대화상자) | `FontInfo { id, family, file_name }`. 해석하기 전에 파일 크기부터 본다. 같은 글꼴이 이미 있으면 그것을 돌려주고 복사본을 다시 채운다. 읽지 못한 파일도 `font_invalid`다 | `font_too_large`, `font_invalid`, `cancelled` | TYPO-03, NF-SEC-08 |
+| `font_list` / `font_remove` | — / `font: FontId` | `FontInfo[]` / 없음. 빼면 복사본도 지우고, 쓰던 글꼴이면 `typo.font`를 기본값으로 되돌린다 | `db_*` | TYPO-03 |
+| `font_bytes` | `font: FontId` | 원시 바이트(`tauri::ipc::Response` → `ArrayBuffer`) | `font_invalid`(복사본이 없거나 내용의 해시가 이름과 다를 때도) | TYPO-03, 7.3절 |
 | `app_info` | 없음 | `{ version, webview_version, notices_available }`. `webview_version`은 읽지 못하면 null이다. `notices_available`은 고지 파일(#12)이 앱에 들어 있는지다. #18의 `app_version`을 대신한다 | — | APP-04 |
 | `app_subscribe` | `events: Channel<AppEvent>` | 없음. 시작할 때 한 번 부른다 | — | OPEN-04, OPEN-05, APP-02 |
 | `app_close_ready` | 없음 | 없음. `CloseRequested`를 받은 웹뷰가 읽던 위치를 다 보낸 뒤 부른다. Rust가 창을 닫는다(4.4절) | — | DATA-02 |
@@ -607,7 +607,7 @@ flowchart TD
 | `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
 | `meta` | `key`, `value` | 캐시 스키마 판 |
 
-- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`와 `font`의 번호도 화면이 들게 되지만 아직 쓰는 명령이 없어 두었다. 나머지 표는 스스로 매기는 번호가 없다.
+- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호도 화면이 들게 되지만 아직 쓰는 명령이 없어 두었다. `font`의 번호는 `typo.font` 설정이 들고 있어, 글꼴을 뺄 때 같은 트랜잭션에서 그 설정을 지운다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
@@ -631,6 +631,8 @@ flowchart TD
 - 설정은 Rust `Settings` 구조체 하나가 정의한다. 필드마다 `#[serde(default)]`로 기본값을 둔다. `setting` 표에는 바꾼 값만 키별 JSON으로 저장한다.
 - 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다. `moon-library`는 잘못된 키 이름을 돌려주고 로그는 `src-tauri`가 남긴다.
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
+- 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
+- 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
 - 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
 
 ### 6.4 마이그레이션 규칙
@@ -706,7 +708,7 @@ flowchart TD
 | IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 검색 칸은 `maxlength`로 먼저 막고(제목·작가 칸은 막지 않는다, 3.5절), 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
 | Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
 | 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
-| 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다 | TYPO-03, NF-SEC-08 |
+| 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다. 실패하면 기본 글꼴로 보이고 띠로 알린다. 불러오는 중에 실패한 글꼴은 목록에 두지 않는다 | TYPO-03, NF-SEC-08 |
 | 네트워크 | — | 업데이트 응답 | 한 곳만, Rust에서만, 응답은 버전 문자열만 쓴다 | NF-SEC-01·02 |
 | 로그·보고서 | 사용자 밖으로 나갈 수 있음 | — | 경로·제목·본문을 남기지 않는다 | NF-SEC-07, APP-03 |
 
@@ -1082,3 +1084,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #29 반영. 2.3에 `files.rs`, 3.3 `library_pick_files`의 결과를 `AppEvent`로 받는 것, 3.4에 `FilesAdded`·`OpenFailed`·`FileDrag`, 7.4에 파일을 넣기 전에 보는 것과 명령줄 인자 규칙, 8.3에 단일 인스턴스 플러그인의 순서를 적음.
 - 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
 - 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
+- 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 7.1에 웹뷰가 받지 않는 글꼴을 적음.

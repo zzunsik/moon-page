@@ -508,6 +508,11 @@ R12는 2장 관찰로 직접 확인한 근거가 약하다. 한국어 TXT에 CP9
 - 저작권 안내와 라이선스 전문을 포함하면 다른 소프트웨어와 번들하거나 재배포할 수 있다.
 - 예약 글꼴 이름(Reserved Font Name)은 "MaruBuri"와 "마루 부리"다. 서브셋처럼 수정한 글꼴에는 이 이름을 쓸 수 없다. 이름을 바꿔야 한다.
 - 원 배포처의 내려받기 파일(maruburi.zip)에는 OFL.txt가 없다. [#11](https://github.com/zzunsik/moon-page/issues/11)에서는 네이버 라이선스 전문 페이지의 저작권 줄과 OFL 1.1 원문으로 라이선스 파일을 만들어 함께 넣는다.
+- 받은 파일(2026-12-23에 다시 받아 저장소의 파일과 같은 것을 확인함, [#33](https://github.com/zzunsik/moon-page/issues/33))
+  - 주소: `https://hangeul.naver.com/hangeul_static/webfont/zips/maruburi.zip`(6,966,274바이트). SHA-256 `73136e8ddf83c0ef7bd807efeec06393d6d7678487d53672dff9ec93f71d1bd0`
+  - 판: 1.000(글꼴의 `name` 표에 적힌 값)
+  - `MaruBuri-Regular.otf`(400): `79451e27328ba230b6b39ab41ac039390fce3de41be2a3f745d5eb8b24f35b90`
+  - `MaruBuri-SemiBold.otf`(600): `18dfd1167d44877a5afc1386db5f09c3ea494ab83a5adf0a64953c43c208dd21`
 
 남은 확인 사항은 다음과 같다.
 
