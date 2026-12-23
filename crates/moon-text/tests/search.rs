@@ -377,3 +377,19 @@ fn query_is_trimmed_and_counted_in_characters() {
     assert_eq!(find_in("바람 달 바람", " 달 "), [(7, "달".to_owned())]);
     assert_eq!(find_in(&longest, &longest).len(), 1);
 }
+
+#[test]
+fn part_of_a_letter_is_not_found_where_a_long_paragraph_is_cut() {
+    // 끊는 곳이 나뉜 자모의 어느 자리에 오든, `한`에서 모음이나 받침만 찾아지지 않는다.
+    // 두 번 끊기는 길이다. 한 번만 끊기는 길이로는 틀려도 드러나지 않는다.
+    let letter = split_jamo("한");
+    assert_eq!(letter, "\u{1112}\u{1161}\u{11ab}");
+    let count = 9 * BLOCK_LEN / 4 / letter.len();
+    for shift in [0, 3, 6] {
+        let text = ".".repeat(shift) + &letter.repeat(count);
+        for part in ["\u{1161}", "\u{11ab}"] {
+            assert_eq!(find_in(&text, part), [], "앞에 {shift}바이트, {part:?}");
+        }
+        assert_eq!(find_in(&text, "한").len(), count, "앞에 {shift}바이트");
+    }
+}
