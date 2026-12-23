@@ -54,12 +54,23 @@ export const screens = [
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
     ready: '39%',
   },
+  // 두 단은 넓은 창에서만 보인다.
+  {
+    name: 'reader-spread',
+    path: '/app.html?book=short&at=5000',
+    ready: '39%',
+    width: 1600,
+    height: 900,
+  },
   { name: 'reader-bar', path: '/app.html?book=short', ready: '0%', key: 'Enter' },
   {
     name: 'reader-toc',
     path: '/app.html?book=serial&at=22000',
     ready: '50%',
     key: 'Control+t',
+    // 서랍과 시트가 본문을 덮지 않고 비키는 너비다.
+    width: 1280,
+    height: 720,
   },
   { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
   // 작은 창에서는 서랍이 본문을 덮는다.
@@ -71,7 +82,22 @@ export const screens = [
     width: 800,
     height: 600,
   },
-  { name: 'reader-settings', path: '/app.html?book=short', ready: '0%', key: 'Control+,' },
+  {
+    name: 'reader-settings',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'reader-settings-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 800,
+    height: 600,
+  },
   { name: 'reader-guide', path: '/app.html?book=short&guide', ready: '오른쪽 클릭도 됩니다.' },
   {
     name: 'reader-edition',

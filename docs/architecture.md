@@ -258,7 +258,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }` | — | MARK-01 |
 | `bookmark_list` | `book: BookId` | `Bookmark[]` | — | MARK-01 |
 | `bookmark_remove` | `bookmark: BookmarkId` | 없음 | — | MARK-01 |
-| `window_set_fullscreen` | `on: boolean` | 없음 | — | READ-09 |
+| `window_set_fullscreen` | `on: boolean` | 없음. 끄면 앞의 크기와 최대화 상태로 돌아간다 | `internal` | READ-09, 7.2절 |
 
 설정·앱
 
@@ -364,7 +364,7 @@ type Segment = {
 결정: **조각 DOM + CSS 다단(columns).**
 
 - 조각 하나를 `<article>`에 문단 `<p data-b="…">`로 넣는다. 페이지 모드에서는 이 컨테이너에 `column-width`(쪽 너비)와 `height`(창 높이)를 주고 `overflow: hidden`으로 둔 뒤, `transform: translateX(-쪽 번호 × 쪽 간격)`으로 넘긴다.
-- 2단(READ-08)은 한 화면에 열 두 개를 보이고 쪽 간격을 열 두 개 너비로 한다. 단 수, 최대 줄 길이, 여백은 CSS 변수로만 바꾼다.
+- 2단(READ-08)은 한 화면에 열 두 개를 보이고 쪽 간격을 열 두 개 너비로 한다. 조각의 열이 홀수면 마지막 쪽은 왼쪽 열만 차고, 다음 조각은 새 쪽에서 시작한다. 열의 너비는 정수 px로 맞춰 쪽을 아무리 넘겨도 어긋나지 않게 한다. 단 수, 최대 줄 길이, 여백은 CSS 변수로만 바꾼다.
 - 쪽 수는 `scrollWidth / 쪽 간격`으로 얻는다. 글꼴·창 크기·설정이 바뀌면 다시 재고, 4.4절대로 같은 글자가 있는 쪽으로 간다.
 - 장 경계(NF-PERF-06): 다음 조각을 미리 받아 보이지 않는 컨테이너(`visibility: hidden`, 같은 크기)에 배치까지 마쳐 둔다. 마지막 쪽에서 넘기면 컨테이너만 바꾼다. 목표는 장 경계에서도 장 안과 같은 100ms다.
 - 상한보다 긴 문단을 나눈 조각은 새 쪽에서 시작한다. `Segment.continued`가 참이면 첫 문단을 들여쓰지 않아 새 문단으로 보이지 않게 한다.
@@ -634,7 +634,7 @@ flowchart TD
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
 - 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`.
 
 ### 6.4 마이그레이션 규칙
 
@@ -719,7 +719,7 @@ flowchart TD
 - `src-tauri/capabilities/default.json`은 `main` 창에 **앱 명령만** 명령마다 허용한다(`allow-<명령>`)([Tauri capabilities]). #18처럼 `core:default`를 포함한 core 권한과 플러그인 권한을 하나도 넣지 않는다.
 - 플러그인은 Rust 쪽 API로만 쓴다. 웹뷰가 플러그인 명령을 부를 수 없으니 capabilities에 플러그인 권한이 필요 없다.
 - `withGlobalTauri: false`, 에셋 프로토콜(`assetProtocol`) 끔.
-- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다.
+- 창 조작(전체 화면 READ-09)은 `core:window` 권한을 주는 대신 앱 명령 `window_set_fullscreen`으로 한다. 전체 화면인지는 웹뷰가 기억하고 저장하지 않는다. 웹뷰가 화면을 새로 불러오면 잊으므로, 그때 Rust가 보통 창으로 되돌린다. 창 상태를 기억하는 기능(APP-05, #44)도 전체 화면은 저장하지 않는다.
 
 | 플러그인 | 버전·라이선스 | 쓰는 곳 | 웹뷰 권한 |
 |---|---|---|---|
@@ -1103,3 +1103,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
 - 2026-12-23: #47 반영. 7.5에 WebView2가 스스로 하는 연결과 끄는 인자, 연결 기록 시험이 보는 것을 적음.
 - 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 4.4에 창을 닫을 때 설정 저장을 기다리는 것, 7.1에 웹뷰가 받지 않는 글꼴을 적음.
+- 2026-12-23: #31 반영. 3.3 `window_set_fullscreen`의 오류, 4.2에 2단에서 조각의 마지막 쪽, 6.3에 `reader.turn_animation`, 7.2에 전체 화면 상태를 누가 기억하는지 적음.
