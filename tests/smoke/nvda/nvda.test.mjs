@@ -52,6 +52,8 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     await click('reader.guide.close');
     await nvda.start();
     assert.equal(bringToFront(), 'True');
+    // 켠 직후의 키는 아무 말 없이 지나가기도 한다.
+    for (let i = 0; i < 10 && !(await nvda.lastSpokenPhrase()); i++) await nvda.next();
   });
   after(async () => {
     await nvda?.stop();
@@ -88,17 +90,18 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     }
   }
 
-  test('본문을 제목부터 문단 하나씩 읽는다', async (t) => {
+  test('장 제목으로 옮겨 가고 본문을 문단 하나씩 읽는다', async (t) => {
+    // NVDA의 탐색 키다. 문서의 처음으로 가서 2단계 제목을 찾는다.
+    await press('Control+Home');
+    hears(await spoken(t, () => press('2')), `${chapters[0]}, heading, level 2`);
     const phrases = await spoken(t, async () => {
-      for (let i = 0; i < 8; i++) await nvda.next();
+      for (let i = 0; i < 4; i++) await nvda.next();
     });
-    const from = phrases.findIndex((phrase) => phrase.includes('heading,level2'));
-    const [number, title] = chapters[0].split(' ');
+    // 장 제목은 "제1화"와 이름이 두 줄이라 남은 한 줄을 먼저 읽는다.
+    const rest = `heading, level 2, ${chapters[0].slice(4)}`;
     assert.deepEqual(
-      phrases.slice(from, from + 5),
-      [`heading, level 2, ${number}`, `heading, level 2, ${title}`, ...paragraphs.slice(0, 3)].map(
-        (phrase) => phrase.replace(/\s/g, ''),
-      ),
+      phrases,
+      [rest, ...paragraphs.slice(0, 3)].map((phrase) => phrase.replace(/\s/g, '')),
     );
   });
 

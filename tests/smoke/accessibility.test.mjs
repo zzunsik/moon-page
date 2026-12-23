@@ -18,16 +18,18 @@ import { readElements } from './uia.mjs';
 const windows = process.platform === 'win32';
 const ci = Boolean(process.env.CI) && windows;
 
-/** 지어낸 책. 장마다 문단이 40개다. */
-const paragraphs = Array.from(
-  { length: 40 },
-  (_, i) => `${i + 1}번째 등불이 켜졌다. 노인은 말없이 찻잔을 내려놓았다. 바람이 창틀을 두드렸다.`,
-);
 const chapters = ['제1화 켜진 등불', '제2화 닫힌 창', '제3화 빈 찻잔'];
+/** 지어낸 책의 문단. 장마다 되풀이한다. 내용이 같으면 같은 책으로 보므로 책마다 다르게 쓴다. */
+const paragraphs = (title) =>
+  Array.from(
+    { length: 40 },
+    (_, i) => `${i + 1}번째 등불이 ${title}에 켜졌다. 노인은 찻잔을 내려놓았다. 바람이 불었다.`,
+  );
 
 function writeBook(folder, title) {
   const path = join(folder, `${title}.txt`);
-  writeFileSync(path, chapters.map((name) => [name, ...paragraphs].join('\n\n')).join('\n\n\n'));
+  const parts = chapters.map((name) => [name, ...paragraphs(title)].join('\n\n'));
+  writeFileSync(path, parts.join('\n\n\n'));
   return path;
 }
 
@@ -126,14 +128,15 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
   }
 
   test('본문은 제목과 문단이 하나씩 차례로 읽힌다', async () => {
-    const { elements } = await screen(({ name }) => name === paragraphs[0]);
+    const expected = paragraphs('정류장');
+    const { elements } = await screen(({ name }) => name === expected[0]);
     const from = elements.findIndex(({ role }) => role === 'article');
-    const read = elements.slice(from + 1, from + 2 + paragraphs.length);
+    const read = elements.slice(from + 1, from + 2 + expected.length);
     assert.equal(read[0].role, 'heading');
     assert.equal(read[0].name.replace(/\s+/g, ' '), chapters[0]);
     assert.deepEqual(
       read.slice(1).map(({ name }) => name),
-      paragraphs,
+      expected,
     );
   });
 
@@ -155,7 +158,7 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     await press(app.driver, '찻잔');
     await press(app.driver, Key.ENTER);
     // 문단마다 하나이고, 제3화의 제목에 하나 더 있다.
-    const count = chapters.length * paragraphs.length + 1;
+    const count = chapters.length * paragraphs('정류장').length + 1;
     const found = text('search.done', { count });
     const { elements, only } = await screen(({ name }) => name === found);
     assert.equal(only('textbox', text('search.query')).value, '찻잔');
