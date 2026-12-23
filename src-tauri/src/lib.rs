@@ -76,7 +76,11 @@ pub fn run() {
             commands::reader::reader_save_position,
             commands::reader::reader_close,
             commands::settings::settings_get,
-            commands::settings::settings_set
+            commands::settings::settings_set,
+            commands::font::font_import,
+            commands::font::font_list,
+            commands::font::font_remove,
+            commands::font::font_bytes
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

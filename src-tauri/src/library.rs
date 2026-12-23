@@ -40,6 +40,11 @@ impl Library {
         }
     }
 
+    /// 앱 데이터 폴더.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// 저장소를 열고 `cache.db`와 하루 사본을 준비한다.
     ///
     /// 실패는 로그에 남긴다. 저장소를 열지 못한 것은 [`Library::with`]가 부르는 쪽에 알린다.
