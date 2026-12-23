@@ -128,11 +128,22 @@
   }
 
   function report() {
+    const found = top();
+    if (!found) return;
+    anchor = { para: found.para, ch: found.ch };
+    onmove(found);
+  }
+
+  /** 화면 맨 위의 글자. */
+  export function top(): SegmentAt | null {
     const article = articleOf(current);
     const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
-    if (!found) return;
-    anchor = found.place;
-    onmove({ segment: current, ...anchor });
+    return found && { segment: current, ...found.place };
+  }
+
+  /** 지금 화면에 걸친 조각. */
+  export function shownSegments(): Segment[] {
+    return [current];
   }
 
   /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
