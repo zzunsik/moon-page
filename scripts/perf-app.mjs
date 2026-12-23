@@ -8,10 +8,11 @@
 // 결과는 target/perf/results/에 JSON으로 쓰고 요약을 찍는다. 이름과 시각, 크기만 있다.
 // 종료 코드: 0 잼, 1 재지 못함, 2 사용법.
 
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, release, totalmem, uptime } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { powershell } from '../tests/smoke/connections.mjs';
@@ -122,10 +123,46 @@ const press = (driver, code, key) =>
   );
 
 /** 창을 닫고 끝나기를 기다린다. 정상 종료해야 다음 실행이 복구를 알리지 않는다. */
-async function closeApp({ close }) {
+async function closeWindow() {
   powershell('$null = (Get-Process moon-page).CloseMainWindow()');
   await waitForNoApp();
+}
+
+async function closeApp({ close }) {
+  await closeWindow();
   await close().catch(() => {}); // 앱이 먼저 끝나 드라이버가 세션을 잃는다
+}
+
+/** 앱의 프로세스가 생긴 때(유닉스 시각, ms). */
+const createdAt = () =>
+  Number(
+    powershell(`([DateTimeOffset](Get-Process moon-page).StartTime).ToUnixTimeMilliseconds()`),
+  );
+
+/**
+ * 드라이버 없이 띄워 서재 목록을 다 읽을 때까지 잰다. 웹뷰를 보지 못해 화면에 그린 때는 알 수 없다.
+ * 드라이버로 띄운 값과 견줘 앱 시작에 드라이버가 더하는 시간을 가른다.
+ */
+async function startAlone() {
+  rmSync(join(dataDir, 'perf.jsonl'), { force: true });
+  await waitForNoApp();
+  const child = spawn(app, [], {
+    stdio: 'ignore',
+    env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+  });
+  const limit = Date.now() + 60_000;
+  for (;;) {
+    const listed =
+      existsSync(join(dataDir, 'perf.jsonl')) &&
+      rustMarks().find(({ name }) => name === 'library_list_end');
+    if (listed) {
+      const time = listed.at - createdAt();
+      await closeWindow();
+      return time;
+    }
+    if (child.exitCode !== null || Date.now() > limit) throw new Error('앱이 서재를 읽지 않았다');
+    await sleep(50);
+  }
 }
 
 async function launch() {
@@ -138,11 +175,11 @@ async function launch() {
 async function start() {
   const opened = await launch();
   const marks = await waitForMark(opened.driver, 'library_shown');
-  const created = Number(
-    powershell(`([DateTimeOffset](Get-Process moon-page).StartTime).ToUnixTimeMilliseconds()`),
-  );
+  const origin = await opened.driver.executeScript('return performance.timeOrigin;');
+  const created = createdAt();
   const shown = marks.find(({ name }) => name === 'library_shown').at;
   const rust = rustMarks();
+  const listed = rust.find(({ name }) => name === 'library_list_end').at;
   const books = await opened.driver.executeScript(
     `return document.querySelectorAll('main li, main article').length;`,
   );
@@ -150,8 +187,12 @@ async function start() {
     opened,
     time: {
       total: shown - created,
-      // 프로세스가 생긴 때부터 Rust의 run까지, 서재 목록을 읽는 시간
+      // 프로세스 생성 → Rust의 run → 웹뷰가 화면을 받기 시작 → 서재 목록을 다 읽음 → 그림
       before_run: rust[0].at - created,
+      webview: origin - rust[0].at,
+      page: listed - origin,
+      draw: shown - listed,
+      // 그 가운데 Rust가 목록을 읽는 시간
       list: spans(rust, 'library_list')[0],
     },
     books,
@@ -290,6 +331,10 @@ async function measureCold() {
 }
 
 async function measureWarm() {
+  await startAlone(); // 처음 켤 때는 디스크 캐시가 비어 있다. 버린다
+  const alone = [];
+  for (let i = 0; i < LAUNCHES; i++) alone.push(await startAlone());
+
   const starts = [];
   let books = 0;
   for (let i = 0; i < LAUNCHES; i++) {
@@ -314,11 +359,11 @@ async function measureWarm() {
     await closeApp(opened);
   }
   restore();
-  return { books, starts, opens, reading: await readLongBook() };
+  return { books, alone, starts, opens, reading: await readLongBook() };
 }
 
 /** 결과를 사람이 읽을 줄로 바꾼다. */
-export function report({ conditions, books, starts, opens, reading }) {
+export function report({ conditions, books, alone, starts, opens, reading }) {
   const pick = (list, key) => list.map((each) => each[key]);
   const lines = [
     Object.entries(conditions)
@@ -327,8 +372,12 @@ export function report({ conditions, books, starts, opens, reading }) {
     `서재의 칸 ${books}개`,
     describe('앱 시작 → 서재', pick(starts, 'total')),
     describe('  프로세스 생성 → Rust 시작', pick(starts, 'before_run')),
-    describe('  서재 목록 읽기(Rust)', pick(starts, 'list')),
+    describe('  Rust 시작 → 웹뷰가 화면을 받기 시작', pick(starts, 'webview')),
+    describe('  화면을 받기 시작 → 서재 목록을 다 읽음', pick(starts, 'page')),
+    describe('  서재 목록을 다 읽음 → 그림', pick(starts, 'draw')),
+    describe('  그 가운데 서재 목록 읽기(Rust)', pick(starts, 'list')),
   ];
+  if (alone) lines.push(describe('드라이버 없이 앱 시작 → 서재 목록을 다 읽음', alone));
   for (const [name, times] of Object.entries(opens)) {
     lines.push(describe(`파일 고름 → 첫 화면, ${name}`, pick(times, 'total')));
     lines.push(describe(`  열기(Rust)`, pick(times, 'rust')));
@@ -365,6 +414,8 @@ async function main(args) {
   }
   if (mode === '--prepare') {
     prepare();
+    await startAlone(); // WebView2가 처음 뜰 때 프로필을 만드는 시간을 재지 않는다
+    restore();
     console.log('준비했습니다. 재부팅 직후 값은 재부팅한 뒤 npm run perf:app -- --cold로 잽니다.');
     return 0;
   }

@@ -34,7 +34,7 @@ test('콜드 결과에는 읽기 측정이 없어도 요약을 만든다', () =>
   const lines = report({
     conditions: { mode: 'cold' },
     books: 1000,
-    starts: [{ total: 900, before_run: 50, list: 12 }],
+    starts: [{ total: 900, before_run: 50, webview: 600, page: 200, draw: 50, list: 12 }],
     opens: { 'utf8-start-50': [{ total: 150, rust: 9 }] },
   });
   assert.equal(lines[0], 'mode=cold');
