@@ -212,6 +212,12 @@ jobs:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 스크린샷을 찍는 이미지(scripts/ui-shots.mjs의 IMAGE) 안에서 돌린다. 브라우저와 글꼴이 들어 있어 설치하지 않는다.
+    # 러너에 설치하면 apt 서버가 느린 날에 글꼴을 받는 데만 5분 가까이 걸리고, 글꼴을 빼면 시험이 실패한다(#144).
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      # Chromium은 공유 메모리가 모자라면 죽는다: https://playwright.dev/docs/docker
+      options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,11 +231,6 @@ jobs:
       - name: 의존성(lockfile 고정)
         run: npm ci
 
-      # --with-deps를 쓰지 않는다. 러너에 없는 것은 글꼴뿐인데 화면은 앱에 넣은 글꼴만 쓰고(fonts.test.ts),
-      # apt 서버가 느린 날에는 그 글꼴을 받는 데 5분 가까이 걸렸다(#144).
-      - name: 시험용 브라우저
-        run: npx playwright install --only-shell chromium
-
       - name: 화면 시험
         run: npm run test:ui -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
@@ -242,7 +243,7 @@ jobs:
           path: test-results/
           if-no-files-found: error
 
-  # 스크린샷 비교. 기준 이미지를 찍은 Linux 이미지 안의 브라우저를 쓰므로 브라우저를 따로 설치하지 않는다.
+  # 스크린샷 비교. scripts/ui-shots.mjs가 Docker로 이미지를 띄우고 그 안의 브라우저로 찍는다.
   ui-shots:
     needs: build-plan
     if: needs.build-plan.outputs.run-build == 'true'

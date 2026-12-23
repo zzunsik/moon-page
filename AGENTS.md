@@ -213,6 +213,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - `.github/workflows/release.yml`은 `v*` 태그에서만 돈다(아래 "릴리스").
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
 - `ui`의 묶음 하나가 10분을 넘기 시작하면 `ci.yml`의 `shard`에 번호를 더해 더 나눈다. 시간 제한을 늘리거나 시험을 빼지 않는다. 취소된 묶음이 있는 실행은 `build-plan`이 다시 쓰지 않는다.
+- `ui`는 스크린샷을 찍는 이미지 안에서 돈다. Playwright를 올리면 `scripts/ui-shots.mjs`의 `IMAGE`와 `ci.yml`의 `ui`에 적은 이미지를 함께 고친다. 다르면 `scripts/ci-workflow.test.mjs`가 실패한다.
 - 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 `release.yml`은 태그 커밋의 `ci-passed`를 확인한다.
 - `smoke-issue`가 연 이슈는 공개된다. 본문에는 커밋과 실행 주소만 적고 로그를 옮기지 않는다.
 

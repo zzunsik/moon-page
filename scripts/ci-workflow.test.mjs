@@ -330,6 +330,14 @@ describe('화면 시험을 나눠 돌린다(#144)', () => {
     assert.ok(runCommands(all.ui).includes(command));
   });
 
+  test('스크린샷을 찍는 이미지 안에서 돌고, 브라우저나 글꼴을 따로 받지 않는다', () => {
+    const image = /^ {4}container:\n {6}image: (.*)$/m.exec(all.ui)?.[1];
+    assert.equal(image, IMAGE, 'ci.yml의 ui와 scripts/ui-shots.mjs의 이미지가 다릅니다');
+    for (const job of ['ui', 'ui-shots']) {
+      assert.doesNotMatch(runCommands(all[job]).join('\n'), /playwright install|apt/);
+    }
+  });
+
   test('실패한 화면을 올리는 아티팩트의 이름이 묶음마다 다르다', () => {
     const artifact = (job) => /^ {10}name: (.*)$/m.exec(all[job].split('upload-artifact@')[1])[1];
     assert.equal(artifact('ui'), 'ui-results-${{ matrix.shard }}');
