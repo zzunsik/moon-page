@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   capabilityProblems,
@@ -287,6 +287,19 @@ describe('글자와 섞여 있어도 끄는 속성은 실패한다', () => {
 describe('스크립트 실행', () => {
   const script = fileURLToPath(new URL('./security-check.mjs', import.meta.url));
 
+  // cargo는 의존성 목록만 답하는 가짜를 쓴다. 진짜는 크레이트를 모두 내려받는다.
+  // 가짜는 node를 cargo라는 이름으로 부르는 것이다. 점검이 `cargo tree …`를 부르면 node가 임시 저장소의
+  // tree 파일을 실행한다. Windows는 이름만 적은 프로그램을 .exe에서만 찾아 셸 스크립트를 건너뛰고 진짜
+  // cargo를 부르므로(#139) node 실행 파일을 복사한다. 파일이 커서 한 번만 한다.
+  const bin = mkdtempSync(join(tmpdir(), 'security-check-bin-'));
+  if (process.platform === 'win32') {
+    cpSync(process.execPath, join(bin, 'cargo.exe'));
+  } else {
+    const cargo = `#!/bin/sh\nexec "${process.execPath}" "$@"\n`;
+    writeFileSync(join(bin, 'cargo'), cargo, { mode: 0o755 });
+  }
+  after(() => rmSync(bin, { recursive: true, force: true, maxRetries: 5 }));
+
   /** 저장소의 설정만 옮긴 임시 저장소에서 `change`로 바꾼 뒤 스크립트를 돌린다. */
   function run(change) {
     const dir = mkdtempSync(join(tmpdir(), 'security-check-'));
@@ -300,14 +313,15 @@ describe('스크립트 실행', () => {
       }
       put('Cargo.toml', '[workspace]\n');
       put('src/main.ts', 'export {};\n');
-      // cargo는 의존성 목록만 답하는 가짜를 쓴다. 진짜는 크레이트를 모두 내려받는다.
-      put('bin/cargo', '#!/bin/sh\ncat "$(dirname "$0")/tree"\n');
-      spawnSync('chmod', ['+x', join(dir, 'bin/cargo')]);
+      put(
+        'tree',
+        "process.stdout.write(process.getBuiltinModule('node:fs').readFileSync('bin/tree'));\n",
+      );
       put('bin/tree', '0 moon-page v0.1.0\n1 ureq v3.0.0\n');
       spawnSync('git', ['init', '--quiet'], { cwd: dir });
       spawnSync('git', ['add', '.'], { cwd: dir });
       change({ put, append: (path, body) => appendFileSync(join(dir, path), body), dir });
-      const env = { ...process.env, PATH: join(dir, 'bin') + delimiter + process.env.PATH };
+      const env = { ...process.env, PATH: bin + delimiter + process.env.PATH };
       const { status, stderr } = spawnSync(process.execPath, [script], {
         cwd: dir,
         env,

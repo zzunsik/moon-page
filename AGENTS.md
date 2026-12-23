@@ -179,6 +179,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | 실제 앱 연기 시험(`node scripts/smoke.mjs`)                                       | `test:smoke`      | `smoke`: `npm run test:smoke:ci`  |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
+- `test:scripts`는 Windows에서도 돈다. 표에는 `web`만 적었고, `perf` job이 벤치 뒤에 같은 명령을 부른다.
 - 로컬에서 건너뛰는 경우가 둘 있다. 건너뛰면 안내 문구를 찍고, CI에서는 건너뛰지 않고 실패한다.
   - `test:ui:shots`: Docker가 없거나 꺼져 있을 때
   - `test:smoke`: macOS(tauri-driver가 지원하지 않음)
@@ -197,7 +198,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`, 라이선스 고지(`build:release`). vitest·scripts 테스트 수를 남기고 0개면 실패          |
 | `ui`          | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                 |
 | `app-build`   | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                                   |
-| `perf`        | Windows                   | `npm run perf:check`. Rust 벤치를 짧게 돌려 기준값의 5배를 넘게 느려지면 실패한다(docs/testing.md "성능")                      |
+| `perf`        | Windows                   | `npm run perf:check`. Rust 벤치가 기준값의 5배를 넘게 느려지면 실패한다(docs/testing.md "성능"). 이어서 `test:scripts`         |
 | `smoke`       | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 `tests/smoke/`를 돌린다. 시험 결과와 Windows 버전을 단계 요약에 남긴다             |
 | `smoke-issue` | Linux                     | develop push에서 `smoke`가 통과하지 못하면 이슈를 연다. 같은 이슈가 열려 있으면 댓글을 단다. `issues: write`는 이 job에만 준다 |
 | `test-guard`  | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                              |

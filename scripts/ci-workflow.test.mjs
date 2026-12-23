@@ -99,6 +99,22 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', ...CI_ONLY]);
   });
 
+  test('test:scripts는 Linux와 Windows에서 모두 돌고, 돈 시험이 0개면 실패한다', () => {
+    const jobsOn = (os) =>
+      Object.keys(all).filter(
+        (job) =>
+          all[job].includes(`\n    runs-on: ${os}\n`) && npmRuns(job).includes('test:scripts'),
+      );
+    assert.deepEqual(jobsOn('ubuntu-latest'), ['web']);
+    assert.deepEqual(jobsOn('windows-latest'), ['perf']);
+    for (const job of ['web', 'perf']) {
+      const guard = runCommands(all[job]).filter((c) =>
+        c.startsWith('[ "${scripts:-0}" -gt 0 ] ||'),
+      );
+      assert.equal(guard.length, 1, `${job}이 scripts 테스트가 0개인지 보지 않습니다`);
+    }
+  });
+
   test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
     assert.deepEqual(npmRuns('ui'), ['test:ui', 'test:ui:shots']);
     assert.deepEqual(npmRuns('smoke'), ['test:smoke:ci']);
