@@ -13,7 +13,7 @@ use crate::paragraph::{Boundaries, Form, is_blank};
 
 /// 장 규칙의 판 번호. 규칙, 걸러내기, 나누는 기준을 바꾸면 올린다.
 /// 저장해 둔 장 색인은 이 번호가 다르면 다시 만든다(docs/architecture.md 6장).
-pub const RULES_VERSION: u32 = 2;
+pub const RULES_VERSION: u32 = 3;
 
 /// 이보다 긴 줄은 제목으로 보지 않는다(글자 수, 앞뒤 빈칸 제외).
 const MAX_HEADING_CHARS: usize = 40;
@@ -801,6 +801,12 @@ impl Candidate {
         self.subtitle.ends_with(['은', '는', '를'])
     }
 
+    /// 부제가 `에필로그`, `외전 1`처럼 특수 제목이다. `후기`는 `2부 완결`처럼 끝 표시로도 써서 뺀다.
+    fn names_special_chapter(&self) -> bool {
+        !self.subtitle.starts_with("후기")
+            && heading(&self.subtitle).is_some_and(|found| found.rule == Rule::Special)
+    }
+
     fn opens_book(&self) -> bool {
         ["작가의", "프롤로그", "서장", "Prologue"]
             .iter()
@@ -891,7 +897,11 @@ fn in_order(candidates: Vec<Candidate>) -> Vec<Candidate> {
         }
         // `제2부`를 앞 번호 없이 받았다고 뒤의 `2부 완결`까지 이어진 번호로 보지는 않는다.
         let is_notice = repeats_late_part
-            && !(replaces || is_bare || opens_chapter || INNER.is_match(&candidate.subtitle));
+            && !(replaces
+                || is_bare
+                || opens_chapter
+                || INNER.is_match(&candidate.subtitle)
+                || candidate.names_special_chapter());
         // `2화` 뒤의 `제2부 순서를 맡은 사람은…`은 단위가 달라 번호가 우연히 이어진 것이다.
         let is_coincidence = is_cut_off && !opens_chapter;
         let is_near = |limit: u32| {

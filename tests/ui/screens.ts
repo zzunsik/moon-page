@@ -331,6 +331,23 @@ export async function openScreen(
   }, scale);
 }
 
+/**
+ * 화면을 처음부터 다시 배치한다. 고르기 상자의 글자는 처음 배치한 자리와 다시 배치한 자리가 1px 다르고,
+ * 찍는 동안 다시 배치되는지는 그때그때 달랐다(#99, macOS에서 재현). 초점과 창 크기는 그대로다.
+ */
+export async function layOutAgain(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const painted = () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const { style } = document.documentElement;
+    const size = style.fontSize;
+    style.fontSize = '150%';
+    await painted();
+    style.fontSize = size;
+    await painted();
+  });
+}
+
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
 export const test = base.extend<{ noErrors: void }>({
   noErrors: [

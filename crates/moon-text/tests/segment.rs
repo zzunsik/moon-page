@@ -789,3 +789,48 @@ fn amount_read_does_not_depend_on_the_file_size() {
     assert!(segment.range.contains(&middle));
     assert!(file.read < 2_000_000, "{}바이트를 읽었다", file.read);
 }
+
+#[test]
+fn short_paragraph_after_a_blank_run_near_the_limit_stays_whole() {
+    let short = "하린은 낡은 등대 아래에서 젖은 편지를 펼쳐 읽었다.";
+    assert_eq!(short.chars().count(), 29);
+    for blank_lines in 42_971..=42_999 {
+        let text = format!("{}{short}\n\n끝.\n", "\n".repeat(blank_lines));
+        let mut book = Book::new(UTF_8, &text);
+        for segments in [book.forward(None), book.backward(None)] {
+            assert_eq!(texts(&segments), [short, "끝."], "빈 줄 {blank_lines}개");
+        }
+        assert_nothing_lost(&mut book, &format!("빈 줄 {blank_lines}개"));
+    }
+}
+
+#[test]
+fn short_paragraph_before_a_blank_run_near_the_limit_stays_whole() {
+    // 뒤로 읽을 때 상한에 걸치는 문단이다.
+    let short = "하린은 낡은 등대 아래에서 젖은 편지를 펼쳐 읽었다.";
+    for blank_lines in 42_971..=42_999 {
+        let text = format!("처음.\n\n{short}{}", "\n".repeat(blank_lines));
+        let mut book = Book::new(UTF_8, &text);
+        for segments in [book.forward(None), book.backward(None)] {
+            assert_eq!(texts(&segments), ["처음.", short], "빈 줄 {blank_lines}개");
+        }
+        assert_nothing_lost(&mut book, &format!("빈 줄 {blank_lines}개"));
+    }
+}
+
+#[test]
+fn wrapped_paragraph_after_a_blank_run_near_the_limit_stays_whole() {
+    // 줄바꿈으로 끊은 문단은 문단 안에도 줄머리가 있다. 거기서 나누지 않는다.
+    let paragraphs = Prose::new(7_919).paragraphs(20);
+    let wrapped: Vec<String> = paragraphs.iter().map(|one| wrap_chars(one, 35)).collect();
+    assert!(wrapped[0].lines().count() > 2);
+    for blank_lines in 42_930..=42_960 {
+        let text = format!("{}{}\n", "\n".repeat(blank_lines), wrapped.join("\n\n"));
+        let mut book = Book::new(UTF_8, &text);
+        book.format.form = Form::HardWrap(Wrap::Chars { width: 35 });
+        assert!(
+            texts(&book.forward(None)) == paragraphs,
+            "빈 줄 {blank_lines}개: 문단이 나뉘었다"
+        );
+    }
+}

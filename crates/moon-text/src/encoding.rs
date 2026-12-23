@@ -323,14 +323,14 @@ const COMMON_KOREAN: &str = "이다는을에의가고지한하은를도로서사
 ///
 /// 같은 바이트가 EUC-KR에서 흔한 글자가 되는 것은 뺐다. GBK의 过·没·看·好·第·开는
 /// 법·청·였·봤·뒤·역이고 想은 拳, 它는 劍이다. 더할 때도 확인한다(`docs/formats.md` 4.6절).
-const COMMON_CHINESE: &str = "的是不在人我他她这们来上下中大为和以说时出也而子得着天又章回很什从之自心手向\
+const COMMON_CHINESE: &str = "的是不在人我他她这们来上下中为和以说时也而子得着天又章回很什从之自心手向\
     再只已與這個們來為說時會對著過裡沒還麼後開從";
 
 /// 중국어에 흔하지만 GBK 바이트가 한국어 낱말에 나오는 음절과 겹치는 한자.
 ///
-/// 차례대로 몸·죄·빈·혼·삔·품·쟁·척·페·돕·뚤·돛·떼·굳·폅·겉·콘·컸·앎·옵·뻘·콱·뒈다.
+/// 차례대로 몸·죄·빈·혼·삔·품·쟁·척·페·돕·뚤·돛·떼·굳·폅·겉·콘·컸·앎·옵·뻘·콱·뒈·댕·놔다.
 /// `COMMON_CHINESE`에 넣으면 `빈칸`, `몸통` 같은 짧은 한국어가 GBK로 나온다.
-const SHARED_WITH_KOREAN: &str = "个了后去会前里么其到对道都被起把能那就可还你地";
+const SHARED_WITH_KOREAN: &str = "个了后去会前里么其到对道都被起把能那就可还你地大出";
 
 /// `encoding`으로 읽었을 때 `wanted`인 글자 수.
 fn count_chars(encoding: &'static Encoding, sample: &[u8], wanted: impl Fn(char) -> bool) -> usize {

@@ -13,7 +13,7 @@
 
 import './node-version.mjs';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 const csp = {
@@ -70,7 +70,8 @@ const NETWORK_CRATES = {
 const LINT_EXCEPTIONS = ['src-tauri/src/update.rs', 'src-tauri/tests/network_lints.rs'];
 
 /** 네트워크 금지 린트(`disallowed_*`)와 그 린트가 든 묶음. */
-const LINT_NAMES = /\b(disallowed[_-](methods|types)|style|all|warnings)\b/;
+const LINT_NAMES = String.raw`\b(disallowed[_-](methods|types)|style|all|warnings)\b`;
+const RUST_LINT = /\bclippy\s*::\s*(disallowed_(methods|types)|style|all)\b|\bwarnings\b/;
 
 export function configProblems(conf) {
   const problems = [];
@@ -158,27 +159,55 @@ export function dependencyProblems(tree) {
 export function lintExceptionProblems(sources) {
   return sources
     .filter(([path]) => !LINT_EXCEPTIONS.includes(path))
-    .filter(([, body]) =>
-      /clippy::(disallowed_(methods|types)|style|all)\b|\b(allow|expect)\s*\([^)]*\bwarnings\b/.test(
-        body,
-      ),
-    )
+    .filter(([, body]) => rustAttributes(body).some(turnsOffNetworkLint))
     .map(([path]) => `${path}: 네트워크 금지 린트는 update.rs에서만 끕니다`);
+}
+
+const turnsOffNetworkLint = (attribute) =>
+  [...attribute.matchAll(/\b(?:allow|expect)\s*\(([^)]*)\)/g)].some(([, lints]) =>
+    RUST_LINT.test(lints),
+  );
+
+/** Rust 소스의 속성(`#[…]`, `#![…]`). 주석과 문자열 안의 것은 뺀다. */
+function rustAttributes(body) {
+  const skipped =
+    /\/\/.*|\/\*[\s\S]*?\*\/|r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\])'/g;
+  const code = body.replace(skipped, ' ');
+  return [...code.matchAll(/#\s*!?\s*\[/g)].map(({ index }) => {
+    let depth = 0;
+    for (let at = code.indexOf('[', index); at < code.length; at++) {
+      if (code[at] === '[') depth++;
+      if (code[at] === ']' && --depth === 0) return code.slice(index, at + 1);
+    }
+    return code.slice(index);
+  });
 }
 
 /** `manifests`는 Cargo.toml의 [경로, 내용] 목록이다. `[lints]`로 끄면 update.rs 밖에서도 꺼진다. */
 export function cargoLintProblems(manifests) {
   return manifests
-    .filter(([, body]) => lintSettings(body).some((line) => LINT_NAMES.test(line)))
+    .filter(([, body]) => lintSettings(body).some(setsNetworkLint))
     .map(([path]) => `${path}: 네트워크 금지 린트의 수준을 [lints]에서 정하지 않습니다`);
 }
 
-/** Cargo.toml에서 `[lints]`에 속하는 줄. 절 이름(`[lints.clippy.all]`)과 점 표기(`lints.clippy.all`)도 넣는다. */
+/** 절 이름이나 키가 네트워크 금지 린트인 줄. 값에만 나오는 이름은 린트가 아니다. */
+const setsNetworkLint = (line) =>
+  new RegExp(line.trimStart().startsWith('[') ? LINT_NAMES : String.raw`${LINT_NAMES}\s*[=.]`).test(
+    line,
+  );
+
+/**
+ * Cargo.toml에서 `[lints]`에 속하는 줄. 절 이름(`[lints.clippy.all]`)과 점 표기(`lints.clippy.all`)도 넣는다.
+ * 주석은 지우고, 문자열은 이름 하나면 따옴표만 벗기고 아니면 비운다.
+ */
 function lintSettings(body) {
+  const plain = body.replace(/"((?:\\.|[^"\\\n])*)"|'([^'\n]*)'|#.*/g, (_, double, single) => {
+    const text = double ?? single ?? '';
+    return /^[\w-]+$/.test(text) ? text : '';
+  });
   let header = '';
-  return body.split('\n').filter((line) => {
-    if (/^\s*#/.test(line)) return false;
-    if (/^\s*\[[^\]]+\]+\s*(#.*)?$/.test(line)) header = line;
+  return plain.split('\n').filter((line) => {
+    if (/^\s*\[[^\]]+\]+\s*$/.test(line)) header = line;
     return /\blints\b/.test(header) || /\blints\b/.test(line);
   });
 }
@@ -212,11 +241,11 @@ if (import.meta.main) {
     ...['tree', '--workspace', '--locked', '--edges', 'normal'],
     ...['--target', 'x86_64-pc-windows-msvc', '--prefix', 'depth', '--format', ' {p}'],
   ]);
-  /** 추적하는 파일과 아직 커밋하지 않은 새 파일의 [경로, 내용]. */
+  /** 추적하는 파일과 아직 커밋하지 않은 새 파일의 [경로, 내용]. 지우고 스테이징하지 않은 파일은 뺀다. */
   const sources = (pattern) =>
     output('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pattern])
       .split('\0')
-      .filter(Boolean)
+      .filter((path) => path && existsSync(path))
       .map((path) => [path, read(path)]);
   const problems = [
     ...configProblems(JSON.parse(read('src-tauri/tauri.conf.json'))),
