@@ -43,7 +43,7 @@
 {/snippet}
 
 {#snippet content()}
-  <span class="covers" class:work>
+  <span class="covers" class:layered={work || picked !== undefined} class:work>
     <Cover book={work?.work ?? item.book} {title} author={item.author} faded={item.missing} />
     {#if picked !== undefined}
       <span class="check" class:picked>
@@ -140,8 +140,17 @@
   }
 
   .covers {
-    position: relative;
     display: block;
+  }
+
+  /* 겹쳐 그리는 것이 있어도 표지의 그림자는 아래 글자의 뒤에 있어야 한다. */
+  .open:has(> .layered) {
+    isolation: isolate;
+  }
+
+  .layered {
+    position: relative;
+    z-index: -1;
   }
 
   /* 표지 뒤에 두 장이 더 겹쳐 보인다(docs/DESIGN.md 7.6절). */

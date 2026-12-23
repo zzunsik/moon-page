@@ -57,7 +57,7 @@
     onreorder={(books) => library.reorderWork(work.work, books)}
     {onopen}
     {oninfo}
-    onrelocate={(book) => void library.relocate(book)}
+    onrelocate={(book) => library.relocate(book)}
   />
   <p class="hint">{text('work.order.note')}</p>
   <div class="actions">

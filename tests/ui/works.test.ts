@@ -280,6 +280,7 @@ test('없는 파일은 작품 안에서 다시 찾는다', async ({ page }) => {
   await expect(row).toContainText('파일을 찾을 수 없음');
   await button(page, `${three} 다시 찾기`).click();
   await expect(row).toContainText('1.2MB · 안 읽음');
+  await expect(button(page, `${three} 열기`)).toBeFocused();
   expect(await calls(page)).toEqual([['library_relocate', { book: 9 }]]);
 });
 

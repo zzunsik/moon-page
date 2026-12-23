@@ -13,7 +13,8 @@
     onreorder: (books: number[]) => Promise<unknown>;
     onopen: (book: number) => void;
     oninfo: (book: number) => void;
-    onrelocate: (book: number) => void;
+    /** 옮긴 파일을 찾았는지를 돌려준다. */
+    onrelocate: (book: number) => Promise<boolean>;
   }
 
   let { volumes, labelledby, onreorder, onopen, oninfo, onrelocate }: Props = $props();
@@ -42,6 +43,13 @@
     }
     saving = false;
     draft = null;
+  }
+
+  /** 누른 "다시 찾기"가 사라지므로 파일 이름으로 초점을 옮긴다. */
+  async function relocate(book: number) {
+    if (!(await onrelocate(book))) return;
+    await tick();
+    rowOf(book).querySelector<HTMLElement>('.name')?.focus();
   }
 
   function announce(book: number) {
@@ -171,7 +179,7 @@
               class="relocate"
               type="button"
               aria-label={text('library.relocate.book', { title: name })}
-              onclick={() => onrelocate(item.book)}
+              onclick={() => void relocate(item.book)}
             >
               {text('library.relocate')}
             </button>
