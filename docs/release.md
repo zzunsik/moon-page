@@ -29,9 +29,13 @@
   - 화면: Vite의 `build.license`. 번들에 실제로 들어간 패키지만 나온다.
   - 글꼴: `public/licenses/`
 - 저작권 표시: cargo-about은 라이선스 파일을 알아보지 못하면 저작권자가 빈 표준 전문을 준다. 그때는 크레이트에 든 파일을 쓰고, 파일이 없으면 저장소에서 옮겨 둔 `licenses/`의 글을 쓴다. `COPYRIGHT`, `COPYING`, `NOTICE`, `LICENSE-THIRD-PARTY`처럼 따로 둔 표시도 넣는다.
-- 빈 틀(`<year>`, `<owner>` 등)이 하나라도 남거나 `licenses/sources.json`의 버전이 쓰는 크레이트와 다르면 빌드가 실패한다. 의존성을 올린 PR에서는 `installer.yml`이 돌고, 컴파일하기 전에 고지를 만들어 몇 분 안에 드러난다. 고치는 순서:
+- 빈 틀(`<year>`, `{fullname}`, `YYYY` 등)이 하나라도 남거나 `licenses/sources.json`의 버전이 쓰는 크레이트와 다르면 빌드가 실패한다. 의존성을 올린 PR에서는 `installer.yml`이 돌고, 컴파일하기 전에 고지를 만들어 몇 분 안에 드러난다. 고치는 순서:
   1. 크레이트의 `.cargo_vcs_info.json`에서 그 버전을 만든 커밋을 보고, 저장소의 그 커밋에 있는 라이선스 파일을 고치지 않고 `licenses/`에 옮긴다.
-  2. `licenses/sources.json`에 크레이트와 버전, 커밋이 든 주소를 적는다. 저작권자를 짐작해 적지 않는다. 저장소에도 없으면 소유자에게 알린다.
+  2. `licenses/sources.json`에 크레이트와 버전, 커밋이 든 주소를 적는다. 저작권자를 짐작해 적지 않는다. 저장소에도 없으면 소유자에게 알린다. 크레이트의 저장소를 적었는데 커밋이 `.cargo_vcs_info.json`과 다르면 빌드가 실패한다.
+- 빠진 라이선스 파일: 크레이트와 npm 패키지의 폴더, `public/`을 하위 폴더까지 훑는다. 이름이 `LICENSE`, `COPYING`, `COPYRIGHT`, `NOTICE`, `OFL` 등인 파일의 글이 고지에 없으면 빌드가 실패하고 파일의 자리와 해시를 알린다. 크레이트의 `license` 값에 드러나지 않는 것(`regex-syntax`에 든 유니코드 표의 라이선스 등)을 놓치지 않으려는 것이다. 고치는 방법은 둘이다.
+  - 지켜야 하는 글이면 위 1, 2번처럼 `licenses/`에 옮긴다.
+  - 고르지 않은 라이선스의 글처럼 빼도 되면 `licenses/omitted.json`에 이유, 해시, 파일 자리를 적는다. 해시로 맞추므로 버전이 올라도 글이 같으면 그대로 두고, 글이 바뀌거나 파일이 없어지면 다시 확인한다.
+- 소스 주석에만 있는 표시는 자동으로 찾지 않는다. 2026-12-23에 한 번 훑어 다른 프로젝트에서 옮겨 온 것이 분명한 다섯 가지를 `licenses/`에 넣었다: `dtoa`(RapidJSON), `tao`(W3C), `tauri`와 `tauri-plugin-fs`(Deno), `ts-rs`(rustc), `icu_provider`(rustc-hash). 주석만 옮긴 글이 가리키는 MIT와 Apache-2.0의 전문은 같은 고지의 다른 곳에 있다. 이 크레이트의 버전을 올리면 주석을 다시 본다.
 - WebView2 로더: `webview2-com-sys`가 Microsoft의 `WebView2LoaderStatic.lib`를 앱에 넣는다. 크레이트 0.39.1의 x64 파일은 NuGet `Microsoft.Web.WebView2` 1.0.3800.47의 것과 해시가 같다. 그 패키지의 `LICENSE.txt`는 바이너리로 배포할 때도 저작권 표시와 조건을 넣으라고 해서, `LICENSE.txt`와 `NOTICE.txt`를 고지에 넣는다. 크레이트를 올리면 같은 폴더의 `WebView2Loader.dll`에 적힌 버전으로 패키지를 찾아 해시를 견주고 두 파일을 다시 옮긴다.
 - MPL-2.0 크레이트는 고치지 않고 쓴다. 고지에 적은 crates.io 주소가 소스를 받는 곳이다.
 

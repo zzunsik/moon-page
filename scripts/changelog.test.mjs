@@ -102,12 +102,12 @@ test('feat와 fix PR에만 새 조각을 요구한다', () => {
 });
 
 test('이 규칙보다 먼저 시작한 이슈는 경고만 한다', () => {
-  for (const issue of [31, 121]) {
-    const { ok, message } = checkPr(`feat: 달 (#${issue})`, []);
-    assert.equal(ok, true);
-    assert.match(message, /^::warning::/);
-  }
+  const { ok, message } = checkPr('feat: 달 (#121)', []);
+  assert.equal(ok, true);
+  assert.match(message, /^::warning::/);
   assert.equal(checkPr('feat: 달 (#3)', []).ok, false);
+  // 이미 머지됐다.
+  assert.equal(checkPr('feat: 달 (#31)', []).ok, false);
   assert.equal(checkPr('feat: #31 다음 일 (#131)', []).ok, false);
 });
 

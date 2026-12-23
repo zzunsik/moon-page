@@ -22,8 +22,8 @@ export const SECTIONS = {
   Security: '보안',
 };
 
-/** 이 규칙이 생기기 전에 시작한 이슈. 조각이 없어도 경고만 한다. 두 PR이 모두 머지되면 지운다. */
-const STARTED_BEFORE = [31, 121];
+/** 이 규칙이 생기기 전에 시작한 이슈. 조각이 없어도 경고만 한다. PR이 머지되면 지운다. */
+const STARTED_BEFORE = [121];
 
 const NAME = /^([1-9]\d*)-[^\s/]+\.md$/;
 

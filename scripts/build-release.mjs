@@ -8,8 +8,9 @@
 
 import './node-version.mjs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 
 const LINE = '='.repeat(80);
 
@@ -21,8 +22,26 @@ const PHRASES = {
   MIT: /Permission is hereby granted, free of charge, to any\s+person/,
 };
 
-/** 저작권자를 적지 않은 빈 틀. Apache-2.0 전문의 붙임에 있는 `[yyyy]`는 원래 글이라 보지 않는다. */
-const BLANK = /<(year|owner|copyright holders?|name)>|\[(year|fullname)\]/i;
+/** 저작권자를 적지 않은 빈 틀. */
+const BLANK =
+  /[<[{](year|owner|copyright (holders?|owner)|name( of [a-z ]+)?|fullname|author)[>\]}]|\byyyy\b/i;
+/** Apache-2.0 전문의 붙임에 있는 빈칸. 원래 글이라 채우지 않는다. */
+const APPENDIX = /Copyright [[{]yyyy[\]}] [[{]name of copyright owner[\]}]/g;
+
+/** W3C 라이선스가 표시하는 방법을 보인 예문. 이것도 원래 글이다. */
+const W3C_EXAMPLE = /Copyright © \[YEAR\] W3C®/g;
+
+function isBlank(text) {
+  const own = PHRASES['Apache-2.0'].test(text) ? text.replace(APPENDIX, '') : text;
+  return BLANK.test(own.replace(W3C_EXAMPLE, ''));
+}
+
+/** 라이선스나 저작권 표시가 든 파일의 이름과, 그런 파일을 모아 두는 폴더의 이름. */
+const LICENSE_FILE = /licen[sc]e|copying|copyright|notice|third.?party|^(ofl|patents)\b/i;
+const LICENSE_DIR = /(^|\/)licen[sc]es?\//i;
+
+/** 줄바꿈과 들여쓰기만 다른 글을 같게 본다. */
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
 
 const crateId = ({ name, version }) => `${name} ${version}`;
 
@@ -36,6 +55,65 @@ function crateFiles(crate, pattern) {
     .map(([name, path]) => [name, readFileSync(path, 'utf8')]);
 }
 
+/** 폴더에 든 라이선스 파일의 자리. 하위 폴더까지 보고, 안에 따로 설치된 npm 패키지는 뺀다. */
+function licenseFiles(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .filter((path) => LICENSE_FILE.test(basename(path)) || LICENSE_DIR.test(path))
+    .filter((path) => !/(^|\/)node_modules\//.test(path))
+    .sort();
+}
+
+/**
+ * 폴더마다 든 라이선스 파일의 글이 고지에 있는지 본다. 빼도 되는 파일은 `omitted`(licenses/omitted.json)에
+ * 있어야 한다. 글의 해시로 맞추므로 글이 바뀌면 다시 확인하게 된다.
+ */
+function folderProblems(folders, omitted, notices) {
+  const text = flat(notices);
+  const allowed = new Map();
+  for (const { sha256, files } of omitted) {
+    for (const file of files) allowed.set(`${file} ${sha256}`, file);
+  }
+  const unused = new Set(allowed.keys());
+  const problems = [];
+  for (const { name, version, dir } of folders) {
+    for (const path of licenseFiles(dir)) {
+      const content = flat(readFileSync(join(dir, path), 'utf8'));
+      const sha256 = createHash('sha256').update(content).digest('hex');
+      const key = `${name} ${path} ${sha256}`;
+      unused.delete(key);
+      if (!allowed.has(key) && !text.includes(content)) {
+        problems.push(`고지에 없는 라이선스 파일입니다: ${name} ${version}의 ${path} (${sha256})`);
+      }
+    }
+  }
+  for (const key of unused) {
+    problems.push(`licenses/omitted.json의 ${allowed.get(key)}이 없거나 글이 바뀌었습니다`);
+  }
+  return problems;
+}
+
+function check(problems) {
+  if (problems.length === 0) return;
+  throw new Error(
+    `${problems.join('\n')}\n고치는 방법은 docs/release.md "라이선스 고지"에 있습니다.`,
+  );
+}
+
+/** GitHub 주소의 `소유자/저장소`. */
+const repository = (url) =>
+  /github\.com\/([^/]+\/[^/]+?)(\.git)?(\/|$)/i.exec(url ?? '')?.[1].toLowerCase();
+
+/** 옮겨 둔 글의 주소가 크레이트의 저장소인데 그 버전을 만든 커밋이 아니면 그 커밋을 돌려준다. */
+function otherCommit(crate, source) {
+  const [info] = crateFiles(crate, /^\.cargo_vcs_info\.json$/);
+  const from = repository(source);
+  if (!info || !from || from !== repository(crate.repository)) return undefined;
+  const { sha1 } = JSON.parse(info[1]).git;
+  return source.includes(`/${sha1}/`) ? undefined : sha1;
+}
+
 /**
  * 크레이트의 고지. cargo-about은 라이선스 파일을 찾지 못하면 저작권자가 빈 전문을 준다(`source_path`가
  * 없다). 그때는 크레이트의 파일을 쓰고, 파일도 없으면 저장소에서 옮겨 둔 글(`copied`)을 쓴다.
@@ -44,12 +122,13 @@ function crateNotices(rust, copied) {
   const notices = new Map();
   const used = new Map();
   const add = (title, text, crate, source) => {
-    const key = text.replace(/\s+/g, ' ').trim();
+    const key = flat(text);
     if (!notices.has(key)) {
-      notices.set(key, { titles: new Set(), crates: new Set(), text, source });
+      notices.set(key, { titles: new Set(), crates: new Set(), sources: new Set(), text });
     }
     notices.get(key).titles.add(title);
     notices.get(key).crates.add(crateId(crate));
+    if (source) notices.get(key).sources.add(source);
   };
   for (const { id, name, text, source_path, used_by } of rust.licenses) {
     for (const { crate } of used_by) {
@@ -71,8 +150,13 @@ function crateNotices(rust, copied) {
   const problems = [];
   for (const { crates, license, text, source } of copied) {
     for (const id of crates) {
-      if (used.has(id)) add(license, text, used.get(id), source);
-      else problems.push(`licenses/sources.json의 ${id}을 쓰지 않습니다. 버전이 바뀌었는지 봅니다`);
+      if (!used.has(id)) {
+        problems.push(`licenses/sources.json의 ${id}을 쓰지 않습니다. 버전이 바뀌었는지 봅니다`);
+        continue;
+      }
+      const commit = otherCommit(used.get(id), source);
+      if (commit) problems.push(`licenses/sources.json의 ${id}은 커밋 ${commit}에서 만들었습니다`);
+      add(license, text, used.get(id), source);
     }
   }
   for (const crate of used.values()) {
@@ -82,50 +166,62 @@ function crateNotices(rust, copied) {
     }
   }
   for (const { text, crates } of notices.values()) {
-    if (BLANK.test(text)) problems.push(`저작권 표시가 빈 틀입니다: ${[...crates].join(', ')}`);
+    if (isBlank(text)) problems.push(`저작권 표시가 빈 틀입니다: ${[...crates].join(', ')}`);
   }
-  if (problems.length > 0) {
-    throw new Error(
-      `${problems.join('\n')}\n고치는 방법은 docs/release.md "라이선스 고지"에 있습니다.`,
-    );
-  }
-  return [...notices.values()].map(({ titles, crates, text, source }) => ({
+  check(problems);
+  const blocks = [...notices.values()].map(({ titles, crates, sources, text }) => ({
     title: [...titles].join(', '),
     // MPL-2.0은 소스가 있는 곳을 알려야 한다. 고치지 않고 쓰므로 crates.io의 것이 그 소스다.
     users: [...crates].map((id) => `${id} (https://crates.io/crates/${id.replace(' ', '/')})`),
     text,
-    source,
+    sources: [...sources],
   }));
+  const folders = [...used.values()].map(({ name, version, manifest_path }) => {
+    return { name, version, dir: dirname(manifest_path) };
+  });
+  return { blocks, folders };
 }
 
 /**
  * 고지 전문. `rust`는 `cargo about --format json`의 출력, `web`은 Vite `build.license`의 JSON,
  * `fonts`는 글꼴 라이선스 파일의 [이름, 내용] 목록, `copied`는 licenses/sources.json에 글을 붙인 것이다.
+ * `folders`는 크레이트 말고 앱에 들어가는 것(npm 패키지, 글꼴)의 폴더, `omitted`는 licenses/omitted.json이다.
  */
-export function renderNotices({ rust, web, fonts, copied = [] }) {
+export function renderNotices({ rust, web, fonts, copied = [], folders, omitted }) {
   const crates = crateNotices(rust, copied);
   const packages = web.map(({ name, version, identifier, text }) => {
     if (!text) throw new Error(`${name}의 라이선스 전문이 없습니다`);
-    if (BLANK.test(text)) throw new Error(`저작권 표시가 빈 틀입니다: ${name} ${version}`);
+    if (isBlank(text)) throw new Error(`저작권 표시가 빈 틀입니다: ${name} ${version}`);
     const url = `https://www.npmjs.com/package/${name}/v/${version}`;
     return { title: identifier, users: [`${name} ${version} (${url})`], text };
   });
-  const block = ({ title, users, text, source }) =>
+  const block = ({ title, users, text, sources = [] }) =>
     [
       ...[LINE, title, ...users.map((user) => `- ${user}`)],
-      ...(source ? [`출처: ${source}`] : []),
+      ...sources.map((source) => `출처: ${source}`),
       ...[LINE, '', text.trim(), ''],
     ].join('\n');
   const fontBlock = ([name, text]) => block({ title: name, users: [], text });
-  return [
+  const notices = [
     'Moon Page에 들어 있는 다른 사람의 소프트웨어와 글꼴의 라이선스입니다.\n',
     '글꼴\n',
     ...fonts.map(fontBlock),
     '화면(JavaScript)\n',
     ...packages.map(block),
     '앱(Rust)\n',
-    ...crates.map(block),
+    ...crates.blocks.map(block),
   ].join('\n');
+  check(folderProblems([...crates.folders, ...folders], omitted, notices));
+  return notices;
+}
+
+/** npm 패키지가 설치된 폴더. 같은 이름이 여러 버전 있을 수 있어 잠금 파일(package-lock.json)에서 찾는다. */
+export function npmFolder({ name, version }, lock) {
+  const found = Object.entries(lock.packages).find(
+    ([path, entry]) => `/${path}`.endsWith(`/node_modules/${name}`) && entry.version === version,
+  );
+  if (!found) throw new Error(`package-lock.json에 ${name} ${version}이 없습니다`);
+  return { name, version, dir: found[0] };
 }
 
 function rustLicenses() {
@@ -155,7 +251,18 @@ async function main() {
     ...entry,
     text: readFileSync(`licenses/${entry.file}`, 'utf8'),
   }));
-  const notices = renderNotices({ rust: rustLicenses(), web, fonts, copied });
+  // 글꼴 패키지는 묶은 코드에 나오지 않아 dependencies에서 더한다. public/은 그대로 앱에 들어간다.
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+  const direct = Object.keys(lock.packages[''].dependencies).map((name) => {
+    return { name, version: lock.packages[`node_modules/${name}`].version };
+  });
+  const npm = new Map([...web, ...direct].map((item) => [`${item.name} ${item.version}`, item]));
+  const folders = [
+    ...[...npm.values()].map((item) => npmFolder(item, lock)),
+    { name: 'public', version: '', dir: 'public' },
+  ];
+  const omitted = JSON.parse(readFileSync('licenses/omitted.json', 'utf8'));
+  const notices = renderNotices({ rust: rustLicenses(), web, fonts, copied, folders, omitted });
   writeFileSync('dist/licenses/third-party.txt', notices);
   console.log(`라이선스 고지: dist/licenses/third-party.txt(${notices.length}자)`);
 }
