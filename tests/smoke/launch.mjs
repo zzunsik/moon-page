@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,32 +20,75 @@ function edgeDriverPath() {
   return binaryPaths([...args, '--output', 'json']).driverPath;
 }
 
-async function waitForPort(url) {
-  for (let i = 0; i < 60; i++) {
-    try {
-      await fetch(url);
-      return;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
+/** tauri-driver와 msedgedriver가 듣는 포트. tauri-driver의 기본값이다. */
+const driverPort = 4444;
+const nativeDriverPort = 4445;
+
+const appName = 'moon-page';
+const driverNames = ['tauri-driver', windows ? 'msedgedriver' : 'WebKitWebDriver'];
+
+/** `check`가 참이 될 때까지 기다린다. 시간이 지나면 false를 돌려준다. */
+async function waitFor(check, timeout = 15_000) {
+  const deadline = Date.now() + timeout;
+  while (!(await check())) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error('tauri-driver가 15초 안에 뜨지 않았습니다.');
+  return true;
 }
 
-function appIsRunning() {
+function isRunning(name) {
   const [command, ...args] = windows
-    ? ['tasklist', '/NH', '/FI', 'IMAGENAME eq moon-page.exe']
-    : ['pgrep', '-lx', 'moon-page'];
-  return spawnSync(command, args, { encoding: 'utf8' }).stdout.includes('moon-page');
+    ? ['tasklist', '/NH', '/FI', `IMAGENAME eq ${name}.exe`]
+    : ['pgrep', '-lx', name];
+  return spawnSync(command, args, { encoding: 'utf8' }).stdout.includes(name);
+}
+
+/** 떠 있는 앱과 드라이버의 프로세스 이름. */
+export function runningProcesses() {
+  return [appName, ...driverNames].filter(isRunning);
 }
 
 /** 앱은 하나만 뜬다. 앞의 앱이 남아 있으면 새로 띄운 앱은 그 앱에 인자를 넘기고 바로 끝난다. */
 export async function waitForNoApp() {
-  for (let i = 0; i < 60; i++) {
-    if (!appIsRunning()) return;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  if (await waitFor(() => !isRunning(appName))) return;
   throw new Error('Moon Page가 이미 떠 있습니다. 닫고 다시 돌리세요.');
+}
+
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once('error', () => resolve(false));
+    server.listen({ port, host: '127.0.0.1' }, () => server.close(() => resolve(true)));
+  });
+}
+
+/** 드라이버가 쓸 포트가 비기를 기다린다. 차 있으면 msedgedriver가 뜨지 못한다. */
+export async function waitForFreePorts(timeout) {
+  for (const port of [driverPort, nativeDriverPort]) {
+    if (await waitFor(() => portIsFree(port), timeout)) continue;
+    throw new Error(
+      `드라이버를 띄우지 못했습니다(앱은 띄우지 않았습니다). 다른 프로세스가 ${port} 포트를 쓰고 있습니다.`,
+    );
+  }
+}
+
+/** tauri-driver가 msedgedriver의 응답을 전해 줄 때까지 기다린다. */
+async function waitForDriver(url, exited) {
+  let exit;
+  exited.then(
+    ([code, signal]) => (exit = `tauri-driver가 끝났습니다(${code ?? signal})`),
+    (error) => (exit = `tauri-driver를 실행하지 못했습니다(${error.message})`),
+  );
+  const answers = () =>
+    fetch(url, { signal: AbortSignal.timeout(5_000) }).then(
+      () => true,
+      () => false,
+    );
+  if ((await waitFor(async () => (await answers()) || exit)) && !exit) return;
+  throw new Error(
+    `드라이버를 띄우지 못했습니다(앱은 띄우지 않았습니다). ${exit ?? '15초 안에 응답하지 않았습니다'}.`,
+  );
 }
 
 /** 시험용 데이터 폴더를 만든다. */
@@ -64,6 +108,7 @@ export function removeDataDir(dir) {
  */
 export async function launchApp(dataDir) {
   await waitForNoApp();
+  await waitForFreePorts();
   const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const args = windows ? ['--native-driver', edgeDriverPath()] : [];
   const tauriDriver = spawn('tauri-driver', args, {
@@ -74,14 +119,24 @@ export async function launchApp(dataDir) {
   const stop = async () => {
     tauriDriver.kill();
     await exited;
+    // msedgedriver와 앱은 tauri-driver가 끝난 뒤에 따로 끝난다. 남아 있으면 포트를 쥐고 있어 다음 드라이버가 뜨지 못한다.
+    if (!(await waitFor(() => runningProcesses().length === 0))) {
+      throw new Error(`닫은 뒤에도 프로세스가 남았습니다: ${runningProcesses().join(', ')}`);
+    }
     if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
   };
 
   try {
-    const server = 'http://127.0.0.1:4444/';
-    await waitForPort(`${server}status`);
+    const server = `http://127.0.0.1:${driverPort}/`;
+    await waitForDriver(`${server}status`, exited);
     const capabilities = new Capabilities({ browserName: 'wry', 'tauri:options': { application } });
-    const driver = await new Builder().usingServer(server).withCapabilities(capabilities).build();
+    const driver = await new Builder()
+      .usingServer(server)
+      .withCapabilities(capabilities)
+      .build()
+      .catch((cause) => {
+        throw new Error(`드라이버는 떴지만 앱을 열지 못했습니다: ${cause.message}`, { cause });
+      });
     return {
       driver,
       close: async () => {
@@ -89,7 +144,7 @@ export async function launchApp(dataDir) {
       },
     };
   } catch (error) {
-    await stop();
+    await stop().catch((left) => console.error(left)); // 처음 난 오류를 가리지 않는다
     throw error;
   }
 }

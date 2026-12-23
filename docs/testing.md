@@ -60,11 +60,27 @@
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 
+### 스크린샷이 늘 같게 그려지는 조건
+
+같은 코드의 그림이 가끔 달라졌다(#99). 원인이 둘이라 조건도 둘을 고정한다.
+
+| 달라진 것 | 원인 | 고정한 조건 |
+|---|---|---|
+| 둥근 모서리의 색(대개 1~3단계) | Chromium은 화면이 바뀌면 바뀐 곳만 다시 그린다. 그러면 모서리의 색이 처음부터 그린 것과 달라지기도 한다. 어디까지 그려진 뒤에 화면이 바뀌는지는 그때그때 다르다 | `--disable-partial-raster`(`playwright.config.ts`) |
+| 고르기 상자의 글자가 세로로 1px | 처음 배치한 자리와 다시 배치한 자리가 다르다. `fullPage`로 찍는 동안 다시 배치되기도 하고 안 되기도 한다 | 찍기 전에 늘 다시 배치한다(`screenshots.test.ts`의 `layOutAgain`) |
+
+- CI의 Linux 이미지에서 첫째 조건을 빼면 20번 가운데 16번 그림이 달라졌다. 둘째 원인은 macOS의 같은 Chromium에서만 재현했다. Linux에서는 둘째 조건을 빼고 20번 돌려도 모두 통과했다. #35 때 CI에서 정렬 상자의 글자가 1px 움직인 것과 증상이 같아 함께 고정한다.
+- 브라우저 인자는 `run-server`를 `--unsafe`로 띄워야 브라우저에 닿는다. 빼면 오류 없이 버려진다(`scripts/ui-shots.mjs`). `screenshots.test.ts`가 브라우저의 명령줄을 읽어 확인한다.
+- 그림이 다시 흔들리면 허용 오차를 올리지 않는다. 같은 화면을 되풀이해 찍어 달라지는 픽셀의 자리부터 본다.
+- 글자 1px과 테두리 색 한 단계는 `screenshots.test.ts`가 일부러 바꿔 보고, 기준 이미지와 다르다고 나오는지 확인한다.
+
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
+- 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`).
+- 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다.

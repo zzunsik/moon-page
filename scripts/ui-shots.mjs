@@ -38,11 +38,14 @@ async function main() {
   }
 
   // 이미지에는 브라우저만 있어 저장소의 playwright-core로 서버를 띄운다.
+  // --unsafe가 없으면 서버가 playwright.config.ts의 브라우저 인자(launchOptions.args)를 말없이 버린다(#99).
+  // 이 컴퓨터에서만 붙을 수 있는 주소로 열고, 여는 화면도 저장소의 시험용 페이지뿐이다.
   const container = docker(
     ...['run', '--detach', '--rm', '--init', '--ipc=host', '--platform=linux/amd64'],
     ...['--publish=127.0.0.1::3000', '--user=pwuser'],
     `--volume=${root}node_modules/playwright-core:/playwright-core:ro`,
     ...[IMAGE, 'node', '/playwright-core/cli.js', 'run-server', '--port=3000', '--host=0.0.0.0'],
+    '--unsafe',
   );
   try {
     const address = docker('port', container, '3000').split('\n')[0];

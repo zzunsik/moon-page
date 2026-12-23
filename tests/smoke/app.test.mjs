@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
@@ -20,7 +21,15 @@ import { promisify } from 'node:util';
 import { compileFunction, createContext } from 'node:vm';
 import { By, Key, until, WebDriver } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
-import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
+import {
+  application,
+  launchApp,
+  makeDataDir,
+  removeDataDir,
+  runningProcesses,
+  waitForFreePorts,
+  waitForNoApp,
+} from './launch.mjs';
 
 const cargo = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8');
 const version = /^version = "([^"]+)"/m.exec(cargo)[1];
@@ -52,6 +61,29 @@ describe('실제 앱', () => {
         .then((fonts) => done(fonts.map(([font]) => font?.status ?? '없음')), (e) => done(String(e)));
     `);
     assert.deepEqual(loaded, ['loaded', 'loaded']);
+  });
+});
+
+describe('앱과 드라이버를 띄우고 닫는 도구', () => {
+  test('닫으면 앱과 드라이버의 프로세스가 남지 않는다', async () => {
+    const app = await launchApp();
+    const whileOpen = runningProcesses();
+    await app.close();
+    const afterClose = runningProcesses();
+    assert.equal(whileOpen.length, 3, `앱과 드라이버 둘이 떠 있어야 한다: ${whileOpen}`);
+    assert.deepEqual(afterClose, []);
+  });
+
+  test('다른 프로세스가 드라이버의 포트를 쓰고 있으면 그렇게 알린다', async () => {
+    const other = createServer().listen(4445, '127.0.0.1');
+    await once(other, 'listening');
+    try {
+      const error = await waitForFreePorts(300).catch(String);
+      assert.match(String(error), /드라이버를 띄우지 못했습니다.*4445 포트/);
+    } finally {
+      other.close();
+    }
+    assert.equal(await waitForFreePorts(300), undefined);
   });
 });
 
