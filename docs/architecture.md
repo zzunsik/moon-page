@@ -119,7 +119,7 @@ flowchart TB
 | `paragraph` | CRLF·CR → LF, 문단 형태 판정(앞 2,000줄), 하드 랩 풀기 | OPEN-08, [formats §5](formats.md#5-줄바꿈과-문단) |
 | `chapter` | 내장 규칙(look-around 없음), 걸러내기, 규칙 판 번호(`RULES_VERSION`), 장이 거의 없을 때 글자 수 나누기 | NAV-01, NAV-02, [formats §6](formats.md#61-규칙-초안) |
 | `segment` | 바이트 범위를 읽어 문단 목록과 위치 대응표(4.4절)를 만든다 | [4.1](#41-조각), [4.4](#44-읽기-위치-표현과-변환) |
-| `search` | 1MB 블록을 흘려 디코드하며 찾는다. 블록 경계를 넘는 일치도 찾는다 | SEARCH-01, SEARCH-02 |
+| `search` | 1MB 블록을 흘려 디코드하며 찾는다. 블록 경계를 넘는 일치도 찾는다. 화면에 보이는 문단에서 찾으므로 하드 랩으로 끊긴 낱말도 찾고, 일치는 문단을 넘지 않는다. 대소문자를 가리지 않고, 자모가 나뉜 한글(NFD)은 합친 글자와 같게 본다. 전각과 반각은 다른 글자다. 겹치는 일치는 앞의 것만 센다(#40) | SEARCH-01, SEARCH-02 |
 | `ident` | 흘려 넣는 전체 해시와 앞 64KB 보조 해시 | OPEN-10, [5.1](#51-해시-구현) |
 | `scan` | 색인 한 번 읽기: 1MB 블록마다 해시에 넣고 줄머리(UTF-16은 2바이트 단위)를 찾아 줄마다 디코드한다. 글자 수로 나누기와 "장이 거의 없음" 판정(`chapter`)에 모든 줄의 글자 수와 문단 경계가 필요해 후보 줄만 골라 디코드하지 않는다. 줄바꿈 없이 1MB를 넘는 줄은 글자 경계에서 끊는다. 원본 바이트를 본문으로 읽는 방법(`Format`: 인코딩, 본문 시작, 문단 형태)도 여기 있다 | OPEN-09, [formats §7.1](formats.md#71-방법) |
 
@@ -255,7 +255,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
 | `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt` | — | OPEN-08, TYPO-08 |
 | `reader_close` | `session` | 없음(위치를 바로 쓴다). 끝나지 않은 뒤 작업은 취소한다. `Choose`에서 고르지 않고 그만둘 때도 부른다 | — | DATA-02 |
-| `search_start` | `session, query: string, results: Channel<SearchEvent>` | `SearchId` | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어) | SEARCH-01, SEARCH-02 |
+| `search_start` | `session, query: string, order: number, results: Channel<SearchEvent>` | `SearchId`. `order`는 웹뷰가 세션 안에서 누른 차례대로 1부터 매긴 순번이다. 명령은 스레드 여럿에서 돌아 뒤바뀔 수 있으므로, 더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 `Cancelled`만 보낸다 | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어). 앞뒤 빈칸은 떼고 센다. 거절하면 돌던 검색은 그대로 돈다 | SEARCH-01, SEARCH-02 |
 | `search_cancel` | `search: SearchId` | 없음 | — | SEARCH-02 |
 | `reader_places` | `session, segment: number, bytes: number[]` | `ViewPos[]`. `segment`에서 시작하는 조각 안에서 원본 바이트마다의 자리. 웹뷰는 인코딩을 몰라 스스로 바꾸지 못한다. 북마크가 화면에 보이는지 볼 때 쓴다 | `invalid_input`(하나라도 조각 밖) | MARK-01 |
 | `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }`. `snippet`은 그 자리부터 40자고, 조각의 끝이라 모자라면 앞의 글로 채운다. 같은 바이트에 이미 있으면 그것을 준다 | `invalid_input`(조각에 없는 자리), `db_*` | MARK-01 |
@@ -296,8 +296,9 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `FileChanged` | 읽는 중 원본이 바뀌었을 때(5.4절) |
 | | `PositionNotSaved` | 전체 해시가 끝나기 전에 뒤 작업이 실패해 어느 책의 파일인지 확인하지 못했을 때. 이 세션의 위치는 저장되지 않고, [다시 열기]를 누르면 이어진다(4.4절). 이어서 `JobFailed`가 온다. 웹뷰는 둘을 띠 하나로 알린다 |
 | | `JobFailed { code }` | 색인이나 전체 해시 작업이 실패했을 때. 본문 읽기는 계속된다 |
-| `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
+| `SearchEvent` | `Hits { items: [{ byte, before, match, after }] }` | 결과 50개마다 또는 100ms마다. 장 이름은 싣지 않는다. 웹뷰가 목차에서 `byte`로 찾으므로, 색인 전에 온 결과도 색인이 끝나면 장 이름이 채워진다(#40) |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
+| | `Failed { code }` | 원본이 바뀌었거나 읽지 못했다. 그 전에 보낸 결과는 남는다. `Done`, `Cancelled`, `Failed` 가운데 하나가 마지막에 한 번 온다(#40) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 폴더를 고른 직후 한 번(모두 0), 그 뒤 파일 100개마다. `scanned`는 TXT가 아닌 파일도 센다. `skipped`는 이미 있거나 읽을 수 없어 넣지 않은 수다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이 한 권일 때. 웹뷰가 `reader_open`으로 연다 |
 | | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책(서재에서 뺐다가 다시 넣은 책도 센다), 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
@@ -326,7 +327,7 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
 | `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
 | `font_too_large` | 글꼴 파일이 50MB를 넘는다(12.6) | 글꼴 파일이 너무 큽니다. | 50MB 이하의 글꼴 파일을 고르세요. | TYPO-03 |
-| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 검색 칸은 `maxlength`로 먼저 막는다. 제목 칸은 `maxlength`가 글자 수를 다르게 세어(UTF-16) Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
+| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 제목 칸과 검색 칸에는 `maxlength`를 두지 않는다. 글자 수를 다르게 세기 때문이다(UTF-16). Rust가 유니코드 문자 수로 세어 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
 | `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
 | `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
 | `db_restore_failed` | 마이그레이션 실패, 사본으로도 되돌리지 못했다 | 데이터를 새 형식으로 바꾸지 못했고 이전 상태로 되돌리지도 못했습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | DATA-03 |
@@ -715,7 +716,7 @@ flowchart TD
 |---|---|---|---|---|
 | 원본 TXT 내용 | 믿지 않음(남이 만든 파일) | 바이트 | Rust가 디코드한다. 웹뷰에는 문자열로만 넘기고 텍스트 노드로만 넣는다. `{@html}` 금지. 정규식은 `regex` 크레이트(선형 시간)만 쓴다 | NF-SEC-06 |
 | 웹뷰(Svelte) | 낮음. 뚫렸다고 가정하고 설계한다 | 사용자 입력, IPC 응답 | CSP(원격 출처 없음), 허용한 명령만, 경로 인자 없음, 외부 링크는 고정 목록 | NF-SEC-05·06·09 |
-| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 검색 칸은 `maxlength`로 먼저 막고(제목·작가 칸은 막지 않는다, 3.5절), 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
+| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 넘어온 값은 `input_too_long`으로 거절한다. 칸은 `maxlength`로 막지 않는다(3.5절). 열거형은 serde가 거절 | NF-SEC-05 |
 | Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
 | 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
 | 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다. 실패하면 기본 글꼴로 보이고 띠로 알린다. 불러오는 중에 실패한 글꼴은 목록에 두지 않는다 | TYPO-03, NF-SEC-08 |
@@ -819,7 +820,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 로그 줄에는 시각, 수준, 모듈, 오류 코드, `BookId`(DB 번호), 크기, 걸린 시간, 인코딩 이름만 쓴다.
 - 경로·제목·본문을 담는 값은 `moon_library::redact::Redacted<T>`로 감싼다. `Display`와 `Debug`가 `‹가림›`을 출력한다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
 - 운영체제 오류(`io::Error`)는 `ErrorKind`만 남긴다. Windows 오류 문구에 경로가 들어갈 수 있기 때문이다.
-- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. `src-tauri/src/logging.rs`의 시험은 오류와 작업 패닉으로, `src-tauri/src/commands/reader.rs`의 시험은 열기·색인·실패 흐름으로 본다. 검색은 #40이 더한다.
+- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. `src-tauri/src/logging.rs`의 시험은 오류와 작업 패닉으로, `src-tauri/src/commands/reader.rs`의 시험은 열기·색인·검색·실패 흐름으로 본다.
 - 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절). 파일 이름에 빈칸이 들어갈 수 있어, 큰따옴표로 감싼 경로가 아니면 메시지 끝까지 가린다. 실수로 찍은 `io::Error`에도 듣게 모든 로그 메시지에 똑같이 한다.
 - 의존성이 남기는 로그는 내용을 통제할 수 없어 기록하지 않는다. `moon_page_lib`, `moon_library`, `moon_text`의 로그만 쓴다.
 
@@ -1115,3 +1116,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #37 반영. 3.3에 `work_add`와 `reader_next_file`을 더하고 `work_create`의 제목, `work_*`의 오류, `library_list`의 `work`를 적음. 5.2에 합치기로 한 권만 남은 작품을, 6.2에 작품의 순서·소속·진행률 규칙을 적음.
 - 2026-12-23: #37 검증 지적 반영. 3.3 `library_list`에 `hidden_work`와 `removed`를 적음.
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.
+- 2026-12-23: #40 반영. 2.2에 같은 글자로 보는 규칙, 3.3에 검색어를 세는 법과 요청이 뒤바뀌어 올 때의 순번, 3.4에 `SearchEvent`의 `Failed`와 결과에서 장 이름을 뺀 까닭, 3.5·7.1에 검색 칸에도 `maxlength`를 두지 않는 것을 적음.

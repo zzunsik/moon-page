@@ -7,8 +7,8 @@ import type { ViewPos } from '../ipc/types/ViewPos';
 
 /** 본문을 보이는 화면. */
 export interface Screen {
-  /** 그 자리가 지금 화면에 보이는지. */
-  shows: (at: SegmentAt) => boolean;
+  /** 그 자리가 지금 화면에 보이는지. `whole`이면 줄이 잘리지 않고 다 보여야 한다. */
+  shows: (at: SegmentAt, whole?: boolean) => boolean;
   /** 화면 맨 위의 글자. 화면이 없으면 `null`이다. */
   top: () => SegmentAt | null;
   /** 지금 화면에 걸친 조각. */

@@ -3,6 +3,7 @@
 //! 조각의 크기와 경계는 `docs/architecture.md` 4.1절, 위치 변환은 4.4절이다.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::iter::Peekable;
 use std::ops::Range;
 
 use encoding_rs::{Decoder, DecoderResult, Encoding, UTF_8};
@@ -56,11 +57,11 @@ pub struct Place {
 
 /// 위치 대응표. 디코드한 글, 줄마다의 원본 위치, 문단을 이룬 줄 조각을 들고 있다.
 #[derive(Debug, Clone)]
-struct Source {
+pub(crate) struct Source {
     encoding: &'static Encoding,
     raw: Vec<u8>,
     decoded: Decoded,
-    joined: Vec<Joined>,
+    pub joined: Vec<Joined>,
 }
 
 /// 줄마다 따로 디코드해 LF로 이은 글. 줄 단위로 나눠 두면 원본 위치를 줄 하나 안에서만 찾으면 된다.
@@ -285,15 +286,7 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
 
     fn read_segment(&mut self, range: Range<u64>) -> io::Result<Segment> {
         let raw = self.read(range.clone())?;
-        let encoding = self.format.encoding;
-        let decoded = Decoded::new(encoding, &raw);
-        let joined = paragraphs(&decoded.text, self.format.form);
-        let source = Source {
-            encoding,
-            raw,
-            decoded,
-            joined,
-        };
+        let source = Source::new(&self.format, raw);
         let starts_line = self.starts_line(range.start)?;
         let paragraphs = source
             .joined
@@ -426,18 +419,9 @@ impl Segment {
                 unit: last.text.encode_utf16().count(),
             });
         };
-        let next = one.pieces.partition_point(|piece| piece.source <= decoded);
-        let limit = one
-            .pieces
-            .get(next)
-            .map_or(one.text.len(), |piece| piece.at);
-        let at = next.checked_sub(1).map_or(0, |piece| {
-            let piece = one.pieces[piece];
-            (piece.at + decoded - piece.source).min(limit)
-        });
         Some(Place {
             paragraph,
-            unit: one.text[..at].encode_utf16().count(),
+            unit: one.text[..one.at(decoded)].encode_utf16().count(),
         })
     }
 }
@@ -449,11 +433,54 @@ impl Joined {
             .last()
             .map_or(0, |piece| piece.source + self.text.len() - piece.at)
     }
+
+    /// 디코드한 글의 위치가 이 문단에서 어디인지. 문단에 들지 않는 곳이면 다음 글자고, 문단보다 뒤면
+    /// 문단의 끝이다.
+    pub fn at(&self, decoded: usize) -> usize {
+        let next = self.pieces.partition_point(|piece| piece.source <= decoded);
+        let limit = self
+            .pieces
+            .get(next)
+            .map_or(self.text.len(), |piece| piece.at);
+        next.checked_sub(1).map_or(0, |piece| {
+            let piece = self.pieces[piece];
+            (piece.at + decoded - piece.source).min(limit)
+        })
+    }
 }
 
 impl Source {
+    pub fn new(format: &Format, raw: Vec<u8>) -> Self {
+        let decoded = Decoded::new(format.encoding, &raw);
+        let joined = paragraphs(&decoded.text, format.form);
+        Self {
+            encoding: format.encoding,
+            raw,
+            decoded,
+            joined,
+        }
+    }
+
+    /// 디코드한 글의 위치가 든 줄이 원본에서 시작하는 곳.
+    pub fn line_start(&self, text: usize) -> usize {
+        self.decoded.lines[self.decoded.line_at(text)].raw.start
+    }
+
+    /// 앞에서부터 차례로 물을 때 쓰는 [`Source::raw_at`].
+    pub fn cursor(&self) -> RawCursor<'_> {
+        RawCursor {
+            source: self,
+            line: None,
+        }
+    }
+
+    /// 디코드한 글 전체.
+    pub fn text(&self) -> &str {
+        &self.decoded.text
+    }
+
     /// 디코드한 글의 위치를 원본 위치로 바꾼다.
-    fn raw_at(&self, text: usize) -> usize {
+    pub fn raw_at(&self, text: usize) -> usize {
         let line = &self.decoded.lines[self.decoded.line_at(text)];
         char_starts(self.encoding, &self.raw[line.raw.clone()])
             .take_while(|start| line.text + start.text <= text)
@@ -463,7 +490,7 @@ impl Source {
     }
 
     /// 원본 위치에 있는 글자를 디코드한 글에서 찾는다. 줄바꿈이면 줄 끝이다.
-    fn text_at(&self, raw: usize) -> usize {
+    pub fn text_at(&self, raw: usize) -> usize {
         let lines = &self.decoded.lines;
         let index = lines.partition_point(|line| line.raw.start <= raw);
         let Some(line) = index.checked_sub(1).map(|index| &lines[index]) else {
@@ -476,6 +503,36 @@ impl Source {
             .take_while(|start| line.raw.start + start.raw <= raw)
             .last()
             .map_or(line.text, |start| line.text + start.text)
+    }
+}
+
+/// 디코드한 글의 위치를 차례로 원본 위치로 바꾼다. 긴 줄 하나에 물을 곳이 많아도 그 줄을 한 번만 센다.
+pub(crate) struct RawCursor<'a> {
+    source: &'a Source,
+    /// 세는 중인 줄의 번호와 아직 지나지 않은 글자.
+    line: Option<(usize, Peekable<CharStarts<'a>>)>,
+}
+
+impl RawCursor<'_> {
+    /// `text`는 앞에서 물은 것보다 작으면 안 된다. 줄바꿈이면 줄 끝이다.
+    pub fn raw_at(&mut self, text: usize) -> usize {
+        let source = self.source;
+        let index = source.decoded.line_at(text);
+        let line = &source.decoded.lines[index];
+        let (_, starts) = match &mut self.line {
+            Some(known) if known.0 == index => known,
+            other => {
+                let raw = &source.raw[line.raw.clone()];
+                other.insert((index, char_starts(source.encoding, raw).peekable()))
+            }
+        };
+        while starts
+            .next_if(|start| line.text + start.text < text)
+            .is_some()
+        {}
+        starts
+            .peek()
+            .map_or(line.raw.end, |start| line.raw.start + start.raw)
     }
 }
 

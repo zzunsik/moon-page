@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import RemoveDialog from './RemoveDialog.svelte';
   import SidePanel from './SidePanel.svelte';
+  import TextField from './TextField.svelte';
 
   interface Props {
     item: LibraryItem;
@@ -22,7 +23,6 @@
 
   let { item, covering, onclose, onremoved, ongroup }: Props = $props();
 
-  const id = $props.id();
   // 고치는 동안 목록을 다시 받아도 쓰던 글을 덮지 않게 처음 값만 가져온다.
   // svelte-ignore state_referenced_locally
   let title = $state(item.title);
@@ -32,8 +32,8 @@
   let error = $state<{ field: 'title' | 'author'; message: string } | null>(null);
   let saving = $state(false);
   let asking = $state(false);
-  let titleInput: HTMLInputElement;
-  let authorInput: HTMLInputElement;
+  let titleInput: TextField;
+  let authorInput: TextField;
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -60,16 +60,7 @@
   async function remove(deleteHistory: boolean) {
     if (await library.remove(item.book, deleteHistory)) onremoved();
   }
-
-  // 한글을 조합하는 중의 Enter는 조합만 끝낸다.
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && event.isComposing) event.preventDefault();
-  }
 </script>
-
-{#snippet problem(message: string)}
-  <p class="error" id="{id}-error"><Icon name="alert" />{message}</p>
-{/snippet}
 
 <SidePanel title={text('book.info')} width={400} {covering} {onclose}>
   <div class="book">
@@ -81,33 +72,20 @@
   </div>
 
   <form onsubmit={save}>
-    <!-- maxlength를 두지 않는다. 붙여 넣은 글을 알리지 않고 자르고, 이모지를 두 글자로 센다. -->
-    <label for="{id}-title">{text('book.title')}</label>
-    <input
+    <TextField
       bind:this={titleInput}
       bind:value={title}
-      id="{id}-title"
-      type="text"
-      autocomplete="off"
-      aria-invalid={error?.field === 'title' ? 'true' : undefined}
-      aria-describedby={error?.field === 'title' ? `${id}-error` : undefined}
-      {onkeydown}
+      label={text('book.title')}
+      error={error?.field === 'title' ? error.message : null}
       oninput={() => (error = null)}
     />
-    {#if error?.field === 'title'}{@render problem(error.message)}{/if}
-    <label for="{id}-author">{text('book.author')}</label>
-    <input
+    <TextField
       bind:this={authorInput}
       bind:value={author}
-      id="{id}-author"
-      type="text"
-      autocomplete="off"
-      aria-invalid={error?.field === 'author' ? 'true' : undefined}
-      aria-describedby={error?.field === 'author' ? `${id}-error` : undefined}
-      {onkeydown}
+      label={text('book.author')}
+      error={error?.field === 'author' ? error.message : null}
       oninput={() => (error = null)}
     />
-    {#if error?.field === 'author'}{@render problem(error.message)}{/if}
     <div class="save"><Button type="submit" kind="primary">{text('book.save')}</Button></div>
   </form>
 
@@ -159,42 +137,12 @@
   form {
     display: grid;
     margin-top: var(--space-20);
-    gap: var(--space-4);
-  }
-
-  label {
-    font-size: var(--ui-md);
-  }
-
-  input + label,
-  .error + label {
-    margin-top: var(--space-12);
-  }
-
-  input {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 34px;
-    padding: var(--space-4) var(--space-8);
-    border: 1px solid var(--muted);
-    border-radius: var(--radius-control);
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-    font-size: var(--ui-lg);
-  }
-
-  .error {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    color: var(--accent);
+    gap: var(--space-16);
   }
 
   .save {
     display: flex;
     justify-content: flex-end;
-    margin-top: var(--space-12);
   }
 
   .section {

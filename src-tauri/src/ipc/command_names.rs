@@ -32,6 +32,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reader_next_file",
     "reader_places",
     "reader_close",
+    "search_start",
+    "search_cancel",
     "settings_get",
     "settings_set",
     "font_import",

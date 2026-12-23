@@ -4,9 +4,17 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
   import { appTakeReaderGuide } from '../ipc/commands';
-  import { belongsToControl, moveKey, shortcut, turnKey } from '../reader/keys';
+  import { belongsToControl, moveKey, resultKey, shortcut, turnKey } from '../reader/keys';
   import { OpenBook } from '../reader/book.svelte';
-  import { defaultTypo, margins, textBox, toastOverflow, type Typo } from '../reader/layout';
+  import { setFound } from '../reader/found';
+  import {
+    defaultTypo,
+    margins,
+    textBox,
+    toastOverflow,
+    type Direction,
+    type Typo,
+  } from '../reader/layout';
   import { fonts } from '../state/fonts.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
@@ -60,6 +68,7 @@
   let panel = $state<Panel | null>(null);
   /** 목차 서랍에서 고른 탭. */
   let tab = $state<DrawerTab>('toc');
+  let drawer = $state<ContentsDrawer>();
   /** 화면 읽기 프로그램에 알릴 말. */
   let notice = $state('');
   let guide = $state(false);
@@ -83,7 +92,7 @@
         reopen: view.reopen,
         leave: view.showLibrary,
         screen: {
-          shows: (at) => content?.shows(at) ?? false,
+          shows: (at, whole) => content?.shows(at, whole) ?? false,
           // 다음 파일 카드가 나와 있으면 본문이 가려져 글자를 찾지 못한다. 읽던 자리는 마지막 쪽이다.
           top: () => (nextPage ? book.at : (content?.top() ?? null)),
           segments: () => content?.shownSegments() ?? [],
@@ -92,6 +101,7 @@
       }),
   );
   onDestroy(() => book.close());
+  setFound(() => book.found);
 
   const typo = $derived<Typo>(settings.current ?? defaultTypo);
   const mode = $derived(settings.current?.['reader.mode'] ?? 'page');
@@ -134,6 +144,13 @@
 
   $effect.pre(() => {
     void [mode, book.jumps];
+    turns += 1;
+    passed = false;
+  });
+
+  // 고른 결과가 카드에 가린 쪽에 있으면 화면을 옮기지 않는다. 그때도 본문을 보인다.
+  $effect.pre(() => {
+    if (!book.found) return;
     turns += 1;
     passed = false;
   });
@@ -251,6 +268,12 @@
     openBar();
   }
 
+  /** 검색 탭을 열고 검색 칸으로 간다. 이미 열려 있으면 닫지 않는다. */
+  function openSearch() {
+    if (panel !== 'toc' || tab !== 'search') togglePanel('toc', 'search');
+    void tick().then(() => drawer?.focusSearch());
+  }
+
   async function closeDrawer(byMouse: boolean) {
     panel = null;
     if (!byMouse) return;
@@ -259,9 +282,33 @@
     focusBody();
   }
 
-  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
-  async function pick(to: SeekTo, byMouse: boolean) {
+  /** 다음이나 앞의 검색 결과로 간다. 찾은 것이 없으면 검색 탭을 연다. */
+  function stepFound(direction: Direction) {
+    const { search } = book;
+    if (search.hits.length === 0) {
+      openSearch();
+      return;
+    }
+    search.step(direction);
+    const [count, index] = [search.hits.length, search.picked! + 1];
+    notice = text('search.position', {
+      count: count.toLocaleString('ko'),
+      index: index.toLocaleString('ko'),
+    });
+  }
+
+  function pick(to: SeekTo, byMouse: boolean) {
     void book.go(to, { far: true });
+    return leaveDrawer(byMouse);
+  }
+
+  function pickFound(index: number, byMouse: boolean) {
+    book.search.pick(index);
+    return leaveDrawer(byMouse);
+  }
+
+  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
+  async function leaveDrawer(byMouse: boolean) {
     if (covering) {
       panel = null;
       await tick();
@@ -325,9 +372,16 @@
       if (event.repeat) return;
       if (command === 'library') view.showLibrary();
       else if (command === 'mode') changeMode();
+      else if (command === 'search') openSearch();
       else if (command === 'bookmark') void toggleBookmark();
       else if (command === 'bookmarks') togglePanel('toc', 'bookmarks');
       else togglePanel(command);
+      return;
+    }
+    const result = resultKey(event);
+    if (result) {
+      event.preventDefault();
+      if (book.ready) stepFound(result);
       return;
     }
     if (event.key === 'Escape') {
@@ -437,6 +491,14 @@
             {#snippet icon()}<Icon name="toc" size={20} />{/snippet}
           </ToolbarButton>
           <ToolbarButton
+            label={text('search.tab')}
+            shortcut="Ctrl+F"
+            open={panel === 'toc' && tab === 'search'}
+            onclick={() => togglePanel('toc', 'search')}
+          >
+            {#snippet icon()}<Icon name="search" size={20} />{/snippet}
+          </ToolbarButton>
+          <ToolbarButton
             label={text('reader.bookmark')}
             shortcut="Ctrl+B"
             pressed={book.bookmarks.visible !== null}
@@ -464,15 +526,18 @@
   {#if panel === 'toc' && book.ready}
     <div class="side left" style:top="{barHeight}px" in:fly={slide('x', -panelWidths.toc, 160)}>
       <ContentsDrawer
+        bind:this={drawer}
         title={book.ready.title}
         toc={book.toc}
         current={book.chapter}
+        search={book.search}
         bookmarks={book.bookmarks.items}
         byte={book.byte}
         bind:tab
         width={panelWidths.toc}
         {covering}
         onpick={(to, byMouse) => void pick(to, byMouse)}
+        onfound={(index, byMouse) => void pickFound(index, byMouse)}
         onremove={(bookmark) => book.bookmarks.remove(bookmark)}
         onclose={(byMouse) => void closeDrawer(byMouse)}
       />
