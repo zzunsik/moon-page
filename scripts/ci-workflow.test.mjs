@@ -321,3 +321,116 @@ describe('참고 측정 워크플로(perf.yml)', () => {
     assert.deepEqual(paths, ['perf-bench-${{ matrix.runner }}.json', 'target/perf/results/']);
   });
 });
+
+describe('릴리스 워크플로(release.yml, installer.yml)', () => {
+  const release = read('.github/workflows/release.yml');
+  const installer = read('.github/workflows/installer.yml');
+  const code = (yml) => yml.replace(/^\s*#.*$/gm, '');
+  /** `on:` 아래의 이벤트 이름. */
+  const events = (yml) =>
+    [
+      ...code(yml)
+        .split('\non:\n')[1]
+        .split(/^\S/m)[0]
+        .matchAll(/^ {2}([\w-]+):/gm),
+    ].map((m) => m[1]);
+  /** 워크플로와 job이 쓰기로 받는 권한. */
+  const writes = (yml) => [...code(yml).matchAll(/^ +([\w-]+): write$/gm)].map((m) => m[1]);
+
+  test('릴리스는 v 태그 push에서만 돈다', () => {
+    assert.deepEqual(events(release), ['push']);
+    assert.match(code(release), /^on:\n {2}push:\n {4}tags: \['v\*'\]\n\n/m);
+  });
+
+  test('쓰기 권한은 publish에만 있고 시크릿을 쓰지 않는다', () => {
+    assert.match(code(release), /^permissions: \{\}$/m);
+    assert.match(code(installer), /^permissions:\n {2}contents: read\n\n/m);
+    const publish = code(release).split(/^ {2}publish:$/m)[1];
+    assert.deepEqual(writes(publish), ['contents', 'id-token', 'attestations']);
+    assert.deepEqual(writes(release), writes(publish));
+    assert.deepEqual(writes(installer), []);
+    for (const yml of [release, installer]) {
+      assert.doesNotMatch(code(yml), /secrets\b|pull_request_target|workflow_run|write-all/);
+    }
+  });
+
+  test('publish는 verify와 build가 성공해야 돌고, 확인한 커밋을 쓴다', () => {
+    const [, publish] = code(release).split(/^ {2}publish:$/m);
+    const [, build] = code(release).split(/^ {2}build:$/m);
+    assert.match(publish, /^\s*needs: \[verify, build\]$/m);
+    assert.match(build, /^\s*needs: verify$/m);
+    assert.doesNotMatch(code(release), /^ {4}if:/m);
+    assert.equal(count(release, 'ref: ${{ needs.verify.outputs.sha }}'), 2);
+  });
+
+  test('액션은 SHA로 고정하고, 부르는 워크플로는 이 저장소의 것이다', () => {
+    for (const yml of [release, installer]) {
+      for (const [, u] of code(yml).matchAll(/uses:\s*(\S+)/g)) {
+        assert.match(u, /@[0-9a-f]{40}$|^\.\/\.github\/workflows\/installer\.yml$/);
+      }
+    }
+  });
+
+  test('올리기 직전에 태그를 다시 보고, 있는 태그에만 시험판인지를 적어 올린다', () => {
+    const [, publish] = code(release).split(/^ {2}publish:$/m);
+    const commands = runCommands(publish).join(' ').replace(/ \\ /g, ' ');
+    assert.ok(
+      commands.endsWith(
+        'node scripts/release.mjs confirm "$TAG" "$SHA" ' +
+          'gh release create "$TAG" release/*.exe release/SHA256SUMS ' +
+          '--verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
+      ),
+      commands,
+    );
+    assert.match(publish, /^ {10}SHA: \$\{\{ needs\.verify\.outputs\.sha \}\}$/m);
+    assert.match(publish, /^ {10}PRERELEASE: \$\{\{ needs\.verify\.outputs\.prerelease \}\}$/m);
+  });
+
+  test('설치 파일이 달라질 수 있는 파일을 바꾼 PR에서 돈다', () => {
+    const [, block] = /^ {4}paths:\n((?: {6}- .*\n)+)/m.exec(code(installer));
+    const paths = [...block.matchAll(/- (.*)/g)].map((m) => m[1]);
+    for (const path of [
+      ...['about.toml', 'licenses/**', 'public/**', 'vite.config.ts'],
+      ...['package.json', 'package-lock.json', 'Cargo.toml', 'Cargo.lock', 'src-tauri/Cargo.toml'],
+      ...['rust-toolchain.toml', 'scripts/build-release.mjs', 'scripts/node-version.mjs'],
+      ...['src-tauri/tauri.conf.json', 'src-tauri/windows/**', 'tests/installer/**'],
+    ]) {
+      assert.ok(paths.includes(path), `installer.yml의 paths에 ${path}가 없다`);
+    }
+  });
+
+  test('test-guard job이 PR의 변경 기록 조각을 본다', () => {
+    const commands = runCommands(all['test-guard']);
+    const command =
+      'node scripts/changelog.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$RUNNER_TEMP/pr.json"';
+    assert.equal(commands.filter((line) => line === command).length, 1, commands.join('\n'));
+  });
+
+  test('캐시를 쓰지 않는다', () => {
+    for (const yml of [release, installer]) {
+      assert.doesNotMatch(code(yml), /rust-cache|actions\/cache|^ +cache:/m);
+      assert.equal(count(yml, 'actions/setup-node@'), count(yml, 'package-manager-cache: false'));
+    }
+  });
+
+  test('외부에서 온 값을 run에 끼워 넣지 않는다', () => {
+    for (const yml of [release, installer]) {
+      for (const command of runCommands(code(yml))) assert.doesNotMatch(command, /\$\{\{/);
+    }
+  });
+
+  test('설치 파일은 계측 없이 만들고, 만든 것을 시험한 뒤에 넘긴다', () => {
+    const conf = JSON.parse(read('src-tauri/windows/installer.conf.json'));
+    assert.deepEqual(conf, { build: { beforeBuildCommand: 'npm run build:release' } });
+    assert.equal(
+      scripts['build:installer'],
+      'tauri build --bundles nsis --config src-tauri/windows/installer.conf.json -- --locked',
+    );
+    for (const yml of [release, installer]) assert.doesNotMatch(code(yml), /VITE_|features/);
+    const runs = runCommands(code(installer)).filter((command) => command.startsWith('npm run'));
+    assert.deepEqual(runs, ['npm run build:installer', 'npm run test:installer']);
+    assert.ok(installer.indexOf('test:installer') < installer.indexOf('upload-artifact@'));
+  });
+});
+
+const count = (text, part) => text.split(part).length - 1;

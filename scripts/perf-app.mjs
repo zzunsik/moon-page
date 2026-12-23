@@ -8,6 +8,7 @@
 // 결과는 target/perf/results/에 JSON으로 쓰고 요약을 찍는다. 이름과 시각, 크기만 있다.
 // 종료 코드: 0 잼, 1 재지 못함, 2 사용법.
 
+import './node-version.mjs';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, release, totalmem, uptime } from 'node:os';

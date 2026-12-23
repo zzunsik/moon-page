@@ -1,0 +1,134 @@
+[
+  {
+    "crates": ["alloc-stdlib 0.3.0"],
+    "license": "BSD-3-Clause",
+    "file": "alloc-stdlib.txt",
+    "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+  },
+  {
+    "crates": ["ts-rs 12.0.1", "ts-rs-macros 12.0.1"],
+    "license": "MIT",
+    "file": "ts-rs.txt",
+    "source": "https://github.com/Aleph-Alpha/ts-rs/blob/7182ad8289596097235406b715fa04506443b4ad/LICENSE"
+  },
+  {
+    "crates": ["webview2-com 0.39.1", "webview2-com-sys 0.39.1"],
+    "license": "MIT",
+    "file": "webview2-rs.txt",
+    "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+  },
+  {
+    "crates": ["webview2-com-macros 0.8.1"],
+    "license": "MIT",
+    "file": "webview2-rs.txt",
+    "source": "https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE"
+  },
+  {
+    "crates": ["webview2-com-sys 0.39.1"],
+    "license": "Microsoft Edge WebView2 SDK",
+    "file": "webview2-sdk-license.txt",
+    "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47 (LICENSE.txt)"
+  },
+  {
+    "crates": ["webview2-com-sys 0.39.1"],
+    "license": "Microsoft Edge WebView2 SDK NOTICE",
+    "file": "webview2-sdk-notice.txt",
+    "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47 (NOTICE.txt)"
+  },
+  {
+    "crates": ["regex-syntax 0.8.12"],
+    "license": "Unicode Data Files",
+    "file": "regex-syntax-unicode.txt",
+    "source": "https://github.com/rust-lang/regex/blob/4226f214c56e584304520adb9080bcc4c792390e/regex-syntax/src/unicode_tables/LICENSE-UNICODE"
+  },
+  {
+    "crates": ["dtoa 1.0.11"],
+    "license": "RapidJSON",
+    "file": "dtoa-rapidjson.txt",
+    "source": "https://github.com/dtolnay/dtoa/blob/4c30faa2d91f167d7c343d13ebc9d30730456d56/src/dtoa.rs"
+  },
+  {
+    "crates": ["tao 0.38.0"],
+    "license": "W3C UI Events",
+    "file": "tao-w3c.txt",
+    "source": "https://github.com/tauri-apps/tao/blob/1a6ec5fe71df07ecf24603b2de0cb84c5915cb98/src/keyboard.rs"
+  },
+  {
+    "crates": ["tauri 2.13.1", "tauri-plugin-fs 2.8.0"],
+    "license": "Deno",
+    "file": "deno.txt",
+    "source": "https://github.com/denoland/deno/blob/0ae83847f498a2886ae32172e50fd5bdbab2f524/LICENSE.md"
+  },
+  {
+    "crates": ["ts-rs 12.0.1"],
+    "license": "rustc",
+    "file": "ts-rs-rustc.txt",
+    "source": "https://github.com/Aleph-Alpha/ts-rs/blob/7182ad8289596097235406b715fa04506443b4ad/ts-rs/src/export/path.rs"
+  },
+  {
+    "crates": ["icu_provider 2.4.0"],
+    "license": "rustc-hash",
+    "file": "icu-rustc-hash.txt",
+    "source": "https://github.com/unicode-org/icu4x/blob/031d9e89f6a3fd26a14491e090729d46094328fd/provider/core/src/marker.rs"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "ISC (CloudFlare)",
+    "file": "aws-lc-cloudflare.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "jitterentropy-library",
+    "file": "jitterentropy.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/jitterentropy/jitterentropy-library/LICENSE"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "jitterentropy-library (Joshua E. Hill)",
+    "file": "jitterentropy-health.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-health.c"
+  },
+  {
+    "crates": ["libsqlite3-sys 0.40.0"],
+    "license": "fpfmt",
+    "file": "fpfmt.txt",
+    "source": "https://github.com/rsc/fpfmt/blob/ec108cbb39e2cae8e1961d79ba34bd9cc8249f80/LICENSE"
+  },
+  {
+    "packages": ["svelte"],
+    "license": "eases",
+    "file": "eases.txt",
+    "source": "https://github.com/mattdesl/eases/blob/4eb8bc4c7ea4ed98b075c899cb5867461de4330a/LICENSE.md"
+  },
+  {
+    "std": "1.100.1",
+    "license": "Rust",
+    "file": "rust-std-copyright.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/COPYRIGHT"
+  },
+  {
+    "std": "1.100.1",
+    "license": "MIT",
+    "file": "rust-std-mit.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/LICENSE-MIT"
+  },
+  {
+    "std": "1.100.1",
+    "license": "Unicode-3.0",
+    "file": "rust-std-unicode.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/LICENSES/Unicode-3.0.txt"
+  },
+  {
+    "std": "1.100.1",
+    "license": "crossbeam-channel",
+    "file": "rust-std-crossbeam.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sync/mpmc/mod.rs"
+  },
+  {
+    "std": "1.100.1",
+    "license": "compiler-builtins",
+    "file": "rust-std-compiler-builtins.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/compiler-builtins/LICENSE.txt"
+  }
+]
