@@ -14,6 +14,7 @@ use tauri::{AppHandle, DragDropEvent, Manager, Window, WindowEvent};
 
 use crate::ipc::{AppError, AppEvent, ErrorCode};
 use crate::library::{Library, SharedLibrary};
+use crate::perf;
 
 /// 아직 처리하지 않은 파일과, 결과를 받을 웹뷰.
 ///
@@ -54,6 +55,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 /// 파일을 서재에 넣고 결과를 `AppEvent`로 알린다. 웹뷰가 아직 없으면 생긴 뒤에 한다.
 pub fn open(app: &AppHandle, paths: Vec<PathBuf>) {
     if !paths.is_empty() {
+        perf::mark("file_open");
         lock(&app.state::<FileRequests>().waiting).push_back(paths);
         handle_waiting(app);
     }

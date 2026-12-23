@@ -1,0 +1,133 @@
+name: 성능 측정
+
+# 실제 앱과 화면을 CI 러너에서 재는 참고 측정이다(docs/testing.md "성능"). 머지 판단에 쓰지 않는다.
+# 오래 걸려 모든 PR에서 돌지 않는다. 손으로 돌리거나, 측정 도구를 바꾼 PR에서만 돈다.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/perf.yml
+      - scripts/perf-*.mjs
+      - src-tauri/src/perf.rs
+      - src/lib/perf.ts
+      - crates/moon-library/examples/perf_data.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 회귀 검사(ci.yml의 perf job)의 기준값을 다시 정할 때 쓴다. 러너마다 빠르기가 달라 여러 대에서 잰다.
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: 러너의 CPU
+        run: node -p "os.cpus().length + ' x ' + os.cpus()[0].model"
+
+      - name: Rust 벤치 5번
+        run: npm run perf:check -- --repeat 5 perf-bench-${{ matrix.runner }}.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-bench-${{ matrix.runner }}
+          path: perf-bench-${{ matrix.runner }}.json
+          if-no-files-found: error
+
+  # 목 IPC로 쪽 넘김과 스크롤을 잰다. Windows에서는 WebView2와 엔진이 같은 Edge로 잰다.
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            channel: ''
+          - os: windows-latest
+            channel: msedge
+        run: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 시험용 브라우저
+        if: matrix.channel == ''
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: 화면 측정
+        env:
+          PERF_CHANNEL: ${{ matrix.channel }}
+        run: npm run perf:web
+
+  # 계측 빌드를 띄워 잰다. 기준 PC의 값이 아니므로 목표를 판정하지 않는다.
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      # 까닭은 ci.yml의 smoke job에 있다.
+      - name: WebView2 디버그 포트 허용
+        shell: pwsh
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+
+      - name: 계측 빌드와 시험 자료
+        run: npm run perf:app -- --prepare
+
+      - name: 실제 앱 측정
+        run: npm run perf:app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-app
+          path: target/perf/results/
+          if-no-files-found: error

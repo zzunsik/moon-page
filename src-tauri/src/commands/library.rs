@@ -10,12 +10,15 @@ use tauri::{AppHandle, Manager, State};
 use super::reader::{log_failure, with_books};
 use crate::ipc::{AppError, ErrorCode, FolderProgress, FolderResult, LibraryView};
 use crate::library::{Books, Library, SharedLibrary, with_store};
-use crate::{files, os};
+use crate::{files, os, perf};
 
 /// 서재의 책과 이어 읽기 카드를 돌려준다.
 #[tauri::command]
 pub async fn library_list(app: AppHandle, sort: LibrarySort) -> Result<LibraryView, AppError> {
-    with_books(app, move |books, _| list(books, sort)).await
+    perf::mark("library_list_start");
+    let view = with_books(app, move |books, _| list(books, sort)).await;
+    perf::mark("library_list_end");
+    view
 }
 
 /// 파일 열기 대화상자를 띄운다. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 알린다.

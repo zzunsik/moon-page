@@ -105,9 +105,10 @@ export function removeDataDir(dir) {
  * 실제 앱을 띄우고 WebDriver와 닫는 함수를 돌려준다.
  *
  * 앱은 이 PC의 실제 데이터 폴더 대신 `dataDir`을 쓴다. 넘기지 않으면 새로 만들고 닫을 때 지운다.
- * `portTimeout`은 드라이버의 포트가 비기를 기다리는 시간(ms)이다.
+ * `portTimeout`은 드라이버의 포트가 비기를 기다리는 시간(ms)이다. `app`은 띄울 실행 파일이다. 성능
+ * 측정(scripts/perf-app.mjs)은 연기 시험의 디버그 빌드 대신 계측 빌드를 띄운다.
  */
-export async function launchApp(dataDir, { portTimeout } = {}) {
+export async function launchApp(dataDir, { portTimeout, app = application } = {}) {
   await waitForNoApp();
   await waitForFreePorts(portTimeout);
   const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
@@ -130,7 +131,10 @@ export async function launchApp(dataDir, { portTimeout } = {}) {
   try {
     const server = `http://127.0.0.1:${driverPort}/`;
     await waitForDriver(`${server}status`, exited);
-    const capabilities = new Capabilities({ browserName: 'wry', 'tauri:options': { application } });
+    const capabilities = new Capabilities({
+      browserName: 'wry',
+      'tauri:options': { application: app },
+    });
     const driver = await new Builder()
       .usingServer(server)
       .withCapabilities(capabilities)

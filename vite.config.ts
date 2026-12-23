@@ -18,6 +18,8 @@ export default defineConfig({
     },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  // 정하지 않았을 때도 값을 적어 두어야 계측 코드(src/lib/perf.ts)가 묶을 때 빠진다.
+  define: { 'import.meta.env.VITE_PERF': JSON.stringify(process.env.VITE_PERF ?? '') },
   build: {
     // WebView2(Chromium) 기준
     target: 'chrome120',
