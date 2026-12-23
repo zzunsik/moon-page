@@ -56,6 +56,173 @@ test.describe('휠', () => {
   });
 });
 
+/** 합쳐진 휠. 웹뷰는 앞의 휠을 처리하는 동안 온 칸을 이벤트 하나로 합친다. */
+const merged = (page: Page, ...notches: number[]) =>
+  page.evaluate((notches) => {
+    for (const count of notches) {
+      const wheel = { deltaY: 100 * count, wheelDeltaY: -120 * count };
+      const init = { ...wheel, bubbles: true, cancelable: true };
+      document.querySelector('main')!.dispatchEvent(new WheelEvent('wheel', init));
+    }
+  }, notches);
+
+/** 키로 한 쪽씩 넘기며 적은 쪽들. 적은 뒤 처음으로 돌아온다. */
+async function pagesByKey(page: Page, turns: number) {
+  const spots = [await spot(page)];
+  for (let i = 0; i < turns; i += 1) {
+    await press(page, 'PageDown');
+    spots.push(await spot(page));
+  }
+  await page.keyboard.press('Control+Home');
+  await expect.poll(() => spot(page)).toBe(spots[0]);
+  return spots;
+}
+
+test.describe('기다리지 않고 굴린 휠', () => {
+  for (const [columns, width] of [
+    ['1', 960],
+    ['2', 1700],
+  ] as const) {
+    test(`잇달아 굴린 칸마다 한 쪽씩 넘기고 되돌아온다: ${columns}단`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await openBook(page, 'full', { 'reader.columns': columns });
+      const spots = await pagesByKey(page, 10);
+      const session = await page.context().newCDPSession(page);
+      const roll = (notches: number, deltaY: number) =>
+        Promise.all(
+          Array.from({ length: notches }, () =>
+            session.send('Input.dispatchMouseEvent', {
+              type: 'mouseWheel',
+              x: 480,
+              y: 400,
+              deltaX: 0,
+              deltaY,
+            }),
+          ),
+        );
+      await roll(10, 120);
+      await settled(page);
+      expect(spots.indexOf(await spot(page))).toBe(10);
+      expect(await shows(page, (await lastSaved(page))!)).toBe(true);
+      await roll(7, -120);
+      await settled(page);
+      expect(spots.indexOf(await spot(page))).toBe(3);
+    });
+  }
+
+  for (const animated of [false, true]) {
+    for (const slow of [0, 150]) {
+      test(`조각을 여럿 넘어도 굴린 만큼 가고 그 자리를 저장한다: 애니메이션 ${animated}, 조각 ${slow}ms`, async ({
+        page,
+      }) => {
+        await openBook(page, `tiny&slow=${slow}`, { 'reader.turn_animation': animated });
+        const spots = await pagesByKey(page, 9);
+        const at = async () => spots.indexOf(await spot(page));
+
+        await merged(page, 3, 1, 2);
+        await expect.poll(at).toBe(6);
+        await settled(page);
+        expect(await at()).toBe(6);
+        expect(await shows(page, (await lastSaved(page))!)).toBe(true);
+        expect((await visible(page)).cut).toBe('');
+
+        await merged(page, -2, -2);
+        await expect.poll(at).toBe(2);
+        await settled(page);
+        expect(await at()).toBe(2);
+        expect(await shows(page, (await lastSaved(page))!)).toBe(true);
+      });
+    }
+  }
+
+  test('한 조각 안에서 넘긴 쪽은 다음 조각을 기다리는 동안에도 보인다', async ({ page }) => {
+    await openBook(page, 'short&hold');
+    // 첫 장은 세 쪽이 넘는다. 두 쪽은 바로 넘기고 나머지는 조각이 와야 넘긴다.
+    const count = await page.locator('.clip:not(.hidden) article').evaluate((article) => {
+      const { width } = article.getBoundingClientRect();
+      return Math.round((article.scrollWidth + 48) / (width + 48));
+    });
+    await merged(page, count + 1);
+    await expect.poll(() => pageNumber(page)).toBe(count - 1);
+    expect(await shows(page, (await lastSaved(page))!)).toBe(true);
+    const seg = await page.locator('.clip:not(.hidden) article').getAttribute('data-seg');
+    await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+    await expect
+      .poll(() => page.locator('.clip:not(.hidden) article').getAttribute('data-seg'))
+      .not.toBe(seg);
+    expect(await pageNumber(page)).toBe(1);
+  });
+
+  test('기다리는 동안 반대로 굴리면 나중에 굴린 쪽으로 간다', async ({ page }) => {
+    await openBook(page, 'short&hold');
+    await merged(page, 2);
+    await expect.poll(() => pageNumber(page)).toBe(2);
+    await merged(page, 9);
+    await settled(page);
+    const last = await pageNumber(page);
+    await merged(page, -2);
+    await expect.poll(() => pageNumber(page)).toBe(last - 2);
+    await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+    await settled(page);
+    expect(await pageNumber(page)).toBe(last - 2);
+  });
+
+  test('누르고 있는 키는 조각을 기다리는 동안 쌓이지 않는다', async ({ page }) => {
+    await openBook(page, 'tiny&hold');
+    await page.evaluate(() => {
+      for (let i = 0; i < 10; i += 1) {
+        const init = { key: 'PageDown', repeat: i > 0, bubbles: true, cancelable: true };
+        document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+      }
+    });
+    await settled(page);
+    await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+    await expect.poll(async () => (await visible(page)).text.slice(0, 3)).toBe('제2화');
+    for (let i = 0; i < 4; i += 1) {
+      await page.waitForTimeout(100);
+      await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+    }
+    expect((await visible(page)).text.slice(0, 3)).toBe('제2화');
+  });
+
+  test('조각을 받지 못하면 한 번만 알리고, 다시 시도하면 남은 만큼 넘긴다', async ({ page }) => {
+    await openBook(page, 'tiny');
+    const spots = await pagesByKey(page, 5);
+    await openBook(page, 'tiny&reader_segment=file_locked');
+    await merged(page, 2, 1, 1);
+    const dialog = page.locator('dialog[open]');
+    await expect(dialog).toHaveCount(1);
+    await page.evaluate(() => dispatchEvent(new Event('recover')));
+    await dialog.getByRole('button', { name: '다시 시도' }).click();
+    await expect.poll(async () => spots.indexOf(await spot(page))).toBe(4);
+    await settled(page);
+    expect(spots.indexOf(await spot(page))).toBe(4);
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test('책의 처음과 끝에서 멈춘다', async ({ page }) => {
+    await openBook(page, 'short');
+    const start = await visible(page);
+    await merged(page, 2);
+    await expect.poll(() => pageNumber(page)).toBe(2);
+    await merged(page, -5);
+    await settled(page);
+    expect(await visible(page)).toEqual(start);
+    await merged(page, 1);
+    await expect.poll(() => pageNumber(page)).toBe(1);
+
+    await openBook(page, 'short&at=999999');
+    const end = await visible(page);
+    await merged(page, -2);
+    await expect.poll(() => visible(page)).not.toEqual(end);
+    await merged(page, 6);
+    await settled(page);
+    expect(await visible(page)).toEqual(end);
+    await merged(page, -1);
+    await expect.poll(() => visible(page)).not.toEqual(end);
+  });
+});
+
 for (const [name, deltas, turned] of [
   ['세게 밀어 길게 이어지는 관성', [4, 18, 47, 96, 120, ...inertia(110, 70)], 1],
   ['천천히 끌기', Array(60).fill(4), 1],

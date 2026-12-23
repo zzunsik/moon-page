@@ -6,11 +6,19 @@ const REST_MS = 150;
 const SWIPE = 40;
 /** 마우스 휠 한 칸의 wheelDelta. */
 const NOTCH = 120;
+/** 터치패드의 wheelDelta는 움직인 거리의 3배다. */
+const TOUCHPAD_RATIO = 3;
 
 type Wheel = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'ctrlKey' | 'timeStamp'> & {
   /** 표준에는 없지만 웹뷰에 있다. 휠을 몇 칸 굴렸는지를 OS의 설정과 상관없이 알려 준다. */
   wheelDeltaY?: number;
 };
+
+/** 한 번의 휠로 넘길 쪽 수와 방향. */
+interface Turns {
+  direction: Direction;
+  pages: number;
+}
 
 /**
  * 휠로 쪽을 넘긴다. 마우스는 한 칸에 한 쪽, 터치패드는 한 번 미는 데 한 쪽이다. 관성이 아무리 길어도
@@ -26,10 +34,11 @@ export class WheelTurns {
   #smooth = false;
 
   /** 이 휠로 넘길 쪽. 넘기지 않으면 `null`이다. */
-  turn({ deltaX, deltaY, ctrlKey, timeStamp, wheelDeltaY = 0 }: Wheel): Direction | null {
+  turn({ deltaX, deltaY, ctrlKey, timeStamp, wheelDeltaY = 0 }: Wheel): Turns | null {
     // Ctrl+휠은 글자 크기를 바꾸는 데 쓴다(#41).
     if (ctrlKey) return null;
-    if (timeStamp - this.#last > REST_MS) {
+    const first = timeStamp - this.#last > REST_MS;
+    if (first) {
       this.#turned = null;
       this.#pushed = 0;
       this.#smooth = false;
@@ -41,7 +50,13 @@ export class WheelTurns {
     if (wheelDeltaY === 0 || wheelDeltaY % NOTCH !== 0) this.#smooth = true;
     if (!this.#smooth) {
       this.#turned = direction;
-      return direction;
+      // 터치패드로 세게 민 첫 값이 우연히 두 칸과 같을 수 있다. 화면 배율 250%의 마우스도 비율이 같아서
+      // 첫 값만 이렇게 본다.
+      if (first && Math.abs(wheelDeltaY) === TOUCHPAD_RATIO * Math.abs(deltaY)) {
+        return { direction, pages: 1 };
+      }
+      // 앞의 휠을 처리하는 동안 온 칸은 이벤트 하나로 합쳐져 온다.
+      return { direction, pages: Math.abs(wheelDeltaY) / NOTCH };
     }
     // 이미 넘긴 쪽으로는 세지 않는다. 손가락이 조금 되돌아온 것도 여기서 지워진다.
     if (direction === this.#turned) {
@@ -52,7 +67,7 @@ export class WheelTurns {
     if (Math.abs(this.#pushed) < SWIPE) return null;
     this.#pushed = 0;
     this.#turned = direction;
-    return direction;
+    return { direction, pages: 1 };
   }
 }
 

@@ -381,10 +381,15 @@
   }
 
   /** 휠과 클릭으로 넘긴다. 굴리던 휠이나 이어 누른 클릭으로 다음 파일까지 열리지는 않는다. */
-  function turn(direction: Direction) {
+  function turn(direction: Direction, pages = 1) {
     turns += 1;
-    if (!nextPage) void content?.turn(direction);
-    else if (direction === 'prev') passed = false;
+    if (nextPage) {
+      if (direction === 'next') return;
+      // 한 쪽은 카드에서 마지막 쪽으로 돌아오는 데 쓴다.
+      passed = false;
+      pages -= 1;
+    }
+    if (pages > 0) void content?.turn(direction, { pages });
   }
 
   /** 초점은 카드의 단추에 있는데 휠로 스크롤해 그 단추가 화면 밖에 있는지. */
@@ -403,8 +408,8 @@
   function onwheel(event: WheelEvent) {
     // 스크롤 모드에서는 휠이 글을 스크롤한다.
     if (mode !== 'page') return;
-    const direction = wheel.turn(event);
-    if (direction) turn(direction);
+    const turned = wheel.turn(event);
+    if (turned) turn(turned.direction, turned.pages);
   }
 
   async function enterBar() {
@@ -479,7 +484,7 @@
     turns += 1;
     held = event.repeat;
     if (!nextPage) {
-      void content.turn(direction);
+      void content.turn(direction, { held });
       // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
       if (leaving) focusBody();
     } else if (direction === 'prev') passed = false;

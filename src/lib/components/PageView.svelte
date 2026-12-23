@@ -13,7 +13,9 @@
     type Direction,
     type Size,
     type Spread,
+    type TurnOptions,
   } from '../reader/layout';
+  import { getFound } from '../reader/found';
   import { firstPlace, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
@@ -47,10 +49,16 @@
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
   let page = $state(0);
-  /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘길 때만 바뀐다. */
+  /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘기거나 검색 결과를 고를 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
+  /** 마지막으로 넘긴 쪽의 첫 글자. */
+  let first = anchor;
   let loading: Partial<Record<Direction, Promise<void>>> = {};
-  /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 앞의 것은 그만둔다. */
+  /** 아직 넘기지 못한 쪽 수. 다음 조각을 기다리는 동안에만 남는다. */
+  let rest = 0;
+  /** `rest`를 넘길 방향. */
+  let heading: Direction = 'next';
+  /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 남은 쪽은 나중에 부른 것이 넘긴다. */
   let turns = 0;
   let alive = true;
   let view: HTMLElement;
@@ -131,54 +139,94 @@
     pushed.onfinish = () => (leaving = null);
   }
 
-  export async function turn(direction: Direction): Promise<void> {
+  /**
+   * 넘긴다. 다음 조각을 기다리는 동안 같은 쪽으로 또 넘기면 그만큼 더 넘기고, 반대로 넘기면 기다리던 것은
+   * 그만둔다.
+   */
+  export function turn(direction: Direction, { pages = 1, held = false }: TurnOptions = {}): void {
+    const waiting = rest > 0 && heading === direction;
+    // 누르고 있는 키까지 쌓으면 손을 뗀 뒤에도 한참 넘어간다.
+    if (waiting && held) return;
+    rest = waiting ? rest + pages : pages;
+    heading = direction;
+    void turnRest();
+  }
+
+  /** 남은 쪽을 넘긴다. 다음 조각을 받지 못했으면 거기까지 넘긴 쪽을 보이고 기다린다. */
+  async function turnRest(): Promise<void> {
     turns += 1;
-    const [before, beforePage] = [current, page];
+    const mine = turns;
+    const direction = heading;
+    /** 마지막 한 쪽을 넘기기 전에 보던 쪽. 아직 보이지 않은 것이 없으면 `null`이다. */
+    let before: { segment: Segment; page: number } | null = null;
+    const show = async () => {
+      if (!before) return;
+      const from = before;
+      before = null;
+      await tick();
+      if (!alive) return;
+      report();
+      if (slide > 0 && mine === turns) slideFrom(from.segment, from.page, direction);
+    };
+
     // 움직이는 채로 쪽을 바꾸면, 멈춘 뒤에 글자의 자리를 재도 움직이던 때의 것이 나온다(Chromium).
     stopSliding();
-    const mine = turns;
-    const to = turnPage(page, pagesOf(articleOf(current)), direction);
-    if (to !== null) {
-      page = to;
-    } else {
-      if (around[direction] === undefined) {
+    while (rest > 0) {
+      const seen = { segment: current, page };
+      if (turnOne(direction)) {
+        before = seen;
+        rest -= 1;
+      } else if (around[direction] === null) {
+        rest = 0;
+        if (direction === 'next') onpast();
+      } else {
+        await show();
+        if (!alive || mine !== turns) return;
         try {
           await fetchSide(direction);
           await tick();
         } catch (reason) {
-          if (mine === turns) onerror(reason, () => void turn(direction));
+          if (mine !== turns) return;
+          const pages = rest;
+          rest = 0;
+          onerror(reason, () => turn(direction, { pages }));
           return;
         }
         if (!alive || mine !== turns) return;
+        stopSliding();
       }
-      const segment = around[direction];
-      if (!segment) {
-        if (direction === 'next') onpast();
-        return;
-      }
-      page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
-      around = direction === 'next' ? { prev: current } : { next: current };
-      current = segment;
-      loading = {};
-      prefetch();
     }
-    await tick();
-    if (!alive) return;
-    report();
-    if (slide > 0 && mine === turns) slideFrom(before, beforePage, direction);
+    await show();
+  }
+
+  /** 한 쪽 넘긴다. 그쪽 조각이 없으면 `false`다. */
+  function turnOne(direction: Direction): boolean {
+    const to = turnPage(page, pagesOf(articleOf(current)), direction);
+    if (to !== null) {
+      page = to;
+      return true;
+    }
+    const segment = around[direction];
+    if (!segment) return false;
+    page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
+    around = direction === 'next' ? { prev: current } : { next: current };
+    current = segment;
+    loading = {};
+    prefetch();
+    return true;
   }
 
   function report() {
     const found = top();
     if (!found) return;
-    anchor = { para: found.para, ch: found.ch };
+    first = anchor = { para: found.para, ch: found.ch };
     onmove(found);
   }
 
   /** 화면 맨 위의 글자. */
   export function top(): SegmentAt | null {
     // 미는 동안에는 잴 수 없다. 밀기 직전에 잰 것이 넘긴 쪽의 첫 글자다.
-    if (view.getAnimations({ subtree: true }).length > 0) return { segment: current, ...anchor };
+    if (view.getAnimations({ subtree: true }).length > 0) return { segment: current, ...first };
     const article = articleOf(current);
     const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
     return found && { segment: current, ...found.place };
@@ -192,16 +240,31 @@
   /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
   export function flush(): void {}
 
-  /** 그 자리가 지금 쪽에 있는지. 쪽에서는 줄이 잘리지 않는다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
-  export function shows({ segment, para, ch }: SegmentAt): boolean {
+  /** 지금 조각에서 그 자리. 없으면 `null`이다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
+  function placeOf({ segment, para, ch }: SegmentAt): Place | null {
     const byte = segment.paragraphs[para]?.b;
     const index = current.paragraphs.findIndex(({ b }) => b === byte);
-    if (index < 0) return false;
+    return index < 0 ? null : { para: index, ch };
+  }
+
+  /** 그 자리가 지금 쪽에 있는지. 쪽에서는 줄이 잘리지 않는다. */
+  export function shows(at: SegmentAt): boolean {
+    const place = placeOf(at);
     const article = articleOf(current);
-    const rect = rectAt(article, { para: index, ch });
+    const rect = place && rectAt(article, place);
     if (!rect) return false;
     return pageAt(rect.left - article.getBoundingClientRect().left, box.width, spread) === page;
   }
+
+  // 이미 보이는 검색 결과를 고르면 쪽은 그대로다. 그 뒤에 단이나 창이 바뀌어도 고른 글이 보이게 한다.
+  const found = getFound();
+  let lastFound = untrack(found);
+  $effect(() => {
+    const picked = found();
+    if (picked === lastFound) return;
+    lastFound = picked;
+    if (picked) untrack(() => shows(picked.at) && (anchor = placeOf(picked.at)!));
+  });
 </script>
 
 <svelte:document

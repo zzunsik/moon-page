@@ -15,20 +15,30 @@ interface Step {
 function turns(steps: Step[]) {
   const wheel = new WheelTurns();
   let timeStamp = 1000;
-  return steps
-    .map(({ after = 16, y = 0, x = 0, notches, ctrl = false }) => {
-      timeStamp += after;
-      const deltaY = notches ? notches * 100 : y;
-      const wheelDeltaY = notches ? notches * -120 : y * -3;
-      return wheel.turn({ deltaX: x, deltaY, ctrlKey: ctrl, timeStamp, wheelDeltaY });
-    })
-    .filter((direction) => direction !== null);
+  return steps.flatMap(({ after = 16, y = 0, x = 0, notches, ctrl = false }) => {
+    timeStamp += after;
+    const deltaY = notches ? notches * 100 : y;
+    const wheelDeltaY = notches ? notches * -120 : y * -3;
+    const turned = wheel.turn({ deltaX: x, deltaY, ctrlKey: ctrl, timeStamp, wheelDeltaY });
+    return turned ? Array<string>(turned.pages).fill(turned.direction) : [];
+  });
 }
 
 describe('휠', () => {
   it('마우스는 아무리 빨라도 한 칸에 한 쪽이다', () => {
     const notch = { notches: 1 };
     expect(turns([notch, notch, notch, { notches: -1 }])).toEqual(['next', 'next', 'next', 'prev']);
+  });
+
+  it('한 이벤트로 합쳐진 칸도 모두 센다', () => {
+    expect(turns([{ notches: 2 }])).toEqual(['next', 'next']);
+    expect(turns([{ notches: 1 }, { notches: -3 }])).toEqual(['next', 'prev', 'prev', 'prev']);
+  });
+
+  it('터치패드의 휠은 합쳐져도 한 쪽이다', () => {
+    // 합쳐진 거리의 wheelDelta가 120의 배수가 되기도 한다.
+    expect(turns([{ y: 13 }, { y: 240 }, { y: 80 }, { y: 7 }])).toEqual(['next']);
+    expect(turns([{ y: 120 }, { y: 31 }, { y: 80 }])).toEqual(['next']);
   });
 
   it('터치패드는 쉬기 전까지 한 쪽만 넘긴다', () => {

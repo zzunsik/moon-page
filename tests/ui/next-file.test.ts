@@ -680,6 +680,33 @@ test('휠로 마지막 쪽을 넘기면 카드가 나오고, 위로 돌리면 �
   await expect.poll(() => last(page)).toBeLessThan(before);
 });
 
+test('한 이벤트로 합쳐진 휠은 카드에서 멈추고, 위로 굴린 칸 수만큼 돌아온다', async ({ page }) => {
+  const roll = (notches: number) =>
+    page.evaluate((notches) => {
+      const wheel = { deltaY: 100 * notches, wheelDeltaY: -120 * notches };
+      const init = { ...wheel, bubbles: true, cancelable: true };
+      document.querySelector('main')!.dispatchEvent(new WheelEvent('wheel', init));
+    }, notches);
+  await openVolume(page, 7);
+  const end = await last(page);
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => last(page)).toBeLessThan(end);
+  const previous = await last(page);
+
+  await roll(5);
+  await expect(card(page)).toBeVisible();
+  expect(await last(page)).toBeGreaterThan(previous);
+  await roll(3);
+  await page.waitForTimeout(300);
+  await expect(card(page)).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+
+  // 한 칸은 카드를 닫고, 한 칸은 마지막 쪽에서 앞으로 넘긴다.
+  await roll(-2);
+  await goneBack(page);
+  await expect.poll(() => last(page)).toBe(previous);
+});
+
 test('클릭으로 마지막 쪽을 넘기면 카드가 나오고, 왼쪽을 누르면 돌아간다', async ({ page }) => {
   await openVolume(page, 7);
   const before = await last(page);

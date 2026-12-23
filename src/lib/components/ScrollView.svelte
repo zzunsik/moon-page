@@ -8,6 +8,7 @@
     nearEdges,
     screenStep,
     type Direction,
+    type TurnOptions,
     type Scroll,
     type Size,
   } from '../reader/layout';
@@ -228,7 +229,8 @@
     });
   }
 
-  export function turn(direction: Direction): void {
+  /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
+  export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
     const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     if (direction === 'next' && ended.next && left <= 1) return onpast();
     const step = screenStep(scroller.clientHeight, line);
@@ -236,7 +238,7 @@
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
     // 스크롤 이벤트는 다음에 그릴 때 온다. 그 전에 조각이 붙어도 옛 자리로 되돌리지 않게 먼저 적는다.
     if (scroller.scrollTop !== before) onscroll();
-  }
+  };
 
   /**
    * 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. `whole`이면

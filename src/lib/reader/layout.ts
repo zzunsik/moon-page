@@ -111,6 +111,13 @@ export function pageAt(x: number, pageWidth: number, spread = singleColumn): num
 
 export type Direction = 'next' | 'prev';
 
+export interface TurnOptions {
+  /** 넘길 쪽 수. */
+  pages?: number;
+  /** 누르고 있는 키로 이어서 넘기는지. */
+  held?: boolean;
+}
+
 /** 한 쪽 넘긴 뒤의 쪽 번호. 조각을 벗어나면 `null`이다. */
 export function turn(page: number, count: number, direction: Direction): number | null {
   const to = direction === 'next' ? page + 1 : page - 1;
