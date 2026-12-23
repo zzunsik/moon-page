@@ -310,7 +310,7 @@ jobs:
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci 2>&1 | tee "$RUNNER_TEMP/smoke-test.log"
 
-      # 어느 Windows와 WebView2에서 무엇이 돌았는지 단계 요약에 남긴다. 돈 시험이 0개면 실패한다.
+      # 어느 Windows에서 무엇이 돌았는지 단계 요약에 남긴다. 돈 시험이 0개면 실패한다.
       - name: 시험 결과
         if: success() || failure()
         run: |
