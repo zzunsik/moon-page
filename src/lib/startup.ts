@@ -6,6 +6,7 @@ import { positionsSent } from './reader/book.svelte';
 import { alerts } from './state/alerts.svelte';
 import { files } from './state/files.svelte';
 import { library } from './state/library.svelte';
+import { settings } from './state/settings.svelte';
 import { updates } from './state/updates.svelte';
 import { view } from './state/view.svelte';
 
@@ -55,7 +56,7 @@ export function listenAppEvents(): void {
       case 'close_requested':
         view.flush();
         // 답하지 못해도 Rust가 잠시 뒤에 닫는다.
-        void positionsSent()
+        void Promise.all([positionsSent(), settings.sent()])
           .then(appCloseReady)
           .catch(() => {});
         break;

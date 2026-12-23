@@ -225,10 +225,12 @@ test.describe('키보드', () => {
 
     const order = [await focused(page)];
     const rings = [await page.locator(':focus').evaluate((e) => getComputedStyle(e).outline)];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 20; i++) {
       await page.keyboard.press('Tab');
       order.push(await focused(page));
       // 라디오는 투명하고, 포커스 표시는 그것을 감싼 타일에 그린다.
+      // 슬라이더는 손잡이에 그려 여기서 읽히지 않는다. keyboard.test.ts가 본다.
+      if ((await page.locator(':focus').getAttribute('type')) === 'range') continue;
       rings.push(
         await page.locator(':focus').evaluate((element) => {
           const radio = (element as HTMLInputElement).type === 'radio';
@@ -238,6 +240,11 @@ test.describe('키보드', () => {
     }
     expect(order).toEqual([
       '닫기',
+      '마루 부리 기본',
+      '글꼴 파일 불러오기(ttf, otf)',
+      '글자 작게',
+      '글자 크게',
+      '줄 간격',
       '밝게',
       'OS 따르기',
       '밝을 때',
@@ -245,8 +252,16 @@ test.describe('키보드', () => {
       '바탕색',
       '글자색',
       '기본 색으로 되돌리기',
+      '페이지',
+      '최대 줄 길이',
+      '여백',
+      '문단 간격',
+      '양쪽',
+      '첫 줄 들여쓰기',
+      '업데이트 확인',
+      '기본값으로 되돌리기',
     ]);
-    expect(rings).toEqual(order.map(() => '2px solid rgb(154, 74, 46)'));
+    expect(rings).toEqual(Array(17).fill('2px solid rgb(154, 74, 46)'));
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { name: '보기 설정' })).toBeHidden();
@@ -272,7 +287,7 @@ test('작은 창에서는 시트가 본문을 덮고 초점이 밖으로 나가�
   // 본문은 비키지 않는다.
   expect(await page.locator('main').boundingBox()).toMatchObject({ x: 0, width: 800 });
 
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 20; i++) {
     await page.keyboard.press('Tab');
     const outside = await page.evaluate(
       () => document.activeElement !== document.body && !document.activeElement!.closest('aside'),
@@ -353,7 +368,7 @@ test.describe('작은 창에서 시트가 열린 동안의 오류 알림', () =>
   /** Tab과 Shift+Tab으로 돌며 초점이 `inside` 밖의 요소로 간 것을 모은다. 브라우저로 나간 것은 뺀다. */
   async function escaped(page: Page, inside: string) {
     const outside: string[] = [];
-    for (const key of [...Array(8).fill('Tab'), ...Array(8).fill('Shift+Tab')]) {
+    for (const key of [...Array(24).fill('Tab'), ...Array(24).fill('Shift+Tab')]) {
       await page.keyboard.press(key);
       const name = await page.evaluate((selector) => {
         const element = document.activeElement!;

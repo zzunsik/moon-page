@@ -12,7 +12,7 @@
     side?: 'left' | 'right';
     /** 서랍의 머리 아래에 두는 탭. */
     tabs?: Snippet;
-    /** 서랍의 바닥 한 줄. */
+    /** 바닥 한 줄. 패널 안을 스크롤해도 자리를 지킨다. */
     footer?: Snippet;
     /** 너비 px. */
     width: number;
@@ -37,6 +37,7 @@
   const id = $props.id();
   let panel: HTMLElement;
   let close: HTMLButtonElement;
+  let footerHeight = $state(0);
   const opener = document.activeElement as HTMLElement | null;
 
   onMount(() => {
@@ -70,6 +71,7 @@
   aria-modal={covering ? 'true' : undefined}
   aria-labelledby="{id}-title"
   style:width="{width}px"
+  style:scroll-padding-bottom={side === 'right' ? `${footerHeight}px` : undefined}
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
@@ -80,7 +82,7 @@
   </header>
   {@render tabs?.()}
   <div class="content">{@render children()}</div>
-  {#if footer}<footer>{@render footer()}</footer>{/if}
+  {#if footer}<footer bind:offsetHeight={footerHeight}>{@render footer()}</footer>{/if}
 </aside>
 
 <style>
@@ -174,5 +176,12 @@
     border-top: 1px solid var(--line);
     color: var(--muted);
     font-size: var(--ui-sm);
+  }
+
+  /* 왼쪽 서랍은 내용만, 오른쪽 패널은 전체가 스크롤한다. */
+  .right > footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
   }
 </style>

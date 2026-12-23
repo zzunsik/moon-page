@@ -25,4 +25,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reader_close",
     "settings_get",
     "settings_set",
+    "font_import",
+    "font_list",
+    "font_remove",
+    "font_bytes",
 ];
