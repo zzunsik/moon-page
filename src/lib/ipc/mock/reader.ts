@@ -139,9 +139,8 @@ export function mockBook(shape: string) {
       byte: start,
     }));
 
-  /** 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
-  const place = (byte: number): SegmentAt => {
-    const segment = segments.find(({ end }) => end > byte) ?? segments[segments.length - 1];
+  /** 조각 안의 자리. 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
+  const placeIn = (segment: Segment, byte: number): SegmentAt => {
     const { paragraphs } = segment;
     const next = paragraphs.findIndex(({ b, t }) => b + bytes(t) > byte);
     const para = next < 0 ? paragraphs.length - 1 : next;
@@ -150,6 +149,8 @@ export function mockBook(shape: string) {
     while (ch < t.length && b + bytes(t.slice(0, ch + 1)) <= byte) ch += 1;
     return { segment, para, ch };
   };
+  const place = (byte: number): SegmentAt =>
+    placeIn(segments.find(({ end }) => end > byte) ?? segments[segments.length - 1], byte);
 
   /** 그 자리부터 40자. 조각의 끝이라 모자라면 앞의 글로 채운다. */
   const snippet = ({ seg, para, ch }: ViewPos): string => {
@@ -173,6 +174,7 @@ export function mockBook(shape: string) {
     snippet,
     toc: { type: 'ready', kind: parts ? 'parts' : 'chapters', items } satisfies Toc,
     place,
+    placeIn,
     /** 원본의 크기(바이트). */
     size: segments[segments.length - 1].end,
     /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
@@ -353,7 +355,7 @@ export class MockReader {
       throw fail('invalid_input');
     }
     return bytes.map((byte) => {
-      const at = this.#book.place(byte);
+      const at = this.#book.placeIn(found, byte);
       return { seg: segment, para: at.para, ch: at.ch };
     });
   }

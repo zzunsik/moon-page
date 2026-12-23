@@ -375,6 +375,10 @@
             label={text('reader.bookmark')}
             shortcut="Ctrl+B"
             pressed={book.bookmarks.visible !== null}
+            onkeydown={(event) => {
+              // 누르고 있는 동안 넣고 지우기를 되풀이하지 않는다.
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            }}
             onclick={() => void toggleBookmark()}
           >
             {#snippet icon()}<Icon name="bookmark" size={20} />{/snippet}

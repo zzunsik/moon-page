@@ -230,11 +230,219 @@ test('목록은 키보드로 옮기고 지운다. 지우면 다음 줄에 초점
   await expect(rows(page)).toHaveCount(2);
   expect(await saved(page)).toEqual([bytes[0], bytes[2]]);
   await expect(removes(page).nth(1)).toBeFocused();
+  await page.waitForTimeout(600);
   await page.keyboard.press('Space');
   await expect(removes(page).first()).toBeFocused();
+  await page.waitForTimeout(600);
   await page.keyboard.press('Space');
   await expect(tab(page, '북마크 0')).toBeFocused();
   expect(await saved(page)).toEqual([]);
+});
+
+test.describe('한 번 누르면 하나만 지운다', () => {
+  test.use({ hasTouch: true });
+  const bytes = [1, 3, 5, 7, 9].map((para) => segments[1].paragraphs[para].b);
+
+  /** 북마크 다섯을 두고 연 뒤 시계를 멈춘다. 맥이 바빠도 누른 간격이 달라지지 않는다. */
+  async function openList(page: Page, query = '') {
+    await page.clock.install();
+    await openBook(page, `short&marks=${bytes.join()}${query}`);
+    await page.keyboard.press('Control+Shift+b');
+    await expect(rows(page)).toHaveCount(5);
+    await removes(page).first().focus();
+    await page.evaluate(() => {
+      const { dataset } = document.documentElement;
+      dataset.clicks = '0';
+      const count = () => (dataset.clicks = String(Number(dataset.clicks) + 1));
+      addEventListener('click', count, true);
+    });
+    // 서랍이 다 들어온 뒤의 자리를 잰다. 들어오는 움직임은 멈춘 시계를 따르지 않는다.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    const box = (await removes(page).first().boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  }
+
+  /** 두 번 누르기로 보지 않을 만큼 쉰다. 웹뷰가 탭을 세는 시간은 멈춘 시계를 따르지 않는다. */
+  async function rest(page: Page) {
+    await page.waitForTimeout(550);
+    await page.clock.runFor(550);
+  }
+
+  const clicks = (page: Page) =>
+    page.evaluate(() => Number(document.documentElement.dataset.clicks));
+
+  const ways: Record<string, (page: Page, x: number, y: number) => Promise<void>> = {
+    마우스: (page, x, y) => page.mouse.click(x, y),
+    터치: async (page, x, y) => {
+      // 탭의 click은 tap이 끝난 뒤에 오기도 한다. 그 전에 시계를 돌리면 누른 때가 달라진다.
+      const before = await clicks(page);
+      await page.touchscreen.tap(x, y);
+      await expect.poll(() => clicks(page), { intervals: [10] }).toBe(before + 1);
+    },
+    Enter: (page) => page.keyboard.press('Enter'),
+    Space: (page) => page.keyboard.press('Space'),
+  };
+
+  for (const [name, press] of Object.entries(ways)) {
+    test(`이어서 눌러도 하나고, 쉬었다 누르면 다음 것을 지운다: ${name}`, async ({ page }) => {
+      const at = await openList(page);
+      await press(page, ...at);
+      for (const pause of [80, 150, 250, 250]) {
+        await page.clock.runFor(pause);
+        await press(page, ...at);
+      }
+      await expect(rows(page)).toHaveCount(4);
+      expect(await saved(page)).toEqual(bytes.slice(1));
+      for (const left of [3, 2]) {
+        await rest(page);
+        await press(page, ...at);
+        await expect(rows(page)).toHaveCount(left);
+      }
+      expect(await saved(page)).toEqual(bytes.slice(3));
+    });
+
+    test(`저장이 늦어 줄이 막 올라왔을 때 누른 것은 듣지 않는다: ${name}`, async ({ page }) => {
+      const at = await openList(page, '&mark_ms=1000');
+      await press(page, ...at);
+      await page.clock.runFor(900);
+      await press(page, ...at);
+      await page.clock.runFor(150);
+      await expect(rows(page)).toHaveCount(4);
+      await page.clock.runFor(400);
+      await press(page, ...at);
+      await page.clock.runFor(3000);
+      expect(await saved(page)).toEqual(bytes.slice(1));
+      await rest(page);
+      await press(page, ...at);
+      await page.clock.runFor(1100);
+      expect(await saved(page)).toEqual(bytes.slice(2));
+    });
+  }
+
+  for (const key of ['Enter', 'Space']) {
+    test(`누르고 있어도 하나만 지운다: ${key}`, async ({ page }) => {
+      await openList(page, '&mark_ms=300');
+      for (let i = 0; i < 40; i += 1) {
+        await page.keyboard.down(key);
+        await page.clock.runFor(i === 0 ? 500 : 33);
+      }
+      await page.keyboard.up(key);
+      await page.clock.runFor(1000);
+      expect(await saved(page)).toEqual(bytes.slice(1));
+      await page.keyboard.press(key);
+      await page.clock.runFor(1000);
+      expect(await saved(page)).toEqual(bytes.slice(2));
+    });
+  }
+
+  test('줄이 바뀌기 전부터 누르고 있던 Space는 다음 줄을 지우지 않는다', async ({ page }) => {
+    await openList(page, '&mark_ms=300');
+    await page.keyboard.press('Space');
+    await page.clock.runFor(200);
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.down('Space');
+      await page.clock.runFor(33);
+    }
+    await page.keyboard.up('Space');
+    await page.clock.runFor(1000);
+    expect(await saved(page)).toEqual(bytes.slice(1));
+  });
+
+  test('두 번 누르는 시간을 길게 정한 PC에서도 두 번 누르기는 하나만 지운다', async ({ page }) => {
+    const [x, y] = await openList(page);
+    await page.mouse.click(x, y);
+    await page.clock.runFor(800);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(rows(page)).toHaveCount(4);
+    expect(await saved(page)).toEqual(bytes.slice(1));
+  });
+
+  test('아래까지 스크롤한 목록에서 위의 줄이 내려와도 하나만 지운다', async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 300 });
+    await openList(page);
+    await page.keyboard.press('End');
+    const box = (await removes(page).last().boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.click(...at);
+    await page.clock.runFor(150);
+    await page.mouse.click(...at);
+    await expect(rows(page)).toHaveCount(4);
+    expect(await saved(page)).toEqual(bytes.slice(0, 4));
+  });
+
+  test('막대의 단추에서 Enter를 누르고 있으면 한 번만 바뀐다', async ({ page }) => {
+    await openBook(page, 'short');
+    await page.keyboard.press('Enter');
+    await mark(page).focus();
+    for (let i = 0; i < 20; i += 1) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await lit(page, true);
+    expect(await saved(page)).toEqual([0]);
+    await page.keyboard.press('Enter');
+    await lit(page, false);
+    expect(await saved(page)).toEqual([]);
+  });
+});
+
+for (const mode of ['page', 'scroll'] as const) {
+  test.describe(`저장을 기다리는 동안 쪽을 넘김: ${mode}`, () => {
+    const [first, second] = [segments[0].paragraphs[1].b, segments[0].paragraphs[3].b];
+    for (const [name, marks, presses, left] of [
+      ['넣고 지움', [], 2, []],
+      ['넣고 지우고 넣음', [], 3, [0]],
+      ['보이던 둘을 지움', [first, second], 2, []],
+      ['보이던 둘을 지우고 넣음', [first, second], 3, [0]],
+      ['맨 위의 것을 지우고 넣음', [0], 2, [0]],
+    ] as const) {
+      test(`누른 쪽에서 누른 만큼 바뀐다: ${name}`, async ({ page }) => {
+        await openBook(page, `short&mark_ms=100${marks.length ? `&marks=${marks.join()}` : ''}`, {
+          'reader.mode': mode,
+        });
+        await page.keyboard.press('Enter');
+        await lit(page, marks.length > 0);
+        await page.keyboard.press('Escape');
+        for (let i = 0; i < presses; i += 1) await page.keyboard.press('Control+b');
+        await page.keyboard.press('PageDown');
+        // 북마크를 다 보낸 뒤에 답한다.
+        await send(page, 'app-event', { type: 'close_requested' });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.dataset.reads))
+          .toContain('close_ready');
+        expect(await saved(page)).toEqual(left);
+      });
+    }
+  });
+}
+
+test('목록을 받지 못했어도 하나를 넣으면 저장된 것까지 책에 나오는 차례로 보인다', async ({
+  page,
+}) => {
+  const bytes = [2, 4].map((para) => segments[1].paragraphs[para].b);
+  await openBook(page, `short&bookmark_list=io&marks=${bytes.join()}`);
+  await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
+  await page.keyboard.press('Control+b');
+  await lit(page, true);
+  await page.keyboard.press('Control+Shift+b');
+  await expect(tab(page, '북마크 3')).toBeVisible();
+  await expect(rows(page).nth(0)).toContainText('제1화 1번째 정류장');
+  await expect(rows(page).nth(2)).toContainText(segments[1].paragraphs[4].t.slice(0, 20));
+});
+
+test('앞자리에 나중에 넣은 북마크는 목록에서 앞에 온다', async ({ page }) => {
+  await openBook(page, 'short');
+  await page.keyboard.press('Control+End');
+  await expect.poll(() => savedByte(page)).toBeGreaterThan(segments[2].start);
+  await page.keyboard.press('Control+b');
+  await lit(page, true);
+  await page.keyboard.press('Control+Home');
+  await expect.poll(() => savedByte(page)).toBe(0);
+  await lit(page, false);
+  await page.keyboard.press('Control+b');
+  await lit(page, true);
+  await page.keyboard.press('Control+Shift+b');
+  await expect(rows(page).locator('small')).toHaveText([/^제1화/, /^제3화/]);
 });
 
 test('북마크가 1,000개여도 바로 열리고 읽는 자리의 것이 보인다', async ({ page }) => {

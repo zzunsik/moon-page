@@ -54,24 +54,29 @@ export class Bookmarks {
     const { screen, session } = this.#options;
     const at = screen.top();
     if (!at) return Promise.resolve(null);
-    const seen = this.visible;
+    const seen = this.#shownNow();
     const pos = { seg: at.segment.start, para: at.para, ch: at.ch };
     let done: 'added' | 'removed' | null = null;
     const work = async () => {
       await this.#checking;
       const now = screen.top();
       const same = now?.segment === at.segment && now.para === at.para && now.ch === at.ch;
-      // 기다리는 동안 쪽을 넘겼으면 누를 때 보이던 것을 따른다.
-      const shown = same ? this.visible : (this.items?.find(({ id }) => id === seen?.id) ?? null);
+      // 기다리는 동안 쪽을 넘겼으면 누를 때 보이던 것과, 그 뒤에 같은 자리에 넣은 것을 따른다.
+      const shown = same ? this.visible : await this.#left(seen, at);
       if (shown) {
         await this.#remove(shown);
         done = 'removed';
       } else {
         const added = await bookmarkAdd(session(), pos);
         this.#placesIn(at.segment)[added.byte] = pos;
-        const others = (this.items ?? []).filter(({ id }) => id !== added.id);
-        this.items = [...others, added].sort((a, b) => a.byte - b.byte);
         done = 'added';
+        if (this.items) {
+          const others = this.items.filter(({ id }) => id !== added.id);
+          this.items = [...others, added].sort((a, b) => a.byte - b.byte);
+        } else {
+          // 책을 열 때 목록을 받지 못했다. 넣은 것 하나만 있는 것처럼 보이지 않게 다시 받는다.
+          this.items = await bookmarkList(this.#options.book());
+        }
       }
       await this.check();
     };
@@ -101,21 +106,39 @@ export class Bookmarks {
     const mine = this.#checks;
     // 화면을 새로 그린 뒤에 본다.
     await tick();
-    const { shows, segments } = this.#options.screen;
-    const shown = segments();
+    const shown = this.#options.screen.segments();
     try {
       await Promise.all(shown.map((segment) => this.#locate(segment)));
     } catch {
       // 원본이 바뀌었으면 따로 알림이 온다. 표시만 켜지 않는다.
     }
     if (mine !== this.#checks) return;
-    const found = this.items?.find(({ byte }) =>
-      shown.some((segment) => {
-        const at = this.#places.get(segment)?.[byte];
-        return at && shows({ segment, para: at.para, ch: at.ch });
-      }),
-    );
-    this.visible = found ?? null;
+    this.visible = this.items?.find((each) => this.#isShown(each, shown)) ?? null;
+  }
+
+  #isShown({ byte }: Bookmark, segments: Segment[]): boolean {
+    return segments.some((segment) => {
+      const at = this.#places.get(segment)?.[byte];
+      return at && this.#options.screen.shows({ segment, para: at.para, ch: at.ch });
+    });
+  }
+
+  /** 지금 화면에 보이는 북마크. 자리를 아직 묻지 않은 것은 빠진다. */
+  #shownNow(): readonly Bookmark[] {
+    const segments = this.#options.screen.segments();
+    return (this.items ?? []).filter((each) => this.#isShown(each, segments));
+  }
+
+  /** `seen`과 `at`에 있는 북마크 가운데 아직 남은 맨 앞의 것. */
+  async #left(seen: readonly Bookmark[], at: SegmentAt): Promise<Bookmark | null> {
+    // 자리를 묻지 못해도 누를 때 보이던 것은 안다.
+    await this.#locate(at.segment).catch(() => {});
+    const places = this.#placesIn(at.segment);
+    const found = this.items?.find(({ id, byte }) => {
+      const place = places[byte];
+      return (place?.para === at.para && place.ch === at.ch) || seen.some((each) => each.id === id);
+    });
+    return found ?? null;
   }
 
   /** 바이트를 조각 안의 자리로 바꾸는 일은 인코딩을 아는 Rust가 한다. */
