@@ -30,20 +30,6 @@ function dump() {
   }
   say(`TCP 상태: ${JSON.stringify(states)}`);
   console.log(run('netsh', 'int', 'ipv4', 'show', 'dynamicport', 'tcp'));
-  console.log(
-    powershell(`
-      $since = (Get-Date).AddSeconds(-20)
-      foreach ($log in 'System', 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall') {
-        Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $since } -ErrorAction SilentlyContinue |
-          ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName) $($_.Id) $(($_.Message -split [Environment]::NewLine)[0])" }
-      }
-      Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 5157, 5152, 5150, 5151, 5159; StartTime = $since } -ErrorAction SilentlyContinue |
-        Select-Object -First 30 | ForEach-Object {
-          $f = @{}
-          ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $f[$_.Name] = $_.'#text' }
-          "$($_.TimeCreated.ToString('o')) $($_.Id) $(Split-Path -Leaf $f.Application) $($f.SourceAddress):$($f.SourcePort) $($f.DestAddress):$($f.DestPort) $($f.FilterRTID) $($f.LayerName)"
-        }`),
-  );
 }
 
 let launches = 0;

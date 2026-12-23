@@ -16,16 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [plain, audit, rule, probe]
+        # 65535번 포트가 자동 할당 범위에 있을 때와 없을 때
+        range: [with-65535, without-65535]
         shard: [1, 2, 3, 4]
-        exclude:
-          - { mode: probe, shard: 3 }
-          - { mode: probe, shard: 4 }
-          - { mode: audit, shard: 3 }
-          - { mode: audit, shard: 4 }
-        include:
-          - { mode: rule, shard: 5 }
-          - { mode: rule, shard: 6 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,4 +37,22 @@ jobs:
           run-id: 51240628324
           github-token: ${{ github.token }}
       - run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
-      - run: node tests/smoke/repeat.mjs ${{ matrix.mode }} 240
+      - run: |
+          $start = if ('${{ matrix.range }}' -eq 'with-65535') { 65281 } else { 65280 }
+          foreach ($family in 'ipv4', 'ipv6') {
+            netsh int $family set dynamicport tcp start=$start num=255
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - run: node tests/smoke/repeat.mjs plain 240
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./tests/smoke/probe.ps1 -Count 200000
