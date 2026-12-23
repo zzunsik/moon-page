@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { TocItem } from '../ipc/types/TocItem';
+  import { holdRow } from '../reader/hold-row';
   import { rowKey } from '../reader/keys';
   import { text } from '../strings/ko';
 
@@ -15,6 +16,9 @@
 
   let { items, current, onpick }: Props = $props();
 
+  /** 한 줄의 최소 높이(px)보다 조금 작은 값. */
+  const MIN_ROW = 32;
+
   let list: HTMLOListElement;
   /** 화살표로 옮긴 줄. 옮기지 않았으면 읽는 장이다. */
   let moved = $state<number | null>(null);
@@ -23,11 +27,14 @@
   const rowAt = (index: number) => list.children[index]?.querySelector('button');
 
   onMount(() => {
-    const row = rowAt(stop);
-    row?.scrollIntoView({ block: 'center' });
-    // 목차를 기다리는 동안 서랍 안의 다른 곳으로 옮긴 초점은 빼앗지 않는다.
-    const panel = list.closest('aside');
-    if (!panel?.contains(document.activeElement)) row?.focus({ preventScroll: true });
+    // 브라우저는 보이는 곳에서 창 높이의 1.5배 안에 있는 줄까지 그린다. 그 줄들이 열린 뒤에야 추정 높이에서
+    // 실제 높이로 바뀌면, 가운데로 맞춘 자리가 어긋나기도 한다(#108). 그래서 먼저 실제 높이로 배치한다.
+    // 줄마다 클래스를 묶으면 5,000줄을 모두 견주느라 늦어져, 가까운 줄에만 바로 적는다.
+    const near = Math.ceil((window.innerHeight * 2) / MIN_ROW);
+    for (let i = Math.max(0, stop - near); i <= stop + near && i < items.length; i++) {
+      (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
+    }
+    return holdRow(list, () => rowAt(stop));
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -68,8 +75,12 @@
     list-style: none;
   }
 
-  /* 보이지 않는 줄은 그리지 않는다. 장이 수천 개인 책도 바로 열린다. */
+  /*
+   * 보이지 않는 줄은 그리지 않는다. 장이 수천 개인 책도 바로 열린다.
+   * list-item으로 두면 줄을 그릴 때마다 쓰지도 않는 번호를 처음부터 세어, 5,000줄에서 0.2초가 더 걸린다.
+   */
   li {
+    display: block;
     contain-intrinsic-block-size: auto 2.6rem;
     content-visibility: auto;
   }

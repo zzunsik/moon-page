@@ -4,6 +4,7 @@
   import type { Bookmark } from '../ipc/types/Bookmark';
   import type { Contents } from '../reader/book.svelte';
   import { chapterAt } from '../reader/chapters';
+  import { holdRow } from '../reader/hold-row';
   import { rowKey } from '../reader/keys';
   import { text } from '../strings/ko';
   import Icon from './Icon.svelte';
@@ -41,14 +42,7 @@
     return chapter === null ? null : toc.items[chapter].title;
   }
 
-  onMount(() => {
-    const row = buttonAt(stop, 'go');
-    row?.scrollIntoView({ block: 'center' });
-    // 탭을 화살표로 고르는 중이면 초점을 빼앗지 않는다.
-    if (!list.closest('aside')?.contains(document.activeElement)) {
-      row?.focus({ preventScroll: true });
-    }
-  });
+  onMount(() => holdRow(list, () => buttonAt(stop, 'go')));
 
   /** 마지막으로 삭제 단추를 누르기 시작했거나 줄이 바뀐 때. */
   let settled = -Infinity;

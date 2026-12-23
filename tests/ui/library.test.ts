@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -375,6 +376,221 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
 
   await expect(last).toBeInViewport();
   expect(await page.evaluate(() => scrollY)).toBe(400);
+});
+
+/** 패널의 위와 아래(창 위쪽부터 px), 문서를 내린 만큼. */
+const placeOfPanel = (page: Page) =>
+  page.evaluate(() => {
+    const { top, bottom } = document.querySelector('aside')!.getBoundingClientRect();
+    // 창 위에 붙으면 -0이 되기도 한다.
+    return { top: Math.round(top) + 0, bottom: Math.round(bottom), scrollY };
+  });
+
+for (const [width, height] of [
+  [960, 720],
+  [800, 600],
+]) {
+  for (const size of ['100%', '200%']) {
+    for (const name of ['설정', '달빛 정류장 책 정보', '소금바람 연대기 작품 정보']) {
+      test(`패널이 창 안에 들고 안쪽만 스크롤된다: ${name} ${width}×${height} ${size}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto('/app.html?library=6&pairs&works');
+        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+        const opener = button(page, name);
+        await expect(opener).toBeVisible();
+        // 책 정보 단추까지 내려가지 않게 눌러, 머리가 보이는 채로 연다.
+        await opener.evaluate((element: HTMLElement) => element.click());
+        await page.evaluate(() => scrollTo(0, 0));
+
+        await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: height, scrollY: 0 });
+        expect((await placeOfPanel(page)).top).toBeGreaterThan(0);
+
+        await page.mouse.move(width - 100, height - 100);
+        for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 600);
+        const panel = page.locator('aside');
+        await expect
+          .poll(() => panel.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop))
+          .toBeLessThan(1);
+        const last = panel.locator('button, input, select').last();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        expect(await placeOfPanel(page)).toMatchObject({ bottom: height, scrollY: 0 });
+      });
+    }
+  }
+}
+
+test('빈 서재에서 설정을 열어도 문서가 창보다 길어지지 않는다', async ({ page }) => {
+  await page.goto('/app.html?pairs');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await button(page, '설정').click();
+
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight))
+    .toBe(0);
+});
+
+test('패널을 연 채 서재를 내리거나 창을 바꾸거나 띠가 떠도 패널이 창 바닥에 맞는다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=1000&pairs&ask_update');
+  await expect(button(page, '확인하지 않기')).toBeVisible();
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+  const { top } = await placeOfPanel(page);
+
+  await button(page, '확인하지 않기').click();
+  await expect.poll(async () => (await placeOfPanel(page)).top).toBeLessThan(top);
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640 });
+
+  await page.evaluate(() => scrollTo(0, 30));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640, scrollY: 30 });
+  await page.evaluate(() => scrollTo(0, 2000));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ top: 0, bottom: 640 });
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ top: 0, bottom: 640 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640, scrollY: 0 });
+});
+
+test('패널이 줄어도 초점이 있는 컨트롤이 바닥 줄에 가리지 않고, 내려 본 자리는 그대로다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  /** 초점이 있는 컨트롤의 바닥이 바닥 줄의 위에서 떨어진 px. 가리면 음수다. */
+  const gap = () =>
+    page.evaluate(() => {
+      const footer = document.querySelector('aside footer')!.getBoundingClientRect();
+      const focused = document.activeElement!;
+      const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+      return Math.round(footer.top - bottom);
+    });
+
+  const picked = page.getByRole('switch', { name: 'OS 따르기' });
+  await picked.focus();
+  const before = await gap();
+  expect(before).toBeGreaterThanOrEqual(0);
+  expect(before).toBeLessThan(60);
+  await page.setViewportSize({ width: 960, height: 660 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 660 });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+
+  // 초점을 두고 다른 곳을 보던 중이면 끌어오지 않는다.
+  await page.locator('aside').evaluate((e) => (e.scrollTop = 0));
+  expect(await gap()).toBeLessThan(0);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 600 });
+  expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('창이 잠깐 아주 작아졌다 돌아와도 패널이 내려가 있지 않는다', async ({ page }) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  // 화면을 통째로 찍을 때 브라우저가 창을 1px로 줄였다 되돌리기도 한다.
+  await page.setViewportSize({ width: 960, height: 1 });
+  await expect.poll(async () => (await placeOfPanel(page)).bottom).not.toBe(720);
+  await page.setViewportSize({ width: 960, height: 720 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('글자가 커진 바로 그때 Tab을 눌러도 다음 컨트롤이 바닥 줄에 가리지 않는다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  const { tried, covered } = await page.evaluate(async () => {
+    const panel = document.querySelector('aside')!;
+    const footer = panel.querySelector('footer')!;
+    const { style } = document.documentElement;
+    const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+    const tried: string[] = [];
+    const covered: string[] = [];
+    for (const control of panel.querySelectorAll<HTMLElement>('.content button:enabled')) {
+      style.fontSize = '100%';
+      for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+      const before = footer.offsetHeight;
+      style.fontSize = '200%';
+      // 커지기 전의 바닥 줄이라면 가리지 않았을 자리에 둔다.
+      const free = bottomOf(panel) - before - 8;
+      panel.scrollTop += bottomOf(control) - free;
+      if (Math.abs(bottomOf(control) - free) > 1) continue;
+      tried.push(control.textContent.trim());
+      // 다음 프레임이 오기 전에 누른 Tab이다. 브라우저처럼 키를 먼저 알린 뒤 초점을 옮긴다.
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
+      );
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+      control.focus();
+      if (bottomOf(control) > footer.getBoundingClientRect().top + 1) {
+        covered.push(control.textContent.trim());
+      }
+    }
+    return { tried, covered };
+  });
+
+  expect(tried.length).toBeGreaterThan(0);
+  expect(covered).toEqual([]);
+});
+
+for (const scale of [1.25, 1.5]) {
+  scaledTest.describe(`화면 배율 ${scale * 100}%`, () => {
+    scaledTest.use({ scale });
+
+    scaledTest('패널이 창 바닥에서 끝나고 초점이 바닥 줄에 가리지 않는다', async ({ page }) => {
+      await page.goto('/app.html?pairs');
+      await button(page, '설정').click();
+      await page.getByRole('switch', { name: 'OS 따르기' }).focus();
+
+      const wrong = [];
+      // 배율을 곱하면 창의 높이가 정수로 떨어지지 않는 것까지 차례로 줄인다.
+      for (let height = 720; height > 640; height -= 7) {
+        await resizeWindow(page, 960, height);
+        const place = await page.evaluate(async () => {
+          for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+          scrollTo(0, 100);
+          const scrolled = scrollY;
+          scrollTo(0, 0);
+          const focused = document.activeElement!;
+          const footer = document.querySelector('aside footer')!.getBoundingClientRect();
+          const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+          // innerHeight는 정수라, 소수까지 알려 주는 visualViewport와 견준다.
+          const below =
+            document.querySelector('aside')!.getBoundingClientRect().bottom -
+            visualViewport!.height;
+          return { scrolled, below, covered: bottom - footer.top };
+        });
+        // 물리 픽셀 하나에 못 미치는 차이는 그려지지 않는다.
+        const pixel = 1 / scale;
+        if (place.scrolled > 0 || Math.abs(place.below) >= pixel || place.covered > 0) {
+          wrong.push({ height, ...place });
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  });
+}
+
+test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 남는다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');
+  await expect(button(page, '확인하지 않기')).toBeVisible();
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await button(page, '설정').click();
+
+  await expect
+    .poll(() => page.locator('aside').evaluate((e) => Math.round(e.getBoundingClientRect().height)))
+    .toBe(300);
 });
 
 for (const name of ['설정', '달빛 정류장 책 정보']) {
