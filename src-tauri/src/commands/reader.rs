@@ -8,8 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use crate::ipc::{
-    AppError, BookEvent, Direction, ErrorCode, NextFile, OpenResult, ReadyBook, SeekTo, Segment,
-    SegmentAt, Toc, ViewPos,
+    AppError, BookEvent, Direction, EncodingPreview, ErrorCode, NextFile, OpenResult, ReadyBook,
+    SeekTo, Segment, SegmentAt, Toc, ViewPos,
 };
 use crate::library::Books;
 use crate::perf;
@@ -137,6 +137,53 @@ pub async fn reader_places(
             at.collect()
         });
         places.map_err(|error| log_failure("자리를 찾지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 고를 수 있는 인코딩마다 첫 몇 줄. 아무것도 저장하지 않는다.
+#[tauri::command]
+pub async fn reader_encoding_preview(
+    app: AppHandle,
+    session: u64,
+) -> Result<Vec<EncodingPreview>, AppError> {
+    with_books(app, move |books, _| {
+        let previews = books.encoding_previews(SessionId(session));
+        previews
+            .map(|previews| previews.into_iter().map(Into::into).collect())
+            .map_err(|error| log_failure("인코딩을 미리 보지 못했다", error.into()))
+    })
+    .await
+}
+
+/// `encoding`으로 읽고 그 책에 저장한다. 읽던 바이트가 있는 조각을 돌려준다.
+#[tauri::command]
+pub async fn reader_set_encoding(
+    app: AppHandle,
+    session: u64,
+    encoding: String,
+) -> Result<SegmentAt, AppError> {
+    with_books(app, move |books, jobs| {
+        let changed = books.set_encoding(jobs, SessionId(session), &encoding);
+        changed
+            .map(Into::into)
+            .map_err(|error| log_failure("인코딩을 바꾸지 못했다", error.into()))
+    })
+    .await
+}
+
+/// 하드 랩을 풀지 정하고 그 책에 저장한다. 읽던 바이트가 있는 조각을 돌려준다.
+#[tauri::command]
+pub async fn reader_set_unwrap(
+    app: AppHandle,
+    session: u64,
+    unwrap: bool,
+) -> Result<SegmentAt, AppError> {
+    with_books(app, move |books, jobs| {
+        let changed = books.set_unwrap(jobs, SessionId(session), unwrap);
+        changed
+            .map(Into::into)
+            .map_err(|error| log_failure("하드 랩 풀기를 바꾸지 못했다", error.into()))
     })
     .await
 }
@@ -274,9 +321,10 @@ mod tests {
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     use super::super::search;
-    use super::{choose, open};
+    use super::{choose, log_failure, open};
     use crate::ipc::{
-        AppError, BookEvent, Bookmark, ErrorCode, OpenResult, SearchEvent, Toc, ViewPos,
+        AppError, BookEvent, Bookmark, EncodingPreview, ErrorCode, OpenResult, SearchEvent,
+        SegmentAt, Toc, ViewPos,
     };
     use crate::library::{self, Books, Library, SharedLibrary};
     use crate::logging;
@@ -507,6 +555,51 @@ mod tests {
     }
 
     #[test]
+    fn encoding_and_unwrap_choices_reach_the_webview() {
+        let app = App::new();
+        app.add(1, "달.txt", "바람이 분다.\n비가 온다.\n");
+        // 틀린 인코딩을 고른 채 닫았던 책이다.
+        app.sql("UPDATE book SET encoding_override = 'Big5', unwrap_override = 0;");
+        let (opened, _received) = app.open(1);
+        let opened = to_value(opened.unwrap()).unwrap();
+        assert_eq!(
+            (&opened["encoding"], &opened["unwrap"], &opened["suspect"]),
+            (&json!("Big5"), &json!(false), &json!(null)),
+            "고른 책은 의심하지 않는다"
+        );
+
+        let previews = app.books.encoding_previews(SessionId(1)).unwrap();
+        let previews: Vec<_> = previews.into_iter().map(EncodingPreview::from).collect();
+        assert_eq!(
+            to_value(&previews).unwrap()[0],
+            json!({ "encoding": "UTF-8", "lines": ["바람이 분다.", "비가 온다."] })
+        );
+
+        let changed = app.books.set_encoding(&app.jobs, SessionId(1), "UTF-8");
+        let start = SegmentAt::from(changed.unwrap());
+        assert_eq!(
+            to_value(&start).unwrap()["segment"]["paragraphs"],
+            json!([{ "b": 0, "t": "바람이 분다." }, { "b": 18, "t": "비가 온다." }])
+        );
+        let wrong = app.books.set_encoding(&app.jobs, SessionId(1), "EUC-JP");
+        let wrong = AppError::from(wrong.unwrap_err());
+        assert_eq!(wrong.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn suspected_encoding_reaches_the_webview() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        // UTF-8로 감지되지만 읽을 수 없는 바이트가 섞였다.
+        let broken = [TEXT.as_bytes(), b"\xff\xfe\xff\xfe\xff\xfe"].concat();
+        fs::write(app.dir.path().join("달.txt"), broken).unwrap();
+        let (opened, _received) = app.open(1);
+        let opened = to_value(opened.unwrap()).unwrap();
+        assert_eq!(opened["suspect"], json!(true), "{opened}");
+        assert_eq!(opened["unwrap"], json!(null));
+    }
+
+    #[test]
     fn quitting_writes_the_position_before_the_store_closes() {
         let app = App::new();
         app.add(1, "달.txt", TEXT);
@@ -621,6 +714,50 @@ mod tests {
         assert_eq!((locked.code, locked.retry), (ErrorCode::FileLocked, true));
         drop(held);
         assert!(app.open(1).0.is_ok(), "놓으면 다시 열린다");
+    }
+
+    /// 전역 로거를 쓴다. nextest는 시험마다 프로세스를 나눈다.
+    #[test]
+    fn changing_the_encoding_leaves_no_private_values_in_the_log() {
+        let logs = tempfile::tempdir().unwrap();
+        logging::init(logs.path()).unwrap();
+        let app = App::new();
+        app.add(1, "MARKER-PATH.txt", TEXT);
+        let folder = app.dir.path().file_name().unwrap().to_str().unwrap();
+        let (_opened, received) = app.open(1);
+        events_until(&received, "index_ready");
+        let place = Place {
+            paragraph: 1,
+            unit: 0,
+        };
+        app.books.add_bookmark(SessionId(1), 0, place).unwrap();
+
+        let previews = app.books.encoding_previews(SessionId(1)).unwrap();
+        assert!(!format!("{previews:?}").contains("MARKER"));
+        app.books
+            .set_encoding(&app.jobs, SessionId(1), "GBK")
+            .unwrap();
+        events_until(&received, "index_ready");
+        app.sql(
+            "CREATE TRIGGER fail BEFORE UPDATE OF unwrap_override ON book
+             BEGIN SELECT RAISE(ABORT, 'MARKER-SQL'); END;",
+        );
+        let failed = app.books.set_unwrap(&app.jobs, SessionId(1), false);
+        log_failure("하드 랩 풀기를 바꾸지 못했다", failed.unwrap_err().into());
+        fs::write(app.dir.path().join("MARKER-PATH.txt"), "MARKER-TEXT").unwrap();
+        let failed = app.books.encoding_previews(SessionId(1));
+        log_failure("인코딩을 미리 보지 못했다", failed.unwrap_err().into());
+
+        let log = fs::read_to_string(Path::new(logs.path()).join("moon-page.log")).unwrap();
+        for private in ["MARKER", folder, ".txt"] {
+            assert!(!log.contains(private), "로그에 {private}가 남았다:\n{log}");
+        }
+        for kept in [
+            "하드 랩 풀기를 바꾸지 못했다",
+            "인코딩을 미리 보지 못했다: FileChanged",
+        ] {
+            assert!(log.contains(kept), "로그에 {kept:?}가 없다:\n{log}");
+        }
     }
 
     /// 전역 로거를 쓴다. nextest는 시험마다 프로세스를 나눠 `logging`의 시험과 겹치지 않는다.

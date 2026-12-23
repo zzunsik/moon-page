@@ -105,6 +105,7 @@ impl From<OpenError<AppError>> for AppError {
             | OpenError::NoSuchSession
             | OpenError::NotCandidate
             | OpenError::NoSuchPlace
+            | OpenError::NoSuchEncoding
             | OpenError::Query(QueryError::Empty) => ErrorCode::InvalidInput,
             OpenError::Query(QueryError::TooLong) => ErrorCode::InputTooLong,
             OpenError::IndexPending => ErrorCode::IndexPending,

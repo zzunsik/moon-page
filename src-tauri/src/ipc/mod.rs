@@ -18,8 +18,8 @@ pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use font::FontInfo;
 pub use library::{FolderProgress, FolderResult, LibraryView};
 pub use reader::{
-    BookEvent, Bookmark, Direction, NextFile, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt,
-    Toc, ViewPos,
+    BookEvent, Bookmark, Direction, EncodingPreview, NextFile, OpenResult, ReadyBook, SeekTo,
+    Segment, SegmentAt, Toc, ViewPos,
 };
 pub use search::SearchEvent;
 pub use settings::Settings;
