@@ -6,6 +6,7 @@
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
   import Cover from './Cover.svelte';
+  import Icon from './Icon.svelte';
   import RemoveDialog from './RemoveDialog.svelte';
   import SidePanel from './SidePanel.svelte';
   import TextField from './TextField.svelte';
@@ -16,9 +17,11 @@
     onclose: () => void;
     /** 책을 뺀 뒤. */
     onremoved: () => void;
+    /** 이 책과 함께 작품으로 묶을 책을 고르기 시작한다. 묶을 수 없으면 비운다. */
+    ongroup?: () => void;
   }
 
-  let { item, covering, onclose, onremoved }: Props = $props();
+  let { item, covering, onclose, onremoved, ongroup }: Props = $props();
 
   // 고치는 동안 목록을 다시 받아도 쓰던 글을 덮지 않게 처음 값만 가져온다.
   // svelte-ignore state_referenced_locally
@@ -86,7 +89,14 @@
     <div class="save"><Button type="submit" kind="primary">{text('book.save')}</Button></div>
   </form>
 
-  <div class="remove">
+  {#if ongroup}
+    <div class="section">
+      <Button onclick={ongroup}><Icon name="layers" />{text('work.group')}</Button>
+      <p>{text('work.group.note')}</p>
+    </div>
+  {/if}
+
+  <div class="section">
     <Button onclick={() => (asking = true)}>{text('book.remove')}</Button>
     <p>{text('book.remove.note')}</p>
   </div>
@@ -135,7 +145,7 @@
     justify-content: flex-end;
   }
 
-  .remove {
+  .section {
     display: grid;
     justify-items: start;
     margin-top: var(--space-20);

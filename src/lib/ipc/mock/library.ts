@@ -4,6 +4,7 @@ import type { FolderResult } from '../types/FolderResult';
 import type { LibraryItem } from '../types/LibraryItem';
 import type { LibrarySort } from '../types/LibrarySort';
 import type { LibraryView } from '../types/LibraryView';
+import { gather, type MockWork } from './works';
 
 /** 오늘에서 `daysAgo`일 전의 그 시각. 언제 시험해도 화면에 같은 글이 나온다. */
 function at(daysAgo: number, hour: number, minute: number): number {
@@ -41,26 +42,34 @@ export function manyBooks(count: number): LibraryItem[] {
 }
 
 /** `library_list` 명령의 목 응답. */
-export function mockLibrary(books: LibraryItem[], sort: LibrarySort = 'recent'): LibraryView {
+export function mockLibrary(
+  books: LibraryItem[],
+  sort: LibrarySort = 'recent',
+  works: MockWork[] = [],
+): LibraryView {
   const opened = ({ last_opened_at }: LibraryItem) => last_opened_at ?? 0;
-  const items = [...books].sort((a, b) => {
-    if (sort === 'title') return byCodePoint(titleKey(a), titleKey(b)) || a.book - b.book;
+  const rows = [...books].sort((a, b) => {
+    if (sort === 'title') return a.book - b.book;
     if (sort === 'added') return b.book - a.book;
     return opened(b) - opened(a) || b.book - a.book;
   });
-  const [last] = [...books].sort((a, b) => opened(b) - opened(a));
+  const items = gather(rows, works);
+  if (sort === 'title') items.sort((a, b) => byCodePoint(titleKey(a), titleKey(b)));
+  const latest = (item: LibraryItem) =>
+    Math.max(...(item.work?.volumes.map((volume) => volume.item) ?? [item]).map(opened));
+  const [last] = [...items].sort((a, b) => latest(b) - latest(a));
   return {
     continue: last && opened(last) ? { item: last, chapter: '제12화 막차가 떠난 뒤' } : null,
     items,
   };
 }
 
-/** Rust의 `Store::shelf`가 제목을 견주는 값. */
-const titleKey = ({ title }: LibraryItem) =>
-  title.normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+/** Rust의 `Reader::library`가 제목을 견주는 값. */
+const titleKey = ({ title, work }: LibraryItem) =>
+  (work?.title ?? title).normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
 /** Rust의 문자열 비교처럼 유니코드 순서로 견준다. JS의 `<`는 UTF-16 단위라 이모지의 자리가 다르다. */
-function byCodePoint(a: string, b: string): number {
+export function byCodePoint(a: string, b: string): number {
   const [left, right] = [[...a], [...b]];
   const at = left.findIndex((letter, i) => letter !== right[i]);
   if (at < 0) return left.length - right.length;

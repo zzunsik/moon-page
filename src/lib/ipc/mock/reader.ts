@@ -444,6 +444,11 @@ export class MockReader {
     send({ type: 'done', total, truncated });
   }
 
+  /** 세션에서 지금 읽는 책. */
+  bookOf(session: number): number {
+    return this.#reading(session).book;
+  }
+
   /** 저장하고 원본 바이트를 돌려준다. */
   save(session: number, at: ViewPos): number {
     const reading = this.#reading(session);

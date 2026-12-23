@@ -11,6 +11,7 @@ mod search;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod works;
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
@@ -38,6 +39,7 @@ use crate::store::{
 pub use resume::position_at;
 pub use search::{MAX_HITS, SearchEvent, SearchId};
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
+pub use works::{HiddenWork, NextFile, Volume, WorkItem};
 
 /// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
 const UNWRAP: bool = true;

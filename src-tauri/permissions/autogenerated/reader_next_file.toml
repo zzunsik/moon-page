@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reader-next-file"
+description = "Enables the reader_next_file command without any pre-configured scope."
+commands.allow = ["reader_next_file"]
+
+[[permission]]
+identifier = "deny-reader-next-file"
+description = "Denies the reader_next_file command without any pre-configured scope."
+commands.deny = ["reader_next_file"]

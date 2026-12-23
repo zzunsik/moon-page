@@ -11,6 +11,6 @@ export type LibraryView = {
  */
 continue: ContinueCard | null, 
 /**
- * 부탁한 순서의 책.
+ * 부탁한 순서다. 작품은 한 칸이다.
  */
 items: Array<LibraryItem>, };

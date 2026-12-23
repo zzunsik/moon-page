@@ -47,7 +47,12 @@ const highlighted = (page: Page, inside = '.view, .scroller') =>
       const { left, right, top, bottom, width } = range.getBoundingClientRect();
       const inside =
         left >= box.left && right <= box.right && top >= box.top && bottom <= box.bottom;
-      return [range.toString(), range.startContainer.isConnected && width > 0 && inside];
+      return [
+        range.toString(),
+        range.startContainer.parentElement?.checkVisibility({ visibilityProperty: true }) &&
+          width > 0 &&
+          inside,
+      ];
     });
   }, inside);
 
@@ -135,7 +140,10 @@ for (const mode of ['page', 'scroll'] as const) {
       await clear(page);
       await page.waitForTimeout(1700);
       expect(await highlighted(page)).toEqual([]);
-      expect(await topOf(page)).toBe(seen);
+      // 글꼴이 늦게 오면 스크롤을 줄에 다시 맞춘다. 결과로 옮겼으면 몇 화면이 달라진다.
+      if (typeof seen === 'number') {
+        expect(Math.abs(Number(await topOf(page)) - seen)).toBeLessThan(60);
+      } else expect(await topOf(page)).toBe(seen);
       await expect(back(page)).toHaveCount(0);
 
       // 그만둔 뒤에도 다시 찾아 옮길 수 있다.
@@ -450,4 +458,100 @@ test('작은 창에서 결과를 고르면 서랍이 닫히고 본문을 바로 
   const at = await savedByte(page);
   await page.keyboard.press('PageDown');
   await expect.poll(() => savedByte(page)).toBeGreaterThan(at);
+});
+
+for (const mode of ['page', 'scroll'] as const) {
+  test.describe(`다음 파일 카드가 나와 있을 때: ${mode}`, () => {
+    const card = (page: Page) => page.getByRole('region', { name: '다음 파일 이어 읽기' });
+    const last = short.segments.at(-1)!.paragraphs.at(-1)!;
+    const savedIn = (page: Page, book: number) =>
+      page.evaluate(
+        (book) => JSON.parse(document.documentElement.dataset.shelf!).positions[book] as number,
+        book,
+      );
+
+    /** 작품의 첫 책을 끝까지 읽어 카드를 띄운다. */
+    async function openCard(page: Page, query = '') {
+      await openBook(page, `short&open=7&works&at=${last.b}${query}`, mode);
+      if (mode === 'page') await page.keyboard.press('PageDown');
+      await expect(card(page)).toBeVisible();
+    }
+
+    test('마지막 쪽에 있는 결과를 골라도 본문이 보이고 강조된다', async ({ page }) => {
+      await openCard(page);
+      const word = last.t.slice(-8);
+      await find(page, word);
+      await expect(rows(page).last()).toBeVisible();
+      await expect(card(page)).toBeVisible();
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([[word, true]]);
+      await expect(page.locator('[data-seg]:visible').first()).toBeVisible();
+      if (mode === 'page') await expect(card(page)).toHaveCount(0);
+      await expect(back(page)).toHaveCount(0);
+    });
+
+    test('앞쪽 결과로 옮기면 카드가 닫히고, 원래 자리로 책의 끝에 돌아온다', async ({ page }) => {
+      await openCard(page);
+      const end = await savedIn(page, 7);
+      await find(page, '붉은 실');
+      await rows(page).first().click();
+      await expect.poll(() => savedIn(page, 7)).toBe(lamps[0].byte);
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      if (mode === 'page') await expect(card(page)).toHaveCount(0);
+      await expect(page.getByRole('main')).toBeFocused();
+      await page.keyboard.press('Alt+ArrowLeft');
+      await expect.poll(() => savedIn(page, 7)).toBe(end);
+    });
+
+    test('다음 파일로 넘어가면 앞 책의 검색어, 결과, 강조가 없다', async ({ page }) => {
+      await openCard(page, '&search_waits=1');
+      await find(page, '붉은 실');
+      await send(page, 'search-go');
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toHaveLength(1);
+      // 앞 책의 검색이 도는 채로 넘어간다.
+      await field(page).fill('밤');
+      await page.keyboard.press('Enter');
+      await expect(page.getByText('찾는 중… 0개')).toBeVisible();
+      await page.keyboard.press('Control+End');
+      if (mode === 'page') {
+        await page.locator('main').focus();
+        await page.keyboard.press('PageDown');
+      }
+      await card(page).getByRole('button', { name: '이어 읽기' }).click();
+
+      await expect.poll(async () => (await calls(page, 'reader_open')).length).toBe(2);
+      await expect(page.locator('[data-seg]').first()).toBeAttached();
+      await send(page, 'search-go');
+      await expect(field(page)).toHaveCount(0);
+      expect(await highlighted(page)).toEqual([]);
+      await page.keyboard.press('F3');
+      await expect(field(page)).toHaveValue('');
+      await expect(rows(page)).toHaveCount(0);
+      await expect(back(page)).toHaveCount(0);
+
+      // 새 책에서 찾은 것은 새 책에서 옮긴다.
+      await find(page, '붉은 실');
+      await expect.poll(() => calls(page, 'search_start')).toHaveLength(3);
+      await send(page, 'search-go');
+      await expect(page.getByText(`${lamps.length}개를 찾았습니다.`)).toBeVisible();
+      const before = await savedIn(page, 7);
+      await rows(page).last().click();
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      expect(await savedIn(page, 7)).toBe(before);
+    });
+  });
+}
+
+test('다음 파일을 묻는 동안 보이는 결과를 고르면 카드가 가리지 않는다', async ({ page }) => {
+  await openBook(page, 'short&open=7&works&at=999999&next_ms=700');
+  const word = short.segments.at(-1)!.paragraphs.at(-1)!.t.slice(-8);
+  await find(page, word);
+  await expect(rows(page).last()).toBeVisible();
+  await page.locator('main').focus();
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Shift+F3');
+  await expect.poll(() => highlighted(page)).toEqual([[word, true]]);
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole('region', { name: '다음 파일 이어 읽기' })).toHaveCount(0);
 });

@@ -344,6 +344,40 @@ fn file_of_a_removed_book_can_be_found() {
     assert_eq!(position, 10, "뺀 책의 남긴 기록이 사라졌다");
 }
 
+/// 넣어 두기만 한 책은 파일을 내주면 줄이 없어진다. 작품에 한 권만 남으면 작품도 풀린다.
+#[test]
+fn file_of_a_removed_volume_can_leave_its_work() {
+    for count in [2, 3] {
+        let world = World::new();
+        let books: Vec<BookId> = (1..=count)
+            .map(|at| world.add(&format!("{at}.txt"), &format!("{at}권이다.")))
+            .collect();
+        let other = world.known("달.txt", &story("달", "하나"), 5);
+        world.normalize_keys();
+        let created = world
+            .reader
+            .dbs
+            .store
+            .lock()
+            .unwrap()
+            .create_work("연작", &books);
+        created.unwrap();
+        world.remove(books[1], false);
+
+        world.reader.relocate(other, &world.path("2.txt")).unwrap();
+
+        let works: i64 = world.sql(|conn| {
+            let sql = "SELECT count(*) FROM work";
+            conn.query_row(sql, [], |row| row.get(0)).unwrap()
+        });
+        assert_eq!(works, i64::from(count > 2), "{count}권에서 한 권이 빠졌다");
+        let first = world.item(books[0]);
+        let left = first.work.map(|work| (work.volumes.len(), work.removed));
+        assert_eq!(left, (count > 2).then_some((2, 0)));
+        assert_eq!(first.hidden_work, None);
+    }
+}
+
 #[test]
 fn unusable_file_changes_nothing() {
     let world = World::new();
