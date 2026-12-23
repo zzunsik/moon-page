@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
 async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
@@ -673,4 +674,47 @@ test.describe('북마크 목록을 연 채 크기가 바뀜', () => {
     await change(page, '120%', 720);
     await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
   });
+
+  test('연 채로 하나를 지우면 보던 자리에 남고, 크기가 바뀌어도 되돌리지 않는다', async ({
+    page,
+  }) => {
+    await openMany(page);
+    const top = () =>
+      drawer(page)
+        .locator('.content')
+        .evaluate((e) => Math.round(e.scrollTop));
+    const before = await top();
+
+    await removes(page).nth(702).click();
+    await expect(rows(page)).toHaveCount(999);
+    expect(await top()).toBe(before);
+
+    await drawer(page)
+      .locator('.content')
+      .evaluate((e) => (e.scrollTop = 0));
+    await change(page, '120%', 720);
+    await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
+  });
+
+  for (const scale of [1.25, 1.5]) {
+    scaledTest.describe(`화면 배율 ${scale * 100}%`, () => {
+      scaledTest.use({ scale });
+
+      scaledTest('목록이 짧아져도 마지막 북마크가 보인다', async ({ page }) => {
+        await openBook(page, `many&marks=${bytes.join()}&at=${bytes[999]}`);
+        await page.keyboard.press('Control+Shift+b');
+        await expect(rows(page).nth(999)).toBeFocused();
+
+        for (const [size, width, height] of [
+          ['200%', 960, 720],
+          ['100%', 1900, 1400],
+          ['100%', 960, 713],
+        ] as const) {
+          await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+          await resizeWindow(page, width, height);
+          await expect(rows(page).nth(999), `${size} ${height}`).toBeInViewport({ ratio: 0.9 });
+        }
+      });
+    });
+  }
 });
