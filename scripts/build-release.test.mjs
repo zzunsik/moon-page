@@ -37,10 +37,17 @@ const std = {
   source: `https://github.com/rust-lang/rust/blob/${toolchain.commit}/LICENSE`,
   text: 'Copyright 1999 표준 별의 글',
 };
+/** 설치 프로그램에 들어가는 것에서 옮겨 둔 글. */
+const setup = {
+  installer: '4.5.6',
+  license: 'Moon Setup',
+  source: 'https://example.invalid/setup',
+  text: 'Copyright 1998 설치 별의 글',
+};
 
 const renderNotices = ({ copied = [], ...options }) =>
   builder.renderNotices({
-    ...{ folders: [], omitted: [], toolchain, copied: [std, ...copied] },
+    ...{ folders: [], omitted: [], toolchain, cli: '4.5.6', copied: [std, setup, ...copied] },
     ...options,
   });
 
@@ -228,13 +235,13 @@ describe('크레이트의 저작권 표시', () => {
       [...new Set(sources.map(({ file }) => file)), 'omitted.json', 'sources.json'].sort(),
       readdirSync(dir).sort(),
     );
-    for (const { file, source, crates, packages, std } of sources) {
+    for (const { file, source, crates, packages, std, installer } of sources) {
       const text = readFileSync(new URL(file, dir), 'utf8');
       const notice =
-        /^[\s/*#]*(It is )?Copyright (\(c\) |© )?(\d{4}|Microsoft |The Rust Project )/im;
+        /^[\s/*#]*(It is )?Copyright (\(c\) |© )?(\d{4}|Microsoft |The Rust Project |Tomas Aparicio$)/im;
       assert.match(text, notice, file);
       assert.match(source, /^https:\/\/(github\.com\/.+\/blob\/[0-9a-f]{40}|www\.nuget\.org)\//);
-      const users = [crates, packages, std].filter((user) => user?.length > 0);
+      const users = [crates, packages, std, installer].filter((user) => user?.length > 0);
       assert.equal(users.length, 1, `${file}을 쓰는 것을 한 가지로 적는다`);
     }
   });
@@ -256,11 +263,45 @@ describe('Cargo.lock과 라이선스 파일에 드러나지 않는 것', () => {
 
   test('표준 라이브러리의 글이 쓰는 툴체인의 것이 아니면 만들지 않는다', () => {
     const render = (...copied) =>
-      builder.renderNotices({ rust, web, fonts, folders: [], omitted: [], toolchain, copied });
+      builder.renderNotices({
+        ...{ rust, web, fonts, folders: [], omitted: [], toolchain, cli: '4.5.6' },
+        copied: [setup, ...copied],
+      });
     assert.throws(() => render(std, { ...std, std: '1.2.2' }), /1\.2\.2.*1\.2\.3/);
     const source = std.source.replaceAll('c'.repeat(40), 'd'.repeat(40));
     assert.throws(() => render(std, { ...std, source }), new RegExp(toolchain.commit));
     assert.throws(() => render(), /표준 라이브러리/);
+  });
+
+  test('설치 프로그램에 들어가는 것의 글을 버전, 출처와 함께 넣는다', () => {
+    const notices = renderNotices({ rust, web, fonts });
+    const url = 'https://www.npmjs.com/package/@tauri-apps/cli/v/4.5.6';
+    const head = `Moon Setup\n- @tauri-apps/cli 4.5.6 (${url})\n출처: ${setup.source}\n`;
+    assert.ok(notices.includes(head), notices);
+    assert.ok(notices.includes(setup.text));
+  });
+
+  test('설치 프로그램의 글이 쓰는 Tauri CLI의 것이 아니거나 없으면 만들지 않는다', () => {
+    const render = (...copied) =>
+      builder.renderNotices({
+        ...{ rust, web, fonts, folders: [], omitted: [], toolchain, cli: '4.5.6' },
+        copied: [std, ...copied],
+      });
+    const old = { ...setup, installer: '4.5.5', file: 'setup.txt' };
+    assert.throws(() => render(setup, old), /4\.5\.5\(setup\.txt\).*4\.5\.6/);
+    assert.throws(() => render(), /설치 프로그램의 글이 없습니다/);
+  });
+
+  test('저장소에 옮겨 둔 설치 프로그램의 버전은 package-lock.json의 Tauri CLI와 같다', () => {
+    const { packages } = JSON.parse(read('package-lock.json'));
+    const versions = sources.filter(({ installer }) => installer).map((entry) => entry.installer);
+    const message =
+      'Tauri CLI를 올렸으면 NSIS와 플러그인을 다시 본다(docs/release.md "설치 프로그램")';
+    assert.deepEqual(
+      [...new Set(versions)],
+      [packages['node_modules/@tauri-apps/cli'].version],
+      message,
+    );
   });
 
   test('npm 패키지가 옮겨 온 코드의 글을 넣고, 쓰지 않는 패키지면 만들지 않는다', () => {
@@ -301,11 +342,22 @@ describe('Cargo.lock과 라이선스 파일에 드러나지 않는 것', () => {
     ['jitterentropy', 'aws-lc-sys', /Copyright \(C\) 2021 - 2025, Joshua E\. Hill/],
     ['fpfmt', 'libsqlite3-sys', /Copyright \(c\) 2009 The Go Authors[^]*Redistributions in binary/],
     ['eases', 'svelte', /Copyright \(c\) 2014 Matt DesLauriers\s+Permission is/],
+    ['win32-custom-menubar', 'muda', /Copyright \(c\) 2021 adzm\s+Permission is/],
+    ['win32-darkmode', 'muda', /Copyright \(c\) 2019 Richard Yu\s+Permission is/],
+    ['vitaut/zmij', 'zmij', /Copyright \(c\) 2025 Victor Zverovich\s+Permission is/],
+    ['filetype', 'infer', /Copyright \(c\) Tomas Aparicio\s+Permission is/],
+    ['NSIS', 'installer', /1999-2026 Contributors[^]*COMMON PUBLIC LICENSE[^]*SPECIAL EXCEPTION/],
+    ['NSISdl', 'installer', /2001-2002 Yaroslav Faybishenko & Justin Frankel\s+This software/],
+    ['Modern UI', 'installer', /Copyright © 2002-2026 Joost Verburg\s+This software/],
+    ['nsis-tauri-utils', 'installer', /2019 - 2022 Tauri Programme[^]*Permission is/],
+    ['nsis-plugin', 'installer', /Copyright \(c\) 2026 Jan T\. Sott\s+Permission is/],
   ]) {
     test(`${name}의 저작권 표시가 있다`, () => {
       const texts = sources
-        .filter(({ crates = [], packages = [], std }) =>
-          user === 'std' ? std : [...crates, ...packages].some((id) => id.split(' ')[0] === user),
+        .filter(({ crates = [], packages = [], ...entry }) =>
+          user === 'std' || user === 'installer'
+            ? entry[user]
+            : [...crates, ...packages].some((id) => id.split(' ')[0] === user),
         )
         .map(({ file }) => read(`licenses/${file}`));
       assert.ok(

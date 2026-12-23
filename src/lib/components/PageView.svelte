@@ -30,7 +30,8 @@
     /** 넘길 때 미는 시간(ms). 0이면 바로 바꾼다. */
     slide: number;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
-    onmove: (at: SegmentAt) => void;
+    /** `byReader`가 거짓이면 끝으로 온 쪽의 첫 글자를 알린 것이다. 독자는 아직 움직이지 않았다. */
+    onmove: (at: SegmentAt, byReader: boolean) => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
     onerror: (reason: unknown, retry: () => void) => void;
@@ -113,7 +114,8 @@
   $effect(() => untrack(prefetch));
   // 끝으로 왔으면 그 쪽의 첫 글자를 읽는 자리로 삼는다.
   $effect(() => {
-    if (untrack(() => landing) === 'end') untrack(() => void tick().then(() => alive && report()));
+    if (untrack(() => landing) === 'end')
+      untrack(() => void tick().then(() => alive && report(false)));
   });
   onDestroy(() => (alive = false));
 
@@ -216,12 +218,12 @@
     return true;
   }
 
-  function report() {
+  function report(byReader = true) {
     const found = top();
     if (!found) return;
     anchor = { para: found.para, ch: found.ch };
     reported = found;
-    onmove(found);
+    onmove(found, byReader);
   }
 
   /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */

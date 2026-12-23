@@ -182,6 +182,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 로컬에서 건너뛰는 경우가 둘 있다. 건너뛰면 안내 문구를 찍고, CI에서는 건너뛰지 않고 실패한다.
   - `test:ui:shots`: Docker가 없거나 꺼져 있을 때
   - `test:smoke`: macOS(tauri-driver가 지원하지 않음)
+- 라이선스 고지(`npm run build:release`)는 cargo-about이 필요해 `npm run check`에 넣지 않았다. CI의 `web`에서 돈다([docs/release.md](docs/release.md) "라이선스 고지").
 - `test:smoke`는 앱을 디버그로 빌드한 뒤 띄운다. CI의 `test:smoke:ci`는 `app-build`가 만든 실행 파일을 쓴다.
 - 이 대응은 `scripts/ci-workflow.test.mjs`가 확인한다. 검사 명령을 바꾸면 이 표, `package.json`, `ci.yml`을 함께 바꾼다.
 
@@ -193,7 +194,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 | ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `build-plan`  | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`perf`·`smoke` 결과를 다시 쓰기로 정한다                |
 | `rust`        | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패       |
-| `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                          |
+| `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`, 라이선스 고지(`build:release`). vitest·scripts 테스트 수를 남기고 0개면 실패          |
 | `ui`          | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                 |
 | `app-build`   | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                                   |
 | `perf`        | Windows                   | `npm run perf:check`. Rust 벤치를 짧게 돌려 기준값의 5배를 넘게 느려지면 실패한다(docs/testing.md "성능")                      |
