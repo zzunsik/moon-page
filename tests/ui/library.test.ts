@@ -456,6 +456,37 @@ test('패널을 연 채 서재를 내리거나 창을 바꾸거나 띠가 떠도
   await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640, scrollY: 0 });
 });
 
+test('패널이 줄어도 초점이 있는 컨트롤이 바닥 줄에 가리지 않고, 내려 본 자리는 그대로다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  /** 초점이 있는 컨트롤의 바닥이 바닥 줄의 위에서 떨어진 px. 가리면 음수다. */
+  const gap = () =>
+    page.evaluate(() => {
+      const footer = document.querySelector('aside footer')!.getBoundingClientRect();
+      const focused = document.activeElement!;
+      const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+      return Math.round(footer.top - bottom);
+    });
+
+  const picked = page.getByRole('switch', { name: 'OS 따르기' });
+  await picked.focus();
+  const before = await gap();
+  expect(before).toBeGreaterThanOrEqual(0);
+  expect(before).toBeLessThan(60);
+  await page.setViewportSize({ width: 960, height: 660 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 660 });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+
+  // 초점을 두고 다른 곳을 보던 중이면 끌어오지 않는다.
+  await page.locator('aside').evaluate((e) => (e.scrollTop = 0));
+  expect(await gap()).toBeLessThan(0);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 600 });
+  expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
+});
+
 test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 남는다', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');

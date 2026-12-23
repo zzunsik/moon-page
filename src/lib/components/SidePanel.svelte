@@ -34,11 +34,15 @@
     children,
   }: Props = $props();
 
+  /** 컨트롤 밖에 그리는 초점 표시의 너비(px). 간격 2px과 선 2px이다. */
+  const FOCUS_RING = 4;
+
   const id = $props.id();
   let panel: HTMLElement;
   let close: HTMLButtonElement;
   /** 패널이 쓸 수 있는 높이(px). 창에서 패널 위의 머리와 알림 띠를 뺀 만큼이다. */
   let room = $state(window.innerHeight);
+  let bottomLine = $state<HTMLElement>();
   let footerHeight = $state(0);
   const opener = document.activeElement as HTMLElement | null;
 
@@ -47,6 +51,7 @@
     const above = Math.max(0, panel.parentElement!.getBoundingClientRect().top);
     // 글자를 키우고 띠가 여럿 뜨면 남는 곳이 거의 없다. 그때는 절반을 쓰고 문서를 내려서 본다.
     room = Math.max(window.innerHeight - above, window.innerHeight / 2);
+    footerHeight = bottomLine?.offsetHeight ?? 0;
   }
 
   onMount(() => {
@@ -66,6 +71,20 @@
     };
   });
 
+  // 창이 줄거나 바닥 줄이 높아지면, 방금까지 보이던 초점이 그 밑에 깔린 만큼만 내린다.
+  // 그전부터 가려 있었으면 다른 곳을 보던 중이므로 두고, 왼쪽 서랍은 내용이 스스로 맞춘다.
+  let usable = Infinity;
+  $effect(() => {
+    const lost = usable - (room - footerHeight);
+    usable = room - footerHeight;
+    const focused = document.activeElement;
+    if (side === 'left' || lost <= 0 || !focused || !panel.contains(focused)) return;
+    if (focused.closest('footer')) return;
+    const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+    const covered = bottom + FOCUS_RING - (panel.getBoundingClientRect().bottom - footerHeight);
+    if (covered > 0 && covered <= lost + FOCUS_RING) panel.scrollTop += Math.ceil(covered);
+  });
+
   onMount(() => {
     // 안의 내용이 스스로 초점을 가져갔으면 그대로 둔다.
     if (!panel.contains(document.activeElement)) close.focus();
@@ -77,6 +96,8 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
+    // 글자나 띠가 막 바뀌었으면 아직 옛 높이다. 초점이 옮겨 가며 스크롤하기 전에 맞춘다.
+    if (event.key === 'Tab') fit();
     // 위에 뜬 대화 상자의 Esc는 그 대화 상자만, 한글을 조합하는 중의 Esc는 조합만 끝낸다.
     if (event.key !== 'Escape' || event.isComposing) return;
     if ((event.target as Element).closest?.('dialog')) return;
@@ -98,7 +119,7 @@
   aria-labelledby="{id}-title"
   style:width="{width}px"
   style:--room="{room}px"
-  style:scroll-padding-bottom={side === 'right' ? `${footerHeight}px` : undefined}
+  style:scroll-padding-bottom={side === 'right' ? `${footerHeight + FOCUS_RING}px` : undefined}
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
@@ -109,7 +130,9 @@
   </header>
   {@render tabs?.()}
   <div class="content">{@render children()}</div>
-  {#if footer}<footer bind:offsetHeight={footerHeight}>{@render footer()}</footer>{/if}
+  {#if footer}<footer bind:this={bottomLine} bind:offsetHeight={footerHeight}>
+      {@render footer()}
+    </footer>{/if}
 </aside>
 
 <style>

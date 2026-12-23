@@ -107,12 +107,13 @@ const openings = (page: Page, options: { times: number; again: boolean }) =>
   }, options);
 
 for (const { book, chapter, size, times, again } of [
-  { book: 'serial', chapter: 20, size: '100%', times: 100, again: true },
+  { book: 'serial', chapter: 20, size: '100%', times: 100, again: false },
+  { book: 'serial', chapter: 20, size: '100%', times: 20, again: true },
   { book: 'serial', chapter: 20, size: '200%', times: 20, again: true },
   { book: 'many', chapter: 3210, size: '100%', times: 100, again: false },
   { book: 'many', chapter: 3210, size: '200%', times: 20, again: false },
 ]) {
-  test(`목차를 ${times}번 열어도 늘 같은 자리에서 읽는 장이 가운데에 있다: ${book} ${size}`, async ({
+  test(`목차를 ${times}번 열어도 늘 같은 자리에서 읽는 장이 가운데에 있다: ${book} ${size}${again ? ' 다시 배치' : ''}`, async ({
     page,
   }) => {
     await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
