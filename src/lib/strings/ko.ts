@@ -80,6 +80,21 @@ export const ko = {
   'toc.chapters': '장 {count}개 · 자동으로 찾음',
   'toc.parts': '부분 {count}개 · 글자 수로 나눔',
 
+  'search.tab': '검색',
+  'search.query': '찾을 말',
+  'search.start': '찾기',
+  'search.required': '찾을 말을 입력하세요.',
+  'search.too_long': '검색어는 1,000자까지 쓸 수 있습니다.',
+  'search.searching': '찾는 중…',
+  'search.count': '{count}개',
+  'search.done': '{count}개를 찾았습니다.',
+  'search.none': '찾은 곳이 없습니다.',
+  'search.stopped': '끝까지 찾지 않았습니다. 지금까지 {count}개를 찾았습니다.',
+  'search.truncated': '결과가 너무 많습니다. 검색어를 더 길게 써 보세요.',
+  'search.prev': '이전 결과',
+  'search.next': '다음 결과',
+  'search.position': '결과 {count}개 가운데 {index}번째',
+
   'choose.title': '어느 책에서 이어 읽을까요?',
   'choose.note':
     '방금 연 파일과 앞부분이 같은 책이 서재에 {count}권 있습니다. 고른 책의 읽던 곳에서 이어 읽습니다.',

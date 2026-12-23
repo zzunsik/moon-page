@@ -10,6 +10,7 @@ mod error;
 mod font;
 mod library;
 mod reader;
+mod search;
 mod settings;
 
 pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
@@ -19,6 +20,7 @@ pub use library::{FolderProgress, FolderResult, LibraryView};
 pub use reader::{
     BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, Toc, ViewPos,
 };
+pub use search::SearchEvent;
 pub use settings::Settings;
 
 #[cfg(test)]

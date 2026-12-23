@@ -77,6 +77,8 @@ pub fn run() {
             commands::reader::reader_toc,
             commands::reader::reader_save_position,
             commands::reader::reader_close,
+            commands::search::search_start,
+            commands::search::search_cancel,
             commands::settings::settings_get,
             commands::settings::settings_set,
             commands::font::font_import,

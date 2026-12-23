@@ -3,6 +3,7 @@ use std::io;
 use moon_library::fonts::FontError;
 use moon_library::open::OpenError;
 use moon_library::store::StoreError;
+use moon_text::search::QueryError;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -10,8 +11,6 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-// 코드를 쓰는 이슈(#40)가 다 들어오면 지운다.
-#[allow(dead_code)]
 pub enum ErrorCode {
     /// 원본이 없다.
     FileNotFound,
@@ -103,7 +102,9 @@ impl From<OpenError<AppError>> for AppError {
             OpenError::NoSuchBook
             | OpenError::NoSuchSession
             | OpenError::NotCandidate
-            | OpenError::NoSuchPlace => ErrorCode::InvalidInput,
+            | OpenError::NoSuchPlace
+            | OpenError::Query(QueryError::Empty) => ErrorCode::InvalidInput,
+            OpenError::Query(QueryError::TooLong) => ErrorCode::InputTooLong,
             OpenError::IndexPending => ErrorCode::IndexPending,
             OpenError::EmptyFile => ErrorCode::EmptyFile,
             OpenError::NotText => ErrorCode::NotText,

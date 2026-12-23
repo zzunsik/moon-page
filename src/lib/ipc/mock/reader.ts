@@ -6,6 +6,8 @@ import type { ErrorCode } from '../types/ErrorCode';
 import type { OpenResult } from '../types/OpenResult';
 import type { Paragraph } from '../types/Paragraph';
 import type { ReadyBook } from '../types/ReadyBook';
+import type { SearchEvent } from '../types/SearchEvent';
+import type { SearchHit } from '../types/SearchHit';
 import type { SeekTo } from '../types/SeekTo';
 import type { Segment } from '../types/Segment';
 import type { SegmentAt } from '../types/SegmentAt';
@@ -69,6 +71,12 @@ const lighthouse = ['제1화 등대', '바람이 불자 등대의 불빛이 흔�
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** 문단 사이의 빈 줄. 조각의 범위에는 들어가고 문단에는 들어가지 않는다. */
 const BLANK = 2;
+
+/** 검색어의 상한(문자 수), 결과의 상한, 한 번에 보내는 결과 수, 앞뒤 문맥의 길이(문자 수). */
+const SEARCH = { query: 1_000, hits: 10_000, batch: 50, before: 12, after: 40 };
+
+/** 견줄 문자들. 글의 문자와 하나씩 짝이 맞는다. */
+const folded = (chars: string[]) => chars.map((c) => (c === '\n' ? ' ' : c.toLowerCase()));
 
 /** 글자 수로 나눈 부분의 이름. */
 const partTitle = (index: number) => `${index + 1}부분`;
@@ -150,7 +158,30 @@ export function mockBook(shape: string) {
     return { segment, para, ch };
   };
 
+  /** 문단마다 앞에서부터, 겹치지 않게 찾는다. */
+  function* find(query: string): Generator<SearchHit> {
+    const wanted = folded([...query.normalize('NFC')]);
+    const joined = wanted.join('');
+    for (const { b, t } of segments.flatMap(({ paragraphs }) => paragraphs)) {
+      const chars = [...t];
+      const text = folded(chars);
+      if (!text.join('').includes(joined)) continue;
+      for (let at = 0; at + wanted.length <= text.length; at += 1) {
+        if (!wanted.every((c, i) => text[at + i] === c)) continue;
+        const end = at + wanted.length;
+        yield {
+          byte: b + bytes(chars.slice(0, at).join('')),
+          before: chars.slice(Math.max(0, at - SEARCH.before), at).join(''),
+          match: chars.slice(at, end).join(''),
+          after: chars.slice(end, end + SEARCH.after).join(''),
+        };
+        at = end - 1;
+      }
+    }
+  }
+
   return {
+    find,
     title: shape === 'lighthouse' ? '등대지기의 밤' : '달빛 정류장',
     segments,
     toc: { type: 'ready', kind: parts ? 'parts' : 'chapters', items } satisfies Toc,
@@ -177,6 +208,13 @@ interface Session {
   resume: number | null;
   /** 열었을 때의 파일. */
   version: number;
+  /** 도는 검색. 하나만 돈다. */
+  search?: Search;
+}
+
+interface Search {
+  id: number;
+  cancelled: boolean;
 }
 
 /** 확인하지 못하고 닫은 세션이 읽던 곳. */
@@ -210,7 +248,10 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  *
  * - 색인이 끝나기 전에는 목차가 `pending`이고, 장으로 가면 `index_pending`이다. 조각에도 장 번호가 없다.
  *
- * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다.
+ * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
+ *
+ * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
+ * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
  */
 export class MockReader {
   /** 책마다 저장된 위치(바이트). */
@@ -223,6 +264,7 @@ export class MockReader {
   /** 어느 책의 파일인지 알아 다시 묻지 않는 책. */
   readonly #known = new Set<number>();
   #last = 0;
+  #lastSearch = 0;
   #left: Left | null = null;
   #version = 0;
   #indexed: boolean;
@@ -311,6 +353,64 @@ export class MockReader {
     return this.#place(chapter.byte);
   }
 
+  /**
+   * 검색의 번호를 돌려주고, 결과는 그 뒤에 보낸다. 묶음을 보내기 전마다 `pause`를 기다린다. 기다리는 동안
+   * 취소되거나 원본이 바뀔 수 있다.
+   */
+  search(
+    session: number,
+    query: string,
+    send: (event: SearchEvent) => void,
+    pause: () => Promise<void>,
+  ): number {
+    const wanted = query.trim();
+    if (!wanted) throw fail('invalid_input');
+    if ([...wanted].length > SEARCH.query) throw fail('input_too_long');
+    const reading = this.#reading(session);
+    if (reading.search) reading.search.cancelled = true;
+    this.#lastSearch += 1;
+    const search: Search = { id: this.#lastSearch, cancelled: false };
+    reading.search = search;
+    void this.#find(reading, search, wanted, send, pause);
+    return search.id;
+  }
+
+  /** 없는 번호면 아무 일도 하지 않는다. */
+  cancelSearch(id: number): void {
+    for (const { search } of this.#sessions.values()) {
+      if (search?.id === id) search.cancelled = true;
+    }
+  }
+
+  async #find(
+    { version }: Session,
+    search: Search,
+    query: string,
+    send: (event: SearchEvent) => void,
+    pause: () => Promise<void>,
+  ): Promise<void> {
+    const found = this.#book.find(query);
+    let total = 0;
+    let truncated = false;
+    send({ type: 'progress', done_bytes: this.size, total_bytes: this.size });
+    for (let more = true; more;) {
+      const items: SearchHit[] = [];
+      while (more && items.length < SEARCH.batch) {
+        const next = found.next();
+        truncated = !next.done && total === SEARCH.hits;
+        more = !next.done && !truncated;
+        if (next.done || truncated) break;
+        items.push(next.value);
+        total += 1;
+      }
+      await pause();
+      if (search.cancelled) return send({ type: 'cancelled' });
+      if (version !== this.#version) return send({ type: 'failed', code: 'file_changed' });
+      if (items.length > 0) send({ type: 'hits', items });
+    }
+    send({ type: 'done', total, truncated });
+  }
+
   /** 저장하고 원본 바이트를 돌려준다. */
   save(session: number, at: ViewPos): number {
     const reading = this.#reading(session);
@@ -325,6 +425,7 @@ export class MockReader {
   close(session: number): void {
     const closed = this.#sessions.get(session);
     this.#sessions.delete(session);
+    if (closed?.search) closed.search.cancelled = true;
     if (closed && !closed.confirmed && closed.unsaved !== null) {
       const { book, unsaved: byte } = closed;
       this.#left = { session, book, byte, version: closed.version };

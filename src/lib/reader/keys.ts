@@ -19,13 +19,14 @@ export function turnKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direc
   return shiftKey ? null : (turns[key] ?? null);
 }
 
-export type Shortcut = 'mode' | 'library' | 'toc' | 'settings';
+export type Shortcut = 'mode' | 'library' | 'toc' | 'settings' | 'search';
 
 const shortcuts: Record<string, Shortcut> = {
   KeyM: 'mode',
   KeyW: 'library',
   KeyT: 'toc',
   Comma: 'settings',
+  KeyF: 'search',
 };
 
 /** 읽기 화면의 Ctrl 단축키. 한글 입력 상태에서도 되게 글자가 아니라 자판의 자리를 본다. */
@@ -48,6 +49,29 @@ const moves: Record<string, Move> = {
 export function moveKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Move | null {
   if (shiftKey || metaKey) return null;
   return moves[`${ctrlKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${key}`] ?? null;
+}
+
+/** 다음이나 앞의 검색 결과로 가는 키. */
+export function resultKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direction | null {
+  if (key !== 'F3' || ctrlKey || altKey || metaKey) return null;
+  return shiftKey ? 'prev' : 'next';
+}
+
+/** PgUp·PgDn이 목록에서 한 번에 옮기는 줄 수. */
+const ROWS = 10;
+
+/** 서랍의 목록에서 `row`번째 줄에 있을 때 키로 옮겨 갈 줄. 옮기는 키가 아니면 `null`이다. */
+export function rowKey(event: Key, row: number, count: number): number | null {
+  if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
+  const to = {
+    ArrowUp: row - 1,
+    ArrowDown: row + 1,
+    PageUp: row - ROWS,
+    PageDown: row + ROWS,
+    Home: 0,
+    End: count - 1,
+  }[event.key];
+  return to === undefined ? null : Math.max(0, Math.min(count - 1, to));
 }
 
 /** 초점이 있는 부품이 스스로 쓰는 키면 넘기지 않는다. */

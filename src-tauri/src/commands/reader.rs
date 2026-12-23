@@ -229,8 +229,9 @@ mod tests {
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
+    use super::super::search;
     use super::{choose, open};
-    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, Toc, ViewPos};
+    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, SearchEvent, Toc, ViewPos};
     use crate::library::{self, Books, Library, SharedLibrary};
     use crate::logging;
 
@@ -461,6 +462,56 @@ mod tests {
         assert!(app.library.with(|_| Ok(())).is_err(), "저장소를 닫는다");
     }
 
+    /// 채널로 온 검색 알림을 JSON으로 받는다.
+    fn search(app: &App, session: u64, query: &str) -> (Result<u64, AppError>, Receiver<Value>) {
+        let (sender, received) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        let results: Channel<SearchEvent> = Channel::new(move |body| {
+            let InvokeResponseBody::Json(json) = body else {
+                panic!("JSON이 아니다");
+            };
+            let _ = sender
+                .lock()
+                .unwrap()
+                .send(serde_json::from_str(&json).unwrap());
+            Ok(())
+        });
+        let started = search::start(&app.books, &app.jobs, SessionId(session), query, results);
+        (started, received)
+    }
+
+    #[test]
+    fn hits_reach_the_webview_and_refusals_have_codes() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        assert!(app.open(1).0.is_ok());
+
+        let (started, received) = search(&app, 1, "marker-text ");
+        assert_eq!(started, Ok(1));
+        assert_eq!(
+            events_until(&received, "done"),
+            [
+                json!({ "type": "progress", "done_bytes": TEXT.len(), "total_bytes": TEXT.len() }),
+                json!({
+                    "type": "hits",
+                    "items": [
+                        { "byte": 22, "before": "", "match": "MARKER-TEXT", "after": " 바람이 불었다." },
+                    ],
+                }),
+                json!({ "type": "done", "total": 1, "truncated": false }),
+            ]
+        );
+        let code = |session, query: &str| search(&app, session, query).0.unwrap_err().code;
+        assert_eq!(code(1, "  "), ErrorCode::InvalidInput);
+        assert_eq!(code(1, &"가".repeat(1_001)), ErrorCode::InputTooLong);
+        assert_eq!(code(9, "달"), ErrorCode::InvalidInput);
+        fs::remove_file(app.dir.path().join("달.txt")).unwrap();
+        assert_eq!(
+            events_until(&search(&app, 1, "달").1, "failed"),
+            [json!({ "type": "failed", "code": "file_not_found" })]
+        );
+    }
+
     #[test]
     fn open_failures_become_error_codes() {
         let app = App::new();
@@ -541,6 +592,46 @@ mod tests {
             "책 3의 전체 해시: Merged 2",
             "책 4을 열지 못했다: FileNotFound",
             "책 5의 뒤 작업이 실패했다: Internal",
+        ] {
+            assert!(log.contains(kept), "로그에 {kept:?}가 없다:\n{log}");
+        }
+    }
+    /// [`opening_and_indexing_leave_no_private_values_in_the_log`]처럼 전역 로거를 쓴다.
+    #[test]
+    fn searching_leaves_no_private_values_in_the_log() {
+        let logs = tempfile::tempdir().unwrap();
+        logging::init(logs.path()).unwrap();
+        let app = App::new();
+        app.add(1, "MARKER-PATH.txt", TEXT);
+        let folder = app.dir.path().file_name().unwrap().to_str().unwrap();
+        let (_, received) = app.open(1);
+        events_until(&received, "index_ready");
+
+        events_until(&search(&app, 1, "MARKER-TEXT").1, "done");
+        events_until(&search(&app, 1, "MARKER-NOWHERE").1, "done");
+        let long = "MARKER-LONG".repeat(100);
+        assert!(search(&app, 1, &long).0.is_err());
+        assert!(search(&app, 9, "MARKER-STRANGER").0.is_err());
+        fs::write(
+            app.dir.path().join("MARKER-PATH.txt"),
+            "MARKER-TEXT 바뀐 글",
+        )
+        .unwrap();
+        events_until(&search(&app, 1, "MARKER-TEXT").1, "failed");
+        fs::remove_file(app.dir.path().join("MARKER-PATH.txt")).unwrap();
+        events_until(&search(&app, 1, "MARKER-TEXT").1, "failed");
+
+        let log = fs::read_to_string(Path::new(logs.path()).join("moon-page.log")).unwrap();
+        for private in ["MARKER", "바람", folder, ".txt"] {
+            assert!(!log.contains(private), "로그에 {private}가 남았다:\n{log}");
+        }
+        for kept in [
+            "1개를 찾았다",
+            "0개를 찾았다",
+            "검색하지 못했다: InputTooLong",
+            "검색하지 못했다: InvalidInput",
+            "검색하다 실패했다: FileChanged",
+            "검색하다 실패했다: FileNotFound",
         ] {
             assert!(log.contains(kept), "로그에 {kept:?}가 없다:\n{log}");
         }

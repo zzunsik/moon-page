@@ -2,6 +2,7 @@
 
 mod overlap;
 mod position;
+mod search;
 mod shelf;
 
 use std::collections::HashMap;

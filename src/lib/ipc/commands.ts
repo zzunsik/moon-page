@@ -12,6 +12,7 @@ import type { LibraryView } from './types/LibraryView';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
 import type { ReadyBook } from './types/ReadyBook';
+import type { SearchEvent } from './types/SearchEvent';
 import type { SeekTo } from './types/SeekTo';
 import type { Segment } from './types/Segment';
 import type { SegmentAt } from './types/SegmentAt';
@@ -158,6 +159,24 @@ export function readerSavePosition(session: number, at: ViewPos): Promise<number
 /** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */
 export function readerClose(session: number): Promise<void> {
   return invoke('reader_close', { session });
+}
+
+/**
+ * 책에서 찾고 검색의 번호를 받는다. 같은 책의 앞 검색은 취소된다. 결과는 `results`로 오고 이 응답보다
+ * 먼저 올 수 있다. 빈칸뿐이면 `invalid_input`, 앞뒤 빈칸을 뺀 글이 1,000자를 넘으면 `input_too_long`으로
+ * 거절된다.
+ */
+export function searchStart(
+  session: number,
+  query: string,
+  results: Channel<SearchEvent>,
+): Promise<number> {
+  return invoke<number>('search_start', { session, query, results });
+}
+
+/** 검색을 멈춘다. `results`로 `cancelled`가 온다. 이미 끝났으면 아무 일도 없다. */
+export function searchCancel(search: number): Promise<void> {
+  return invoke('search_cancel', { search });
 }
 
 /** 바꿀 설정만 담는다. `null`은 기본값으로 되돌린다. */

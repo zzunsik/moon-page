@@ -26,6 +26,8 @@
     "allow-reader-toc",
     "allow-reader-save-position",
     "allow-reader-close",
+    "allow-search-start",
+    "allow-search-cancel",
     "allow-settings-get",
     "allow-settings-set",
     "allow-font-import",

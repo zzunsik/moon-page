@@ -4,16 +4,24 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { fly } from 'svelte/transition';
   import { appTakeReaderGuide } from '../ipc/commands';
-  import { belongsToControl, moveKey, shortcut, turnKey } from '../reader/keys';
+  import { belongsToControl, moveKey, resultKey, shortcut, turnKey } from '../reader/keys';
   import { OpenBook } from '../reader/book.svelte';
-  import { defaultTypo, margins, textBox, toastOverflow, type Typo } from '../reader/layout';
+  import { setFound } from '../reader/found';
+  import {
+    defaultTypo,
+    margins,
+    textBox,
+    toastOverflow,
+    type Direction,
+    type Typo,
+  } from '../reader/layout';
   import { fonts } from '../state/fonts.svelte';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
   import CandidateDialog from './CandidateDialog.svelte';
-  import ContentsDrawer from './ContentsDrawer.svelte';
+  import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import Icon from './Icon.svelte';
   import PageView from './PageView.svelte';
   import ProgressLine from './ProgressLine.svelte';
@@ -55,6 +63,11 @@
   let barOpen = $state(false);
   let barHeight = $state(52);
   let panel = $state<Panel | null>(null);
+  /** 목차 서랍에서 고른 탭. */
+  let tab = $state<DrawerTab>('toc');
+  let drawer = $state<ContentsDrawer>();
+  /** 화면 읽기 프로그램에 알릴 말. */
+  let notice = $state('');
   let guide = $state(false);
   /** 포인터의 높이(창 위쪽부터 px). 창 밖이면 `null`이다. */
   let pointerY = $state<number | null>(null);
@@ -75,11 +88,12 @@
         resume,
         reopen: view.reopen,
         leave: view.showLibrary,
-        shows: (at) => content?.shows(at) ?? false,
+        shows: (at, whole) => content?.shows(at, whole) ?? false,
         flush: () => content?.flush(),
       }),
   );
   onDestroy(() => book.close());
+  setFound(() => book.found);
 
   const typo = $derived<Typo>(settings.current ?? defaultTypo);
   const mode = $derived(settings.current?.['reader.mode'] ?? 'page');
@@ -173,20 +187,54 @@
     focusBody();
   }
 
-  function togglePanel(name: Panel) {
+  function togglePanel(name: Panel, on: DrawerTab = 'toc') {
     if (name === 'toc' && !book.ready) return;
-    panel = panel === name ? null : name;
+    const same = panel === name && (name !== 'toc' || tab === on);
+    panel = same ? null : name;
+    tab = on;
     openBar();
   }
 
+  /** 검색 탭을 열고 검색 칸으로 간다. 이미 열려 있으면 닫지 않는다. */
+  function openSearch() {
+    if (panel !== 'toc' || tab !== 'search') togglePanel('toc', 'search');
+    void tick().then(() => drawer?.focusSearch());
+  }
+
   /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
-  async function pickChapter(chapter: number) {
+  function pickChapter(chapter: number) {
     void book.go({ chapter }, { far: true });
+    return leaveDrawer();
+  }
+
+  /** 마우스로 골랐으면 바로 키로 넘길 수 있게 초점을 본문에 둔다. */
+  async function pickFound(index: number, byMouse: boolean) {
+    book.search.pick(index);
+    await leaveDrawer();
+    if (byMouse) focusBody();
+  }
+
+  async function leaveDrawer() {
     if (!covering) return;
     panel = null;
     await tick();
     closeBar();
     focusBody();
+  }
+
+  /** 다음이나 앞의 검색 결과로 간다. 찾은 것이 없으면 검색 탭을 연다. */
+  function stepFound(direction: Direction) {
+    const { search } = book;
+    if (search.hits.length === 0) {
+      openSearch();
+      return;
+    }
+    search.step(direction);
+    const [count, index] = [search.hits.length, search.picked! + 1];
+    notice = text('search.position', {
+      count: count.toLocaleString('ko'),
+      index: index.toLocaleString('ko'),
+    });
   }
 
   async function goBack() {
@@ -234,7 +282,14 @@
       if (event.repeat) return;
       if (command === 'library') view.showLibrary();
       else if (command === 'mode') changeMode();
+      else if (command === 'search') openSearch();
       else togglePanel(command);
+      return;
+    }
+    const result = resultKey(event);
+    if (result) {
+      event.preventDefault();
+      if (book.ready) stepFound(result);
       return;
     }
     if (event.key === 'Escape') {
@@ -321,10 +376,18 @@
           <ToolbarButton
             label={text('reader.toc')}
             shortcut="Ctrl+T"
-            open={panel === 'toc'}
+            open={panel === 'toc' && tab === 'toc'}
             onclick={() => togglePanel('toc')}
           >
             {#snippet icon()}<Icon name="toc" size={20} />{/snippet}
+          </ToolbarButton>
+          <ToolbarButton
+            label={text('search.tab')}
+            shortcut="Ctrl+F"
+            open={panel === 'toc' && tab === 'search'}
+            onclick={() => togglePanel('toc', 'search')}
+          >
+            {#snippet icon()}<Icon name="search" size={20} />{/snippet}
           </ToolbarButton>
         {/if}
         <ToolbarButton
@@ -342,12 +405,16 @@
   {#if panel === 'toc' && book.ready}
     <div class="side left" style:top="{barHeight}px" in:fly={slide('x', -panelWidths.toc, 160)}>
       <ContentsDrawer
+        bind:this={drawer}
         title={book.ready.title}
         toc={book.toc}
         current={book.chapter}
+        search={book.search}
+        bind:tab
         width={panelWidths.toc}
         {covering}
         onpick={(chapter) => void pickChapter(chapter)}
+        onfound={(index, byMouse) => void pickFound(index, byMouse)}
         onclose={() => (panel = null)}
       />
     </div>
@@ -405,6 +472,7 @@
       <ProgressLine chapter={chapterTitle} progress={book.progress} margin={margin.bottom} />
     {/if}
     <ToastBar bind:height={toastHeight} />
+    <div class="notice" role="status">{notice}</div>
     {#if guide}<ReaderGuide onclose={() => void closeGuide()} />{/if}
   </main>
 </div>
@@ -517,7 +585,8 @@
   }
 
   /* 막대가 숨어 있어도 화면 읽기 프로그램이 책 제목을 읽는다. */
-  h1 {
+  h1,
+  .notice {
     position: absolute;
     overflow: hidden;
     width: 1px;

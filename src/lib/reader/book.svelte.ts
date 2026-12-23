@@ -24,7 +24,9 @@ import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
 import { chapterAt, destination, type Move } from './chapters';
+import type { Found } from './found';
 import { PositionSaver } from './position-saver';
+import { BookSearch } from './search.svelte';
 
 interface Options {
   book: number;
@@ -34,8 +36,8 @@ interface Options {
   reopen: (book: number, resume: number | null) => void;
   /** 열지 못했거나 열지 않기로 해 서재로 돌아간다. */
   leave: () => void;
-  /** 그 자리가 지금 화면에 보이는지. */
-  shows: (at: SegmentAt) => boolean;
+  /** 그 자리가 지금 화면에 보이는지. `whole`이면 줄이 잘리지 않고 다 보여야 한다. */
+  shows: (at: SegmentAt, whole?: boolean) => boolean;
   /** 화면이 아직 알리지 않은 자리를 알리게 한다. */
   flush: () => void;
 }
@@ -99,6 +101,19 @@ export class OpenBook {
       : null,
   );
 
+  /** 고른 검색 결과. 본문에서 강조한다. */
+  found = $state.raw<Found | null>(null);
+  readonly search = new BookSearch({
+    session: () => this.#session!,
+    byte: () => this.byte,
+    go: ({ byte, match }) => void this.#goFound(byte, match),
+    onclear: () => {
+      this.found = null;
+      this.#searchReturn = 0;
+    },
+    onerror: (reason, retry) => this.failed(reason, retry),
+  });
+
   readonly #options: Options;
   readonly #events = openChannel<BookEvent>((event) => {
     // 응답보다 먼저 온 알림은 책이 보인 뒤에 다룬다.
@@ -122,6 +137,11 @@ export class OpenBook {
   #goes = 0;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
+  /**
+   * 이번 검색에서 떠난 자리가 `returns`에서 몇 번째인지. 0이면 아직 없다. 맨 뒤에 있는 동안에는 결과를 옮겨
+   * 다녀도 더 쌓지 않아 "원래 자리로" 한 번에 돌아온다.
+   */
+  #searchReturn = 0;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -202,11 +222,22 @@ export class OpenBook {
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
+  /** 검색 결과로 옮기고 강조한다. */
+  async #goFound(byte: number, match: string): Promise<void> {
+    const at = await this.go({ byte }, { far: true, found: true });
+    if (at) this.found = { at, text: match };
+  }
+
   /**
    * 자리를 옮긴다. 목차, 검색 결과, 북마크를 골라 멀리 갈 때는 `far`를 넘긴다. 그러면 떠난 자리를
-   * 남겨 "원래 자리로" 돌아올 수 있다.
+   * 남겨 "원래 자리로" 돌아올 수 있다. `found`는 검색 결과라는 뜻이다. 이미 보이면 화면을 옮기지 않는다.
+   *
+   * 옮긴 자리를 돌려준다. 그사이 또 옮겼거나 옮기지 못했으면 `null`이다.
    */
-  async go(to: SeekTo, options: { far?: boolean; landing?: 'start' | 'end' } = {}): Promise<void> {
+  async go(
+    to: SeekTo,
+    options: { far?: boolean; found?: boolean; landing?: 'start' | 'end' } = {},
+  ): Promise<SegmentAt | null> {
     this.#goes += 1;
     const mine = this.#goes;
     const heading = this.#byteOf(to);
@@ -217,17 +248,34 @@ export class OpenBook {
         this.#options.flush();
         await this.#saver.finish();
       }
-      if (this.#closed || mine !== this.#goes) return;
-      if (options.far && !this.#options.shows(at)) this.returns = [...this.returns, this.byte];
+      if (this.#closed || mine !== this.#goes) return null;
+      if (options.found && this.#options.shows(at, true)) {
+        this.#heading = null;
+        return at;
+      }
+      if (options.far) this.#leave(at, options.found ?? false);
       this.landing = options.landing ?? 'start';
       this.byte = heading;
       this.#heading = null;
       this.moved(at);
       this.jumps += 1;
+      return at;
     } catch (reason) {
       if (mine === this.#goes) this.#heading = null;
-      this.failed(reason, () => void this.go(to, options));
+      const retry = () =>
+        options.found ? this.search.pick(this.search.picked ?? 0) : void this.go(to, options);
+      this.failed(reason, retry);
+      return null;
     }
+  }
+
+  /** `at`으로 떠나기 전의 자리를 쌓는다. */
+  #leave(at: SegmentAt, found: boolean): void {
+    if (found && this.#searchReturn > 0 && this.returns.length === this.#searchReturn) return;
+    this.#searchReturn = 0;
+    if (this.#options.shows(at)) return;
+    this.returns = [...this.returns, this.byte];
+    if (found) this.#searchReturn = this.returns.length;
   }
 
   #byteOf(to: SeekTo): number {
@@ -244,6 +292,7 @@ export class OpenBook {
       const byte = this.returns.at(-1);
       if (byte === undefined) return;
       this.returns = this.returns.slice(0, -1);
+      this.#searchReturn = 0;
       void this.go({ byte });
       return;
     }
@@ -265,6 +314,7 @@ export class OpenBook {
     this.#closed = true;
     if (currentSaver === this.#saver) currentSaver = null;
     this.#events.close();
+    this.search.cancel();
     toasts.clear();
     this.#dismissNotSaved?.();
     previous = this.#opening.then(async () => {

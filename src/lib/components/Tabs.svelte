@@ -1,4 +1,4 @@
-<!-- 서랍의 탭(docs/DESIGN.md 7.4절). 검색(#40)과 북마크(#39)는 `tabs`에 더한다. -->
+<!-- 서랍의 탭(docs/DESIGN.md 7.4절). 북마크(#39)는 `tabs`에 더한다. -->
 <script lang="ts" generics="Id extends string">
   interface Props {
     /** 화면 읽기 프로그램이 읽는 탭 묶음의 이름. */
