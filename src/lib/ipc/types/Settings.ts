@@ -11,7 +11,11 @@ import type { Theme } from "./Theme";
 /**
  * 기본값을 채운 설정 전체. 이름은 `setting.key`와 같다(docs/architecture.md 6.3절).
  */
-export type Settings = { "reader.mode": ReaderMode, "reader.columns": Columns, "typo.font": Font, 
+export type Settings = { "reader.mode": ReaderMode, "reader.columns": Columns, 
+/**
+ * 넘김 애니메이션. OS가 애니메이션을 끄면 켜 두었어도 움직이지 않는다.
+ */
+"reader.turn_animation": boolean, "typo.font": Font, 
 /**
  * px
  */

@@ -1,3 +1,4 @@
+import type { Columns } from '../ipc/types/Columns';
 import type { Margin } from '../ipc/types/Margin';
 import type { Settings } from '../ipc/types/Settings';
 
@@ -41,6 +42,36 @@ export interface Size {
   height: number;
 }
 
+/** 한 화면에 나란히 보이는 단. `gap`은 단 사이의 거리(px)다. */
+export interface Spread {
+  columns: 1 | 2;
+  gap: number;
+}
+
+/** 한 단으로 볼 때. 옆 단이 없으므로 옆 쪽만 가리면 된다. */
+export const singleColumn: Spread = { columns: 1, gap: PAGE_GAP };
+
+/** 자동일 때 두 단으로 보이는 창 너비(docs/DESIGN.md 6.2절). */
+const TWO_COLUMN_WINDOW = 1600;
+/** 한 단은 이만큼은 돼야 읽기 편하다(글자 수). */
+const COMFORTABLE_LINE = 35;
+
+/** 창 너비와 고른 단 수로 정한 단(docs/DESIGN.md 6.2절). 패널이 열려 있으면 부르지 않고 한 단으로 본다. */
+export function spreadFor(windowWidth: number, typo: Typo, chosen: Columns): Spread {
+  const spread: Spread = { columns: 2, gap: 5 * typo['typo.size'] };
+  if (chosen !== 'auto') return chosen === '2' ? spread : singleColumn;
+  const room = (windowWidth - 2 * margins[typo['typo.margin']].side - spread.gap) / 2;
+  const wide = windowWidth >= TWO_COLUMN_WINDOW && room >= COMFORTABLE_LINE * typo['typo.size'];
+  return wide ? spread : singleColumn;
+}
+
+/** 패널에 비켜 주면 본문이 읽기 편한 너비보다 좁아져, 패널이 본문을 덮어야 하는지. */
+export function mustCover(windowWidth: number, panelWidth: number, typo: Typo): boolean {
+  const room = windowWidth - panelWidth - 2 * margins[typo['typo.margin']].side;
+  // 일부러 더 짧은 줄을 골랐으면 그 줄이 다 들어가면 된다.
+  return room < Math.min(COMFORTABLE_LINE, typo['typo.max_line']) * typo['typo.size'];
+}
+
 /** 토스트를 창 아래 끝에서 띄우는 거리. */
 export const TOAST_BOTTOM = 8;
 
@@ -51,27 +82,41 @@ export function toastOverflow(toastHeight: number, typo: Typo): number {
   return Math.max(0, needed - margins[typo['typo.margin']].bottom);
 }
 
-/** 글이 놓이는 칸의 크기. 너비가 정수여야 쪽을 아무리 넘겨도 어긋나지 않는다. */
-export function textBox(frame: Size, typo: Typo): Size {
+/** 글이 놓이는 칸의 크기. 두 단이면 둘을 합친 것이다. 단의 너비가 정수여야 쪽을 아무리 넘겨도 어긋나지 않는다. */
+export function textBox(frame: Size, typo: Typo, { columns, gap } = singleColumn): Size {
   const { side, top, bottom } = margins[typo['typo.margin']];
   const line = typo['typo.max_line'] * typo['typo.size'];
+  const between = (columns - 1) * gap;
+  const column = Math.min(line, (frame.width - 2 * side - between) / columns);
   return {
-    width: Math.max(1, Math.floor(Math.min(line, frame.width - 2 * side))),
+    width: columns * Math.max(1, Math.floor(column)) + between,
     height: Math.max(1, Math.floor(frame.height - top - bottom)),
   };
 }
 
-/** 다단으로 나눈 조각의 쪽 수. `contentWidth`는 넘친 단까지의 너비다. */
-export function pageCount(contentWidth: number, pageWidth: number): number {
-  return Math.max(1, Math.round((contentWidth + PAGE_GAP) / (pageWidth + PAGE_GAP)));
+/** 단 하나와 그다음 사이를 더한 너비. */
+const columnStep = (pageWidth: number, { columns, gap }: Spread) => (pageWidth + gap) / columns;
+
+/** 다단으로 나눈 조각의 쪽 수. `contentWidth`는 넘친 단까지의 너비다. 마지막 쪽은 한 단만 찰 수 있다. */
+export function pageCount(contentWidth: number, pageWidth: number, spread = singleColumn): number {
+  const count = Math.round((contentWidth + spread.gap) / columnStep(pageWidth, spread));
+  return Math.max(1, Math.ceil(count / spread.columns));
 }
 
 /** 조각 왼쪽에서 `x`만큼 떨어진 글자가 있는 쪽. 글자는 쪽의 왼쪽 끝을 조금 넘을 수 있다. */
-export function pageAt(x: number, pageWidth: number): number {
-  return Math.max(0, Math.floor((x + PAGE_GAP / 2) / (pageWidth + PAGE_GAP)));
+export function pageAt(x: number, pageWidth: number, spread = singleColumn): number {
+  const column = Math.floor((x + spread.gap / 2) / columnStep(pageWidth, spread));
+  return Math.max(0, Math.floor(column / spread.columns));
 }
 
 export type Direction = 'next' | 'prev';
+
+export interface TurnOptions {
+  /** 넘길 쪽 수. */
+  pages?: number;
+  /** 누르고 있는 키로 이어서 넘기는지. */
+  held?: boolean;
+}
 
 /** 한 쪽 넘긴 뒤의 쪽 번호. 조각을 벗어나면 `null`이다. */
 export function turn(page: number, count: number, direction: Direction): number | null {

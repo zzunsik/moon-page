@@ -505,6 +505,8 @@ test('묶음을 풀면 책과 읽던 위치가 그대로 남는다', async ({ pa
 });
 
 test('북마크한 책을 묶고 풀어도 북마크가 그 책에 남는다', async ({ page }) => {
+  // 서랍이 본문을 덮지 않는 너비다.
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/app.html?library=6');
   const rows = page.getByRole('complementary').locator('.go');
   const read = async () => {
