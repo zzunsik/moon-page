@@ -287,23 +287,32 @@ for (const rows of [30, 190, -190]) {
   });
 }
 
-test('손가락으로 내린 뒤에는 글자 크기가 바뀌어도 되돌리지 않는다', async ({ page }) => {
-  await openContents(page, 'serial', 21);
+test.describe('터치 화면', () => {
+  test.use({ hasTouch: true });
 
-  const client = await page.context().newCDPSession(page);
-  await client.send('Input.synthesizeScrollGesture', {
-    x: 180,
-    y: 300,
-    yDistance: 350,
-    repeatCount: 2,
-    speed: 4000,
-    gestureSourceType: 'touch',
+  test('손가락으로 내린 뒤에는 글자 크기가 바뀌어도 되돌리지 않는다', async ({ page }) => {
+    await openContents(page, 'serial', 21);
+
+    const client = await page.context().newCDPSession(page);
+    for (let swipe = 0; swipe < 3; swipe++) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: 180, y: 250 }],
+      });
+      for (let y = 270; y <= 570; y += 20) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: 180, y }],
+        });
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => (document.documentElement.style.fontSize = '120%'));
+    await settle(page);
+
+    await expect(row(page, /읽는 중$/)).not.toBeInViewport();
   });
-  await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
-  await page.evaluate(() => (document.documentElement.style.fontSize = '120%'));
-  await settle(page);
-
-  await expect(row(page, /읽는 중$/)).not.toBeInViewport();
 });
 
 test('스크롤 막대를 끈 뒤에는 글자 크기가 바뀌어도 되돌리지 않는다', async ({

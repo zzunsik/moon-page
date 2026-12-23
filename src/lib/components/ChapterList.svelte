@@ -54,7 +54,7 @@
       observer.disconnect();
       touched.abort();
     };
-    for (const event of ['wheel', 'pointerdown', 'keydown']) {
+    for (const event of ['wheel', 'keydown']) {
       panel.addEventListener(event, release, { passive: true, signal: touched.signal });
     }
     return release;

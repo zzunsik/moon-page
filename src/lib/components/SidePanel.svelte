@@ -97,7 +97,6 @@
 
   function onkeydown(event: KeyboardEvent) {
     // 글자나 띠가 막 바뀌었으면 아직 옛 높이다. 초점이 옮겨 가며 스크롤하기 전에 맞춘다.
-    if (event.key === 'Tab') fit();
     // 위에 뜬 대화 상자의 Esc는 그 대화 상자만, 한글을 조합하는 중의 Esc는 조합만 끝낸다.
     if (event.key !== 'Escape' || event.isComposing) return;
     if ((event.target as Element).closest?.('dialog')) return;
