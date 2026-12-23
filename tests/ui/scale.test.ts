@@ -19,7 +19,7 @@ for (const scale of [1, 1.5, 2.5]) {
     scaledTest('글자와 아이콘이 또렷하고 가로로 넘치지 않는다', async ({ page }) => {
       const look = async (name: string, locators: ReturnType<Page['locator']>[]) => {
         await openScreen(page, named(name), { theme: 'light' });
-        // 막대는 투명한 채로 미끄러져 들어온다. 그동안 찍으면 아이콘 자리가 비어 있다.
+        // 막대는 창 위에서 내려온다. 그동안에는 아이콘이 아직 창 밖에 있다.
         await settled(page);
         for (const locator of locators) {
           const png = (await locator.first().screenshot()).toString('base64');
