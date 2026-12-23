@@ -169,6 +169,7 @@ pub(crate) struct Seat {
 #[derive(Clone)]
 pub(crate) struct Before {
     position: Option<PositionRow>,
+    primary: Option<PathId>,
     last_opened_at: Option<i64>,
     removed_at: Option<i64>,
     work_last_book: Option<i64>,
@@ -634,6 +635,7 @@ fn return_file(
         }
         restore(tx, book, before)?;
     }
+    // 그사이 사용자가 다시 찾은 파일이 주 경로면 그대로다.
     promote_if_needed(tx, book, hashed.missing)?;
     become_current(tx, hashed, into)?;
     Ok(Identified::Merged {
@@ -976,8 +978,14 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         [book.0],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
+    let primary = conn.query_row(
+        "SELECT id FROM book_path WHERE book_id = ?1 AND is_primary = 1",
+        [book.0],
+        |row| row.get(0).map(PathId),
+    );
     Ok(Before {
         position: find_position(conn, book)?,
+        primary: primary.optional()?,
         last_opened_at,
         removed_at,
         work_last_book,
@@ -997,6 +1005,11 @@ fn restore(tx: &Connection, book: BookId, before: &Before) -> Result<(), StoreEr
     tx.execute(
         "UPDATE book SET last_opened_at = ?2, removed_at = ?3 WHERE id = ?1",
         params![book.0, before.last_opened_at, before.removed_at],
+    )?;
+    tx.execute(
+        "UPDATE book_path SET is_primary = 1 WHERE id = ?2 AND book_id = ?1
+         AND NOT EXISTS (SELECT 1 FROM book_path WHERE book_id = ?1 AND is_primary = 1)",
+        params![book.0, before.primary.map(|file| file.0)],
     )?;
     tx.execute(
         "UPDATE work SET last_book_id = ?2

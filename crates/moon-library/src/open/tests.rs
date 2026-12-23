@@ -6,6 +6,7 @@ mod overlap;
 mod position;
 mod search;
 mod shelf;
+mod undo;
 mod works;
 
 use std::collections::HashMap;
