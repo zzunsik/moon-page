@@ -213,6 +213,17 @@ export const ko = {
   'settings.unwrap': '끊긴 줄 이어 붙이기',
   'settings.app': '앱',
   'settings.update': '업데이트 확인',
+  'settings.data_folder.note': '데이터를 복사해 두려면 앱을 닫고 이 폴더를 통째로 복사하세요.',
+
+  'about.title': '앱 정보',
+  'about.webview': 'WebView2',
+  'about.webview.unknown': '알 수 없음',
+  'about.repository': '저장소 열기',
+  'about.notices': '라이선스 고지',
+  'about.notices.none': '라이선스 고지는 설치 파일로 설치한 앱에만 들어 있습니다.',
+
+  'notices.loading': '라이선스 고지를 불러오는 중입니다.',
+  'notices.failed': '라이선스 고지를 불러오지 못했습니다.',
 
   'font.maru_buri': '마루 부리',
   'font.maru_buri.note': '기본',
@@ -355,6 +366,10 @@ export const ko = {
   'error.db_corrupt.action': '데이터 폴더를 열어 백업으로 되돌리세요.',
   'error.network_unavailable.title': '업데이트를 확인하지 못했습니다.',
   'error.network_unavailable.action': '나중에 다시 시도하세요.',
+  'error.data_folder_missing.title': '데이터 폴더를 찾지 못했습니다.',
+  'error.data_folder_missing.action': '앱을 다시 시작하세요.',
+  'error.data_folder_failed.title': '데이터 폴더를 열지 못했습니다.',
+  'error.data_folder_failed.action': '다시 시도하세요.',
   'error.invalid_input.title': '요청을 처리하지 못했습니다.',
   'error.invalid_input.action': '문제 보고서를 보내 주세요.',
   'error.internal.title': '예상하지 못한 문제가 생겼습니다.',

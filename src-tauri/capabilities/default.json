@@ -11,6 +11,8 @@
     "allow-app-report-ui-error",
     "allow-app-update-check-now",
     "allow-app-open-external",
+    "allow-app-open-data-folder",
+    "allow-app-notices",
     "allow-app-take-reader-guide",
     "allow-library-list",
     "allow-library-remove",

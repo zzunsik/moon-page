@@ -1,6 +1,6 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
-import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import { mockAppInfo, mockNotices } from '../../../src/lib/ipc/mock/app';
 import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
   manyBooks,
@@ -105,7 +105,11 @@ import { themeFromUrl } from './theme-param';
 // &library_add_folder=<코드>  폴더를 고르다가 처음 한 번 그 오류로 끝난다
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
 // &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
-// 업데이트, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// ?info={…}            앱 정보(JSON). 적지 않은 값은 목의 것이다
+// &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
+// &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
+// ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
+// 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -128,13 +132,21 @@ if (params.has('pairs')) {
 }
 
 /** Rust가 `retry: true`로 주는 코드. */
-const retryable = ['file_permission', 'file_locked', 'io', 'network_unavailable'];
+const retryable = [
+  'file_permission',
+  'file_locked',
+  'io',
+  'network_unavailable',
+  'data_folder_failed',
+];
 
 function failIfAsked(command: string) {
   const code = params.get(command);
   if (code) throw { code, retry: retryable.includes(code) };
 }
 
+/** 시작 화면이 버전을 물었는지. 그다음에 묻는 것은 앱 정보 대화 상자다. */
+let started = false;
 const calls: unknown[] = [];
 const record = (...call: unknown[]) => {
   calls.push(call);
@@ -280,7 +292,19 @@ async function addFolder(progress: Channel<FolderProgress>) {
 mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
-      return mockAppInfo;
+      if (started && params.has('info_ms')) await wait('info_ms');
+      if (started) failOnce('app_info_again');
+      started = true;
+      return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };
+    case 'app_notices':
+      record(cmd);
+      await wait('notices_ms');
+      failOnce(cmd);
+      return mockNotices;
+    case 'app_open_data_folder':
+      record(cmd);
+      failOnce(cmd);
+      return null;
     case 'app_subscribe': {
       const { events } = args as { events: Channel<AppEvent> };
       if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
@@ -315,6 +339,7 @@ mockIPC(async (cmd, args) => {
       return mockUpdateStatus;
     case 'app_open_external':
       record(cmd, args);
+      failOnce(cmd);
       return null;
     case 'settings_get':
       failIfAsked(cmd);

@@ -1,6 +1,6 @@
 //! 대화상자, 창, 클립보드, 시스템 브라우저(docs/architecture.md 2.3절).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -9,13 +9,15 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use crate::ipc::ExternalPage;
 
 /// `tauri.conf.json`의 창 이름.
-const MAIN_WINDOW: &str = "main";
+pub const MAIN_WINDOW: &str = "main";
 
 /// 새 이슈 쓰기 페이지. 웹뷰가 주소를 넘기지 않도록 여기에 고정한다.
 const NEW_ISSUE_URL: &str = "https://github.com/zzunsik/moon-page/issues/new?template=bug.md";
 
 /// 가장 새 릴리스의 페이지. 시험판은 나오지 않는다.
 const RELEASES_URL: &str = "https://github.com/zzunsik/moon-page/releases/latest";
+
+const REPOSITORY_URL: &str = "https://github.com/zzunsik/moon-page";
 
 /// TXT 파일을 고르는 대화상자를 띄우고 기다린다. 닫으면 `None`이다.
 ///
@@ -76,21 +78,23 @@ pub fn copy(app: &AppHandle, text: String) -> bool {
     app.clipboard().write_text(text).is_ok()
 }
 
-/// 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 열었으면 `true`다.
-pub fn open_new_issue() -> bool {
-    open_url(NEW_ISSUE_URL)
-}
-
 /// 앱이 정한 페이지를 시스템 브라우저로 연다. 열었으면 `true`다.
 pub fn open_page(page: ExternalPage) -> bool {
     open_url(match page {
         ExternalPage::Releases => RELEASES_URL,
+        ExternalPage::NewIssue => NEW_ISSUE_URL,
+        ExternalPage::Repository => REPOSITORY_URL,
     })
 }
 
 fn open_url(url: &str) -> bool {
     // 플러그인을 등록하지 않고 함수만 쓴다. 등록하면 웹뷰의 링크를 가로채는 스크립트가 들어간다.
     tauri_plugin_opener::open_url(url, None::<&str>).is_ok()
+}
+
+/// 폴더를 파일 탐색기로 연다. 열었으면 `true`다.
+pub fn open_folder(path: &Path) -> bool {
+    tauri_plugin_opener::open_path(path, None::<&str>).is_ok()
 }
 
 /// OS 이름과 버전. Windows 11은 `10.0.22000`부터다.
