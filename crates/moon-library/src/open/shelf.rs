@@ -2,11 +2,13 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{Databases, OpenError, Reader, Start};
 use moon_text::ident::aux_hash;
 
+use super::works::{WorkItem, gather};
+use super::{Databases, OpenError, Reader, Start};
+use crate::nfc::nfc;
 use crate::redact::Redacted;
 use crate::store::{BookId, LibrarySort, ShelfRow};
 
@@ -15,6 +17,7 @@ use crate::store::{BookId, LibrarySort, ShelfRow};
 pub struct LibraryView {
     /// 마지막으로 읽은 책. 읽은 책이 없으면 `None`이다.
     pub last_read: Option<ContinueCard>,
+    /// 부탁한 순서다. 작품은 한 칸이다.
     pub items: Vec<LibraryItem>,
 }
 
@@ -26,7 +29,7 @@ pub struct ContinueCard {
     pub chapter: Option<Redacted<String>>,
 }
 
-/// 서재의 책 하나.
+/// 서재의 한 칸. 책 하나이거나, 작품에서 이어 읽을 책이다.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LibraryItem {
     pub book: BookId,
@@ -38,6 +41,8 @@ pub struct LibraryItem {
     pub last_opened_at: Option<i64>,
     /// 파일이 하나도 없다. 권한이 없거나 잠긴 파일은 있는 것으로 본다.
     pub missing: bool,
+    /// 이 책이 든 작품. 작품에 들지 않은 책이면 `None`이다.
+    pub work: Option<WorkItem>,
 }
 
 impl<D: Databases> Reader<D> {
@@ -47,25 +52,32 @@ impl<D: Databases> Reader<D> {
     ///
     /// 저장소를 읽지 못하면 오류다.
     pub fn library(&self, sort: LibrarySort) -> Result<LibraryView, OpenError<D::Error>> {
-        let rows = self.with_store(|store| store.shelf(sort))?;
-        let last = rows
-            .iter()
-            .filter(|row| row.last_opened_at.is_some())
-            .max_by_key(|row| row.last_opened_at);
-        let last = last.map(|row| (row.book, self.chapter(row)));
+        let (rows, works) = self.with_store(|store| Ok((store.shelf(sort)?, store.works()?)))?;
         // 파일은 저장소를 놓은 뒤에 본다. 네트워크 드라이브는 오래 걸릴 수 있다.
-        let items: Vec<LibraryItem> = rows.into_iter().map(LibraryItem::from).collect();
-        let last_read = last.and_then(|(book, chapter)| {
-            let item = items.iter().find(|item| item.book == book)?.clone();
-            Some(ContinueCard { item, chapter })
+        let mut entries = gather(rows, works);
+        if sort == LibrarySort::Title {
+            entries.sort_by_cached_key(|entry| {
+                nfc(entry.item.shown_title().expose()).to_ascii_lowercase()
+            });
+        }
+        let last = entries
+            .iter()
+            .filter(|entry| entry.last_opened_at.is_some())
+            .max_by_key(|entry| entry.last_opened_at);
+        let last_read = last.map(|entry| ContinueCard {
+            item: entry.item.clone(),
+            chapter: self.chapter(entry.reading.as_ref()),
         });
+        let items = entries.into_iter().map(|entry| entry.item).collect();
         Ok(LibraryView { last_read, items })
     }
 
     /// 읽던 장의 제목. 색인을 읽지 못하면 보이지 않을 뿐이다.
-    fn chapter(&self, row: &ShelfRow) -> Option<Redacted<String>> {
-        let (file_id, byte) = (row.file_id.as_deref()?, row.byte?);
-        let chapter = self.dbs.with_cache(|cache| cache.chapter_at(file_id, byte));
+    fn chapter(&self, reading: Option<&(Vec<u8>, u64)>) -> Option<Redacted<String>> {
+        let (file_id, byte) = reading?;
+        let chapter = self
+            .dbs
+            .with_cache(|cache| cache.chapter_at(file_id, *byte));
         chapter.ok().flatten().map(Redacted::new)
     }
 
@@ -87,26 +99,38 @@ impl<D: Databases> Reader<D> {
     }
 }
 
-impl From<ShelfRow> for LibraryItem {
-    fn from(row: ShelfRow) -> Self {
-        // 주 경로의 파일이 없으면 있는 대체 경로로 연다.
-        let found = row.paths.iter().find_map(|path| match fs::metadata(path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            metadata => Some(metadata.ok().map(|metadata| metadata.len())),
-        });
-        let size = row.size.or(found.flatten()).filter(|size| *size > 0);
-        #[allow(clippy::cast_precision_loss)]
-        let progress = row
-            .byte
-            .zip(size)
-            .map(|(byte, size)| (byte as f64 / size as f64).min(1.0));
-        Self {
-            book: row.book,
-            title: row.title,
-            author: row.author,
-            progress,
-            last_opened_at: row.last_opened_at,
-            missing: found.is_none(),
-        }
+impl LibraryItem {
+    /// 서재의 칸에 보이는 제목.
+    fn shown_title(&self) -> &Redacted<String> {
+        self.work.as_ref().map_or(&self.title, |work| &work.title)
     }
+}
+
+/// 책 하나의 칸과, 확인한 파일의 크기.
+pub(super) fn item_of(row: ShelfRow) -> (LibraryItem, Option<u64>) {
+    let found = first_found(&row.paths);
+    let size = row.size.or(found.flatten()).filter(|size| *size > 0);
+    #[allow(clippy::cast_precision_loss)]
+    let progress = row
+        .byte
+        .zip(size)
+        .map(|(byte, size)| (byte as f64 / size as f64).min(1.0));
+    let item = LibraryItem {
+        book: row.book,
+        title: row.title,
+        author: row.author,
+        progress,
+        last_opened_at: row.last_opened_at,
+        missing: found.is_none(),
+        work: None,
+    };
+    (item, size)
+}
+
+/// 있는 첫 파일과 그 크기. 주 경로의 파일이 없으면 있는 대체 경로로 연다.
+pub(super) fn first_found(paths: &[PathBuf]) -> Option<Option<u64>> {
+    paths.iter().find_map(|path| match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        metadata => Some(metadata.ok().map(|metadata| metadata.len())),
+    })
 }

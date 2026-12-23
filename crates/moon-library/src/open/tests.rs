@@ -3,6 +3,7 @@
 mod overlap;
 mod position;
 mod shelf;
+mod works;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -19,7 +20,7 @@ use moon_text::ident::{Digest, FileHasher, aux_hash};
 use moon_text::scan::Format;
 use moon_text::segment::{Place, Segments};
 use rusqlite::types::Value;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use tempfile::TempDir;
 
 use super::resume::resume;
@@ -311,7 +312,7 @@ impl World {
         })
     }
 
-    /// 작품에 든 책의 제목과 마지막으로 읽은 책의 제목.
+    /// 작품에 든 책의 제목과 마지막으로 읽은 책의 제목. 푼 작품이면 비었다.
     fn volumes(&self, work: WorkId) -> (Vec<String>, Option<String>) {
         self.sql(|conn| {
             let mut statement = conn
@@ -324,7 +325,9 @@ impl World {
                     [work.0],
                     |row| row.get(0),
                 )
-                .unwrap();
+                .optional()
+                .unwrap()
+                .flatten();
             (titles.collect::<Result<_, _>>().unwrap(), last)
         })
     }

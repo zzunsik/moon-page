@@ -161,14 +161,14 @@ mod tests {
     use std::sync::{Arc, mpsc};
 
     use moon_library::jobs::JobRunner;
-    use moon_library::open::Reader;
-    use moon_library::store::{BookId, LibrarySort};
-    use rusqlite::Connection;
+    use moon_library::open::{Opened, Reader};
+    use moon_library::store::{BookId, LibrarySort, WorkId};
+    use rusqlite::{Connection, params};
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     use super::{FolderJob, add, list, relocate};
-    use crate::ipc::{AppError, ErrorCode};
+    use crate::ipc::{AppError, ErrorCode, NextFile};
     use crate::library::{Library, SharedLibrary};
 
     #[test]
@@ -219,6 +219,69 @@ mod tests {
         ] {
             assert_eq!(update(&title), Err(AppError::from(code)));
         }
+    }
+
+    #[test]
+    fn work_and_its_next_file_reach_the_webview() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::new(dir.path()));
+        library.with(|_| Ok(())).unwrap();
+        let books = Arc::new(Reader::new(SharedLibrary(Arc::clone(&library))));
+        let jobs = JobRunner::new().unwrap();
+        let conn = Connection::open(dir.path().join("library.db")).unwrap();
+        for (book, name) in [(1, "10화"), (2, "2화")] {
+            let path = dir.path().join(format!("{name}.txt"));
+            fs::write(&path, "달이 떴다.").unwrap();
+            conn.execute(
+                "INSERT INTO book (id, title, title_source, added_at) VALUES (?1, ?2, 'user', ?1)",
+                params![book, format!("책 {book}")],
+            )
+            .unwrap();
+            let path = path.to_str().unwrap();
+            conn.execute(
+                "INSERT INTO book_path (book_id, path, path_key, size, is_primary)
+                 VALUES (?1, ?2, ?2, 14, 1)",
+                params![book, path],
+            )
+            .unwrap();
+        }
+
+        let work = library.with(|store| store.create_work("연작", &[BookId(1), BookId(2)]));
+
+        let work = work.unwrap().0;
+        let volume = |book: i64, file_name: &str| {
+            json!({
+                "item": {
+                    "book": book, "title": format!("책 {book}"), "author": null,
+                    "progress": null, "last_opened_at": null, "missing": false,
+                },
+                "file_name": file_name, "size": 14,
+            })
+        };
+        assert_eq!(
+            to_value(list(&books, LibrarySort::Recent).unwrap()).unwrap(),
+            json!({ "continue": null, "items": [{
+                "book": 2, "title": "책 2", "author": null, "progress": null,
+                "last_opened_at": null, "missing": false,
+                "work": {
+                    "work": work, "title": "연작", "position": 1, "progress": null,
+                    "volumes": [volume(2, "2화"), volume(1, "10화")],
+                },
+            }] })
+        );
+
+        let Opened::Ready(ready) = books.open(&jobs, BookId(2), |_| {}).unwrap() else {
+            panic!("후보를 물었다");
+        };
+        let next = books.next_file(ready.session).unwrap().map(NextFile::from);
+        assert_eq!(
+            to_value(next).unwrap(),
+            json!({ "finished": "2화", "book": 1, "file_name": "10화", "missing": false })
+        );
+        let error = library.with(|store| store.create_work("연작", &[BookId(1)]));
+        assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
+        let error = library.with(|store| store.dissolve_work(WorkId(99)));
+        assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
     }
 
     #[test]

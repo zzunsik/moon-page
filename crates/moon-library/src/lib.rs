@@ -10,6 +10,7 @@ pub mod file_name;
 pub mod index;
 pub mod intake;
 pub mod jobs;
+mod natural;
 mod nfc;
 pub mod open;
 pub mod redact;

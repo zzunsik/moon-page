@@ -16,8 +16,10 @@ use crate::file_name;
 use crate::redact::Redacted;
 
 mod shelf;
+mod works;
 
 pub(crate) use shelf::ShelfRow;
+pub(crate) use works::WorkRow;
 
 /// `book.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -834,6 +836,7 @@ fn work_of(conn: &Connection, book: BookId) -> Result<Option<(WorkId, String)>, 
 
 /// `from`을 작품에서 빼고, `to`가 작품에 없으면 그 자리를 잇게 한다.
 /// `to`가 다른 작품에 있으면 원래 작품에서 한 권이 빠지므로 알릴 것을 돌려준다.
+/// 빠져서 한 권만 남은 작품은 푼다.
 fn hand_over_work(
     tx: &Connection,
     from: BookId,
@@ -855,12 +858,17 @@ fn hand_over_work(
         "UPDATE book SET work_id = NULL, work_order = NULL WHERE id = ?1",
         [from.0],
     )?;
+    // 자리를 이었으면 권수가 그대로다.
+    let shrunk = kept_in.is_some();
     let left = kept_in.filter(|(kept_in, _)| *kept_in != work);
     // 외래 키가 아니라 직접 맞춘다. 남은 책이 이 작품에 없으면 가리킬 책이 없다.
     tx.execute(
         "UPDATE work SET last_book_id = ?3 WHERE id = ?1 AND last_book_id = ?2",
         params![work.0, from.0, left.is_none().then_some(to.0)],
     )?;
+    if shrunk {
+        works::dissolve_if_too_small(tx, work)?;
+    }
     let Some((kept_in, kept_in_title)) = left else {
         return Ok(None);
     };

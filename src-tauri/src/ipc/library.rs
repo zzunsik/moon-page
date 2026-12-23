@@ -9,7 +9,7 @@ pub struct LibraryView {
     /// 이어 읽기 카드. 읽은 책이 없으면 `null`이다.
     #[serde(rename = "continue")]
     pub last_read: Option<ContinueCard>,
-    /// 부탁한 순서의 책.
+    /// 부탁한 순서다. 작품은 한 칸이다.
     pub items: Vec<LibraryItem>,
 }
 
@@ -22,7 +22,7 @@ pub struct ContinueCard {
     pub chapter: Option<String>,
 }
 
-/// 서재의 책 하나.
+/// 서재의 한 칸. 책 하나이거나, 작품에서 이어 읽을 책이다.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct LibraryItem {
@@ -37,6 +37,38 @@ pub struct LibraryItem {
     pub last_opened_at: Option<i64>,
     /// 파일이 하나도 없다. "파일 다시 찾기"를 보인다.
     pub missing: bool,
+    /// 작품일 때만 있다. 다른 값은 이어 읽을 책의 것이다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub work: Option<WorkItem>,
+}
+
+/// 서재에 한 칸으로 보이는 작품.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct WorkItem {
+    #[ts(type = "number")]
+    pub work: i64,
+    pub title: String,
+    /// 이어 읽을 책이 몇 번째인지. 1부터 센다.
+    pub position: usize,
+    /// 작품 전체에서 읽던 위치. 0~1이다. 읽은 적이 없거나 책의 크기를 하나라도 모르면 `null`이다.
+    pub progress: Option<f64>,
+    /// 서재에 보이는 책. 차례대로고 두 권 이상이다.
+    pub volumes: Vec<Volume>,
+}
+
+/// 작품에 든 책 하나.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Volume {
+    /// `work`가 없다.
+    pub item: LibraryItem,
+    /// 확장자를 뺀 파일 이름.
+    pub file_name: String,
+    /// 파일 크기(바이트). 모르면 `null`이다.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
 }
 
 /// 폴더를 어디까지 훑었는지. 파일 100개마다 온다.
@@ -124,6 +156,29 @@ impl From<open::LibraryItem> for LibraryItem {
             progress: item.progress,
             last_opened_at: item.last_opened_at,
             missing: item.missing,
+            work: item.work.map(Into::into),
+        }
+    }
+}
+
+impl From<open::WorkItem> for WorkItem {
+    fn from(work: open::WorkItem) -> Self {
+        Self {
+            work: work.work.0,
+            title: work.title.expose().clone(),
+            position: work.position,
+            progress: work.progress,
+            volumes: work.volumes.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<open::Volume> for Volume {
+    fn from(volume: open::Volume) -> Self {
+        Self {
+            item: volume.item.into(),
+            file_name: volume.file_name.expose().clone(),
+            size: volume.size,
         }
     }
 }

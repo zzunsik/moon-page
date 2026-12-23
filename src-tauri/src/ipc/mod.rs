@@ -15,7 +15,7 @@ pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use library::{FolderProgress, FolderResult, LibraryView};
 pub use reader::{
-    BookEvent, Direction, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, ViewPos,
+    BookEvent, Direction, NextFile, OpenResult, ReadyBook, SeekTo, Segment, SegmentAt, ViewPos,
 };
 pub use settings::Settings;
 

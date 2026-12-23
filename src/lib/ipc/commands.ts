@@ -8,6 +8,7 @@ import type { FolderProgress } from './types/FolderProgress';
 import type { FolderResult } from './types/FolderResult';
 import type { LibrarySort } from './types/LibrarySort';
 import type { LibraryView } from './types/LibraryView';
+import type { NextFile } from './types/NextFile';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
 import type { ReadyBook } from './types/ReadyBook';
@@ -102,6 +103,26 @@ export function libraryCancelFolder(): Promise<void> {
   return invoke('library_cancel_folder');
 }
 
+/** 책 두 권 이상을 작품으로 묶고 작품 번호를 받는다. 처음 순서는 파일 이름 순이다. 원본은 그대로다. */
+export function workCreate(title: string, books: number[]): Promise<number> {
+  return invoke<number>('work_create', { title, books });
+}
+
+/** 작품의 끝에 책을 더한다. 다른 작품에 있던 책은 옮겨 온다. */
+export function workAdd(work: number, books: number[]): Promise<void> {
+  return invoke('work_add', { work, books });
+}
+
+/** 작품의 순서를 바꾼다. `books`에는 서재에 보이는 책이 빠짐없이 있어야 한다. */
+export function workReorder(work: number, books: number[]): Promise<void> {
+  return invoke('work_reorder', { work, books });
+}
+
+/** 묶음을 푼다. 책과 읽기 기록은 그대로 남는다. */
+export function workDissolve(work: number): Promise<void> {
+  return invoke('work_dissolve', { work });
+}
+
 /**
  * 책을 읽던 곳에서 연다. 같은 파일을 읽던 다른 책이 있으면 그 책으로 열린다. 어느 책인지 모르면
  * `choose`가 오고, `readerChoose`로 고를 때까지 서재는 그대로다.
@@ -138,6 +159,11 @@ export function readerSeek(session: number, to: SeekTo): Promise<SegmentAt> {
 /** 읽던 위치를 저장한다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을 보낸다. */
 export function readerSavePosition(session: number, at: ViewPos): Promise<void> {
   return invoke('reader_save_position', { session, at });
+}
+
+/** 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다. */
+export function readerNextFile(session: number): Promise<NextFile | null> {
+  return invoke<NextFile | null>('reader_next_file', { session });
 }
 
 /** 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다. 고르지 않고 그만둘 때도 부른다. */

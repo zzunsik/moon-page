@@ -83,9 +83,11 @@ impl From<&StoreError> for AppError {
             StoreError::Corrupt => ErrorCode::DbCorrupt,
             StoreError::MigrationFailed(_) => ErrorCode::DbMigrationFailed,
             StoreError::RestoreFailed { .. } => ErrorCode::DbRestoreFailed,
-            StoreError::InvalidSetting | StoreError::NoSuchBook | StoreError::EmptyTitle => {
-                ErrorCode::InvalidInput
-            }
+            StoreError::InvalidSetting
+            | StoreError::NoSuchBook
+            | StoreError::NoSuchWork
+            | StoreError::InvalidVolumes
+            | StoreError::EmptyTitle => ErrorCode::InvalidInput,
             StoreError::InputTooLong => ErrorCode::InputTooLong,
             StoreError::FileInLibrary => ErrorCode::FileInLibrary,
             // `io`와 `file_*`의 문구는 소설 파일 이야기라 데이터 폴더 오류에는 맞지 않는다.

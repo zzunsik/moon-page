@@ -5,3 +5,4 @@ pub mod app;
 pub mod library;
 pub mod reader;
 pub mod settings;
+pub mod work;
