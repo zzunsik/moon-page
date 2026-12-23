@@ -34,7 +34,11 @@
       (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
     }
     const row = rowAt(stop);
-    const center = () => row?.scrollIntoView({ block: 'center' });
+    const center = () => {
+      // 줄이 목록보다 길면 가운데로 맞출 때 장 이름의 첫머리가 잘린다.
+      const long = row && row.offsetHeight > row.closest('.content')!.clientHeight;
+      row?.scrollIntoView({ block: long ? 'start' : 'center' });
+    };
     center();
     // 목차를 기다리는 동안 서랍 안의 다른 곳으로 옮긴 초점은 빼앗지 않는다.
     const panel = list.closest('aside')!;

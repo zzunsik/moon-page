@@ -180,3 +180,24 @@ test('목록을 만진 뒤에는 글자 크기가 바뀌어도 읽는 장으로 
   await grow();
   await expect(now).not.toBeInViewport();
 });
+
+test('읽는 장의 이름이 목록보다 길면 첫머리부터 보인다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await openBook(page, 'names');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await page.keyboard.press('Control+t');
+
+  const heights = await page.evaluate(() => {
+    const list = document.querySelector('aside .content')!.getBoundingClientRect();
+    const row = document.querySelector('aside [aria-current]')!.getBoundingClientRect();
+    return { list: list.height, row: row.height };
+  });
+  expect(heights.row).toBeGreaterThan(heights.list);
+  const cut = () =>
+    page.evaluate(() => {
+      const list = document.querySelector('aside .content')!.getBoundingClientRect();
+      const row = document.querySelector('aside [aria-current]')!.getBoundingClientRect();
+      return Math.round(list.top - row.top);
+    });
+  await expect.poll(cut).toBeLessThanOrEqual(0);
+});
