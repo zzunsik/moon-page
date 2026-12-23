@@ -194,6 +194,19 @@ describe('워크플로 규칙', () => {
     assert.deepEqual(names(passed, '|').sort(), [...skippable].sort());
   });
 
+  test('이슈를 쓰는 권한은 develop push에서만 도는 smoke-issue에만 있다', () => {
+    const writers = Object.keys(all).filter((job) => /^ +[\w-]+: write$/m.test(all[job]));
+    assert.deepEqual(writers, ['smoke-issue']);
+    assert.match(all['smoke-issue'], /^ {4}permissions:\n {6}issues: write\n {4}steps:$/m);
+    const condition = /^ {4}if: \$\{\{ (.*) \}\}$/m.exec(all['smoke-issue'])[1].split(' && ');
+    assert.deepEqual(condition, [
+      '!cancelled()',
+      "github.event_name == 'push'",
+      "github.ref == 'refs/heads/develop'",
+      "needs.smoke.result != 'success'",
+    ]);
+  });
+
   test('외부 액션은 커밋 SHA로 고정한다', () => {
     const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
     assert.ok(uses.length > 0);

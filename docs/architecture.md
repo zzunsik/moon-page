@@ -776,7 +776,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 첫 실행 질문에 답하기 전에는 요청하지 않는다. `settings_set`으로 `update.enabled`를 고르면 답한 것이고, `null`(기본값으로 되돌리기)은 답이 아니다. 기본값과 같은 설정은 저장하지 않으므로(6.3절) 답했는지는 `app_state`에 따로 둔다.
 - 확인한 시각은 요청하기 전에 남긴다. 실패해도 그날은 다시 요청하지 않아, 앱을 여러 번 켜도 하루 한 번을 넘지 않는다. "지금 확인"과 첫 실행 질문의 [확인하기]는 간격을 보지 않는다.
 - 릴리스가 없는 것(404)은 새 버전이 없는 것으로, 요청 제한(403·429)은 알 수 없는 것으로 본다. 둘 다 오류로 알리지 않는다. 시험판과 버전 모양이 아닌 태그는 알리지 않는다.
-- 업데이트 확인이 꺼져 있으면 앱 프로세스는 네트워크를 쓰지 않는다(NF-SEC-02). 예외가 될 수 있는 것은 WebView2 런타임 자체의 통신이다. Tauri는 WebView2에 기본으로 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`을 넘긴다고 알려져 있다(확인 필요). 연결 기록 시험(아래)에서 남는 통신이 있으면 `additionalBrowserArgs`로 끈다.
+- 업데이트 확인이 꺼져 있으면 앱과 WebView2 모두 네트워크를 쓰지 않는다(NF-SEC-02). WebView2가 스스로 하는 연결은 `tauri.conf.json`의 `additionalBrowserArgs`로 끈다(아래 "WebView2가 스스로 하는 연결"). 이 인자는 Rust가 하는 업데이트 확인에는 닿지 않는다.
 
 확인 방법(NF-SEC-02)
 
@@ -786,7 +786,22 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | 정적: capabilities | 같은 스크립트가 허용 목록이 `build.rs`의 앱 명령 목록과 같고, `core:`·플러그인 권한이 없는지 본다 | `npm run check` |
 | 정적: 코드 | Rust: `clippy.toml`의 `disallowed-methods`·`disallowed-types`로 `std::net`, `ureq`를 막고 `update.rs`에서만 `#[allow]`(다른 파일의 `#[allow]`와 `Cargo.toml`의 `[lints]`는 `scripts/security-check.mjs`가 잡는다). 웹: ESLint `no-restricted-globals`로 `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` 등을 `src/`에서 막는다. 규칙을 끄는 `eslint-disable`은 같은 스크립트가 잡는다 | `npm run check` |
 | 정적: 의존성 | 같은 스크립트가 Windows 기준 `cargo tree --edges normal`에서 `ureq`를 의존하는 크레이트가 `moon-page` 하나인지 본다. 네트워크 크레이트(`reqwest`, `hyper` 등)가 들어오면 실패. Tauri는 모바일에서만 `reqwest`를 쓴다 | `npm run check` |
-| 동적 | 실제 앱 연기 시험(NF-TEST-01) 중 앱과 자식 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 연결 0건, 켠 실행은 `api.github.com:443`만. 기록 도구(#11에서 정함): 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157). `auditpol`로 켜며 관리자 권한이 필요하다. 2026-12-22에 `windows-latest` 러너에서 앱을 25초 띄워 보니 `moon-page.exe`의 연결은 없었고, `msedgewebview2.exe`는 DNS와 52.123.246.103:443으로 나가는 연결, 이 컴퓨터 안의 `::1:80`으로 가는 연결 2건을 만들었다. 이 컴퓨터 안의 연결을 "0건"에 셀지는 #47에서 정한다. 이 WebView2 통신을 줄이는 일과 시험에 넣는 일은 #47에서 한다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 "0건" 판정의 근거로 쓰지 않고 보조로만 쓴다 | develop 머지 뒤 CI |
+| 동적 | 실제 앱 연기 시험(`tests/smoke/scenario.test.mjs`)이 앱과 WebView2 프로세스의 연결을 기록한다. 업데이트 확인을 끈 실행은 책을 열고 닫기까지 0건이어야 한다. 컴퓨터 안의 연결도 앱이 만든 것이면 센다. 상대가 시험 도구(msedgedriver)인 것만 따로 센다. 켠 실행은 앱의 연결을 방화벽으로 막고, 443 포트로 나가려던 `moon-page.exe`의 시도만 있는지 본다. 기록 도구: 짧게 열렸다 닫힌 연결도 남는 Windows 필터링 플랫폼 연결 감사 로그(보안 로그 이벤트 5156·5157, `tests/smoke/connections.mjs`). `auditpol`로 켜며 관리자 권한이 필요하다. `Get-NetTCPConnection -OwningProcess` 반복 수집은 수집 사이의 짧은 연결을 놓칠 수 있어 쓰지 않는다 | PR과 develop 머지 뒤 CI |
+
+#### WebView2가 스스로 하는 연결
+
+2026-12-23에 `windows-latest` 러너(Windows Server 2025, WebView2 158.0.4370.61)에서 새 데이터 폴더로 앱을 60초씩 띄우고 연결 감사 로그와 WebView2의 넷로그(`--log-net-log`)로 쟀다([기록](https://github.com/zzunsik/moon-page/actions/runs/51209507796)).
+
+| 연결 | 무엇인지 | `--disable-background-networking`만 | `--host-resolver-rules`만 |
+|---|---|---|---|
+| `config.edge.skype.com:443`과 그 주소를 찾는 DNS | Edge가 켜질 때 받는 설정과 실험 목록 | 없어짐 | 없어짐 |
+| `::1:80` 2건 | 앱 화면의 주소 `tauri.localhost`로 미리 여는 연결. 화면은 Tauri가 바로 주므로 쓰이지 않는다 | 남음 | 없어짐 |
+
+- `--host-resolver-rules="MAP * ^NOTFOUND, EXCLUDE localhost"`: 웹뷰 안에서는 어떤 이름도 주소로 바뀌지 않는다. `localhost`는 개발 서버 때문에 뺀다. `tauri.localhost`는 다른 이름이라 함께 막힌다. 앱 화면과 IPC는 연결하기 전에 Tauri가 가로채므로 그대로 된다.
+- `--disable-background-networking`: 막힌 연결을 되풀이해 시도하지 않게 한다. 두 인자를 함께 쓰고 420초를 띄워도 연결이 0건이었다(이때는 `--disable-component-update` 등도 더했다).
+- 꺼지는 보안 기능: SmartScreen. wry가 원래 끄고 있었고(`msSmartScreenProtection`) 이번에 새로 끄지 않았다. 인증서 폐기 목록 같은 브라우저 구성 요소도 웹뷰를 통해 새로 받지 못한다. 웹뷰는 앱에 묶은 화면만 열어(7.3절) 이것으로 지킬 원격 페이지가 없다. 원격 페이지를 열게 되면 다시 정한다. WebView2 런타임의 보안 업데이트는 Edge 업데이트 서비스가 따로 받으므로 그대로다.
+- `additionalBrowserArgs`를 적으면 wry의 기본 인자가 빠지므로 `--disable-features=…`를 함께 적는다. 소리를 자동으로 트는 인자도 빠지는데 앱은 소리를 쓰지 않는다. 값은 `scripts/security-check.mjs`가 지킨다.
+- Microsoft는 WebView2의 [브라우저 인자](https://learn.microsoft.com/microsoft-edge/webview2/concepts/webview-features-flags)를 배포한 앱에 권하지 않는다. 예고 없이 바뀔 수 있고, 여기 쓴 두 인자는 그 문서에 없다. 공식 정책(`ExperimentationAndConfigurationServiceControl`)은 관리자가 PC 전체에 거는 것이라 앱이 쓸 수 없다. 그래서 런타임이 바뀌어 연결이 되살아나는지 연기 시험이 CI마다 본다.
 
 ### 7.6 로그에서 가리기
 
@@ -1045,7 +1060,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 실행: 같은 페이지에서 마루 부리 파일의 바이트로 만든 `FontFace`를 불러 글자를 그렸고, 그 글꼴이 쓰였다. 위반은 없었다. 견주려고 `data:` 주소로 만든 `FontFace`를 불러 보니 `font-src` 위반으로 막혔다. `tests/ui/csp.test.ts`가 계속 본다.
   - 미검증: 실제 앱의 WebView2.
 - [ ] `tauri-plugin-window-state`가 상태 파일을 어느 폴더에 만드는지(6.6절). 직접 저장하기로 했으므로 결정에는 영향이 없다.
-- [ ] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). 실제 앱 연결 기록 시험에서 확인.
+- [x] Tauri가 WebView2에 넘기는 기본 인자(`msSmartScreenProtection` 끄기 등)와, 업데이트 확인을 끈 실행에서 WebView2가 스스로 연결하는 곳이 있는지(7.5절). **있었고 인자로 껐다**(#47, 2026-12-23).
 - [ ] 기준 PC(Ryzen 5 3600, Windows 11)에서 BLAKE3·SHA-256 해시 속도, 콜드 캐시(5.1절). scratch 측정은 Apple M4 Pro에서만 했다.
 - [ ] 2021년 이전 Intel 데스크톱 CPU의 SHA 확장 명령 지원 범위(5.1절의 BLAKE3 선택 근거 중 하나).
 - [ ] Tauri IPC로 조각(약 100KB 문자열)을 넘기는 시간과, 조각 상한 약 43K자가 장 경계 넘김 목표(NF-PERF-06)에 맞는지, 더 올려도 되는지(4.1절). 실제 앱 없이 재지 못했다. 이 세션은 앱 창을 띄우지 않았다.
@@ -1086,4 +1101,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #36 반영. 3.3에 `library_cancel_folder`와 `FolderResult.cancelled`, 3.4에 `FolderProgress`가 오는 때, 7.4에 깊이와 개수를 세는 법, 파일을 열지 않고 넣는 까닭을 적음.
 - 2026-12-23: #36 검증 지적 반영. 7.4에 숨김 파일과 폴더를 지나가는 규칙을 적음.
 - 2026-12-23: #32 반영. 3.3 `reader_open`의 `byte`·`size`, `reader_toc`의 결과, `reader_save_position`이 돌려주는 바이트, `app_take_reader_guide`를 적고, 6.2에 첫 실행 안내의 키, 8.1에 색인 실패 때 보이는 것을 적음.
+- 2026-12-23: #47 반영. 7.5에 WebView2가 스스로 하는 연결과 끄는 인자, 연결 기록 시험이 보는 것을 적음.
 - 2026-12-23: #33 반영. 3.3에 글꼴 명령이 돌려주는 것과 오류, 6.2에 `font` 번호를 다시 쓰는 문제, 6.3에 값의 범위와 바꾼 값을 화면에 얹는 방법, 4.4에 창을 닫을 때 설정 저장을 기다리는 것, 7.1에 웹뷰가 받지 않는 글꼴을 적음.

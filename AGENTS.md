@@ -189,21 +189,24 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 `.github/workflows/ci.yml`. PR과 `develop`·`main` push에서 돈다. 기본 권한은 `contents: read`이고 시크릿을 쓰지 않는다. 식별 정보 스캔은 CI가 아니라 로컬 pre-push 훅에서 한다(아래).
 
-| job          | 러너                      | 하는 일                                                                                                                  |
-| ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `build-plan` | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`smoke` 결과를 다시 쓰기로 정한다                 |
-| `rust`       | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패 |
-| `web`        | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                    |
-| `ui`         | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                           |
-| `app-build`  | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                             |
-| `smoke`      | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 시작 화면, IPC 응답, 묶은 글꼴을 본다                                        |
-| `test-guard` | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                        |
-| `ci-passed`  | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                      |
+| job           | 러너                      | 하는 일                                                                                                                        |
+| ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `build-plan`  | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`smoke` 결과를 다시 쓰기로 정한다                       |
+| `rust`        | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패       |
+| `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`. vitest·scripts 테스트 수를 남기고 0개면 실패                                          |
+| `ui`          | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                 |
+| `app-build`   | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                                   |
+| `smoke`       | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 `tests/smoke/`를 돌린다. 시험 결과와 Windows 버전을 단계 요약에 남긴다             |
+| `smoke-issue` | Linux                     | develop push에서 `smoke`가 통과하지 못하면 이슈를 연다. 같은 이슈가 열려 있으면 댓글을 단다. `issues: write`는 이 job에만 준다 |
+| `test-guard`  | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                              |
+| `ci-passed`   | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                            |
 
 - 정식 지원 OS가 Windows뿐이라(docs/tech-stack.md 1절) Rust와 앱 빌드는 Windows에서만 돈다. Linux 시스템 의존성(webkit2gtk)은 Linux를 지원하게 되면 더한다.
 - **job을 추가하면 `ci-passed`의 `needs`에 넣는다.** `build-plan`의 조건으로 건너뛰는 job이면 `build-plan`의 결과 목록·개수와 `ci-passed`의 `case`에도 넣는다. `scripts/ci-workflow.test.mjs`가 빠진 job을 잡는다.
 - **`run`에서 `명령 | tee`를 쓰는 job에는 `defaults.run.shell: bash`를 둔다.** 없으면 `pipefail`이 꺼져 앞 명령의 실패가 가려진다. 값이 정확히 `bash`여야 한다(`bash -l {0}`은 `pipefail`을 켜지 않는다). `echo`로 시작하는 파이프는 예외다. 같은 테스트가 확인한다. 한계: 줄 단위로 `| tee`만 찾는다. `tee`가 아닌 파이프(`npm test | tail` 등)와 `|` 뒤에서 줄을 바꾼 `tee`는 잡지 못하므로 검증 세션이 diff에서 본다.
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
+- 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 릴리스는 태그 커밋의 `ci-passed`를 확인한다([#12](https://github.com/zzunsik/moon-page/issues/12)).
+- `smoke-issue`가 연 이슈는 공개된다. 본문에는 커밋과 실행 주소만 적고 로그를 옮기지 않는다.
 
 ## 테스트
 

@@ -47,6 +47,16 @@ describe('tauri.conf.json', () => {
     ['설정에 바로 쓴 capability', (a) => a.security.capabilities.push({}), 'capabilities'],
     ['withGlobalTauri', (a) => (a.withGlobalTauri = true), 'withGlobalTauri'],
     ['창의 원격 주소', (a) => (a.windows[0].url = 'https://example.com'), 'url'],
+    [
+      'WebView2 인자를 뺌',
+      (a) => delete a.windows[0].additionalBrowserArgs,
+      'additionalBrowserArgs',
+    ],
+    [
+      'WebView2 인자를 더함',
+      (a) => (a.windows[0].additionalBrowserArgs += ' --enable-features=msSmartScreenProtection'),
+      'additionalBrowserArgs',
+    ],
   ]) {
     test(`${name}: 실패한다`, () => {
       const problems = problemsAfter(change);
