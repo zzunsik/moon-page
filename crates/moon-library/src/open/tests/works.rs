@@ -521,7 +521,7 @@ fn bookmarks_stay_with_each_volume_through_grouping_reading_on_and_dissolving() 
     let (ready, _events) = world.open(first);
     let before = add(ready.session, &ready.segment, 0);
     let work = world.group("연작", &[first, second]).unwrap();
-    assert_eq!(listed(first), [before.clone()], "묶기");
+    assert_eq!(listed(first), std::slice::from_ref(&before), "묶기");
 
     // 묶은 뒤에도 열려 있던 책에 넣고, 다음 파일에 넣은 것은 그 책의 것이다.
     let after = add(ready.session, &ready.segment, 1);

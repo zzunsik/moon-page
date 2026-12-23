@@ -75,7 +75,7 @@
     view.lastBook = book.id;
   });
 
-  const book = untrack(
+  const book: OpenBook = untrack(
     () =>
       new OpenBook({
         book: bookId,
