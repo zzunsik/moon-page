@@ -109,6 +109,32 @@ export const screens = [
     key: 'Control+t',
   },
   { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
+  // 앞뒤로 옮겨 다닌 뒤라 고른 줄과 본문의 강조가 함께 보인다.
+  {
+    name: 'reader-search',
+    path: '/app.html?book=short&at=5000',
+    ready: '39%',
+    key: 'Control+f',
+    query: '붉은 실',
+    result: '개를 찾았습니다.',
+    next: 3,
+  },
+  {
+    name: 'reader-search-many',
+    path: '/app.html?book=full&indexing',
+    ready: '0%',
+    key: 'Control+f',
+    query: '이',
+    result: '결과가 너무 많습니다. 검색어를 더 길게 써 보세요.',
+  },
+  {
+    name: 'reader-search-too-long',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+f',
+    query: '달'.repeat(1_001),
+    result: '검색어는 1,000자까지 쓸 수 있습니다.',
+  },
   {
     name: 'reader-bookmarks',
     path: '/app.html?book=short&at=5000&marks=0,1500,5000,9000',
@@ -216,6 +242,12 @@ export async function openScreen(
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
     await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
+  if ('query' in screen) {
+    await page.getByRole('textbox', { name: '찾을 말' }).fill(screen.query);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(screen.result)).toBeVisible();
+    for (let i = 0; 'next' in screen && i < screen.next; i += 1) await page.keyboard.press('F3');
   }
   if ('press' in screen) {
     await page.getByRole('button', { name: screen.press, exact: true }).click();

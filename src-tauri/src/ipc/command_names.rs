@@ -35,6 +35,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reader_set_encoding",
     "reader_set_unwrap",
     "reader_close",
+    "search_start",
+    "search_cancel",
     "settings_get",
     "settings_set",
     "font_import",

@@ -191,7 +191,7 @@ pub fn build_toc(
         }
         // 줄바꿈이 없는 파일을 통째로 들고 있지 않게, 아주 긴 줄은 끊어서 넣는다.
         if buffer.len() - at > BLOCK_LEN {
-            let cut = long_line_cut(&format, &buffer[at..]);
+            let cut = char_cut(&format, &buffer[at..], LONG_LINE_TAIL);
             push(at..at + cut);
             at += cut;
         }
@@ -201,14 +201,14 @@ pub fn build_toc(
     }
 }
 
-/// 긴 줄을 끊을 글자 경계. 뒤에 [`LONG_LINE_TAIL`]바이트 넘게 남긴다.
-fn long_line_cut(format: &Format, line: &[u8]) -> usize {
-    let target = line.len() - LONG_LINE_TAIL;
+/// 긴 글을 끊을 글자 경계. 뒤에 `tail`바이트 넘게 남긴다.
+pub(crate) fn char_cut(format: &Format, bytes: &[u8], tail: usize) -> usize {
+    let target = bytes.len() - tail;
     let sure = (1..=target)
         .rev()
-        .find(|&at| format.surely_starts_char(line, at))
+        .find(|&at| format.surely_starts_char(bytes, at))
         .unwrap_or(0);
-    char_starts(format.encoding, &line[sure..])
+    char_starts(format.encoding, &bytes[sure..])
         .map(|start| sure + start.raw)
         .take_while(|&at| at <= target)
         .last()

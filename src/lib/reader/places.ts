@@ -63,6 +63,22 @@ export function rectAt(article: Element, { para, ch }: Place): DOMRect | null {
   return [...range.getClientRects()].at(-1) ?? null;
 }
 
+/** 문단에서 `ch`부터 `length`만큼의 글. */
+export function rangeOf(article: Element, { para, ch }: Place, length: number): Range | null {
+  const paragraph = article.querySelector(`[data-p="${para}"]`);
+  if (!paragraph) return null;
+  const range = document.createRange();
+  let before = 0;
+  for (const node of textNodes(paragraph)) {
+    const from = ch - before;
+    const to = from + length;
+    if (from >= 0 && from < node.length) range.setStart(node, from);
+    if (to > 0 && to <= node.length) range.setEnd(node, to);
+    before += node.length;
+  }
+  return range.collapsed ? null : range;
+}
+
 /** 글자는 줄보다 조금 위로 넘칠 수 있다. */
 const OVERHANG = 2;
 

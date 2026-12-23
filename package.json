@@ -34,7 +34,7 @@
     "ui:update-shots": "node scripts/ui-shots.mjs --update",
     "test:smoke": "node scripts/smoke.mjs",
     "test:smoke:ci": "node scripts/smoke.mjs --no-build",
-    "perf:rust": "cargo bench --locked -p moon-text --bench encoding --bench ident --bench reading",
+    "perf:rust": "cargo bench --locked -p moon-text --bench encoding --bench ident --bench reading --bench search",
     "perf:web": "node scripts/perf-web.mjs",
     "test:scripts": "node --test \"scripts/*.test.mjs\""
   },

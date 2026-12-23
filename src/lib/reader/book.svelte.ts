@@ -31,7 +31,9 @@ import { toasts } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
 import { Bookmarks, type Screen } from './bookmarks.svelte';
 import { chapterAt, destination, type Move } from './chapters';
+import type { Found } from './found';
 import { PositionSaver } from './position-saver';
+import { BookSearch } from './search.svelte';
 
 interface Options {
   book: number;
@@ -76,6 +78,15 @@ export async function positionsSent(): Promise<void> {
   await written;
 }
 
+/** 글을 다시 만드는 일 하나. */
+interface Change {
+  /** 이미 그렇게 읽고 있다. */
+  isCurrent: () => boolean;
+  send: () => Promise<SegmentAt>;
+  apply: () => void;
+  retry: () => void;
+}
+
 /** 읽기 화면에 열린 책. 화면 하나에 한 번만 쓴다. */
 export class OpenBook {
   /** 읽을 수 있게 된 책. */
@@ -117,6 +128,23 @@ export class OpenBook {
       : null,
   );
 
+  /** 고른 검색 결과. 본문에서 강조한다. */
+  found = $state.raw<Found | null>(null);
+  readonly search = new BookSearch({
+    session: () => this.#session!,
+    byte: () => this.byte,
+    go: ({ byte, match }) => void this.#goFound(byte, match),
+    onclear: () => {
+      this.found = null;
+      this.#searchReturn = 0;
+      // 앞의 결과로 옮기는 중이면 그만둔다. 늦게 끝나 화면을 옮기고 다시 강조하지 않게 한다.
+      if (this.#finding === this.#goes) {
+        this.#goes += 1;
+        this.#heading = null;
+      }
+    },
+    onerror: (reason, retry) => this.failed(reason, retry),
+  });
   readonly bookmarks: Bookmarks;
 
   readonly #options: Options;
@@ -141,6 +169,8 @@ export class OpenBook {
   #askedNext = false;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
+  /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
+  #finding: number | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
   /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
@@ -153,6 +183,11 @@ export class OpenBook {
   #changed = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
   #tocs = 0;
+  /**
+   * 이번 검색에서 떠난 자리가 `returns`에서 몇 번째인지. 0이면 아직 없다. 맨 뒤에 있는 동안에는 결과를 옮겨
+   * 다녀도 더 쌓지 않아 "원래 자리로" 한 번에 돌아온다.
+   */
+  #searchReturn = 0;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -244,6 +279,12 @@ export class OpenBook {
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
+  /** 검색 결과로 옮기고 강조한다. */
+  async #goFound(byte: number, match: string): Promise<void> {
+    const at = await this.go({ byte }, { far: true, found: true });
+    if (at) this.found = { at, text: match };
+  }
+
   /**
    * 다음 파일을 물어 `next`에 두고 돌려준다. 없으면 `null`이다. 실패해도 `null`이고, 알린 뒤 다시
    * 시도하면 `retry`를 부른다.
@@ -263,13 +304,19 @@ export class OpenBook {
 
   /**
    * 자리를 옮긴다. 목차, 검색 결과, 북마크를 골라 멀리 갈 때는 `far`를 넘긴다. 그러면 떠난 자리를
-   * 남겨 "원래 자리로" 돌아올 수 있다.
+   * 남겨 "원래 자리로" 돌아올 수 있다. `found`는 검색 결과라는 뜻이다. 이미 보이면 화면을 옮기지 않는다.
+   *
+   * 옮긴 자리를 돌려준다. 그사이 또 옮겼거나 옮기지 못했으면 `null`이다.
    */
-  async go(to: SeekTo, options: { far?: boolean; landing?: 'start' | 'end' } = {}): Promise<void> {
+  async go(
+    to: SeekTo,
+    options: { far?: boolean; found?: boolean; landing?: 'start' | 'end' } = {},
+  ): Promise<SegmentAt | null> {
     this.#goes += 1;
     const mine = this.#goes;
     const heading = this.#byteOf(to);
     this.#heading = heading;
+    this.#finding = options.found ? mine : null;
     try {
       if (this.#changing) {
         await this.#changing;
@@ -281,17 +328,26 @@ export class OpenBook {
         this.#options.flush();
         await this.#saver.finish();
       }
-      if (this.#closed || mine !== this.#goes) return;
-      if (options.far && !this.#options.screen.shows(at))
-        this.returns = [...this.returns, this.byte];
+      if (this.#closed || mine !== this.#goes) return null;
+      if (options.found && this.#options.screen.shows(at, true)) {
+        this.#heading = null;
+        return at;
+      }
+      if (options.far) this.#leave(at, options.found ?? false);
       this.landing = options.landing ?? 'start';
       this.byte = heading;
       this.#heading = null;
       this.moved(at);
       this.jumps += 1;
+      return at;
     } catch (reason) {
       if (mine === this.#goes) this.#heading = null;
-      this.failed(reason, () => void this.go(to, options));
+      // 그만둔 이동이라 다시 시도할 것이 없다.
+      else if (options.found) return null;
+      const retry = () =>
+        options.found ? this.search.pick(this.search.picked ?? 0) : void this.go(to, options);
+      this.failed(reason, retry);
+      return null;
     }
   }
 
@@ -302,38 +358,56 @@ export class OpenBook {
 
   /** 인코딩을 바꾼다. 바꿨으면 참이다. */
   async setEncoding(encoding: string): Promise<boolean> {
-    const done = await this.#change(
-      () => readerSetEncoding(this.#session!, encoding),
-      () => void this.setEncoding(encoding),
-    );
-    if (done) {
-      this.encoding = encoding;
-      this.suspect = false;
-    }
+    const done = await this.#change({
+      isCurrent: () => encoding === this.encoding,
+      send: () => readerSetEncoding(this.#session!, encoding),
+      apply: () => (this.encoding = encoding),
+      retry: () => void this.setEncoding(encoding),
+    });
+    if (done) this.suspect = false;
     return done;
   }
 
   /** 끊긴 줄을 이어 붙일지 바꾼다. 바꿨으면 참이다. */
-  async setUnwrap(unwrap: boolean): Promise<boolean> {
-    const done = await this.#change(
-      () => readerSetUnwrap(this.#session!, unwrap),
-      () => void this.setUnwrap(unwrap),
-    );
-    if (done) this.unwrap = unwrap;
-    return done;
+  setUnwrap(unwrap: boolean): Promise<boolean> {
+    return this.#change({
+      isCurrent: () => unwrap === this.unwrap,
+      send: () => readerSetUnwrap(this.#session!, unwrap),
+      apply: () => (this.unwrap = unwrap),
+      retry: () => void this.setUnwrap(unwrap),
+    });
   }
 
   /** 지금 인코딩이 맞다고 적어 다시 묻지 않게 한다. 적지 못하면 다음에 열 때 한 번 더 묻는다. */
   keepEncoding(): void {
     this.suspect = false;
-    if (this.#changing) return;
+    if (this.#changing) {
+      void this.#changing.then(() => {
+        if (!this.#closed) this.keepEncoding();
+      });
+      return;
+    }
     this.#keeping = readerSetEncoding(this.#session!, this.encoding).catch(() => {});
   }
 
+  /** 지금 쓰는 것을 고른 것으로 적는다. 글이 그대로라 화면과 검색 결과를 두고, 옮기던 것도 막지 않는다. */
+  async #keep(send: () => Promise<unknown>, retry: () => void): Promise<boolean> {
+    try {
+      const sent = send();
+      this.#keeping = sent.catch(() => {});
+      await sent;
+      return true;
+    } catch (reason) {
+      this.failed(reason, retry);
+      return false;
+    }
+  }
+
   /** 글을 다시 만들고 같은 원본 바이트에서 화면을 새로 그린다. 이어서 바꾸면 차례대로 한다. */
-  async #change(send: () => Promise<SegmentAt>, retry: () => void): Promise<boolean> {
+  async #change({ isCurrent, send, apply, retry }: Change): Promise<boolean> {
     while (this.#changing) await this.#changing;
     if (this.#closed) return false;
+    if (isCurrent()) return this.#keep(send, retry);
     // 옮기는 중이던 것은 옛 글의 자리로 가므로 그만둔다.
     this.#goes += 1;
     this.#heading = null;
@@ -351,10 +425,13 @@ export class OpenBook {
       this.#changing = null;
       if (this.#closed) return false;
       this.#changed = true;
+      apply();
       this.at = at;
       this.landing = 'start';
       this.toc = 'pending';
       this.jumps += 1;
+      // 옛 글에서 찾은 것이다. Rust도 하던 검색을 끊었다.
+      this.search.clear();
       void this.#loadToc();
       void this.bookmarks.load();
       return true;
@@ -373,6 +450,15 @@ export class OpenBook {
     return this.#changing !== null;
   }
 
+  /** `at`으로 떠나기 전의 자리를 쌓는다. */
+  #leave(at: SegmentAt, found: boolean): void {
+    if (found && this.#searchReturn > 0 && this.returns.length === this.#searchReturn) return;
+    this.#searchReturn = 0;
+    if (this.#options.screen.shows(at)) return;
+    this.returns = [...this.returns, this.byte];
+    if (found) this.#searchReturn = this.returns.length;
+  }
+
   #byteOf(to: SeekTo): number {
     if (to === 'start') return 0;
     if (to === 'end') return this.ready!.size;
@@ -387,6 +473,7 @@ export class OpenBook {
       const byte = this.returns.at(-1);
       if (byte === undefined) return;
       this.returns = this.returns.slice(0, -1);
+      this.#searchReturn = 0;
       void this.go({ byte });
       return;
     }
@@ -409,6 +496,7 @@ export class OpenBook {
     if (currentSaver === this.#saver) currentSaver = null;
     if (currentBookmarks === this.bookmarks) currentBookmarks = null;
     this.#events.close();
+    this.search.cancel();
     toasts.clear();
     this.#dismissNotSaved?.();
     previous = this.#opening.then(async () => {

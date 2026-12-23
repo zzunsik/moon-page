@@ -119,7 +119,7 @@ flowchart TB
 | `paragraph` | CRLF·CR → LF, 문단 형태 판정(앞 2,000줄), 하드 랩 풀기 | OPEN-08, [formats §5](formats.md#5-줄바꿈과-문단) |
 | `chapter` | 내장 규칙(look-around 없음), 걸러내기, 규칙 판 번호(`RULES_VERSION`), 장이 거의 없을 때 글자 수 나누기 | NAV-01, NAV-02, [formats §6](formats.md#61-규칙-초안) |
 | `segment` | 바이트 범위를 읽어 문단 목록과 위치 대응표(4.4절)를 만든다 | [4.1](#41-조각), [4.4](#44-읽기-위치-표현과-변환) |
-| `search` | 1MB 블록을 흘려 디코드하며 찾는다. 블록 경계를 넘는 일치도 찾는다 | SEARCH-01, SEARCH-02 |
+| `search` | 1MB 블록을 흘려 디코드하며 찾는다. 블록 경계를 넘는 일치도 찾는다. 화면에 보이는 문단에서 찾으므로 하드 랩으로 끊긴 낱말도 찾고, 일치는 문단을 넘지 않는다. 대소문자를 가리지 않고, 자모가 나뉜 한글(NFD)은 합친 글자와 같게 본다. 전각과 반각은 다른 글자다. 겹치는 일치는 앞의 것만 센다(#40) | SEARCH-01, SEARCH-02 |
 | `ident` | 흘려 넣는 전체 해시와 앞 64KB 보조 해시 | OPEN-10, [5.1](#51-해시-구현) |
 | `scan` | 색인 한 번 읽기: 1MB 블록마다 해시에 넣고 줄머리(UTF-16은 2바이트 단위)를 찾아 줄마다 디코드한다. 글자 수로 나누기와 "장이 거의 없음" 판정(`chapter`)에 모든 줄의 글자 수와 문단 경계가 필요해 후보 줄만 골라 디코드하지 않는다. 줄바꿈 없이 1MB를 넘는 줄은 글자 경계에서 끊는다. 원본 바이트를 본문으로 읽는 방법(`Format`: 인코딩, 본문 시작, 문단 형태)도 여기 있다 | OPEN-09, [formats §7.1](formats.md#71-방법) |
 
@@ -244,18 +244,18 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, unwrap?, suspect?, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기. `unwrap`은 하드 랩 풀기를 껐을 때만 있고 `false`다. `suspect`는 깨짐이 의심될 때만 있다) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
 | `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4). 성공하면 새 `session`을 받는다. 실패하면 아무 줄도 바꾸지 않고 그대로 두어 다시 고를 수 있다 | `file_changed`(고르는 사이에 파일이 바뀌었거나 다른 책으로 갔다. 다시 연다), `invalid_input`(후보가 아닌 책) | READ-04 (3) |
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
 | `reader_save_position` | `session, at: ViewPos` | 그 자리의 원본 바이트. 웹뷰는 이 값으로 진행률과 지금 장을 정한다. Rust는 메모리에 두고 1초 안에 DB에 쓴다. 명령은 여러 스레드에서 돌아 순서가 바뀔 수 있으므로 웹뷰는 앞의 응답이 온 뒤에 마지막 위치만 보낸다 | `invalid_input`(조각에 없는 자리) | DATA-02, READ-01 |
 | `reader_next_file` | `session` | `NextFile { finished, book, file_name, missing }`. 작품에서 지금 책 다음으로 서재에 보이는 책이다. 파일 이름은 확장자를 뺀다. 작품에 들지 않았거나 마지막 권이면 null | `invalid_input`(없는 세션) | LIB-11 |
 | `reader_toc` | `session` | `Toc`: `{ type: "ready", kind: "chapters" \| "parts", items }` 또는 `{ type: "pending" }`(색인 전. 웹뷰는 `IndexReady`를 받고 다시 부른다) | — | NAV-04, READ-03 |
-| `reader_encoding_preview` | `session` | `EncodingPreview[]`(후보마다 첫 몇 줄) | — | OPEN-07 |
-| `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림) | `invalid_input` | OPEN-07 |
-| `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt` | — | OPEN-08, TYPO-08 |
+| `reader_encoding_preview` | `session` | `EncodingPreview[]`: `{ encoding, lines }`. 고를 수 있는 인코딩(UTF-8, CP949, UTF-16 LE·BE, Shift_JIS, GBK, Big5와 감지한 것, 지금 쓰는 것)을 한 번에 준다. 후보마다 한글·한자처럼 ASCII가 아닌 글이 처음 나오는 줄부터 3줄, 줄마다 60자까지다. 원본은 많아야 128KB만 읽고 아무것도 저장하지 않는다 | `file_*` | OPEN-07 |
+| `reader_set_encoding` | `session, encoding: string` | `SegmentAt`(같은 바이트 위치에서 다시 그림). 위치와 북마크의 바이트는 그대로 두고 앵커와 북마크의 글만 새 글로 고친다. 하던 색인과 검색은 취소하고, 이 인코딩의 장 색인이 캐시에 없으면 다시 만든다(`IndexReady`가 다시 온다). 지금 쓰는 인코딩을 넘겨도 고른 것으로 저장한다. 그때는 글과 검색을 그대로 둔다 | `invalid_input`(고를 수 없는 이름), `file_*` | OPEN-07 |
+| `reader_set_unwrap` | `session, unwrap: boolean` | `SegmentAt`. `reader_set_encoding`과 같다. 끄면 원본의 줄 하나가 문단 하나다 | `file_*` | OPEN-08, TYPO-08 |
 | `reader_close` | `session` | 없음(위치를 바로 쓴다). 끝나지 않은 뒤 작업은 취소한다. `Choose`에서 고르지 않고 그만둘 때도 부른다 | — | DATA-02 |
-| `search_start` | `session, query: string, results: Channel<SearchEvent>` | `SearchId` | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어) | SEARCH-01, SEARCH-02 |
+| `search_start` | `session, query: string, order: number, results: Channel<SearchEvent>` | `SearchId`. `order`는 웹뷰가 세션 안에서 누른 차례대로 1부터 매긴 순번이다. 명령은 스레드 여럿에서 돌아 뒤바뀔 수 있으므로, 더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 `Cancelled`만 보낸다 | `input_too_long`(검색어 1,000자 넘음), `invalid_input`(빈 검색어). 앞뒤 빈칸은 떼고 센다. 거절하면 돌던 검색은 그대로 돈다 | SEARCH-01, SEARCH-02 |
 | `search_cancel` | `search: SearchId` | 없음 | — | SEARCH-02 |
 | `reader_places` | `session, segment: number, bytes: number[]` | `ViewPos[]`. `segment`에서 시작하는 조각 안에서 원본 바이트마다의 자리. 웹뷰는 인코딩을 몰라 스스로 바꾸지 못한다. 북마크가 화면에 보이는지 볼 때 쓴다 | `invalid_input`(하나라도 조각 밖) | MARK-01 |
 | `bookmark_add` | `session, at: ViewPos` | `Bookmark { id, byte, snippet, created_at }`. `snippet`은 그 자리부터 40자고, 조각의 끝이라 모자라면 앞의 글로 채운다. 같은 바이트에 이미 있으면 그것을 준다 | `invalid_input`(조각에 없는 자리), `db_*` | MARK-01 |
@@ -292,12 +292,12 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `IndexReady { toc_kind }` | 색인 완료. 웹뷰는 `reader_toc`로 목차를 받는다 |
 | | `Identity { kind: "same" \| "new_edition" \| "merged", book: BookId, saved_byte: number \| null }` | 전체 해시 완료(5.2절 표 2). `new_edition`이면 알림을 띄운다(OPEN-11). `merged`면 `book`이 새 세션의 책이고, 웹뷰는 이후 북마크·위치를 그 책 것으로 본다. `saved_byte`는 `merged`일 때 그 책의 읽던 위치다. 위치를 새로 저장하면 DB의 값은 덮이므로 "이 책의 읽던 곳으로"는 이 값으로 간다 |
 | | `LeftWork { work, work_title, title, book, kept_in, kept_in_title }` | 책을 합치면서 작품 `work`에서 `title` 한 권이 빠졌을 때(5.2절). 남은 책 `book`은 작품 `kept_in`에 있다. 웹뷰는 이 값으로 사용자에게 알린다 |
-| | `EncodingSuspect { quality }` | 깨짐이 의심될 때(OPEN-07 배너) |
 | | `FileChanged` | 읽는 중 원본이 바뀌었을 때(5.4절) |
 | | `PositionNotSaved` | 전체 해시가 끝나기 전에 뒤 작업이 실패해 어느 책의 파일인지 확인하지 못했을 때. 이 세션의 위치는 저장되지 않고, [다시 열기]를 누르면 이어진다(4.4절). 이어서 `JobFailed`가 온다. 웹뷰는 둘을 띠 하나로 알린다 |
 | | `JobFailed { code }` | 색인이나 전체 해시 작업이 실패했을 때. 본문 읽기는 계속된다 |
-| `SearchEvent` | `Hits { items: [{ byte, chapter: string \| null, before, match, after }] }` | 결과 50개마다 또는 100ms마다 |
+| `SearchEvent` | `Hits { items: [{ byte, before, match, after }] }` | 결과 50개마다 또는 100ms마다. 장 이름은 싣지 않는다. 웹뷰가 목차에서 `byte`로 찾으므로, 색인 전에 온 결과도 색인이 끝나면 장 이름이 채워진다(#40) |
 | | `Progress { done_bytes, total_bytes }`, `Done { total, truncated: boolean }`, `Cancelled` | `truncated`는 결과 10,000개에서 멈췄을 때 `true`다. 웹뷰는 이때 "결과가 너무 많습니다"를 보인다(4.5절, SEARCH-01) |
+| | `Failed { code }` | 원본이 바뀌었거나 읽지 못했다. 그 전에 보낸 결과는 남는다. `Done`, `Cancelled`, `Failed` 가운데 하나가 마지막에 한 번 온다(#40) |
 | `FolderProgress` | `{ scanned, added, skipped }` | 폴더를 고른 직후 한 번(모두 0), 그 뒤 파일 100개마다. `scanned`는 TXT가 아닌 파일도 센다. `skipped`는 이미 있거나 읽을 수 없어 넣지 않은 수다 |
 | `AppEvent`(JSON은 `{ type: "recovered_from_crash" }`처럼 `type`으로 가른다) | `OpenRequested { book }` | 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이 한 권일 때. 웹뷰가 `reader_open`으로 연다 |
 | | `FilesAdded { added, existing, failed }` | 여러 파일을 골랐을 때. 서재에 넣기만 하고 열지 않는다. 새로 넣은 책(서재에서 뺐다가 다시 넣은 책도 센다), 이미 있던 책, 열 수 없어 뺀 파일의 수다 |
@@ -309,6 +309,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
 
 `BookEvent`는 `reader_open`·`reader_choose`의 응답보다 먼저 올 수 있다. `Identity`가 왔으면 응답의 `book`이 아니라 `Identity.book`이 세션의 책이다. 같은 책을 연 다른 세션이 먼저 합쳤으면 `same`이면서 `book`이 바뀌어 올 수도 있다.
+
+깨짐이 의심되는지는 채널이 아니라 `reader_open`·`reader_choose`의 `suspect`로 준다. 열 때 이미 알고, 배너가 첫 화면과 함께 나와야 본문이 밀리지 않는다.
 
 ### 3.5 오류 코드와 사용자 문구
 
@@ -326,7 +328,7 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
 | `font_invalid` | 글꼴을 해석하지 못했다 | 이 글꼴 파일은 쓸 수 없습니다. | ttf·otf 파일인지 확인하세요. | TYPO-03, NF-SEC-08 |
 | `font_too_large` | 글꼴 파일이 50MB를 넘는다(12.6) | 글꼴 파일이 너무 큽니다. | 50MB 이하의 글꼴 파일을 고르세요. | TYPO-03 |
-| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 검색 칸은 `maxlength`로 먼저 막는다. 제목 칸은 `maxlength`가 글자 수를 다르게 세어(UTF-16) Rust가 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
+| `input_too_long` | 제목이 500자, 검색어가 1,000자를 넘었다(12.6). 제목 칸과 검색 칸에는 `maxlength`를 두지 않는다. 글자 수를 다르게 세기 때문이다(UTF-16). Rust가 유니코드 문자 수로 세어 이 코드로 거절한다 | 입력이 너무 깁니다. | 제목은 500자, 검색어는 1,000자까지 쓸 수 있습니다. | LIB-06, SEARCH-01 |
 | `db_newer` | DB 스키마가 앱보다 새것이다 | 더 새 버전의 앱에서 만든 데이터입니다. | 앱을 최신 버전으로 올리세요. | 6.4절 |
 | `db_migration_failed` | 마이그레이션 실패, 사본으로 되돌렸다 | 데이터를 새 형식으로 바꾸지 못해 이전 상태로 되돌렸습니다. | 문제 보고서를 보내 주세요. | DATA-03 |
 | `db_restore_failed` | 마이그레이션 실패, 사본으로도 되돌리지 못했다 | 데이터를 새 형식으로 바꾸지 못했고 이전 상태로 되돌리지도 못했습니다. | 데이터 폴더를 열어 백업으로 되돌리세요. | DATA-03 |
@@ -543,6 +545,14 @@ flowchart TD
 - F-4의 대표 경우는 2-2다. 옮긴 새 판을 열었는데 X의 예전 경로에 옛 판이 그대로 있으면, 그 경로는 X에서 빠진다(파일은 건드리지 않는다). 결정(소유자, 2026-12-16): [12.2](#122-same-file-merge--다른-경로의-같은-파일-합치기) 질문 2 A. OPEN-11에 반영했다.
 - F-4의 알려진 한계(12.2 질문 2 A의 단점): 뺀 옛 판 파일의 앞 64KB가 새 판과 같으면, 그 파일을 폴더 추가 등으로 다시 넣어 열 때 2-2로 X를 찾고 다시 F-4가 된다. 그러면 X가 옛 판을 따르고 새 판 경로가 빠지며, 새 판 알림이 옛 판에 뜬다. OPEN-11에 적었고, 11장 열기 흐름 시험에 이 경우를 넣는다.
 
+고른 인코딩과 하드 랩 풀기(`encoding_override`, `unwrap_override`. #38)
+
+- 읽던 위치처럼 전체 해시로 어느 책의 파일인지 확인한 뒤에 책 줄에 쓴다. 확인하기 전에 고르면 화면에는 바로 쓰고, 책 줄에는 F-1~F-5가 정한 책(F-1·F-2는 Y, 나머지는 S)에 쓴다. 고르지 않은 쪽은 그 책의 값을 그대로 둔다.
+- 확인하기 전에 닫으면 버린다. [다시 열기]로 이어 열 때만 넘겨받는다(4.4절의 위치와 같다).
+- F-1에서 S에 있던 값은 S 줄과 함께 없어지고 Y 것을 남긴다. 이번 화면은 열 때 정한 대로 읽고, Y의 값은 다음에 열 때 쓴다.
+- F-4(새 판)에서는 값을 남긴다. 같은 곳에서 받은 새 판은 인코딩도 같을 때가 많고, 다르면 다시 고를 수 있다.
+- 같은 책을 화면 둘에서 바꾸면 나중에 고른 것이 남는다. 다른 화면은 다시 열 때 바뀐다.
+
 스스로 확인한 것(위 두 표의 모든 줄)
 
 - `path_key` UNIQUE: 열기 흐름은 `book_path` 줄을 새로 넣지 않는다. 경로가 다른 책으로 갈 때는 줄의 `book_id`만 바꾼다(1-3·1-4·2-2의 O → S, F-1·F-2의 S → Y). 그래서 같은 경로 줄이 둘 생기는 갈래가 없다. 경로를 넣는 명령(파일 고르기, 폴더 추가)은 같은 `path_key`가 있으면 그 책을 쓴다(LIB-12, 6.2절).
@@ -715,7 +725,7 @@ flowchart TD
 |---|---|---|---|---|
 | 원본 TXT 내용 | 믿지 않음(남이 만든 파일) | 바이트 | Rust가 디코드한다. 웹뷰에는 문자열로만 넘기고 텍스트 노드로만 넣는다. `{@html}` 금지. 정규식은 `regex` 크레이트(선형 시간)만 쓴다 | NF-SEC-06 |
 | 웹뷰(Svelte) | 낮음. 뚫렸다고 가정하고 설계한다 | 사용자 입력, IPC 응답 | CSP(원격 출처 없음), 허용한 명령만, 경로 인자 없음, 외부 링크는 고정 목록 | NF-SEC-05·06·09 |
-| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 검색 칸은 `maxlength`로 먼저 막고(제목·작가 칸은 막지 않는다, 3.5절), 넘어온 값은 `input_too_long`으로 거절한다. 열거형은 serde가 거절 | NF-SEC-05 |
+| IPC 경계 | 검사 지점 | 명령 인자 | 번호(`BookId` 등)는 DB에 있는지 보고, 문자열은 길이 상한(제목 500자, 검색어 1,000자. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 넘어온 값은 `input_too_long`으로 거절한다. 칸은 `maxlength`로 막지 않는다(3.5절). 열거형은 serde가 거절 | NF-SEC-05 |
 | Rust(`moon-library`, `src-tauri`) | 높음 | — | 원본은 읽기 전용으로만 연다. 쓰기는 데이터 폴더 안에서만 | NF-SEC-04 |
 | 파일 시스템 | — | — | 원본: 읽기만, 원본 옆에 파일을 만들지 않음. 데이터 폴더: 읽기·쓰기 | NF-SEC-04·05, MARK-03 |
 | 사용자 글꼴 | 믿지 않음 | ttf·otf 바이트 | Rust에서 `ttf-parser`로 해석해 보고 실패하면 거절, 크기 상한 50MB(넘으면 `font_too_large`. 결정(소유자, 2026-12-16), [12.6](#126-user-visible-limits--사용자에게-보이는-상한)). 웹뷰는 `FontFace`로 불러 실패를 잡는다. 실패하면 기본 글꼴로 보이고 띠로 알린다. 불러오는 중에 실패한 글꼴은 목록에 두지 않는다 | TYPO-03, NF-SEC-08 |
@@ -819,7 +829,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 로그 줄에는 시각, 수준, 모듈, 오류 코드, `BookId`(DB 번호), 크기, 걸린 시간, 인코딩 이름만 쓴다.
 - 경로·제목·본문을 담는 값은 `moon_library::redact::Redacted<T>`로 감싼다. `Display`와 `Debug`가 `‹가림›`을 출력한다. 실수로 `{:?}`로 찍어도 내용이 나가지 않는다.
 - 운영체제 오류(`io::Error`)는 `ErrorKind`만 남긴다. Windows 오류 문구에 경로가 들어갈 수 있기 때문이다.
-- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. `src-tauri/src/logging.rs`의 시험은 오류와 작업 패닉으로, `src-tauri/src/commands/reader.rs`의 시험은 열기·색인·실패 흐름으로 본다. 검색은 #40이 더한다.
+- 시험: `moon-library` 통합 시험이 "표지 문자열"(예: `MARKER-PATH-…`)을 경로·파일 이름·본문·검색어에 넣고 열기·색인·검색·오류 흐름을 돈 뒤, 로그 출력에 그 문자열이 없는지 본다. `src-tauri/src/logging.rs`의 시험은 오류와 작업 패닉으로, `src-tauri/src/commands/reader.rs`의 시험은 열기·색인·검색·실패 흐름으로 본다.
 - 패닉 메시지는 의존성이 만든 것일 수 있어 내용을 통제할 수 없다. 패닉 훅은 메시지에서 경로 모양(`X:\…`, `\\…`, `/…`)을 `‹경로›`로 바꾸고 500자에서 자른다(8.3절). 파일 이름에 빈칸이 들어갈 수 있어, 큰따옴표로 감싼 경로가 아니면 메시지 끝까지 가린다. 실수로 찍은 `io::Error`에도 듣게 모든 로그 메시지에 똑같이 한다.
 - 의존성이 남기는 로그는 내용을 통제할 수 없어 기록하지 않는다. `moon_page_lib`, `moon_library`, `moon_text`의 로그만 쓴다.
 
@@ -1115,3 +1125,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-23: #37 반영. 3.3에 `work_add`와 `reader_next_file`을 더하고 `work_create`의 제목, `work_*`의 오류, `library_list`의 `work`를 적음. 5.2에 합치기로 한 권만 남은 작품을, 6.2에 작품의 순서·소속·진행률 규칙을 적음.
 - 2026-12-23: #37 검증 지적 반영. 3.3 `library_list`에 `hidden_work`와 `removed`를 적음.
 - 2026-12-23: #39 반영. 3.3에 `reader_places`를 더하고 `bookmark_*`의 결과와 오류를, 6.2에 `bookmark` 번호를 다시 쓰는 것을 적음.
+- 2026-12-23: #40 반영. 2.2에 같은 글자로 보는 규칙, 3.3에 검색어를 세는 법과 요청이 뒤바뀌어 올 때의 순번, 3.4에 `SearchEvent`의 `Failed`와 결과에서 장 이름을 뺀 까닭, 3.5·7.1에 검색 칸에도 `maxlength`를 두지 않는 것을 적음.
+- 2026-12-23: #38 반영. 3.3에 `reader_encoding_preview`·`reader_set_encoding`·`reader_set_unwrap`의 결과와 오류, `Ready`의 `unwrap`·`suspect`를, 5.2에 고른 값이 어느 책에 남는지를 적음. 3.4의 `EncodingSuspect`를 `Ready.suspect`로 바꿈.

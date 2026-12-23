@@ -19,13 +19,15 @@ export function turnKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direc
   return shiftKey ? null : (turns[key] ?? null);
 }
 
-export type Shortcut = 'mode' | 'library' | 'toc' | 'settings' | 'bookmark' | 'bookmarks';
+export type Shortcut =
+  'mode' | 'library' | 'toc' | 'settings' | 'search' | 'bookmark' | 'bookmarks';
 
 const shortcuts: Record<string, Shortcut> = {
   KeyM: 'mode',
   KeyW: 'library',
   KeyT: 'toc',
   Comma: 'settings',
+  KeyF: 'search',
   KeyB: 'bookmark',
 };
 
@@ -51,6 +53,12 @@ const moves: Record<string, Move> = {
 export function moveKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Move | null {
   if (shiftKey || metaKey) return null;
   return moves[`${ctrlKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${key}`] ?? null;
+}
+
+/** 다음이나 앞의 검색 결과로 가는 키. */
+export function resultKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direction | null {
+  if (key !== 'F3' || ctrlKey || altKey || metaKey) return null;
+  return shiftKey ? 'prev' : 'next';
 }
 
 /** PgUp·PgDn이 목록에서 한 번에 옮기는 줄 수. */

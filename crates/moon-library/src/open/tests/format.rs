@@ -1,6 +1,8 @@
 //! 인코딩과 하드 랩 풀기 바꾸기(OPEN-07, OPEN-08).
 
 use std::fs;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use encoding_rs::{EUC_KR, GBK, UTF_8, UTF_16LE};
 use moon_text::segment::Segment;
@@ -8,7 +10,7 @@ use moon_text::segment::Segment;
 use super::{
     Event, Events, Identity, OpenError, Opened, Pick, Ready, SessionId, World, dump, story,
 };
-use crate::open::Target;
+use crate::open::{SearchEvent, Target};
 use crate::store::{BookId, LibrarySort};
 
 const HEAD: &str = "제1화 새벽";
@@ -203,6 +205,48 @@ fn bookmark_text_and_toc_follow_the_encoding() {
 }
 
 #[test]
+fn changing_the_text_stops_the_search_and_the_next_one_reads_the_new_text() {
+    let world = World::new();
+    let book = world.add_bytes("달.txt", &cp949(&wrapped()));
+    let (ready, events) = world.open_confirmed(book);
+    let search = |order| {
+        let (sender, found) = mpsc::channel();
+        let on_event = move |event| {
+            let _ = sender.send(event);
+        };
+        world
+            .reader
+            .search(&world.jobs, ready.session, "끝났다", order, on_event)
+            .unwrap();
+        move || loop {
+            match found.recv_timeout(super::STUCK).unwrap() {
+                SearchEvent::Hits(_) | SearchEvent::Progress(_) => {}
+                last => return last,
+            }
+        }
+    };
+
+    let held = world.hold_jobs();
+    let same = search(1);
+    world.set_encoding(ready.session, "EUC-KR");
+    drop(held);
+    let last = same();
+    assert!(
+        matches!(last, SearchEvent::Done { total: 16, .. }),
+        "글이 그대로면 끊지 않는다: {last:?}"
+    );
+
+    let held = world.hold_jobs();
+    let stopped = search(2);
+    world.set_encoding(ready.session, "GBK");
+    drop(held);
+    assert!(matches!(stopped(), SearchEvent::Cancelled));
+    events.finish();
+    let garbled = search(3)();
+    assert!(matches!(garbled, SearchEvent::Done { total: 0, .. }));
+}
+
+#[test]
 fn index_of_the_old_encoding_does_not_replace_the_new_one() {
     let world = World::new();
     let book = world.add_bytes("달.txt", &cp949(&wrapped()));
@@ -219,7 +263,7 @@ fn index_of_the_old_encoding_does_not_replace_the_new_one() {
     assert_eq!(done.identity, Some(Identity::Same { book }));
     assert!(!world.toc_titles(ready.session).contains(&HEAD.to_owned()));
     assert_eq!(world.overrides(book), (Some("GBK".to_owned()), None));
-    let more = events.0.recv_timeout(std::time::Duration::from_millis(200));
+    let more = events.0.recv_timeout(Duration::from_millis(200));
     assert!(more.is_err(), "취소한 작업이 알렸다: {more:?}");
 }
 

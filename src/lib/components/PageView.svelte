@@ -154,7 +154,7 @@
   /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
   export function flush(): void {}
 
-  /** 그 자리가 지금 쪽에 있는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
+  /** 그 자리가 지금 쪽에 있는지. 쪽에서는 줄이 잘리지 않는다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
   export function shows({ segment, para, ch }: SegmentAt): boolean {
     const byte = segment.paragraphs[para]?.b;
     const index = current.paragraphs.findIndex(({ b }) => b === byte);

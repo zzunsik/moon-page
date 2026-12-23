@@ -162,6 +162,8 @@ impl<D: Databases> Reader<D> {
                 });
                 // 앞의 작업은 취소된다.
                 reading.jobs = jobs.group();
+                // 하던 검색도 끊는다. 옛 글에서 찾은 것이다.
+                reading.search = None;
                 Ok(Some(Applied::Changed))
             })?;
             match applied.ok_or(OpenError::NoSuchSession)? {

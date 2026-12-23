@@ -235,8 +235,11 @@
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
   }
 
-  /** 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
-  export function shows({ segment, para, ch }: SegmentAt): boolean {
+  /**
+   * 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. `whole`이면
+   * 줄이 잘리지 않고 다 보여야 한다.
+   */
+  export function shows({ segment, para, ch }: SegmentAt, whole = false): boolean {
     const paragraph = scroller.querySelector<HTMLElement>(
       `[data-b="${segment.paragraphs[para]?.b}"]`,
     );
@@ -244,6 +247,7 @@
     const rect = article && rectAt(article, { para: Number(paragraph!.dataset.p), ch });
     if (!rect) return false;
     const { top, bottom } = scroller.getBoundingClientRect();
+    if (whole) return rect.top >= top && rect.bottom <= bottom;
     return rect.bottom > top && rect.top < bottom;
   }
 </script>

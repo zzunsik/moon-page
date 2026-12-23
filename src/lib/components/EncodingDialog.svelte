@@ -1,6 +1,6 @@
 <!-- 인코딩을 고르는 대화 상자. 후보마다 첫 몇 줄을 보인다(docs/formats.md 4.7절, OPEN-07). -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { EncodingPreview } from '../ipc/types/EncodingPreview';
   import { isHeldPress, isSecondClick } from '../reader/press';
   import { activeTheme } from '../state/theme.svelte';
@@ -18,7 +18,7 @@
   let { previews, current, onclose }: Props = $props();
 
   const id = $props.id();
-  let picked = $state(current);
+  let picked = $state(untrack(() => current));
   let chosen: string | null = null;
   let dialog: HTMLDialogElement;
 
@@ -46,7 +46,6 @@
 </script>
 
 <!-- 안의 라디오와 단추에서 올라온 키다. -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialog}
   onclose={() => onclose(chosen)}

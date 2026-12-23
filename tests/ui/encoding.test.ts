@@ -405,3 +405,71 @@ test('배너의 단추에 초점이 있을 때 이전 쪽 키가 단추를 누�
   await expect(dialog(page)).toBeHidden();
   expect(await calls(page)).toEqual([]);
 });
+
+const field = (page: Page) => page.getByRole('textbox', { name: '찾을 말' });
+const highlights = (page: Page) =>
+  page.evaluate(() => [...(CSS.highlights.get('found') ?? [])].length);
+async function find(page: Page, query: string) {
+  await page.keyboard.press('Control+f');
+  await field(page).fill(query);
+  await page.keyboard.press('Enter');
+}
+
+for (const what of ['인코딩', '줄 잇기']) {
+  test(`바꾸면 검색 결과와 강조를 지우고, 다시 찾으면 새 글에서 찾는다: ${what}`, async ({
+    page,
+  }) => {
+    await openBook(page, 'short&marks=0');
+    await find(page, '붉은 실');
+    const { length } = [...mockBook('short').find('붉은 실')];
+    const count = page.getByText(`${length}개를 찾았습니다.`);
+    await expect(count).toBeVisible();
+    await page.locator('aside li button').nth(2).click();
+    await expect.poll(() => highlights(page)).toBe(1);
+    const byte = await savedByte(page);
+
+    await page.keyboard.press('Control+,');
+    if (what === '인코딩') await pick(page, '일본어');
+    else await unwrap(page).click();
+    await expect.poll(() => highlights(page)).toBe(0);
+    expect(await savedByte(page)).toBe(byte);
+    await page.keyboard.press('F3');
+    // 옮길 결과가 없어 검색 탭이 열린다.
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('붉은 실');
+    await expect(count).toBeHidden();
+    await expect(page.locator('aside li')).toHaveCount(0);
+    expect(await savedByte(page)).toBe(byte);
+
+    await page.keyboard.press('Enter');
+    if (what === '인코딩') await expect(page.getByText('찾은 곳이 없습니다.')).toBeVisible();
+    else await expect(count).toBeVisible();
+  });
+}
+
+test('찾는 동안 바꾸면 검색이 끊기고 늦게 온 결과가 나오지 않는다', async ({ page }) => {
+  await openBook(page, 'short&search_waits=2');
+  await find(page, '밤');
+  await expect(page.locator('aside li').first()).toBeVisible();
+  await page.keyboard.press('Control+,');
+  await unwrap(page).click();
+  await expect.poll(() => chosen(page)).toEqual({ unwrap: false });
+  await send(page, 'search-go', null);
+  await page.keyboard.press('Control+f');
+  await expect(field(page)).toBeFocused();
+  await page.waitForTimeout(100);
+  await expect(page.locator('aside li')).toHaveCount(0);
+  await expect(page.getByText('찾는 중…')).toHaveCount(0);
+});
+
+test('지금 인코딩을 고르면 다음부터 묻지 않게 적고, 화면과 검색 결과는 둔다', async ({ page }) => {
+  await openBook(page, 'short&at=5000');
+  await find(page, '붉은 실');
+  await expect(page.locator('aside li').first()).toBeVisible();
+  await page.keyboard.press('Control+,');
+  await pick(page, '유니코드(UTF-8)');
+  await expect.poll(() => chosen(page)).toEqual({ encoding: 'UTF-8' });
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('aside li').first()).toBeVisible();
+  await expect(page.getByText('인코딩을 바꿨습니다.')).toHaveCount(0);
+});
