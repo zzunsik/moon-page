@@ -564,3 +564,20 @@ test('배너가 사라져 목차가 길어져도 읽는 장이 가운데에 있�
   await expect(banner(page)).toBeHidden();
   await expect.poll(off).toBeLessThan(3);
 });
+
+test('글자를 200%로 키워도 인코딩 줄의 이름이 꺾이지 않는다', async ({ page }) => {
+  await openBook(page, 'short&detected=EUC-KR');
+  await page.keyboard.press('Control+,');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const label = page.locator('aside').getByText('인코딩', { exact: true });
+  const lines = await label.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+  const inside = await page
+    .locator('aside')
+    .evaluate((aside) => aside.scrollWidth <= aside.clientWidth);
+  expect(inside, '옆으로 넘치지 않는다').toBe(true);
+});

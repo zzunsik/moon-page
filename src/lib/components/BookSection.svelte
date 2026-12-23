@@ -58,12 +58,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--space-4) var(--space-12);
     font-size: var(--ui-md);
   }
 
+  /* 글자를 키우면 이름을 꺾지 않고 값과 단추를 다음 줄로 내린다. */
   .label {
-    flex: 1;
+    flex: 1 0 auto;
   }
 
   .value {
