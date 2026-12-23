@@ -553,3 +553,112 @@ fn indent_is_counted_into_the_width_only_with_enough_lines() {
         );
     }
 }
+
+/// 40자로 끊으면 둘째 줄이 폭보다 조금 짧게 끝나는 문단이 많은 글.
+fn nearly_full_second_lines() -> Vec<String> {
+    let two_lines = "하린은 낡은 등대 아래에서 젖은 편지를 조심스럽게 펼쳐 읽었으며, 도겸은 물안개 낀 나루터에서 한참 동안 아무 말도 하지 않고 서 있었다.";
+    let three_lines = "비가 그치고 해가 기울 무렵, 새봄은 언덕 위 온실에서 혼자 주머니 속 열쇠를 만지작거렸다. 이안은 불 꺼진 간이역에서 발소리가 멎기를 기다렸고 라온은 웃었다.";
+    let lengths = |one: &str| -> Vec<usize> {
+        let wrapped = wrap_chars(one, 40);
+        wrapped.lines().map(|line| line.chars().count()).collect()
+    };
+    assert_eq!(
+        (lengths(two_lines), lengths(three_lines)),
+        (vec![40, 37], vec![40, 40, 9])
+    );
+    [two_lines, two_lines, three_lines]
+        .repeat(50)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn indent_added_after_wrapping_does_not_widen_the_width() {
+    // 끊은 뒤에 들여쓰면 문단의 첫 줄만 그만큼 길다. 들여쓰기를 넣고 잰 길이가 더 몰리지만
+    // 들여쓰지 않은 줄은 모두 원래 폭에서 끊겼다.
+    let expected = nearly_full_second_lines();
+    for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
+        for separator in ["\n", "\n\n"] {
+            let text = joined(&expected, separator, |one| {
+                format!("{indent}{}", wrap_chars(one, 40))
+            });
+            assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 40 }), &expected);
+        }
+    }
+}
+
+#[test]
+fn one_longer_line_does_not_widen_the_width() {
+    // 앞의 글에, 손으로 고쳐 폭을 넘겼고 들여쓰지 않은 줄이 하나 있다.
+    let mut expected = nearly_full_second_lines();
+    let mut wrapped: Vec<String> = expected
+        .iter()
+        .map(|one| format!("\u{3000}{}", wrap_chars(one, 40)))
+        .collect();
+    let edited =
+        "윤슬은 골목 끝 헌책방에서 등불을 하나 더 켜 두고 라온이 돌아오기를 밤새 기다렸는데";
+    assert!(edited.chars().count() > 41, "들여쓴 줄보다 길어야 한다");
+    expected.insert(5, edited.to_owned());
+    wrapped.insert(5, edited.to_owned());
+    let text = wrapped.join("\n") + "\n";
+    assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 40 }), &expected);
+}
+
+#[test]
+fn width_counted_in_bytes_is_not_taken_from_the_indent() {
+    // CP949의 바이트 수로 끊으면 줄마다 글자 수가 다르다. 들여쓰기를 넣고 잰 길이가 우연히 몰려도
+    // 문장 중간에서 끊긴 줄의 길이가 흩어지면 글자 수로 끊은 폭으로 보지 않는다.
+    let wrap_bytes = |one: &str| {
+        let (mut wrapped, mut used) = (String::new(), 0);
+        for letter in one.chars() {
+            let size = if letter.is_ascii() { 1 } else { 2 };
+            if used + size > 35 {
+                wrapped.push('\n');
+                used = 0;
+            }
+            wrapped.push(letter);
+            used += size;
+        }
+        wrapped
+    };
+    for seed in [7_908, 15_815] {
+        let mut prose = Prose::new(seed);
+        let expected: Vec<String> = (0..100).map(|_| prose.sentence()).collect();
+        let text = joined(&expected, "\n", |one| wrap_bytes(&format!("\u{3000}{one}")));
+        assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 19 }), &expected);
+    }
+}
+
+#[test]
+fn indent_counted_into_the_width_may_be_followed_by_another_indent() {
+    // 들여쓰기까지 세어 끊은 뒤에 한 번 더 들여쓰면 문단의 첫 줄만 폭보다 길다.
+    let expected = Prose::new(104_729).paragraphs(300);
+    for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
+        let text = joined(&expected, "\n", |one| {
+            format!("{indent}{}", wrap_chars(&format!("{indent}{one}"), 50))
+        });
+        assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 50 }), &expected);
+    }
+}
+
+#[test]
+fn one_edited_line_does_not_hide_the_counted_indent() {
+    // 들여쓰기까지 세어 끊은 글에, 손으로 고쳐 길이가 달라진 줄이 하나 있다.
+    let mut expected = Prose::new(104_729).paragraphs(300);
+    let mut wrapped: Vec<String> = expected
+        .iter()
+        .map(|one| wrap_chars(&format!("\u{3000}{one}"), 50))
+        .collect();
+    let edited =
+        "윤슬은 골목 끝 헌책방에서 등불을 하나 더 켜 두고 라온이 돌아오기를 밤새도록 기다렸는데";
+    assert!(
+        (47..50).contains(&edited.chars().count()),
+        "폭 근처이고 폭과 달라야 한다: {}",
+        edited.chars().count()
+    );
+    expected.insert(5, edited.to_owned());
+    wrapped.insert(5, edited.to_owned());
+    let text = wrapped.join("\n") + "\n";
+    assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 50 }), &expected);
+}

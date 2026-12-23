@@ -58,8 +58,8 @@ pub struct Signals {
     /// 폭 근처에서 가장 흔한 줄 길이. 글자 수로 끊은 파일의 폭이다.
     /// 끊은 뒤에 빈칸으로 들여쓴 줄은 이보다 길 수 있어 90분위와 따로 잰다.
     pub common_length: usize,
-    /// 폭 근처인 줄 가운데 길이가 `common_length`인 줄. 전각 들여쓰기를 넣고 잰 비율이 더 크면
-    /// `common_length`와 함께 그쪽을 쓴다.
+    /// 폭 근처인 줄 가운데 길이가 `common_length`인 줄. 전각 들여쓰기까지 세어 끊은 파일이면
+    /// `common_length`와 함께 들여쓰기를 넣고 잰다.
     pub at_common_length: f64,
 }
 
@@ -124,12 +124,13 @@ pub fn measure(text: &str) -> Signals {
         .map(|(&line, _)| line)
         .collect();
     let (mut at_common_length, mut common_length) = most_common_length(&lengths);
-    // 들여쓰기까지 세어 끊은 파일은 빼고 재면 문단의 첫 줄만 폭보다 짧다. 넣고 재서 길이가 더 몰리면
-    // 그쪽을 쓴다. 줄이 적으면 낱말에서 끊은 파일도 우연히 몰려 보이므로 전처럼 빼고 잰 것만 쓴다.
+    // 들여쓰기까지 세어 끊은 파일은 빼고 재면 문단의 첫 줄만 폭보다 짧다. 넣고 재서 길이가 더 몰리고
+    // 끊긴 줄도 그 길이면 그쪽을 쓴다. 줄이 적으면 낱말에서 끊은 파일도 우연히 몰려 보이므로 전처럼
+    // 빼고 잰 것만 쓴다.
     if near.len() >= ENOUGH_LINES {
         let whole: Vec<usize> = filled.iter().map(|line| line.chars().count()).collect();
         let (share, length) = most_common_length(&whole);
-        if share > at_common_length {
+        if share > at_common_length && is_wrapped_at(&filled, &whole, length) {
             (at_common_length, common_length) = (share, length);
         }
     }
@@ -172,6 +173,29 @@ fn most_common_length(lengths: &[usize]) -> (f64, usize) {
         .max()
         .unwrap_or_default();
     (ratio(count, near.count()), length)
+}
+
+/// 전각 들여쓰기까지 세어 `width`에서 끊은 파일인지 확인한다. 그런 파일에서는 문장 중간에서 끊긴 줄이
+/// 모두 `width`자다. 끊은 뒤에 들여쓴 파일은 들여쓰지 않은 줄이 `width`보다 짧고, 바이트 수로 끊은 파일은
+/// 길이가 흩어진다. 끊기 전과 뒤에 모두 들여쓴 파일도 있어 들여쓴 줄은 길이가 같기만 하면 더 길어도 된다.
+fn is_wrapped_at(lines: &[&str], lengths: &[usize], width: usize) -> bool {
+    let cut_at = |indented: bool| {
+        let mut cut: Vec<usize> = lines
+            .iter()
+            .zip(lengths)
+            .filter(|&(line, &length)| {
+                length + NEAR_WIDTH >= width
+                    && line.starts_with('\u{3000}') == indented
+                    && !ends_sentence(line)
+            })
+            .map(|(_, &length)| length)
+            .collect();
+        cut.sort_unstable();
+        let same = cut.chunk_by(|a, b| a == b).max_by_key(|same| same.len())?;
+        // 손으로 고친 줄이 섞일 수 있어 스물에 하나는 봐준다.
+        (same.len() * 20 >= cut.len() * 19).then_some(same[0])
+    };
+    cut_at(false) == Some(width) && cut_at(true).is_some_and(|length| length >= width)
 }
 
 impl Signals {
