@@ -14,7 +14,7 @@
     shortcut,
     turnKey,
   } from '../reader/keys';
-  import { ClickTurns, WheelTurns } from '../reader/pointer';
+  import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
   import {
@@ -69,8 +69,6 @@
   /** 옆 패널의 너비(px). 설정 시트의 것은 SettingsSheet가 정한 값이다. */
   const panelWidths = { toc: 360, settings: 380 };
   type Panel = keyof typeof panelWidths;
-  /** 포인터가 이만큼 안으로 오면 막대가 나온다(px). */
-  const EDGE = 8;
   /** 켰을 때 쪽을 미는 시간(docs/DESIGN.md 11.3절). */
   const TURN_MS = 120;
   /** 막대 밖에서 포인터가 이만큼 멈추면 막대가 숨는다. */
@@ -423,16 +421,28 @@
     if (document.activeElement === document.body) focusBody();
   }
 
+  /** 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 막대를 부르지 않는다. */
+  const busy = (event: PointerEvent) =>
+    event.buttons !== 0 || document.querySelector('dialog[open]') !== null;
+
+  const topExit = new TopExit();
+
   function onpointermove(event: PointerEvent) {
     pointerY = event.clientY;
+    topExit.move(event);
     if (barOpen) {
       pointerMoves += 1;
       return;
     }
-    // 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 부르지 않는다.
-    if (event.buttons !== 0 || document.querySelector('dialog[open]')) return;
+    if (busy(event)) return;
     const inside = event.clientY - frame.getBoundingClientRect().top;
     if (event.clientY < EDGE || (inside >= 0 && inside < EDGE)) openBar();
+  }
+
+  function onpointerleave(event: PointerEvent) {
+    pointerY = null;
+    const upward = topExit.leave(event, window.innerWidth);
+    if (upward && !barOpen && !busy(event)) openBar();
   }
 
   function oncontextmenu(event: MouseEvent) {
@@ -574,7 +584,7 @@
 </script>
 
 <svelte:window {onkeydown} {onpointermove} />
-<svelte:document onpointerleave={() => (pointerY = null)} />
+<svelte:document {onpointerleave} />
 
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
 <div class="suspect" data-theme={activeTheme.base} role="status" data-suspect inert={covered}>
