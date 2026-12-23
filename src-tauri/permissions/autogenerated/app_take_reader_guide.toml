@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-take-reader-guide"
+description = "Enables the app_take_reader_guide command without any pre-configured scope."
+commands.allow = ["app_take_reader_guide"]
+
+[[permission]]
+identifier = "deny-app-take-reader-guide"
+description = "Denies the app_take_reader_guide command without any pre-configured scope."
+commands.deny = ["app_take_reader_guide"]

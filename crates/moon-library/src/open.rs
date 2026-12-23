@@ -122,6 +122,10 @@ pub struct Ready {
     /// 처음 보일 조각과 그 안의 자리.
     pub segment: Segment,
     pub place: Place,
+    /// 그 자리의 원본 바이트.
+    pub byte: u64,
+    /// 원본의 크기(바이트).
+    pub size: u64,
 }
 
 /// 열린 책이 알리는 것. [`Reader::open`]이 돌아오기 전에 올 수도 있다.
@@ -553,6 +557,15 @@ impl<D: Databases> Reader<D> {
         Ok((segment, place))
     }
 
+    /// 책의 목차. 장 색인이 끝나기 전이면 `None`이다.
+    ///
+    /// # Errors
+    ///
+    /// 읽는 중인 세션이 아니면 [`OpenError::NoSuchSession`]이다.
+    pub fn toc(&self, session: SessionId) -> Result<Option<Arc<Toc>>, OpenError<D::Error>> {
+        self.reading(session, |session| session.toc.clone())
+    }
+
     /// 읽는 중인 세션으로 일을 한다.
     fn reading<T>(
         &self,
@@ -687,6 +700,8 @@ impl<D: Databases> Reader<D> {
                 None => self.spawn_index(session, source, seat.verified, events),
             }
             return Ok(Started::Ready(Box::new(Ready {
+                byte: segment.byte_at(place).unwrap_or(segment.range.start),
+                size: u64::try_from(source.stamp.size).unwrap_or(0),
                 session,
                 book: seat.book,
                 title: seat.title,

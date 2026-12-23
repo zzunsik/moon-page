@@ -6,6 +6,7 @@ import type { Direction } from './types/Direction';
 import type { ExternalPage } from './types/ExternalPage';
 import type { FolderProgress } from './types/FolderProgress';
 import type { FolderResult } from './types/FolderResult';
+import type { FontInfo } from './types/FontInfo';
 import type { LibrarySort } from './types/LibrarySort';
 import type { LibraryView } from './types/LibraryView';
 import type { NextFile } from './types/NextFile';
@@ -15,6 +16,7 @@ import type { ReadyBook } from './types/ReadyBook';
 import type { SeekTo } from './types/SeekTo';
 import type { Segment } from './types/Segment';
 import type { SegmentAt } from './types/SegmentAt';
+import type { Toc } from './types/Toc';
 import type { UiErrorCode } from './types/UiErrorCode';
 import type { UpdateStatus } from './types/UpdateStatus';
 import type { Settings } from './types/Settings';
@@ -33,7 +35,7 @@ export function appSubscribe(events: Channel<AppEvent>): Promise<void> {
   return invoke('app_subscribe', { events });
 }
 
-/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치를 다 보낸 뒤에 부른다. */
+/** 창을 닫아도 된다고 알린다. `close_requested`를 받고 읽던 위치와 바꾼 설정을 다 보낸 뒤에 부른다. */
 export function appCloseReady(): Promise<void> {
   return invoke('app_close_ready');
 }
@@ -56,6 +58,11 @@ export function appUpdateCheckNow(): Promise<UpdateStatus> {
 /** 앱이 정한 페이지를 시스템 브라우저로 연다. 주소는 Rust에 있다. */
 export function appOpenExternal(target: ExternalPage): Promise<void> {
   return invoke('app_open_external', { target });
+}
+
+/** 읽기 화면의 첫 실행 안내를 보일지. 앱을 통틀어 처음 부를 때만 `true`다. */
+export function appTakeReaderGuide(): Promise<boolean> {
+  return invoke<boolean>('app_take_reader_guide');
 }
 
 /** 서재의 책을 `sort` 순서로 받는다. 이어 읽기 카드의 책도 목록에 있다. */
@@ -156,9 +163,17 @@ export function readerSeek(session: number, to: SeekTo): Promise<SegmentAt> {
   return invoke<SegmentAt>('reader_seek', { session, to });
 }
 
-/** 읽던 위치를 저장한다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을 보낸다. */
-export function readerSavePosition(session: number, at: ViewPos): Promise<void> {
-  return invoke('reader_save_position', { session, at });
+/** 목차. 장 색인이 끝나기 전이면 `pending`이고, `index_ready`가 온 뒤에 다시 받는다. */
+export function readerToc(session: number): Promise<Toc> {
+  return invoke<Toc>('reader_toc', { session });
+}
+
+/**
+ * 읽던 위치를 저장하고 그 자리의 원본 바이트를 받는다. 차례를 지키려고 앞의 응답이 온 뒤에 다음 것을
+ * 보낸다.
+ */
+export function readerSavePosition(session: number, at: ViewPos): Promise<number> {
+  return invoke<number>('reader_save_position', { session, at });
 }
 
 /** 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다. */
@@ -182,4 +197,24 @@ export function settingsGet(): Promise<Settings> {
 /** 설정을 바꾸고 바뀐 뒤의 전체를 받는다. 하나라도 잘못됐으면 아무것도 바꾸지 않고 거절된다. */
 export function settingsSet(patch: SettingsPatch): Promise<Settings> {
   return invoke<Settings>('settings_set', { patch });
+}
+
+/** 글꼴 파일을 고르는 창을 띄우고 데이터 폴더로 복사한다. 고르지 않으면 `cancelled`로 거절된다. */
+export function fontImport(): Promise<FontInfo> {
+  return invoke<FontInfo>('font_import');
+}
+
+/** 불러온 글꼴을 받는다. */
+export function fontList(): Promise<FontInfo[]> {
+  return invoke<FontInfo[]>('font_list');
+}
+
+/** 글꼴을 목록에서 빼고 복사본을 지운다. 쓰던 글꼴이면 저장된 설정도 기본 글꼴로 돌아간다. */
+export function fontRemove(font: number): Promise<void> {
+  return invoke('font_remove', { font });
+}
+
+/** 글꼴 파일의 바이트. 복사본이 없거나 바뀌었으면 `font_invalid`로 거절된다. */
+export function fontBytes(font: number): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('font_bytes', { font });
 }

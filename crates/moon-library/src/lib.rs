@@ -7,6 +7,7 @@
 #![warn(clippy::unwrap_used)]
 
 pub mod file_name;
+pub mod fonts;
 pub mod index;
 pub mod intake;
 pub mod jobs;

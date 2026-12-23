@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import AlertBand from './lib/components/AlertBand.svelte';
   import DropTarget from './lib/components/DropTarget.svelte';
   import ErrorDialog from './lib/components/ErrorDialog.svelte';
@@ -9,6 +10,7 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { alerts } from './lib/state/alerts.svelte';
   import { files } from './lib/state/files.svelte';
+  import { fonts } from './lib/state/fonts.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view } from './lib/state/view.svelte';
@@ -16,11 +18,21 @@
 
   let panelOpen = $state(false);
   let windowWidth = $state(window.innerWidth);
-  // 작은 창에서는 오른쪽 패널이 본문을 덮는다(docs/DESIGN.md 6.1절).
+  // 작은 창에서는 옆 패널이 본문을 덮는다(docs/DESIGN.md 6.1절).
   const covering = $derived(windowWidth < 960);
 
   $effect(() => {
     if (settings.current) setTheme(settings.current);
+  });
+
+  // 책을 열기 전에 미리 받아, 여는 순간 글꼴이 바뀌지 않게 한다.
+  const userFont = $derived.by(() => {
+    const font = settings.current?.['typo.font'];
+    return typeof font === 'object' ? font.user : null;
+  });
+  $effect(() => {
+    const id = userFont;
+    untrack(() => void fonts.use(id));
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -53,7 +65,7 @@
 {#if view.current.name === 'reader'}
   <!-- 책을 바꾸면 화면도 새로 만든다. 같은 책을 다시 열 때도 그렇다. -->
   {#key view.current}
-    <Reader bookId={view.current.bookId} resume={view.current.resume} />
+    <Reader bookId={view.current.bookId} resume={view.current.resume} {covering} bind:panelOpen />
   {/key}
 {:else}
   <Library {covering} bind:panelOpen />

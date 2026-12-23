@@ -67,6 +67,18 @@ class Alerts {
     return () => this.close(alert);
   }
 
+  /** 고른 글꼴을 쓸 수 없어 기본 글꼴로 보임을 알린다. 돌려준 함수를 부르면 치운다. */
+  showFontUnusable(): () => void {
+    const alert: Alert = {
+      id: 'font_unusable',
+      title: text('font_unusable.title'),
+      action: text('font_unusable.action'),
+      primary: null,
+    };
+    this.#add('bands', alert);
+    return () => this.close(alert);
+  }
+
   close(alert: Alert): void {
     this.dialogs = this.dialogs.filter((each) => each !== alert);
     this.bands = this.bands.filter((each) => each !== alert);

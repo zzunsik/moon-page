@@ -16,6 +16,8 @@
 
   interface Props {
     start: SegmentAt;
+    /** `end`면 `start`를 화면 맨 위가 아니라 맨 아래에 둔다. */
+    landing: 'start' | 'end';
     box: Size;
     /** 줄 하나의 높이(px). */
     line: number;
@@ -34,8 +36,20 @@
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, box, line, typo, label, load, onmove, onend, onpast, tail, onerror }: Props =
-    $props();
+  let {
+    start,
+    landing,
+    box,
+    line,
+    typo,
+    label,
+    load,
+    onmove,
+    onend,
+    onpast,
+    tail,
+    onerror,
+  }: Props = $props();
 
   /** 스크롤이 이만큼 멈추면 위치를 저장한다(docs/architecture.md 4.4절). */
   const STILL_MS = 150;
@@ -50,6 +64,8 @@
   /** 책의 처음과 끝에 닿았는지. */
   const ended = $state({ prev: false, next: false });
   let filling = false;
+  /** 끝으로 와서 `anchor`를 맨 아래에 두는 동안이다. 위쪽 글이 다 붙으면 맨 위 글자로 바꾼다. */
+  let atEnd = untrack(() => landing === 'end');
   /** 멈추기를 기다리는 타이머. 알리지 않은 위치가 있을 때만 있다. */
   let still: ReturnType<typeof setTimeout> | undefined;
   /** 알리지 않은 위치가 생긴 때. */
@@ -67,7 +83,8 @@
     const rect = article && rectAt(article, anchor);
     if (!rect) return;
     const lineTop = (rect.top + rect.bottom - line) / 2;
-    scroller.scrollTop += Math.floor(lineTop - scroller.getBoundingClientRect().top);
+    const { top, bottom } = scroller.getBoundingClientRect();
+    scroller.scrollTop += atEnd ? Math.ceil(lineTop + line - bottom) : Math.floor(lineTop - top);
     pinned = scroller.scrollTop;
   }
 
@@ -136,9 +153,11 @@
       }
     } catch (reason) {
       if (alive) onerror(reason, () => void fill());
+      return;
     } finally {
       filling = false;
     }
+    if (alive && atEnd) report();
   }
 
   async function trim() {
@@ -170,6 +189,7 @@
   function report() {
     clearTimeout(still);
     still = undefined;
+    atEnd = false;
     const all = articles();
     const box = scroller.getBoundingClientRect();
     const column = all[0]?.getBoundingClientRect();

@@ -13,7 +13,7 @@ test('Tab 순서가 화면 순서와 같고 도구 막대에는 한 번만 멈�
   await openScreen(page, components);
 
   const order: string[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.keyboard.press('Tab');
     order.push(await focusedName(page));
   }
@@ -23,6 +23,9 @@ test('Tab 순서가 화면 순서와 같고 도구 막대에는 한 번만 멈�
     '이어 읽기',
     '파일 열기',
     '닫기',
+    '−',
+    '+',
+    '양쪽',
     '줄 간격',
     '최대 줄 길이',
     'OS 따르기',
@@ -90,7 +93,7 @@ test('Tab으로 멈추는 모든 부품에 2px 강조색 포커스 표시가 보
   const cdp = await page.context().newCDPSession(page);
 
   const rings: Record<string, string> = {};
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.keyboard.press('Tab');
     rings[await focusedName(page)] = await focusRing(page, cdp);
   }
@@ -101,6 +104,9 @@ test('Tab으로 멈추는 모든 부품에 2px 강조색 포커스 표시가 보
     '이어 읽기': visible,
     '파일 열기': visible,
     닫기: visible,
+    '−': visible,
+    '+': visible,
+    양쪽: visible,
     '줄 간격': visible,
     '최대 줄 길이': visible,
     'OS 따르기': visible,
@@ -137,4 +143,23 @@ test('스위치를 Space로 켜고 끈다', async ({ page }) => {
   await expect(toggle).toBeChecked();
   await page.keyboard.press('Space');
   await expect(toggle).not.toBeChecked();
+});
+
+test('분할 단추를 화살표로 고른다', async ({ page }) => {
+  await openScreen(page, components);
+  await page.getByRole('radio', { name: '양쪽' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('radio', { name: '왼쪽' })).toBeChecked();
+});
+
+test('단계 단추는 끝 값에서 눌러도 넘지 않고 초점을 잃지 않는다', async ({ page }) => {
+  await openScreen(page, components);
+  const group = page.getByRole('group', { name: '글자 크기' });
+  const larger = group.getByRole('button', { name: '글자 크게' });
+  await larger.focus();
+  await page.keyboard.press('Enter');
+  await expect(group.getByRole('status')).toHaveText('32');
+  await expect(larger).toBeFocused();
+  await group.getByRole('button', { name: '글자 작게' }).press('Space');
+  await expect(group.getByRole('status')).toHaveText('31');
 });

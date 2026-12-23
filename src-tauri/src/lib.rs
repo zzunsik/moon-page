@@ -62,6 +62,7 @@ pub fn run() {
             commands::app::app_report_ui_error,
             commands::app::app_update_check_now,
             commands::app::app_open_external,
+            commands::app::app_take_reader_guide,
             commands::library::library_list,
             commands::library::library_remove,
             commands::library::library_relocate,
@@ -77,11 +78,16 @@ pub fn run() {
             commands::reader::reader_choose,
             commands::reader::reader_segment,
             commands::reader::reader_seek,
+            commands::reader::reader_toc,
             commands::reader::reader_save_position,
             commands::reader::reader_next_file,
             commands::reader::reader_close,
             commands::settings::settings_get,
-            commands::settings::settings_set
+            commands::settings::settings_set,
+            commands::font::font_import,
+            commands::font::font_list,
+            commands::font::font_remove,
+            commands::font::font_bytes
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

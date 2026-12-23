@@ -45,6 +45,7 @@ test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', asy
   await button(page, '별을 세는 밤 새 책').click();
   await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
 
+  await page.keyboard.press('Enter');
   await button(page, '서재').click();
 
   await expect(page.getByRole('region', { name: '이어 읽기 별을 세는 밤' })).toBeVisible();
@@ -370,7 +371,7 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
   await expect(last).not.toBeInViewport();
 
   await page.mouse.move(800, 300);
-  await page.mouse.wheel(0, 600);
+  await page.mouse.wheel(0, 3000);
 
   await expect(last).toBeInViewport();
   expect(await page.evaluate(() => scrollY)).toBe(400);

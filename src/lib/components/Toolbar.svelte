@@ -19,7 +19,17 @@
     }
   }
 
-  $effect(() => setTabStop(buttons()[0]));
+  // 단추가 생기거나 사라져도 Tab이 멈출 곳은 하나다.
+  $effect(() => {
+    const keep = () => {
+      const all = buttons();
+      setTabStop(all.find((button) => button.tabIndex === 0) ?? all[0]);
+    };
+    setTabStop(buttons()[0]);
+    const observer = new MutationObserver(keep);
+    observer.observe(bar, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  });
 
   function onfocusin(event: FocusEvent) {
     const button = (event.target as Element).closest('button');

@@ -56,6 +56,7 @@ test('서재로 돌아오면 책을 닫는다', async ({ page }) => {
   await open(page);
   await send(page, { type: 'open_requested', book: 7 });
   await expect(sentence(page)).toBeVisible();
+  await page.keyboard.press('Enter');
   await button(page, '서재').click();
 
   await expect(button(page, '파일 열기')).toBeVisible();

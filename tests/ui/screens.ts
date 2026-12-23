@@ -16,7 +16,17 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 1200,
+    height: 2000,
+  },
+  // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
+  {
+    name: 'settings-fonts',
+    path: '/app.html?fonts=2&font_import=font_too_large&settings={"typo.font":{"user":1}}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '글꼴 파일 불러오기(ttf, otf)',
+    result: '글꼴 파일이 너무 큽니다.',
+    height: 2000,
   },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
@@ -35,6 +45,7 @@ export const screens = [
     press: '달빛 정류장 책 정보',
     opens: '책 정보',
     then: '서재에서 빼기',
+    result: '이 책을 서재에서 뺄까요?',
   },
   // 작품. 고르기와 묶기 대화 상자는 단추를 차례로 눌러 연다.
   { name: 'work-card', path: '/app.html?library=6&works', ready: '모든 책' },
@@ -73,23 +84,42 @@ export const screens = [
   {
     name: 'next-file-page',
     path: '/app.html?book=short&open=7&works&at=999999',
-    ready: '3번째 정류장',
-    key: 'PageDown',
+    ready: '100%',
+    turn: 'PageDown',
     until: '다음 파일: 소금바람 연대기 101-200화',
   },
   {
     name: 'next-file-scroll',
     path: '/app.html?book=short&open=7&works&at=999999&settings={"reader.mode":"scroll"}',
-    ready: '3번째 정류장',
+    ready: '100%',
     until: '다음 파일: 소금바람 연대기 101-200화',
   },
   // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
-  { name: 'reader-page', path: '/app.html?book=short', ready: '1번째 정류장' },
+  { name: 'reader-page', path: '/app.html?book=short', ready: '0%' },
   {
     name: 'reader-scroll',
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
-    ready: '2번째 정류장',
+    ready: '39%',
   },
+  { name: 'reader-bar', path: '/app.html?book=short', ready: '0%', key: 'Enter' },
+  {
+    name: 'reader-toc',
+    path: '/app.html?book=serial&at=22000',
+    ready: '50%',
+    key: 'Control+t',
+  },
+  { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
+  // 작은 창에서는 서랍이 본문을 덮는다.
+  {
+    name: 'reader-names',
+    path: '/app.html?book=names',
+    ready: '0%',
+    key: 'Control+t',
+    width: 800,
+    height: 600,
+  },
+  { name: 'reader-settings', path: '/app.html?book=short', ready: '0%', key: 'Control+,' },
+  { name: 'reader-guide', path: '/app.html?book=short&guide', ready: '오른쪽 클릭도 됩니다.' },
   {
     name: 'reader-edition',
     path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
@@ -99,6 +129,11 @@ export const screens = [
     name: 'reader-not-saved',
     path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
     ready: '지금 읽는 곳은 저장되지 않습니다.',
+  },
+  {
+    name: 'reader-font',
+    path: '/app.html?book=short&fonts=1&font_bytes=font_invalid&settings={"typo.font":{"user":1}}',
+    ready: '마루 부리로 보입니다.',
   },
   { name: 'choose-many', path: '/app.html?book=short&choose=many', ready: '20권 있습니다.' },
   { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
@@ -145,10 +180,17 @@ export async function openScreen(
   screen: (typeof screens)[number],
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
-  if ('height' in screen) await page.setViewportSize({ width: 960, height: screen.height });
+  if ('height' in screen) {
+    const width = 'width' in screen ? screen.width : 960;
+    await page.setViewportSize({ width, height: screen.height });
+  }
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('key' in screen) {
+    await page.keyboard.press(screen.key);
+    await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
   if ('press' in screen) {
     await page.getByRole('button', { name: screen.press, exact: true }).click();
     await expect(
@@ -159,14 +201,16 @@ export async function openScreen(
   }
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '이 책을 서재에서 뺄까요?' })).toBeVisible();
+    await expect(page.getByText(screen.result)).toBeVisible();
+    // 시트의 글자가 커지면 다른 줄이 마우스 아래로 온다.
+    if (screen.name === 'settings-fonts') await page.mouse.move(0, 0);
   }
   if ('clicks' in screen) {
     for (const [role, name] of screen.clicks) {
       await page.getByRole(role, { name, exact: true }).click();
     }
   }
-  if ('key' in screen) await page.keyboard.press(screen.key);
+  if ('turn' in screen) await page.keyboard.press(screen.turn);
   if ('until' in screen) await expect(page.getByText(screen.until)).toBeVisible();
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {

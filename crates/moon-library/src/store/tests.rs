@@ -1380,3 +1380,17 @@ fn deleted_numbers_are_not_used_again() {
         );
     }
 }
+
+// 첫 실행 안내
+
+#[test]
+fn reader_guide_is_taken_once_and_survives_reopen() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    assert!(store.take_reader_guide().unwrap(), "첫 실행이다");
+    assert!(!store.take_reader_guide().unwrap());
+    drop(store);
+
+    let mut store = open(dir.path(), "2026-01-02");
+    assert!(!store.take_reader_guide().unwrap(), "다시 켰다");
+}

@@ -1,6 +1,7 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo } from '../../../src/lib/ipc/mock/app';
+import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
   manyBooks,
   mockAddFolder,
@@ -23,7 +24,7 @@ import {
   mockSeriesWork,
   type MockWork,
 } from '../../../src/lib/ipc/mock/works';
-import { mockSettings } from '../../../src/lib/ipc/mock/settings';
+import { mockSaveSettings, mockSettings } from '../../../src/lib/ipc/mock/settings';
 import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
 import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
 import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
@@ -44,6 +45,12 @@ import { themeFromUrl } from './theme-param';
 // &again=sync|microtask  주 단추를 처음 누르면 같은 오류가 곧바로 다시 난다
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
+// &settings_ms=<밀리초>  설정을 늦게 저장한다
+// ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
+// &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
+// &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
+// &font_garbage       웹뷰가 받지 않는 글꼴 파일을 준다
+// &font_ms=<밀리초>    글꼴 파일을 늦게 준다
 // ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
@@ -53,6 +60,8 @@ import { themeFromUrl } from './theme-param';
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
+// &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
@@ -88,6 +97,11 @@ let stored: Settings = {
   ...themeFromUrl(),
   ...JSON.parse(params.get('settings') ?? '{}'),
 };
+const fonts = new MockFonts(Number(params.get('fonts') ?? 0));
+const chosenFont = stored['typo.font'];
+if (typeof chosenFont === 'object' && !fonts.list.some(({ id }) => id === chosenFont.user)) {
+  stored = { ...stored, 'typo.font': 'maru_buri' };
+}
 if (params.has('pairs')) {
   stored = {
     ...stored,
@@ -122,6 +136,7 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   at: Number(params.get('at') ?? 0),
   candidates: params.has('choose') ? choices : null,
   unconfirmed: params.has('unconfirmed'),
+  indexing: params.has('indexing'),
 });
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
@@ -266,12 +281,35 @@ mockIPC(async (cmd, args) => {
       if ('update.enabled' in patch) record(cmd, patch);
       failIfAsked(cmd);
       failOnce('settings_set_once');
-      for (const [key, value] of Object.entries(patch)) {
-        stored = { ...stored, [key]: value ?? mockSettings[key as keyof Settings] };
-      }
+      if (params.has('settings_ms')) await wait('settings_ms');
+      stored = mockSaveSettings(stored, patch, fonts.list);
       // 저장된 것을 시험이 읽는다.
       document.documentElement.dataset.saved = JSON.stringify(patch);
       return stored;
+    }
+    case 'font_import':
+      record(cmd);
+      failOnce(cmd);
+      return fonts.import();
+    case 'font_list':
+      return fonts.list;
+    case 'font_remove': {
+      record(cmd, args);
+      const { font } = args as { font: number };
+      fonts.remove(font);
+      const chosen = stored['typo.font'];
+      if (typeof chosen === 'object' && chosen.user === font) {
+        stored = { ...stored, 'typo.font': 'maru_buri' };
+      }
+      return null;
+    }
+    case 'font_bytes': {
+      await wait('font_ms');
+      failOnce(cmd);
+      if (params.has('font_garbage')) return new TextEncoder().encode('글꼴이 아니다').buffer;
+      // CSP가 fetch를 막아 스크립트에 넣어 둔다.
+      const file = await import('pretendard/dist/public/static/Pretendard-Bold.otf?inline');
+      return Uint8Array.from(atob(file.default.split(',')[1]), (char) => char.charCodeAt(0)).buffer;
     }
     case 'library_list':
       failOnce(cmd);
@@ -369,12 +407,19 @@ mockIPC(async (cmd, args) => {
       const { session, to } = args as { session: number; to: SeekTo };
       return reader.seek(session, to);
     }
+    case 'reader_toc':
+      return reader.toc((args as { session: number }).session);
+    case 'app_take_reader_guide': {
+      const first = params.has('guide') && !sessionStorage.getItem('guide-shown');
+      if (first) sessionStorage.setItem('guide-shown', 'true');
+      return first;
+    }
     case 'reader_save_position': {
       const { session, at } = args as { session: number; at: ViewPos };
       if (params.has('save_ms')) await wait('save_ms');
-      reader.save(session, at);
+      const byte = reader.save(session, at);
       recordRead('save', at);
-      return null;
+      return byte;
     }
     case 'reader_close':
       record(cmd, args);

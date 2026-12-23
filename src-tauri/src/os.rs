@@ -35,6 +35,14 @@ pub fn pick_text(app: &AppHandle) -> Option<PathBuf> {
     text_dialog(app).blocking_pick_file()?.into_path().ok()
 }
 
+/// 글꼴 파일을 고르는 대화상자를 띄우고 기다린다. 닫으면 `None`이다.
+///
+/// 메인 스레드에서 부르지 않는다.
+pub fn pick_font(app: &AppHandle) -> Option<PathBuf> {
+    let dialog = dialog(app).add_filter("TTF, OTF", &["ttf", "otf"]);
+    dialog.blocking_pick_file()?.into_path().ok()
+}
+
 /// 폴더를 고르는 대화상자를 띄우고 기다린다. 닫으면 `None`이다.
 ///
 /// 메인 스레드에서 부르지 않는다.

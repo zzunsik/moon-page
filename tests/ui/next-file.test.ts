@@ -60,7 +60,7 @@ for (const key of ['Enter', 'PageDown', 'Space', 'ArrowRight']) {
     await expect(card(page)).toHaveCount(0);
     expect((await positions(page))[7]).toBe(before);
     // 서재에서는 이 책이 이어 읽을 책이다.
-    await button(page, '서재').click();
+    await page.keyboard.press('Control+w');
     await expect(page.getByRole('region', { name: '소금바람 연대기' })).toContainText('2/3 파일');
   });
 }
@@ -167,6 +167,182 @@ test('카드가 나온 채로 모드를 바꾸면 읽던 끝이 보인다', asyn
   await page.keyboard.press('Control+m');
   await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
   await expect(card(page)).toHaveCount(0);
+});
+
+test('카드 쪽에서 도구 막대를 열고 닫으면 초점이 카드로 돌아온다', async ({ page }) => {
+  await openVolume(page, 7);
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.mouse.click(480, 600, { button: 'right' });
+  const bar = page.getByRole('toolbar');
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText('3번째 정류장');
+  await button(page, '설정').focus();
+  await page.keyboard.press('Escape');
+
+  await expect(bar).toHaveCount(0);
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  // Enter는 막대를 열지 않고 다음 파일을 연다.
+  await page.keyboard.press('Enter');
+  await expect.poll(() => opens(page)).toEqual([7, 8]);
+});
+
+test('카드 쪽에서도 진행 정보는 책의 끝이고 카드와 겹치지 않는다', async ({ page }) => {
+  await openVolume(page, 7);
+  const progress = page
+    .getByText(/^\d+%$/)
+    .or(page.getByText(/ · \d+%$/))
+    .last();
+  const before = await progress.textContent();
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await expect(progress).toHaveText(before!);
+  const box = (await card(page).boundingBox())!;
+  expect(box.y + box.height).toBeLessThan((await progress.boundingBox())!.y);
+});
+
+for (const [key, percent] of [
+  ['End', 0.9],
+  ['Control+End', 0.9],
+  ['Home', 0.6],
+  ['Control+Home', 0],
+] as const) {
+  test(`카드에서 ${key}를 누르면 카드가 닫히고 그 자리로 간다`, async ({ page }) => {
+    await openVolume(page, 7);
+    await page.keyboard.press('PageDown');
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press(key);
+
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+    await expect(page.getByRole('main')).toBeFocused();
+    const at = expect.poll(async () => (await positions(page))[7] / size);
+    if (percent === 0) await at.toBe(0);
+    else await at.toBeGreaterThan(percent);
+    expect(await opens(page)).toEqual([7]);
+  });
+}
+
+for (const mode of ['page', 'scroll']) {
+  test(`End 키로 책의 끝에 간 뒤 다음으로 넘기면 카드가 나온다: ${mode}`, async ({ page }) => {
+    await openVolume(page, 7, `&settings={"reader.mode":"${mode}"}`, 0);
+    await page.keyboard.press('Control+End');
+    await expect.poll(async () => (await positions(page))[7]).toBeGreaterThan(size * 0.85);
+    // 끝으로 가는 것만으로 다음 파일을 열지 않는다.
+    expect(await opens(page)).toEqual([7]);
+    if (mode === 'scroll') await expect(card(page)).toBeAttached();
+    await page.keyboard.press('PageDown');
+    await expect(card(page)).toBeInViewport({ ratio: 1 });
+    expect(await opens(page)).toEqual([7]);
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => opens(page)).toEqual([7, 8]);
+  });
+}
+
+test('목차로 끝 장에 갔다가 카드에서 원래 자리로 돌아온다', async ({ page }) => {
+  await openVolume(page, 7, '', 0);
+  await page.keyboard.press('Control+t');
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: /3번째 정류장/ })
+    .click();
+  await expect.poll(async () => (await positions(page))[7]).toBeGreaterThan(size * 0.6);
+  await page.keyboard.press('Control+t');
+  await page.keyboard.press('End');
+  await expect.poll(async () => (await positions(page))[7]).toBeGreaterThan(size * 0.9);
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(async () => (await positions(page))[7]).toBe(0);
+});
+
+test('토스트가 떠도 카드와 겹치지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await openVolume(page, 7);
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent('book-event', {
+        detail: { type: 'identity', kind: 'new_edition', book: 7, saved_byte: null },
+      }),
+    ),
+  );
+  const toast = page.getByRole('button', { name: '처음부터' });
+  await expect(toast).toBeVisible();
+  const top = (await page.locator('.toast').boundingBox())!.y;
+  const box = (await card(page).boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(top);
+  await toast.click();
+  await expect(card(page)).toHaveCount(0);
+  await expect.poll(async () => (await positions(page))[7]).toBe(0);
+});
+
+for (const mode of ['page', 'scroll']) {
+  test(`글자 설정을 바꿔도 카드가 본문 너비에 맞고 UI 글자는 그대로다: ${mode}`, async ({
+    page,
+  }) => {
+    await openVolume(page, 7, `&settings={"reader.mode":"${mode}"}`);
+    if (mode === 'page') await page.keyboard.press('PageDown');
+    await expect(card(page)).toBeVisible();
+    const style = () =>
+      card(page)
+        .locator('p')
+        .first()
+        .evaluate((each) => {
+          const { fontFamily, fontSize, lineHeight, textAlign, textIndent } =
+            getComputedStyle(each);
+          return { fontFamily, fontSize, lineHeight, textAlign, textIndent };
+        });
+    const before = await style();
+    await page.evaluate(() =>
+      dispatchEvent(
+        new CustomEvent('change-settings', {
+          detail: {
+            'typo.size': 32,
+            'typo.line_height': 2.4,
+            'typo.margin': 'wide',
+            'typo.paragraph_spacing': 2,
+            'typo.font': 'pretendard',
+          },
+        }),
+      ),
+    );
+    await expect(page.locator('.text')).toHaveCSS('font-size', '32px');
+    expect(await style()).toEqual(before);
+    await expect(card(page)).toBeVisible();
+    // 본문 단과 너비가 같다.
+    const width = await page
+      .locator('.view, .column')
+      .first()
+      .evaluate((each) => each.getBoundingClientRect().width);
+    expect((await card(page).boundingBox())!.width).toBeCloseTo(width, 0);
+    expect(await opens(page)).toEqual([7]);
+  });
+}
+
+test('설정 시트가 옆에 열려도 카드가 가려지지 않고 시트의 키로 넘어가지 않는다', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await openVolume(page, 7);
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('Control+,');
+  const sheet = page.getByRole('complementary', { name: '보기 설정' });
+  await expect(sheet).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = (await card(page).boundingBox())!;
+      return box.x + box.width <= 1100 - 380;
+    })
+    .toBe(true);
+  await page.keyboard.press('PageDown');
+  expect(await opens(page)).toEqual([7]);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(card(page)).toBeVisible();
 });
 
 test('최소 창과 글자 200%에서도 카드의 단추까지 볼 수 있다', async ({ page }) => {

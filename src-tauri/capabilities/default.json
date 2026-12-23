@@ -11,6 +11,7 @@
     "allow-app-report-ui-error",
     "allow-app-update-check-now",
     "allow-app-open-external",
+    "allow-app-take-reader-guide",
     "allow-library-list",
     "allow-library-remove",
     "allow-library-relocate",
@@ -26,10 +27,15 @@
     "allow-reader-choose",
     "allow-reader-segment",
     "allow-reader-seek",
+    "allow-reader-toc",
     "allow-reader-save-position",
     "allow-reader-next-file",
     "allow-reader-close",
     "allow-settings-get",
-    "allow-settings-set"
+    "allow-settings-set",
+    "allow-font-import",
+    "allow-font-list",
+    "allow-font-remove",
+    "allow-font-bytes"
   ]
 }

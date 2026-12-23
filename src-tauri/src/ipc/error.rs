@@ -1,5 +1,6 @@
 use std::io;
 
+use moon_library::fonts::FontError;
 use moon_library::open::OpenError;
 use moon_library::store::StoreError;
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,7 @@ use ts_rs::TS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-// 코드를 쓰는 이슈(#29, #33, #40)가 다 들어오면 지운다.
+// 코드를 쓰는 이슈(#40)가 다 들어오면 지운다.
 #[allow(dead_code)]
 pub enum ErrorCode {
     /// 원본이 없다.
@@ -111,6 +112,19 @@ impl From<OpenError<AppError>> for AppError {
             OpenError::FileChanged => ErrorCode::FileChanged,
             OpenError::File(cause) => file_error_code(&cause),
             OpenError::Store(error) => return error,
+        };
+        code.into()
+    }
+}
+
+impl From<FontError<AppError>> for AppError {
+    fn from(error: FontError<AppError>) -> Self {
+        let code = match error {
+            FontError::TooLarge => ErrorCode::FontTooLarge,
+            // `io`와 `file_*`의 문구는 소설 파일 이야기라 글꼴에는 맞지 않는다.
+            FontError::Invalid | FontError::Read(_) => ErrorCode::FontInvalid,
+            FontError::Save(_) => ErrorCode::Internal,
+            FontError::Store(error) => return error,
         };
         code.into()
     }

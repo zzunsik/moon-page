@@ -235,11 +235,11 @@ test('작품은 마지막으로 읽은 책을 열고 카드에 몇 번째인지 
   await expect.poll(() => calls(page)).toEqual([['reader_open', 8]]);
 
   // 다른 권을 읽고 나오면 그 권이 이어 읽을 책이다.
-  await button(page, '서재').click();
+  await page.keyboard.press('Control+w');
   await button(page, '소금바람 연대기 작품 정보').click();
   await button(page, `${three} 열기`).click();
   await expect(page.locator('[data-seg]').first()).toBeAttached();
-  await button(page, '서재').click();
+  await page.keyboard.press('Control+w');
   await expect(card).toContainText('3/3 파일');
   await expect(button(page, '이어 읽기')).toBeFocused();
   await page.keyboard.press('Enter');
