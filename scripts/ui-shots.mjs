@@ -6,6 +6,7 @@
 // 종료 코드: 0 통과(CI가 아닌 곳에서 Docker가 없어 건너뛴 것 포함), 1 실패.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // package.json의 @playwright/test와 같은 버전이어야 한다(scripts/ci-workflow.test.mjs가 확인).
@@ -39,20 +40,22 @@ async function main() {
 
   // 이미지에는 브라우저만 있어 저장소의 playwright-core로 서버를 띄운다.
   // --unsafe가 없으면 서버가 playwright.config.ts의 브라우저 인자(launchOptions.args)를 말없이 버린다(#99).
-  // 이 컴퓨터에서만 붙을 수 있는 주소로 열고, 여는 화면도 저장소의 시험용 페이지뿐이다.
+  // --unsafe인 서버에 붙으면 컨테이너 안의 아무 프로그램이나 실행할 수 있다. 이 컴퓨터에서만 붙을 수 있는
+  // 주소로 열고, 브라우저에 열린 다른 사이트가 붙지 못하게 경로를 매번 새로 정한다. 경로가 다르면 거절된다.
+  const path = `/${randomUUID()}`;
   const container = docker(
     ...['run', '--detach', '--rm', '--init', '--ipc=host', '--platform=linux/amd64'],
     ...['--publish=127.0.0.1::3000', '--user=pwuser'],
     `--volume=${root}node_modules/playwright-core:/playwright-core:ro`,
     ...[IMAGE, 'node', '/playwright-core/cli.js', 'run-server', '--port=3000', '--host=0.0.0.0'],
-    '--unsafe',
+    ...['--unsafe', `--path=${path}`],
   );
   try {
     const address = docker('port', container, '3000').split('\n')[0];
     await waitForServer(`http://${address}`);
     const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
     const args = [cli, 'test', ...(update ? ['--update-snapshots=changed'] : [])];
-    const env = { ...process.env, UI_SHOTS_WS_ENDPOINT: `ws://${address}/` };
+    const env = { ...process.env, UI_SHOTS_WS_ENDPOINT: `ws://${address}${path}` };
     return spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit' }).status ?? 1;
   } finally {
     docker('rm', '--force', container);

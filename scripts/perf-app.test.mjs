@@ -30,6 +30,40 @@ test('IPC 시간은 웹뷰가 기다린 시간에서 Rust의 시간을 뺀 것�
   assert.deepEqual(transfers(web, []), [], '짝이 맞지 않으면 재지 못한 것이다');
 });
 
+test('읽는 사이에 잠깐 늘었다 줄어든 Rust 메모리도 요약에 나온다', () => {
+  const size = (now, peak) => ({
+    count: 1,
+    private: now,
+    peak_private: peak,
+    working: now,
+    peak_working: peak,
+  });
+  const at = (now, peak) => ({
+    rust: size(now, peak),
+    renderer: size(90, 95),
+    all: size(200, 210),
+  });
+  const lines = report({
+    conditions: { mode: 'warm' },
+    books: 1000,
+    alone: [400],
+    starts: [{ total: 900, before_run: 50, webview: 600, page: 200, draw: 50, list: 12 }],
+    opens: {},
+    reading: {
+      first: { total: 150, rust: 9 },
+      index: 3000,
+      segment: { rust: [1], transfer: [1] },
+      turns: { inside: [10], across: [20] },
+      frames: [{ gap: 16, task: 0 }],
+      memory: { before: at(20, 22), after_turns: at(24, 61.5), after_scroll: at(23, 61.5) },
+    },
+  });
+  assert.ok(
+    lines.includes('Rust 메모리가 가장 늘었을 때(NF-PERF-08, 색인하는 동안 포함): +41.5MB'),
+    lines.join('\n'),
+  );
+});
+
 test('콜드 결과에는 읽기 측정이 없어도 요약을 만든다', () => {
   const lines = report({
     conditions: { mode: 'cold' },

@@ -690,3 +690,25 @@ test('목 IPC가 Rust와 같은 규칙으로 답한다', async ({ page }) => {
   await openInfo(page, sky);
   await expect(page.getByLabel('작가')).toHaveValue('');
 });
+
+test('자모가 나뉜 제목도 합쳐진 한글 제목 사이의 제자리에 온다', async ({ page }) => {
+  await page.goto('/app.html?library=3');
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+  const names = ['하늘'.normalize('NFD'), '가을'.normalize('NFC'), '호수'.normalize('NFC')];
+  for (const [i, title] of names.entries()) {
+    await page.evaluate(
+      ([book, title]) =>
+        (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args: object) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__.invoke('library_update_meta', { book, title, author: null }),
+      [i + 1, title] as const,
+    );
+  }
+  await page.getByLabel('정렬').selectOption('제목 순');
+  const [sky, autumn, lake] = names;
+  await expect
+    .poll(async () => (await titles(page)).filter((title) => names.includes(title)))
+    .toEqual([autumn, sky, lake]);
+});
