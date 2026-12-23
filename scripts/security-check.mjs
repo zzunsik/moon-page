@@ -3,6 +3,7 @@
 // - tauri.conf.json의 CSP와 보안 설정이 아래 SECURITY와 같다
 // - 웹뷰에 앱 명령만 하나씩 허용한다. core·플러그인 권한과 원격 주소가 없다
 // - 네트워크 크레이트는 moon-page가 의존하는 ureq 하나다
+// - WebView2에 넘기는 인자가 정한 값과 같다. 이 인자가 WebView2가 스스로 하는 연결을 막는다
 // - 앱 화면은 묶은 파일과 개발 서버에서만 불러온다
 // - 네트워크 금지 린트를 끄는 곳은 update.rs뿐이다. Cargo.toml의 [lints]와 src/의 eslint-disable로도 끄지 않는다
 // 값을 바꾸려면 docs/architecture.md의 결정을 먼저 고치고 여기와 설정을 함께 바꾼다.
@@ -42,6 +43,18 @@ const SECURITY = {
 /** 앱 화면을 불러오는 곳. 원격 주소를 적으면 그 페이지가 앱 창에서 열린다. */
 const BUILD = { frontendDist: '../dist', devUrl: 'http://localhost:1420' };
 
+/**
+ * WebView2에 넘기는 인자(docs/architecture.md 7.5절).
+ *
+ * 앞의 `--disable-features`는 wry의 기본값이다. 인자를 적으면 기본값이 빠지므로 함께 적는다.
+ * `EXCLUDE localhost`는 개발 서버에 쓴다. 배포한 앱의 `tauri.localhost`에는 맞지 않는다.
+ */
+const BROWSER_ARGS = [
+  '--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection',
+  '--disable-background-networking',
+  '--host-resolver-rules="MAP * ^NOTFOUND, EXCLUDE localhost"',
+].join(' ');
+
 /** 네트워크로 나가는 크레이트. 값은 의존해도 되는 크레이트다. */
 const NETWORK_CRATES = {
   ureq: ['moon-page'],
@@ -78,6 +91,9 @@ export function configProblems(conf) {
   }
   if (windows.some((window) => window.url !== undefined)) {
     problems.push('tauri.conf.json의 창에 url을 적지 않습니다. 앱 화면만 엽니다');
+  }
+  if (windows.some((window) => window.additionalBrowserArgs !== BROWSER_ARGS)) {
+    problems.push(`tauri.conf.json의 창마다 additionalBrowserArgs는 ${BROWSER_ARGS}여야 합니다`);
   }
   return problems;
 }

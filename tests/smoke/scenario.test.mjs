@@ -1,0 +1,338 @@
+// 실제 앱의 핵심 시나리오(NF-TEST-01, #47). 실행: npm run test:smoke
+// 창을 닫고 줄이는 일은 Windows에서만 할 수 있다. 방화벽과 감사 로그를 바꾸는 시험은 CI에서만 돈다.
+
+import assert from 'node:assert/strict';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { promisify } from 'node:util';
+import { By, Key, until } from 'selenium-webdriver';
+import { text } from '../../src/lib/strings/ko.ts';
+import { powershell, recordConnections, split } from './connections.mjs';
+import {
+  application,
+  launchApp,
+  makeDataDir,
+  removeDataDir,
+  runningProcesses,
+  waitForNoApp,
+} from './launch.mjs';
+
+const windows = process.platform === 'win32';
+const ci = Boolean(process.env.CI) && windows;
+
+const button = (key) => By.xpath(`//button[normalize-space()='${text(key)}']`);
+const find = (driver, locator, message) =>
+  driver.wait(until.elementLocated(locator), 15_000, message);
+const waitForText = (driver, sentence) =>
+  find(
+    driver,
+    By.xpath(`//*[contains(text(), '${sentence}')]`),
+    `화면에 "${sentence}"가 보이지 않는다`,
+  );
+
+/** 앱이 떠 있을 때 탐색기에서 파일을 연 것처럼 앱을 한 번 더 실행한다. */
+const openFile = (dataDir, path) =>
+  promisify(execFile)(application, [path], {
+    timeout: 15_000,
+    env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+  });
+
+/** 제목 표시줄의 닫기 단추를 누른 것처럼 닫고, 끝나기까지 걸린 시간(ms)을 돌려준다. */
+async function closeWindow() {
+  assert.equal(powershell('(Get-Process moon-page).CloseMainWindow()'), 'True');
+  const closing = Date.now();
+  await waitForNoApp();
+  return Date.now() - closing;
+}
+
+/** 지금 쪽에 온전히 보이는 문단의 번호. */
+const shown = (driver) =>
+  driver.executeScript(`
+    return [...document.querySelectorAll('main [data-p]')]
+      .filter((each) => {
+        const { left, right, top, bottom } = each.getBoundingClientRect();
+        return each.checkVisibility({ visibilityProperty: true })
+          && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+      })
+      .map((each) => parseInt(each.textContent, 10))
+      .filter(Boolean);
+  `);
+
+/** 책을 열고 글꼴까지 온 뒤 첫 쪽의 문단을 돌려준다. */
+async function openBook(driver, dataDir, path) {
+  await openFile(dataDir, path);
+  await driver.wait(async () => (await shown(driver)).length > 0, 15_000, '책이 열리지 않았다');
+  await driver.executeAsyncScript(
+    'const done = arguments[0]; document.fonts.ready.then(() => done());',
+  );
+  return shown(driver);
+}
+
+/** 원본에서 바뀌면 안 되는 것. */
+const fingerprint = (folder) =>
+  readdirSync(folder)
+    .sort()
+    .map((name) => {
+      const path = join(folder, name);
+      return [name, statSync(path).mtimeMs, readFileSync(path).toString('base64')];
+    });
+
+describe('책을 열어 읽고 닫았다가 다시 여는 실제 앱', { skip: !windows }, () => {
+  let dataDir;
+  let novels;
+  let novel;
+  let original;
+  let connections;
+  let started;
+  let last;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    novel = join(novels, '긴 책.txt');
+    const lines = Array.from({ length: 300 }, (_, i) => `${i + 1}번째 등불이 켜졌다.`);
+    writeFileSync(novel, `제1화 등대\n\n${lines.join('\n\n')}\n`);
+    utimesSync(novel, 1_600_000_000, 1_600_000_000);
+    original = fingerprint(novels);
+    if (ci) {
+      // 앞의 시험이 남긴 WebView2 데이터가 있으면 처음 켤 때 하는 연결이 빠질 수 있다.
+      removeDataDir(join(process.env.LOCALAPPDATA, 'io.github.zzunsik.moonpage', 'EBWebView'));
+      connections = recordConnections();
+    }
+    started = Date.now();
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close().catch(() => {});
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  test('업데이트 확인을 끄고 책을 열어 쪽을 넘긴다', async () => {
+    const { driver } = app;
+    await (await find(driver, button('update.ask.no'))).click();
+    let [first] = await openBook(driver, dataDir, novel);
+    assert.equal(first, 1);
+    for (let i = 0; i < 3; i++) {
+      const before = first;
+      await driver.actions().sendKeys(Key.PAGE_DOWN).perform();
+      await driver.wait(
+        async () => ([first] = await shown(driver))[0] > before,
+        15_000,
+        '넘어가지 않았다',
+      );
+    }
+    last = first;
+  });
+
+  test('창을 닫으면 저장소까지 닫고 끝난다', async () => {
+    // WebView2가 켜고 나서 스스로 하던 연결은 10초 안에 나왔다. 그 두 배를 켜 둔다.
+    if (ci) await app.driver.sleep(Math.max(0, started + 20_000 - Date.now()));
+    await closeWindow();
+    await app.close().catch(() => {});
+    const files = readdirSync(dataDir);
+    for (const name of ['library.db', 'cache.db', 'backups']) {
+      assert.ok(files.includes(name), `${name}이 없다: ${files}`);
+    }
+    assert.deepEqual(
+      files.filter((name) => name === 'running' || name.endsWith('-wal')),
+      [],
+      '정상 종료하지 않았다',
+    );
+  });
+
+  test('업데이트 확인을 끈 실행은 네트워크에 연결하지 않는다', { skip: !ci }, () => {
+    const { app: byApp, tool } = connections();
+    console.log(`연결 기록: 앱 ${byApp.length}건, 시험 도구 ${tool.length}건(컴퓨터 안)`);
+    assert.ok(tool.length > 0, '시험 도구의 연결도 없다. 기록이 켜지지 않았다');
+    assert.deepEqual(byApp, []);
+  });
+
+  test('다시 열면 보던 쪽이 나오고 비정상 종료를 알리지 않는다', async () => {
+    app = await launchApp(dataDir);
+    try {
+      const page = await openBook(app.driver, dataDir, novel);
+      assert.ok(page.includes(last), `${last}번째 문단이 없는 쪽이 열렸다: ${page}`);
+      const band = By.xpath(`//*[contains(text(), '${text('recovered.title')}')]`);
+      assert.deepEqual(await app.driver.findElements(band), []);
+    } finally {
+      await closeWindow();
+      await app.close().catch(() => {});
+    }
+  });
+
+  test('원본 파일과 그 폴더가 그대로다', () => {
+    assert.deepEqual(fingerprint(novels), original);
+  });
+
+  test('파일을 옮기고 켜면 서재가 알린다', async () => {
+    renameSync(novel, join(novels, '옮긴 책.txt'));
+    app = await launchApp(dataDir);
+    await waitForText(app.driver, text('library.status.missing'));
+    await waitForText(app.driver, text('library.relocate'));
+  });
+});
+
+describe('떠 있는 실제 앱', { skip: !windows }, () => {
+  let dataDir;
+  let novels;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    writeFileSync(join(novels, '첫 책.txt'), '제1화 등대\n\n바람이 등대를 지나갔다.\n');
+    writeFileSync(join(novels, '잠긴 책.txt'), '제1화 항구\n\n배가 항구로 들어왔다.\n');
+    app = await launchApp(dataDir);
+    await find(app.driver, By.css('h1'));
+  });
+  after(async () => {
+    spawnSync('taskkill', ['/F', '/IM', 'moon-page.exe'], { stdio: 'ignore' }); // 닫히지 않은 앱을 남기지 않는다
+    await app?.close().catch(() => {});
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  test('최소화한 창은 파일을 열면 돌아온다', async () => {
+    const native = `$native = Add-Type -Name Native -Namespace Moon -PassThru -MemberDefinition '
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);'
+      $window = (Get-Process moon-page).MainWindowHandle`;
+    const minimized = powershell(`${native}
+      $null = $native::ShowWindow($window, 6)
+      $native::IsIconic($window)`);
+    assert.equal(minimized, 'True');
+    await openFile(dataDir, join(novels, '첫 책.txt'));
+    await waitForText(app.driver, '바람이 등대를 지나갔다.');
+    assert.equal(powershell(`${native}; $native::IsIconic($window)`), 'False');
+  });
+
+  test('다른 프로그램이 잠근 파일은 풀고 나서 다시 시도하면 열린다', async () => {
+    const path = join(novels, '잠긴 책.txt');
+    const holder = spawn(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        `$file = [IO.File]::Open($env:NOVEL, 'Open', 'Read', 'None')
+         'locked'
+         $null = [Console]::In.ReadLine()
+         $file.Close()`,
+      ],
+      { env: { ...process.env, NOVEL: path } },
+    );
+    const released = once(holder, 'exit');
+    try {
+      const [line] = await once(holder.stdout, 'data');
+      assert.match(String(line), /locked/);
+      await openFile(dataDir, path);
+      await waitForText(app.driver, text('error.file_locked.title'));
+    } finally {
+      holder.stdin.end('\n');
+      await released;
+    }
+    await (await find(app.driver, button('action.retry'))).click();
+    await waitForText(app.driver, '배가 항구로 들어왔다.');
+  });
+
+  // 책을 연 채로 멈춰, 웹뷰가 읽던 위치를 보내지 못한다.
+  test('웹뷰가 멈췄어도 창이 닫힌다', async () => {
+    // 바로 멈추면 드라이버가 이 스크립트의 답을 받지 못하고 5분을 기다린다. 답한 뒤에 멈추게 한다.
+    await app.driver.executeScript('setTimeout(() => { while (true) {} }, 1_000);');
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const took = await closeWindow();
+    assert.ok(took < 5_000, `닫는 데 ${took}ms 걸렸다`);
+    assert.ok(!existsSync(join(dataDir, 'running')), '정상 종료하지 않았다');
+  });
+});
+
+describe('네트워크가 막힌 실제 앱', { skip: !ci }, () => {
+  const rule = 'moon-page-smoke';
+  let dataDir;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+    powershell(
+      `$ErrorActionPreference = 'Stop'
+       $null = New-NetFirewallRule -Name ${rule} -DisplayName ${rule} -Direction Outbound -Action Block -Program $env:APP`,
+      { APP: application },
+    );
+  });
+  after(async () => {
+    await app?.close();
+    powershell(`Remove-NetFirewallRule -Name ${rule}`);
+    removeDataDir(dataDir);
+  });
+
+  // 앱 프로세스의 연결도 기록에 남는지 함께 본다. 막았으므로 GitHub에 닿지 않는다.
+  test('업데이트 확인을 켜면 연결하려 하고, 실패를 알린다', async () => {
+    const connections = recordConnections();
+    app = await launchApp(dataDir);
+    await (await find(app.driver, button('update.ask.yes'))).click();
+    await waitForText(app.driver, text('error.network_unavailable.title'));
+    await find(app.driver, button('action.retry'));
+    const { app: byApp } = connections();
+    assert.ok(byApp.length > 0, '앱의 연결이 기록에 없다');
+    for (const each of byApp) assert.match(each, /^moon-page\.exe .*:443 \(막힘\)$/);
+  });
+});
+
+describe('앱을 되풀이해 띄우기', () => {
+  test('드라이버의 포트가 차 있으면 앱을 띄우지 않고 까닭을 알린다', async () => {
+    const other = createServer().listen(4445, '127.0.0.1');
+    await once(other, 'listening');
+    try {
+      const error = await launchApp(undefined, { portTimeout: 300 }).then(
+        (app) => app.close(),
+        String,
+      );
+      assert.match(String(error), /드라이버를 띄우지 못했습니다.*4445 포트/);
+      assert.deepEqual(runningProcesses(), []);
+    } finally {
+      other.close();
+    }
+  });
+
+  test('닫자마자 다시 띄우기를 되풀이해도 매번 뜬다', async () => {
+    for (let i = 0; i < 5; i++) {
+      const app = await launchApp();
+      try {
+        const heading = await find(app.driver, By.css('h1'));
+        assert.equal(await heading.getText(), text('library.title'), `${i + 1}번째`);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+});
+
+test('연결 기록에서 시험 도구의 연결만 가려낸다', () => {
+  const event = (program, from, to, blocked = false) => {
+    const end = ([ip, port]) => ({ ip, port });
+    return { program, from: end(from), to: end(to), blocked };
+  };
+  const { app, tool } = split([
+    // 드라이버가 디버그 포트로 붙는다. 양쪽이 이벤트를 남긴다.
+    event('msedgedriver.exe', ['127.0.0.1', '5000'], ['127.0.0.1', '9222']),
+    event('msedgewebview2.exe', ['127.0.0.1', '9222'], ['127.0.0.1', '5000']),
+    event('msedgewebview2.exe', ['::1', '5001'], ['::1', '80']),
+    event('moon-page.exe', ['10.0.0.4', '5002'], ['192.0.2.1', '443'], true),
+    event('svchost.exe', ['10.0.0.4', '5003'], ['192.0.2.1', '53']),
+  ]);
+  assert.deepEqual(tool, ['msedgewebview2.exe 127.0.0.1:9222 → 127.0.0.1:5000']);
+  assert.deepEqual(app, [
+    'msedgewebview2.exe ::1:5001 → ::1:80',
+    'moon-page.exe 10.0.0.4:5002 → 192.0.2.1:443 (막힘)',
+  ]);
+});
