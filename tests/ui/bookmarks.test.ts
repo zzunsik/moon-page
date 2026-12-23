@@ -63,6 +63,9 @@ for (const mode of ['page', 'scroll'] as const) {
 
   test(`글자 크기, 창, 모드를 바꿔도 북마크한 글이 보이면 켜져 있다: ${mode}`, async ({ page }) => {
     await openBook(page, 'short', { 'reader.mode': mode });
+    // 포인터가 막대 위에 있는 동안은 막대가 숨지 않는다.
+    await page.mouse.move(640, 1);
+    await expect(mark(page)).toBeVisible();
     for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+b');
