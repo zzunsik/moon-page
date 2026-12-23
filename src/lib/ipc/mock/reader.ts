@@ -40,7 +40,12 @@ interface Shape {
   title?: (chapter: number) => string;
   /** 장 제목이 없어 글자 수로 나눈 책. */
   parts?: boolean;
+  /** 조각 하나에 이어 담는 장의 수. 처음 연 책은 색인 전이라 장이 아니라 고정 창으로 나눈다. */
+  window?: number;
 }
+
+const longTitle = (chapter: number) =>
+  `제${chapter + 1}화 ${chapter === 1 ? 'moonlight'.repeat(20) : '막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 기다리며 나눈 이야기 '.repeat(4).trim()}`;
 
 const shapes = {
   /** 장 셋. 한 장이 몇 쪽이다. */
@@ -62,9 +67,16 @@ const shapes = {
     chapters: 3,
     paragraphs: 24,
     long: false,
-    title: (chapter) =>
-      `제${chapter + 1}화 ${chapter === 1 ? 'moonlight'.repeat(20) : '막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 기다리며 나눈 이야기 '.repeat(4).trim()}`,
+    title: longTitle,
   },
+  /** 처음 연 책. 조각 하나에 장이 여럿이라 제목이 쪽 중간에 온다. `&indexing`과 함께 연다. */
+  fresh: { chapters: 5, paragraphs: 40, long: false, window: 5 },
+  /** `fresh`와 같지만 장이 짧다. */
+  fresh_short: { chapters: 200, paragraphs: 3, long: false, window: 200 },
+  /** `fresh`와 같지만 제목이 실제 창 하나에 드는 만큼 많다. */
+  fresh_many: { chapters: 474, paragraphs: 4, long: false, window: 474 },
+  /** `fresh`와 같지만 장 이름이 아주 길고 창이 둘이다. */
+  fresh_names: { chapters: 4, paragraphs: 5, long: false, window: 2, title: longTitle },
 } satisfies Record<string, Shape>;
 
 /** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
@@ -155,7 +167,21 @@ function write(shape: Shape, how?: string): Segment[] {
     }
     at += shape.gap ?? 0;
   }
-  return segments;
+  return shape.window ? joinChapters(segments, shape.window) : segments;
+}
+
+/** 장마다 나눈 조각을 `count`개씩 이어 고정 창으로 만든다. */
+function joinChapters(chapters: Segment[], count: number): Segment[] {
+  const windows: Segment[] = [];
+  for (let i = 0; i < chapters.length; i += count) {
+    const joined = chapters.slice(i, i + count);
+    windows.push({
+      ...joined[0],
+      end: joined.at(-1)!.end,
+      paragraphs: joined.flatMap(({ paragraphs }) => paragraphs),
+    });
+  }
+  return windows;
 }
 
 function single([title, ...texts]: string[]): Segment[] {
