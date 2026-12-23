@@ -108,4 +108,12 @@ describe('위쪽으로 창을 떠난 포인터', () => {
     }
     expect(missed).toEqual([]);
   });
+
+  it('마지막으로 움직인 뒤 떠났다는 이벤트가 100ms 늦게 와도 부른다', () => {
+    const exit = new TopExit();
+    const at = { clientX: 640, buttons: 0, pointerType: 'mouse' };
+    exit.move({ ...at, clientY: 380, timeStamp: 1000 });
+    exit.move({ ...at, clientY: 300, timeStamp: 1016 });
+    expect(exit.leave({ ...at, clientY: 300, timeStamp: 1116 }, 1280)).toBe(true);
+  });
 });
