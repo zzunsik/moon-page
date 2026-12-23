@@ -3,10 +3,11 @@
   Tab으로는 한 번만 멈춘다.
 -->
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { SearchHit } from '../ipc/types/SearchHit';
   import type { Contents } from '../reader/book.svelte';
   import { chapterAt } from '../reader/chapters';
+  import { scrolledAway } from '../reader/hold-row';
   import { rowKey } from '../reader/keys';
   import { text } from '../strings/ko';
 
@@ -51,13 +52,43 @@
     return chapter === null ? '' : toc.items[chapter].title;
   }
 
-  /** 줄이 다 보이게 필요한 만큼만 스크롤한다. */
+  /**
+   * 고른 줄을 어떻게 지키는지. 다시 열면 가운데에 두고, 연 채로 고르면 필요한 만큼만 스크롤한다.
+   * 독자가 스크롤이나 초점을 다른 줄로 옮기면 `null`이다. 그때부터는 고른 줄로 되돌리지 않는다.
+   */
+  let hold: 'center' | 'near' | null = untrack(() => picked) === null ? null : 'center';
+  /** 우리가 맞춘 스크롤 자리. */
+  let placed = 0;
+
+  function scrollTo(top: number) {
+    if (!scroller) return;
+    scroller.scrollTop = top;
+    scrolled = placed = scroller.scrollTop;
+  }
+
+  /** 줄이 다 보이게 필요한 만큼만 스크롤한다. 줄이 목록보다 높으면 첫머리를 보인다. */
   function reveal(index: number) {
     if (!scroller) return;
     const top = index * row;
-    if (top < scroller.scrollTop) scroller.scrollTop = top;
-    else if (top + row > scroller.scrollTop + height) scroller.scrollTop = top + row - height;
+    if (top < scroller.scrollTop || row > height) scrollTo(top);
+    else scrollTo(Math.max(scroller.scrollTop, top + row - height));
+  }
+
+  function center(index: number) {
+    scrollTo(index * row - Math.max(0, height - row) / 2);
+  }
+
+  function onscroll() {
+    // 스크롤은 다음 프레임에 알려져, 고르자마자 서랍이 닫혔으면 그 뒤에 온다.
+    if (!scroller) return;
     scrolled = scroller.scrollTop;
+    if (scrolledAway(scroller, placed)) hold = null;
+  }
+
+  /** 화면 읽기 프로그램은 키 없이 초점만 옮긴다. 화살표로 옮긴 것과 같게 다룬다. */
+  function onfocus(index: number) {
+    moved = index;
+    if (index !== picked) hold = null;
   }
 
   async function focusRow(index: number) {
@@ -72,17 +103,48 @@
     void focusRow(stop);
   }
 
-  onMount(() => {
-    if (picked !== null) scroller!.scrollTop = picked * row - (height - row) / 2;
+  /** 마지막으로 자리를 맞췄을 때의 높이. */
+  let before = { row: 0, height: 0 };
+
+  /** 줄이나 목록의 높이가 바뀐 뒤의 자리를 맞춘다. */
+  function settle() {
+    if (!scroller || row === 0) return;
+    const was = before;
+    before = { row, height };
+    if (picked === null) return;
+    if (hold === 'center' || (hold && row !== was.row)) {
+      center(picked);
+    } else if (hold) {
+      reveal(picked);
+    } else {
+      // 독자가 보던 줄을 맨 위에 그대로 두고, 보이던 초점 줄은 계속 보이게 한다.
+      const top = stop * was.row;
+      const seen = top >= scrolled - 1 && top + was.row <= scrolled + was.height + 1;
+      if (row !== was.row) scrollTo((scrolled / was.row) * row);
+      // 창이 잠깐 아주 작아진 것이면 맞춰도 보이지 않고, 창이 돌아온 뒤에 옮긴 자리만 남는다.
+      if (seen && row <= height) reveal(stop);
+    }
+  }
+
+  $effect(() => {
+    void [row, height];
+    // 잰 높이가 목록 전체의 높이에 반영되기 전에 스크롤하면 0에서 잘린다(#116).
+    void tick().then(settle);
   });
 
   // F3으로 고른 줄도 목록에서 보인다.
+  let shownPick = untrack(() => picked);
   $effect(() => {
+    if (picked === shownPick) return;
+    shownPick = picked;
     if (picked === null) return;
     const index = picked;
     untrack(() => {
       moved = null;
-      reveal(index);
+      hold = 'near';
+      // 목록에 있던 초점은 따라간다. 남겨 두면 그 줄이 사라질 때 초점도 사라진다.
+      if (scroller?.contains(document.activeElement)) void focusRow(index);
+      else reveal(index);
     });
   });
 
@@ -96,13 +158,7 @@
 
 <!-- 화살표는 줄의 단추에서 올라온 것이다. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="results"
-  bind:this={scroller}
-  bind:clientHeight={height}
-  onscroll={({ currentTarget }) => (scrolled = currentTarget.scrollTop)}
-  {onkeydown}
->
+<div class="results" bind:this={scroller} bind:clientHeight={height} {onscroll} {onkeydown}>
   <div class="row probe" bind:offsetHeight={row}></div>
   <ol style:height="{hits.length * row}px">
     {#each shown as index (index)}
@@ -117,6 +173,7 @@
           type="button"
           aria-current={index === picked ? 'true' : undefined}
           tabindex={index === stop ? 0 : -1}
+          onfocus={() => onfocus(index)}
           onclick={({ detail }) => onpick(index, detail > 0)}
         >
           <small>{chapterOf(hit)}</small>
