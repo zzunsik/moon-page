@@ -12,7 +12,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:release": "node scripts/build-release.mjs",
-    "build:installer": "tauri build --bundles nsis --config src-tauri/windows/installer.conf.json --features perf -- --locked",
+    "build:installer": "tauri build --bundles nsis --config src-tauri/windows/installer.conf.json -- --locked",
     "preview": "vite preview",
     "tauri": "tauri",
     "prepare": "node scripts/install-hooks.mjs",
