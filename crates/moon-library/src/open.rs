@@ -38,6 +38,7 @@ use crate::store::{
 };
 
 pub use format::EncodingPreview;
+use format::TextSource;
 pub use resume::position_at;
 pub use search::{MAX_HITS, SearchEvent, SearchId};
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
@@ -148,6 +149,8 @@ pub enum Event<E> {
     Identity(Identity),
     /// 책을 합치면서 작품에서 한 권이 빠졌다.
     LeftWork(LeftWork),
+    /// 읽는 방법을 바꿔 북마크의 글을 다시 만들었다. 목록을 다시 받는다.
+    BookmarksChanged,
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
     /// 어느 책의 파일인지 확인하지 못했다. 이 세션의 위치는 저장소에 쓰지 않는다.
@@ -255,6 +258,8 @@ struct Session<E> {
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
     before: Option<Before>,
+    /// 후보 가운데 고르면서 작품에서 한 권이 빠졌다. 잘못 골랐을 수 있어 확인한 뒤에 알린다.
+    left_work: Option<LeftWork>,
     /// `book`의 파일인 것을 확인했다. 그 전에는 읽던 위치를 저장소에 쓰지 않는다.
     confirmed: bool,
     /// 화면이 알렸고 아직 쓰지 않은 위치.
@@ -315,6 +320,13 @@ struct Task {
     verified: Option<Vec<u8>>,
 }
 
+/// 전체 해시로 책을 확인한 결과.
+struct Checked {
+    identified: Identified,
+    /// 고른 것이 확인을 기다렸으면 북마크의 글도 아직 옛 글이다. 그 글을 고칠 책이다.
+    stale: Option<TextSource>,
+}
+
 impl<E> Sessions<E> {
     fn next_id(&mut self) -> SessionId {
         self.last_id += 1;
@@ -346,6 +358,8 @@ impl<E> Sessions<E> {
                 session.book = into;
                 session.before = None;
                 session.unsaved = None;
+                // 저장소가 다시 정했고, 먼저 확인한 세션이 알린다.
+                session.left_work = None;
             }
         }
         if deleted {
@@ -737,13 +751,14 @@ impl<D: Databases> Reader<D> {
                             }
                             session.byte = kept;
                             session.unsaved = unsaved;
+                            session.left_work = seat.left_work.clone().filter(|_| pick.is_some());
                         }
                         Ok((session, seat))
                     }
                     other => Err(other),
                 }))
             })?;
-            let (session, seat) = match settled {
+            let (session, mut seat) = match settled {
                 Some(Ok(registered)) => registered,
                 Some(Err(other)) => return Ok(other.into()),
                 None => continue,
@@ -751,7 +766,12 @@ impl<D: Databases> Reader<D> {
 
             // 확인된 책이면 이어받은 위치를 바로 쓴다. 실패하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
-            if let Some(left_work) = seat.left_work {
+            if chosen != Overrides::default() {
+                self.spawn_rewrite(jobs, session);
+            }
+            if pick.is_none()
+                && let Some(left_work) = seat.left_work.take()
+            {
                 events(Event::LeftWork(left_work));
             }
             match toc_kind {
@@ -806,6 +826,7 @@ impl<D: Databases> Reader<D> {
             file_id: seat.verified.clone(),
             toc,
             before: Some(before),
+            left_work: None,
             confirmed: seat.verified.is_some(),
             unsaved: None,
             sent: VecDeque::from([first]),
@@ -849,6 +870,7 @@ impl<D: Databases> Reader<D> {
     /// 뒤 작업: 색인을 만들며 전체 해시를 구하고 책을 확인한다.
     fn run(&self, task: &Task, cancel: &Cancel, events: &Events<D::Error>) {
         let failed = |error| {
+            self.tell_left_work(task.session, events);
             // 닫힌 세션은 알릴 것이 없다.
             if let Ok(false) = self.reading(task.session, |session| session.confirmed) {
                 events(Event::PositionNotSaved);
@@ -856,19 +878,37 @@ impl<D: Databases> Reader<D> {
             events(Event::JobFailed(error));
         };
         let _notice = PanicNotice(&failed);
-        match self.index_and_identify(task, cancel, events) {
+        let mut stale = None;
+        match self.index_and_identify(task, cancel, events, &mut stale) {
             Ok(()) => {}
             Err(_) if cancel.is_cancelled() => {}
-            Err(OpenError::FileChanged) => events(Event::FileChanged),
+            Err(OpenError::FileChanged) => {
+                self.tell_left_work(task.session, events);
+                events(Event::FileChanged);
+            }
             Err(error) => failed(Some(error)),
+        }
+        // 목차를 기다리게 하지 않는다. 그사이 닫았어도 저장한 인코딩은 새것이라 글을 맞춘다.
+        if let Some(source) = stale {
+            self.rewrite_snippets(&source, events);
         }
     }
 
+    /// 고른 책이 맞았거나 끝내 확인하지 못했으면 고른 대로 알린다.
+    fn tell_left_work(&self, session: SessionId, events: &Events<D::Error>) {
+        let left_work = self.reading(session, |session| session.left_work.take());
+        if let Ok(Some(left_work)) = left_work {
+            events(Event::LeftWork(left_work));
+        }
+    }
+
+    /// 확인을 기다리던 인코딩이나 줄 잇기를 썼으면 북마크의 글을 고칠 책을 `stale`에 적는다.
     fn index_and_identify(
         &self,
         task: &Task,
         cancel: &Cancel,
         events: &Events<D::Error>,
+        stale: &mut Option<TextSource>,
     ) -> Result<(), OpenError<D::Error>> {
         if cancel.is_cancelled() {
             return Ok(());
@@ -897,19 +937,13 @@ impl<D: Databases> Reader<D> {
 
         let full = hasher.map(|hasher| hasher.finish());
         if let Some(full) = &full {
-            // 고른 것이 확인을 기다렸으면 북마크의 글도 아직 옛 글이다.
-            let changed = self.reading(task.session, |session| {
-                session.chosen != Overrides::default()
-            })?;
-            let Some(identified) = self.identify(task, full, cancel)? else {
+            let Some(checked) = self.identify(task, full, cancel)? else {
                 return Ok(());
             };
+            *stale = checked.stale;
             // 확인하는 동안 읽은 위치를 이제 쓴다. 쓰지 못하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
-            if changed {
-                self.rewrite_snippets(task.session);
-            }
-            self.report(task.session, identified, events);
+            self.report(task.session, checked.identified, events);
         }
         let file_id = full.as_ref().map(Digest::as_bytes);
         if let Some(file_id) = file_id.or(task.verified.as_deref()) {
@@ -920,10 +954,8 @@ impl<D: Databases> Reader<D> {
         }
         let kind = toc.kind;
         match self.sessions().slots.get_mut(&task.session) {
-            // 그사이 읽는 방법을 바꿨으면 새 작업이 새 목차를 만든다.
-            Some(Slot::Reading(session))
-                if !cancel.is_cancelled() && session.format == task.format =>
-            {
+            // 읽는 방법을 바꾸면 이 작업을 취소하고 새 작업이 새 목차를 만든다.
+            Some(Slot::Reading(session)) if !cancel.is_cancelled() => {
                 session.toc = Some(Arc::new(toc));
             }
             _ => return Ok(()),
@@ -940,7 +972,7 @@ impl<D: Databases> Reader<D> {
         task: &Task,
         full: &Digest,
         cancel: &Cancel,
-    ) -> Result<Option<Identified>, OpenError<D::Error>> {
+    ) -> Result<Option<Checked>, OpenError<D::Error>> {
         // 파일이 있는지는 저장소를 잠그지 않고 본다. 네트워크 드라이브는 오래 걸릴 수 있다.
         let Some(book) = self.book(task.session) else {
             return Ok(None);
@@ -994,7 +1026,13 @@ impl<D: Databases> Reader<D> {
             if let Identified::Merged { into, deleted, .. } = &identified {
                 sessions.redirect(book, file, *into, *deleted);
             }
-            Ok(Some(identified))
+            let stale = match sessions.slots.get(&task.session) {
+                Some(Slot::Reading(session)) if chosen != Overrides::default() => {
+                    session.text_source(task.session)
+                }
+                _ => None,
+            };
+            Ok(Some(Checked { identified, stale }))
         })
     }
 
@@ -1002,6 +1040,9 @@ impl<D: Databases> Reader<D> {
         let Some(book) = self.book(session) else {
             return;
         };
+        if identified != Identified::Gone {
+            self.tell_left_work(session, events);
+        }
         let identity = match identified {
             Identified::Same => Identity::Same { book },
             Identified::NewEdition => Identity::NewEdition { book },

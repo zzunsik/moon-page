@@ -76,7 +76,7 @@ impl Cache {
     /// 손상이 아닌 까닭으로 DB를 읽지 못하면 오류다.
     pub fn index(&self, key: IndexKey<'_>) -> Result<Option<Toc>, StoreError> {
         match self.read_index(key) {
-            Err(StoreError::Corrupt) => {
+            Err(error) if self.is_lost(&error) => {
                 reset(&self.conn)?;
                 Ok(None)
             }
@@ -122,17 +122,13 @@ impl Cache {
         encoding: Option<&str>,
         unwrap: bool,
     ) -> Result<Option<String>, StoreError> {
-        let latest = self
-            .conn
-            .query_row(
-                "SELECT encoding FROM chapter_index
-                 WHERE file_id = ?1 AND rules_version = ?2 AND unwrap = ?3
-                       AND encoding = coalesce(?4, encoding)
-                 ORDER BY built_at DESC LIMIT 1",
-                params![file_id, self.rules_version, unwrap, encoding],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
+        let latest = match self.latest_encoding(file_id, encoding, unwrap) {
+            Err(error) if self.is_lost(&error) => {
+                reset(&self.conn)?;
+                None
+            }
+            latest => latest?,
+        };
         let Some(encoding) = latest else {
             return Ok(None);
         };
@@ -146,6 +142,39 @@ impl Cache {
         Ok(chapter.map(|entry| entry.title))
     }
 
+    /// 마지막에 만든 색인의 인코딩. `encoding`을 골랐으면 그것으로 만든 색인만 본다.
+    fn latest_encoding(
+        &self,
+        file_id: &[u8],
+        encoding: Option<&str>,
+        unwrap: bool,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT encoding FROM chapter_index
+                 WHERE file_id = ?1 AND rules_version = ?2 AND unwrap = ?3
+                       AND encoding = coalesce(?4, encoding)
+                 ORDER BY built_at DESC LIMIT 1",
+                params![file_id, self.rules_version, unwrap, encoding],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// 비우고 다시 만들어야 하는지. 파일이 깨졌거나, 비운 직후 디스크가 가득 차거나 꺼져 표가 없다.
+    fn is_lost(&self, error: &StoreError) -> bool {
+        if matches!(error, StoreError::Corrupt) {
+            return true;
+        }
+        let has_table = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'chapter_index')",
+            [],
+            |row| row.get(0),
+        );
+        !is_temporary(error) && matches!(has_table, Ok(false))
+    }
+
     /// 장 색인을 저장한다. 같은 키의 색인이 있으면 바꾼다. 파일이 깨졌으면 비우고 저장한다.
     ///
     /// # Errors
@@ -153,7 +182,7 @@ impl Cache {
     /// 손상이 아닌 까닭으로 DB에 쓰지 못하면 오류다. 저장해 둔 색인은 그대로다.
     pub fn save_index(&self, key: IndexKey<'_>, toc: &Toc) -> Result<(), StoreError> {
         match self.write_index(key, toc) {
-            Err(StoreError::Corrupt) => {
+            Err(error) if self.is_lost(&error) => {
                 reset(&self.conn)?;
                 self.write_index(key, toc)
             }

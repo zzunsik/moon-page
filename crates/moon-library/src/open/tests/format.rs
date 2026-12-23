@@ -8,7 +8,8 @@ use encoding_rs::{EUC_KR, GBK, UTF_8, UTF_16LE};
 use moon_text::segment::Segment;
 
 use super::{
-    Event, Events, Identity, OpenError, Opened, Pick, Ready, SessionId, World, dump, story,
+    Event, Events, Identity, OpenError, Opened, Pick, Ready, SessionId, World, dump, finish_jobs,
+    story,
 };
 use crate::open::{SearchEvent, Target};
 use crate::store::{BookId, LibrarySort};
@@ -75,6 +76,8 @@ impl World {
     }
 
     fn snippets(&self, book: BookId) -> Vec<(u64, String)> {
+        // 읽는 방법을 바꾸면 뒤에서 고친다.
+        finish_jobs(&self.jobs);
         let marks = self.reader.bookmarks(book).unwrap();
         let shown = marks.into_iter();
         shown
