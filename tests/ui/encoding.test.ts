@@ -386,6 +386,20 @@ test('두 번 누르기가 대화 상자의 단추나 그 뒤의 단추를 누�
   expect(await calls(page)).toEqual([['reader_encoding_preview'], ['reader_set_encoding', 'GBK']]);
 });
 
+test('두 번 누르기의 둘째가 늦게 뜬 대화 상자나 다시 나온 단추에 떨어져도 눌리지 않는다', async ({
+  page,
+}) => {
+  await openBook(page, 'short&detected=GBK');
+  await change(page).dispatchEvent('click', { detail: 2 });
+  await page.waitForTimeout(100);
+  expect(await calls(page)).toEqual([]);
+  await change(page).click();
+  await confirm(page).dispatchEvent('click', { detail: 2 });
+  await page.waitForTimeout(100);
+  await expect(dialog(page)).toBeVisible();
+  expect(await calls(page)).toEqual([['reader_encoding_preview']]);
+});
+
 for (const key of ['Shift+Space', 'PageUp', 'ArrowLeft']) {
   test(`고른 뒤 이전 쪽 키가 이전 쪽으로 넘긴다: ${key}`, async ({ page }) => {
     await openBook(page, 'short&at=5000&detected=GBK');

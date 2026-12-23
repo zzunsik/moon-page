@@ -135,6 +135,33 @@ fn chosen_encoding_and_unwrap_are_used_when_opened_again() {
     assert_eq!(fs::read(world.path("달.txt")).unwrap(), bytes, "원본");
 }
 
+#[test]
+fn unwrap_off_shows_each_source_line_as_a_paragraph() {
+    let world = World::new();
+    let book = world.known("달.txt", &wrapped(), 0);
+    let (ready, _events) = world.open_confirmed(book);
+    let texts = |segment: &Segment| -> Vec<String> {
+        let paragraphs = segment.paragraphs.iter();
+        paragraphs.map(|each| each.text.clone()).collect()
+    };
+    let source = wrapped();
+    let first_chapter = source.split("제2화").next().unwrap();
+    let lines: Vec<&str> = first_chapter
+        .lines()
+        .filter(|one| !one.is_empty())
+        .collect();
+
+    let kept = texts(&world.set_unwrap(ready.session, false));
+    let joined = texts(&world.set_unwrap(ready.session, true));
+
+    assert_eq!(kept[..lines.len()], lines);
+    assert_eq!(
+        joined[1],
+        lines[1..5].concat(),
+        "이으면 네 줄이 한 문단이다"
+    );
+}
+
 /// 읽던 바이트가 새 인코딩에서 글자 가운데가 되어도 되풀이해 바꾸면 처음 바이트로 돌아온다.
 #[test]
 fn position_and_bookmarks_stay_on_the_same_bytes() {

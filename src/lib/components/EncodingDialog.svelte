@@ -70,9 +70,8 @@
           />
           <span class="choice">
             <b id="{id}-name-{i}">
-              {encodingName(encoding)}{#if encoding === current}<small>
-                  {text('encoding.current')}
-                </small>{/if}
+              {encodingName(encoding)}
+              {#if encoding === current}<small>{text('encoding.current')}</small>{/if}
             </b>
             <span class="lines" id="{id}-lines-{i}">
               {#each lines as line, n (n)}<span>{line}</span>{:else}<span>
