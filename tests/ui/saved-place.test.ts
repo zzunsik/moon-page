@@ -46,9 +46,10 @@ const firstSeen = (page: Page) =>
 const savedPlace = async (page: Page) => {
   const at = await lastSaved(page);
   if (!at) return null;
-  const b = await page
-    .locator(`[data-seg="${at.seg}"] [data-p="${at.para}"]`)
-    .getAttribute('data-b');
+  const paragraph = page.locator(`[data-seg="${at.seg}"] [data-p="${at.para}"]`);
+  // 저장한 조각이 이미 화면에서 멀어 빠졌을 수도 있다.
+  if ((await paragraph.count()) === 0) return `조각 ${at.seg}`;
+  const b = await paragraph.getAttribute('data-b');
   return `${b} ${at.ch}`;
 };
 
@@ -263,6 +264,21 @@ for (const [name, setUp, size, act] of [
     expect(await shows(page, at)).toBe(true);
     await exits['서재로 가기'](page);
     expect(await shows(page, at)).toBe(true);
+  });
+}
+
+for (const [exit, leave] of Object.entries(exits)) {
+  test(`스크롤 모드에서 장의 끝으로 가 위쪽 글을 기다리는 중에 떠나도 보던 자리가 열린다: ${exit}`, async ({
+    page,
+  }) => {
+    // 장 하나가 화면보다 길어 끝으로 가면 장의 뒷부분이 보인다.
+    await open(page, 'short&slow=3000', { 'reader.mode': 'scroll' });
+    await page.keyboard.press('End');
+    await settled(page);
+    const seen = await firstSeen(page);
+    expect(seen).not.toBe('0 0');
+    await leave(page);
+    expect(await firstSeen(page)).toBe(seen);
   });
 }
 
