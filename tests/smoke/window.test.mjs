@@ -12,20 +12,39 @@ import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from
 const windows = process.platform === 'win32';
 const ci = Boolean(process.env.CI) && windows;
 
-/** Win32 함수를 `$native`로, 앱의 창을 `$window`로 쓴다. */
-const inWindow = (script) =>
-  powershell(`$ErrorActionPreference = 'Stop'
+/**
+ * Win32 함수를 `$native`로, 앱의 창을 `$window`로 쓴다. MainWindowHandle은 앱의 창이 최소화됐거나 아직 숨어 있으면
+ * tao가 이벤트를 받으려고 만든 창을 준다. 그래서 창의 클래스로 찾는다.
+ */
+const inWindow = (script, env) =>
+  powershell(
+    `$ErrorActionPreference = 'Stop'
     $native = Add-Type -Name Native -Namespace Moon -PassThru -MemberDefinition '
       [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
       [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+      public static IntPtr Find(int process) {
+        IntPtr window = IntPtr.Zero;
+        while ((window = FindWindowEx(IntPtr.Zero, window, "Tauri Window", null)) != IntPtr.Zero) {
+          int owner;
+          GetWindowThreadProcessId(window, out owner);
+          if (owner == process) break;
+        }
+        return window;
+      }
+      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
       [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
       [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
       [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
       [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
       [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
       [DllImport("user32.dll", EntryPoint = "SystemParametersInfo", SetLastError = true)] public static extern bool GetSystemParameter(uint action, uint param, out int value, uint flags);' | Where-Object Name -eq 'Native'
-    $window = (Get-Process moon-page -ErrorAction SilentlyContinue).MainWindowHandle
-    ${script}`);
+    $window = $native::Find([int](Get-Process moon-page -ErrorAction SilentlyContinue).Id)
+    ${script}`,
+    env,
+  );
 
 /** 창의 자리(왼쪽, 위, 오른쪽, 아래)와 최대화했는지, 화면의 크기. */
 function windowState() {
@@ -146,7 +165,7 @@ describe('실제 앱의 창 상태 기억', { skip: !windows }, () => {
   };
   /** 제목 표시줄의 닫기를 누른 것처럼 닫는다. */
   const close = async () => {
-    assert.equal(powershell('(Get-Process moon-page).CloseMainWindow()'), 'True');
+    inWindow('$null = $native::PostMessage($window, 0x0010, 0, 0)'); // WM_CLOSE
     await waitForNoApp();
     await app.close().catch(() => {});
     app = undefined;
@@ -256,24 +275,18 @@ describe('실제 앱의 창 상태 기억', { skip: !windows }, () => {
     const { rect } = await move();
     await close();
     // 창이 보이는 순간의 자리와, 프로세스가 생긴 뒤 걸린 시간을 잰다.
-    const seen = powershell(
-      `$ErrorActionPreference = 'Stop'
-      $native = Add-Type -Name First -Namespace Moon -PassThru -MemberDefinition '
-        [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
-        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);' | Where-Object Name -eq 'First'
-      $rect = New-Object 'Moon.First+Rect'
-      $app = Start-Process $env:MOON_PAGE_APP -PassThru
+    const seen = inWindow(
+      `$rect = New-Object 'Moon.Native+Rect'
       $clock = [Diagnostics.Stopwatch]::StartNew()
+      $app = Start-Process $env:MOON_PAGE_APP -PassThru
       while ($clock.ElapsedMilliseconds -lt 15000) {
-        $app.Refresh()
-        if ($app.MainWindowHandle -ne 0) {
-          $null = $native::GetWindowRect($app.MainWindowHandle, [ref]$rect)
-          break
-        }
+        $window = $native::Find($app.Id)
+        if ($native::IsWindowVisible($window)) { break }
       }
       $at = $clock.ElapsedMilliseconds
+      $null = $native::GetWindowRect($window, [ref]$rect)
       Start-Sleep -Milliseconds 1500
-      $null = $app.CloseMainWindow()
+      $null = $native::PostMessage($window, 0x0010, 0, 0)
       ($rect.L, $rect.T, $rect.R, $rect.B, $at) -join ' '`,
       { MOON_PAGE_APP: application, MOON_PAGE_DATA_DIR: dataDir },
     )
