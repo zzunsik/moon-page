@@ -1,0 +1,182 @@
+import type { Page } from '@playwright/test';
+import { mockBook } from '../../src/lib/ipc/mock/reader';
+import { expect, test } from './screens';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const card = (page: Page) => page.getByRole('region', { name: '다음 파일 이어 읽기' });
+const calls = async (page: Page) =>
+  JSON.parse((await page.locator('html').getAttribute('data-calls')) ?? '[]') as [
+    string,
+    unknown,
+  ][];
+const opens = async (page: Page) =>
+  (await calls(page)).filter(([name]) => name === 'reader_open').map(([, book]) => book);
+const positions = async (page: Page) =>
+  (
+    JSON.parse((await page.locator('html').getAttribute('data-shelf')) ?? '{}') as {
+      positions: Record<number, number>;
+    }
+  ).positions;
+const body = (page: Page) => page.locator('[data-seg]').first();
+
+/** 작품의 `book`을 `at`에서 연다. 적지 않으면 책의 끝이다. */
+async function openVolume(page: Page, book: number, query = '', at = 999_999) {
+  await page.goto(`/app.html?book=short&open=${book}&works&at=${at}${query}`);
+  await expect(body(page)).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+}
+const scroll = '&settings={"reader.mode":"scroll"}';
+const { size } = mockBook('short');
+
+test('마지막 쪽을 넘기면 카드가 나오고 읽던 위치는 책의 끝에 남는다', async ({ page }) => {
+  await openVolume(page, 7);
+  const before = (await positions(page))[7];
+  expect(before).toBeGreaterThan(size * 0.9);
+  await expect(card(page)).toHaveCount(0);
+  await page.keyboard.press('PageDown');
+
+  await expect(card(page)).toContainText('소금바람 연대기 1-100화 파일을 다 읽었습니다.');
+  await expect(card(page)).toContainText('다음 파일: 소금바람 연대기 101-200화');
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await expect(body(page)).toBeHidden();
+  expect((await positions(page))[7]).toBe(before);
+  // 앞으로 넘기면 마지막 쪽으로 돌아온다.
+  await page.keyboard.press('PageUp');
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  expect((await positions(page))[7]).toBe(before);
+  expect(await opens(page)).toEqual([7]);
+});
+
+for (const key of ['Enter', 'PageDown', 'Space', 'ArrowRight']) {
+  test(`카드에서 ${key}를 누르면 다음 파일을 연다`, async ({ page }) => {
+    await openVolume(page, 7);
+    const before = (await positions(page))[7];
+    await page.keyboard.press('PageDown');
+    await expect(button(page, '이어 읽기')).toBeFocused();
+    await page.keyboard.press(key);
+
+    await expect.poll(() => opens(page)).toEqual([7, 8]);
+    await expect(card(page)).toHaveCount(0);
+    expect((await positions(page))[7]).toBe(before);
+    // 서재에서는 이 책이 이어 읽을 책이다.
+    await button(page, '서재').click();
+    await expect(page.getByRole('region', { name: '소금바람 연대기' })).toContainText('2/3 파일');
+  });
+}
+
+test('키를 누르고 있으면 카드에서 멈춘다', async ({ page }) => {
+  await openVolume(page, 7);
+  await page.keyboard.down('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.keyboard.down('PageDown');
+  await page.keyboard.down('PageDown');
+  await page.keyboard.up('PageDown');
+  await expect(card(page)).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+});
+
+for (const [name, book] of [
+  ['마지막 권', 9],
+  ['작품에 들지 않은 책', 2],
+] as const) {
+  test(`${name}의 끝에는 카드가 없다`, async ({ page }) => {
+    await openVolume(page, book, '&library=6');
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('PageDown');
+    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+    await expect(card(page)).toHaveCount(0);
+
+    await openVolume(page, book, `&library=6${scroll}`);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown');
+    await expect(card(page)).toHaveCount(0);
+    expect(await opens(page)).toEqual([book]);
+  });
+}
+
+test('스크롤 모드는 글 끝에 카드가 이어지고, 끝에서 다음 쪽 키로 넘어간다', async ({ page }) => {
+  await openVolume(page, 7, scroll, 0);
+  await expect(card(page)).toHaveCount(0);
+  for (let i = 0; i < 80 && !(await card(page).isVisible()); i++) {
+    await page.keyboard.press('PageDown');
+  }
+  await page.getByRole('region', { name: '본문' }).evaluate((scroller) => {
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect(card(page)).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => (await positions(page))[7]).toBeGreaterThan(size * 0.9);
+  expect(await opens(page)).toEqual([7]);
+
+  // 누르고 있던 키로는 넘어가지 않는다.
+  await page.evaluate(() =>
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', repeat: true })),
+  );
+  expect(await opens(page)).toEqual([7]);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => opens(page)).toEqual([7, 8]);
+  expect((await positions(page))[7]).toBeGreaterThan(size * 0.9);
+});
+
+test('다음 파일이 없어졌으면 알리고 다시 찾은 뒤에 넘어간다', async ({ page }) => {
+  await openVolume(page, 7, '&works_missing=8');
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toContainText('다음 파일을 찾을 수 없습니다.');
+  await expect(button(page, '이어 읽기')).toHaveCount(0);
+  await page.keyboard.press('PageDown');
+  await expect(button(page, '다시 찾기')).toBeFocused();
+  expect(await opens(page)).toEqual([7]);
+
+  await page.keyboard.press('Enter');
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => opens(page)).toEqual([7, 8]);
+});
+
+test('다음 파일이 잠겼으면 알리고, 다시 시도하면 열린다', async ({ page }) => {
+  await openVolume(page, 7);
+  const before = (await positions(page))[7];
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new CustomEvent('fail-open', { detail: 'file_locked' })));
+  await page.keyboard.press('Enter');
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('다시 시도하세요.');
+  expect((await positions(page))[7]).toBe(before);
+  await dialog.getByRole('button', { name: '다시 시도' }).click();
+  await expect.poll(() => opens(page)).toEqual([7, 8, 8]);
+  await expect(body(page)).toBeVisible();
+});
+
+test('다음 파일을 알아내지 못하면 알리고, 다시 시도하면 카드가 나온다', async ({ page }) => {
+  await openVolume(page, 7, '&reader_next_file=io');
+  await page.keyboard.press('PageDown');
+  await page.getByRole('dialog').getByRole('button', { name: '다시 시도' }).click();
+  await expect(card(page)).toBeVisible();
+});
+
+test('카드가 나온 채로 모드를 바꾸면 읽던 끝이 보인다', async ({ page }) => {
+  await openVolume(page, 7);
+  const before = (await positions(page))[7];
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.keyboard.press('Control+m');
+  await expect(page.getByRole('region', { name: '본문' })).toBeVisible();
+  await expect(body(page)).toBeVisible();
+  expect((await positions(page))[7]).toBe(before);
+  await page.keyboard.press('Control+m');
+  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('최소 창과 글자 200%에서도 카드의 단추까지 볼 수 있다', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await openVolume(page, 7);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await page.keyboard.press('PageDown');
+  await button(page, '이어 읽기').scrollIntoViewIfNeeded();
+  await expect(button(page, '이어 읽기')).toBeInViewport({ ratio: 1 });
+  const box = (await card(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(640);
+});

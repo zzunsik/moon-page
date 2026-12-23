@@ -1,0 +1,73 @@
+import type { LibraryItem } from './ipc/types/LibraryItem';
+import type { Volume } from './ipc/types/Volume';
+import { percentOf } from './reading-status';
+import { text } from './strings/ko';
+
+/** 서재의 칸을 가리키는 이름. 작품은 이어 읽을 책이 바뀌어도 그대로다. */
+export function entryKey({ book, work }: LibraryItem): string {
+  return work ? `work-${work.work}` : String(book);
+}
+
+/** 칸에 보이는 제목. */
+export function entryTitle({ title, work }: LibraryItem): string {
+  return work?.title ?? title;
+}
+
+/** 칸에 든 책의 번호. */
+export function entryBooks({ book, work }: LibraryItem): number[] {
+  return work ? work.volumes.map(({ item }) => item.book) : [book];
+}
+
+/** "2/3 파일 · 41%". 읽은 적이 없으면 "파일 3개 · 새 책"이다. */
+export function workStatus({ last_opened_at, work }: LibraryItem): string {
+  if (!work) return '';
+  const count = work.volumes.length;
+  if (last_opened_at === null) {
+    return `${text('work.files', { count })} · ${text('library.status.new')}`;
+  }
+  const place = text('work.place', { position: work.position, count });
+  const percent = percentOf(work);
+  return percent === null ? place : `${place} · ${percent}%`;
+}
+
+/** 파일 순서 목록의 "2.1MB · 다 읽음". */
+export function volumeStatus({ item, size }: Volume): string {
+  const percent = percentOf(item);
+  const state =
+    item.last_opened_at === null
+      ? text('work.volume.unread')
+      : percent === 100
+        ? text('work.volume.done')
+        : text('work.volume.reading', { percent: percent ?? 0 });
+  return size === null ? state : `${sizeText(size)} · ${state}`;
+}
+
+export function sizeText(size: number): string {
+  const megabytes = size / (1024 * 1024);
+  if (megabytes >= 1) return text('work.size.mb', { size: megabytes.toFixed(1) });
+  return text('work.size.kb', { size: Math.max(1, Math.round(size / 1024)) });
+}
+
+/** 묶을 책의 제목에서 작품 제목의 처음 값을 짓는다. 제목마다 같은 앞부분에서 권수 표시를 뗀다. */
+export function suggestTitle(titles: string[]): string {
+  const [first, ...rest] = titles.map((title) => [...title.normalize('NFC')]);
+  let length = first.length;
+  for (const title of rest) {
+    let same = 0;
+    while (same < length && title[same] === first[same]) same += 1;
+    length = same;
+  }
+  const shared = first.slice(0, length).join('');
+  const name = shared
+    .replace(/[\s\d\p{P}]+$/u, '')
+    .replace(/\s제$/u, '')
+    .trim();
+  return [...name].length > 1 ? name : titles[0];
+}
+
+/** `from`번째를 `to`번째로 옮긴 새 배열. */
+export function moved<T>(list: T[], from: number, to: number): T[] {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}

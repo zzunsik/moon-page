@@ -4,11 +4,13 @@
   import { belongsToControl, shortcut, turnKey } from '../reader/keys';
   import { OpenBook } from '../reader/book.svelte';
   import { defaultTypo, margins, textBox, type Typo } from '../reader/layout';
+  import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
   import CandidateDialog from './CandidateDialog.svelte';
+  import NextFileCard from './NextFileCard.svelte';
   import PageView from './PageView.svelte';
   import ScrollView from './ScrollView.svelte';
   import ToastBar from './ToastBar.svelte';
@@ -55,6 +57,37 @@
     untrack(() => content?.flush());
   });
 
+  /** 페이지 모드에서 마지막 쪽을 넘겨 다음 파일 카드가 나왔다. 읽던 위치는 마지막 쪽 그대로다. */
+  let passed = $state(false);
+  const nextPage = $derived(passed && mode === 'page' ? book.next : null);
+  /** 넘기기를 부른 횟수. 다음 파일을 묻는 동안 또 넘기면 앞의 것은 그만둔다. */
+  let turns = 0;
+  /** 키를 누르고 있어 이어서 온 넘기기다. */
+  let held = false;
+
+  $effect.pre(() => {
+    void [mode, book.jumps];
+    passed = false;
+  });
+
+  async function past() {
+    if (mode === 'scroll') {
+      if (!held) openNext();
+      return;
+    }
+    const mine = turns;
+    await book.loadNext(() => void past());
+    if (mine === turns) passed = true;
+  }
+
+  function openNext() {
+    if (book.next && !book.next.missing) view.openBook(book.next.book);
+  }
+
+  async function relocateNext(id: number) {
+    if (await library.relocate(id)) await book.loadNext();
+  }
+
   // 사용자 글꼴은 #33이 더한다. 그때까지는 기본 글꼴로 보인다.
   const font = $derived(
     typo['typo.font'] === 'malgun_gothic' ? "'Malgun Gothic', sans-serif" : 'var(--font-body)',
@@ -76,7 +109,11 @@
     const direction = turnKey(event);
     if (!direction || !content || belongsToControl(event.target, event.key)) return;
     event.preventDefault();
-    void content.turn(direction);
+    turns += 1;
+    held = event.repeat;
+    if (!nextPage) void content.turn(direction);
+    else if (direction === 'prev') passed = false;
+    else if (!held) openNext();
   }
 
   function changeMode() {
@@ -109,19 +146,47 @@
   {#if book.ready && book.at && height > 0}
     {@const Content = mode === 'page' ? PageView : ScrollView}
     <h1>{book.ready.title}</h1>
+    {#snippet tail()}
+      {#if book.next}
+        {@const { book: next } = book.next}
+        <NextFileCard
+          next={book.next}
+          width={box.width}
+          onopen={openNext}
+          onrelocate={() => relocateNext(next)}
+        />
+      {/if}
+    {/snippet}
     {#key book.jumps}
-      <Content
-        bind:this={content}
-        start={book.at}
-        {box}
-        {line}
-        {typo}
-        label={text('reader.body')}
-        load={(from, direction) => book.segment(from, direction)}
-        onmove={(at) => book.moved(at)}
-        onerror={(reason, retry) => book.failed(reason, retry)}
-      />
+      <!-- 카드 쪽이 나와도 본문은 그 자리에 두어 돌아오면 그대로 보인다. -->
+      <div class="content" class:passed={nextPage} inert={!!nextPage}>
+        <Content
+          bind:this={content}
+          start={book.at}
+          {box}
+          {line}
+          {typo}
+          label={text('reader.body')}
+          load={(from, direction) => book.segment(from, direction)}
+          onmove={(at) => book.moved(at)}
+          onend={() => void book.loadNext()}
+          onpast={() => void past()}
+          tail={book.next ? tail : undefined}
+          onerror={(reason, retry) => book.failed(reason, retry)}
+        />
+      </div>
     {/key}
+    {#if nextPage}
+      <div class="next" style:padding-top="{margin.top}px">
+        <NextFileCard
+          next={nextPage}
+          width={box.width}
+          page
+          onopen={openNext}
+          onrelocate={() => relocateNext(nextPage.book)}
+        />
+      </div>
+    {/if}
   {:else if !book.candidates}
     <p class="opening" role="status">{text('reader.opening')}</p>
   {/if}
@@ -167,6 +232,22 @@
 
   .back > :global(button) {
     color: var(--muted);
+  }
+
+  .content {
+    display: contents;
+  }
+
+  .passed {
+    visibility: hidden;
+  }
+
+  .next {
+    position: absolute;
+    overflow: hidden auto;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
   }
 
   /* 화면에는 #32의 도구 막대가 제목을 보인다. */

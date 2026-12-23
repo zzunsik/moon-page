@@ -262,6 +262,11 @@ export class MockReader {
     return place(chapter.start);
   }
 
+  /** 세션에서 지금 읽는 책. */
+  bookOf(session: number): number {
+    return this.#reading(session).book;
+  }
+
   save(session: number, at: ViewPos): void {
     const reading = this.#reading(session);
     const byte = this.#book.byte(at);

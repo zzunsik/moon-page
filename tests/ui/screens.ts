@@ -36,6 +36,53 @@ export const screens = [
     opens: '책 정보',
     then: '서재에서 빼기',
   },
+  // 작품. 고르기와 묶기 대화 상자는 단추를 차례로 눌러 연다.
+  { name: 'work-card', path: '/app.html?library=6&works', ready: '모든 책' },
+  {
+    name: 'work-info',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '소금바람 연대기 작품 정보',
+    opens: '작품 정보',
+  },
+  {
+    name: 'work-pick',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '작품으로 묶기'],
+      ['checkbox', /소금바람 연대기/],
+    ],
+    until: '4권 고름',
+  },
+  {
+    name: 'work-group',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '작품으로 묶기'],
+      ['checkbox', /소금바람 연대기/],
+      ['button', '묶기'],
+    ],
+    until: '이미 다른 작품에 든 책이 있습니다.',
+  },
+  {
+    name: 'next-file-page',
+    path: '/app.html?book=short&open=7&works&at=999999',
+    ready: '3번째 정류장',
+    key: 'PageDown',
+    until: '다음 파일: 소금바람 연대기 101-200화',
+  },
+  {
+    name: 'next-file-scroll',
+    path: '/app.html?book=short&open=7&works&at=999999&settings={"reader.mode":"scroll"}',
+    ready: '3번째 정류장',
+    until: '다음 파일: 소금바람 연대기 101-200화',
+  },
   // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
   { name: 'reader-page', path: '/app.html?book=short', ready: '1번째 정류장' },
   {
@@ -114,6 +161,13 @@ export async function openScreen(
     await page.getByRole('button', { name: screen.then, exact: true }).click();
     await expect(page.getByRole('dialog', { name: '이 책을 서재에서 뺄까요?' })).toBeVisible();
   }
+  if ('clicks' in screen) {
+    for (const [role, name] of screen.clicks) {
+      await page.getByRole(role, { name, exact: true }).click();
+    }
+  }
+  if ('key' in screen) await page.keyboard.press(screen.key);
+  if ('until' in screen) await expect(page.getByText(screen.until)).toBeVisible();
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {
     document.documentElement.style.fontSize = `${percent}%`;

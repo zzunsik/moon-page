@@ -4,6 +4,7 @@ import { openChannel } from '../ipc/channels';
 import {
   readerChoose,
   readerClose,
+  readerNextFile,
   readerOpen,
   readerSavePosition,
   readerSeek,
@@ -12,6 +13,7 @@ import {
 import type { BookEvent } from '../ipc/types/BookEvent';
 import type { Candidate } from '../ipc/types/Candidate';
 import type { Direction } from '../ipc/types/Direction';
+import type { NextFile } from '../ipc/types/NextFile';
 import type { ReadyBook } from '../ipc/types/ReadyBook';
 import type { SeekTo } from '../ipc/types/SeekTo';
 import type { Segment } from '../ipc/types/Segment';
@@ -66,6 +68,8 @@ export class OpenBook {
   at = $state.raw<SegmentAt | null>(null);
   /** 화면이 아니라 여기서 자리를 옮긴 횟수. 바뀌면 화면을 `at`에서 새로 그린다. */
   jumps = $state(0);
+  /** 작품에서 이 책 다음의 파일. 책의 끝에 닿아야 묻는다. */
+  next = $state.raw<NextFile | null>(null);
 
   readonly #options: Options;
   readonly #events = openChannel<BookEvent>((event) => {
@@ -84,6 +88,7 @@ export class OpenBook {
   #book: number;
   #session: number | null = null;
   #closed = false;
+  #askedNext = false;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -164,6 +169,17 @@ export class OpenBook {
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
+  /** 다음 파일을 묻는다. 실패하면 알리고, 다시 시도하면 `retry`를 부른다. */
+  async loadNext(retry: () => void = () => void this.loadNext()): Promise<void> {
+    this.#askedNext = true;
+    try {
+      const next = await readerNextFile(this.#session!);
+      if (!this.#closed) this.next = next;
+    } catch (reason) {
+      this.failed(reason, retry);
+    }
+  }
+
   async go(to: SeekTo): Promise<void> {
     try {
       const at = await readerSeek(this.#session!, to);
@@ -217,6 +233,8 @@ export class OpenBook {
     switch (event.type) {
       case 'identity':
         this.#book = event.book;
+        // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다.
+        if (this.#askedNext) void this.loadNext();
         if (event.kind === 'new_edition') {
           toasts.show({
             message: text('edition.new'),

@@ -396,6 +396,20 @@ fn grouping_read_books_continues_the_latest_one() {
     assert_eq!((item.book, item.work.as_ref().unwrap().position), (two, 2));
 }
 
+/// 시계를 뒤로 돌렸으면 전에 읽은 책의 시각이 더 늦다.
+#[test]
+fn last_opened_volume_wins_over_a_later_clock() {
+    let world = World::new();
+    let one = world.known("1.txt", &story("달", "하나"), 5);
+    let two = world.known("2.txt", &story("별", "둘"), 5);
+    world.group("연작", &[one, two]).unwrap();
+    world.run("UPDATE book SET last_opened_at = 99999999999999 WHERE id = 1");
+
+    let (_ready, _events) = world.open(two);
+
+    assert_eq!(world.shown_work().position, 2);
+}
+
 #[test]
 fn work_takes_one_place_in_every_order() {
     let world = World::new();

@@ -1,0 +1,299 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './screens';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const checkbox = (page: Page, name: RegExp) => page.getByRole('checkbox', { name });
+const calls = async (page: Page) =>
+  JSON.parse((await page.locator('html').getAttribute('data-calls')) ?? '[]') as unknown[];
+const titles = (page: Page) => page.locator('li .open .title').allTextContents();
+const files = (page: Page) => page.locator('[data-volume] .name').allTextContents();
+const workPanel = (page: Page) => page.getByRole('complementary', { name: '작품 정보' });
+
+const [one, two, three] = ['1-100화', '101-200화', '201-250화'].map(
+  (part) => `소금바람 연대기 ${part}`,
+);
+
+async function openWork(page: Page, query = '') {
+  await page.goto(`/app.html?library=6&works${query}`);
+  await button(page, '소금바람 연대기 작품 정보').click();
+  await expect(workPanel(page)).toBeVisible();
+}
+
+/** 책 정보에서 묶기를 시작한다. */
+async function startPicking(page: Page, title = '달빛 정류장') {
+  await button(page, `${title} 책 정보`).click();
+  await button(page, '작품으로 묶기').click();
+}
+
+test('책을 골라 작품으로 묶으면 한 칸이 되고 순서를 볼 수 있다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await startPicking(page);
+
+  await expect(checkbox(page, /^달빛 정류장/)).toBeFocused();
+  await expect(checkbox(page, /^달빛 정류장/)).toBeChecked();
+  await expect(button(page, '묶기')).toBeDisabled();
+  await checkbox(page, /^별을 세는 밤/).click();
+  await expect(page.getByRole('status').getByText('2권 고름')).toBeVisible();
+  await button(page, '묶기').click();
+  const dialog = page.getByRole('dialog', { name: '작품으로 묶기' });
+  await expect(dialog.getByLabel('작품 제목')).toBeFocused();
+  await expect(dialog).not.toContainText('이미 다른 작품에');
+  await dialog.getByLabel('작품 제목').fill('밤 연작');
+  await page.keyboard.press('Enter');
+
+  await expect(workPanel(page).getByRole('heading', { name: '밤 연작' })).toBeVisible();
+  expect(await files(page)).toEqual(['달빛 정류장', '별을 세는 밤']);
+  expect(await titles(page)).toContain('밤 연작');
+  expect(await titles(page)).not.toContain('별을 세는 밤');
+  await expect(page.getByText('6권', { exact: true })).toBeVisible();
+  const [[command, args]] = (await calls(page)) as [[string, { title: string; books: number[] }]];
+  expect(command).toBe('work_create');
+  expect(args.title).toBe('밤 연작');
+  expect(args.books).toHaveLength(2);
+});
+
+test('제목이 비었거나 너무 길면 묶지 않고 칸 아래에 알린다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await startPicking(page);
+  await checkbox(page, /^별을 세는 밤/).click();
+  await button(page, '묶기').click();
+  const title = page.getByLabel('작품 제목');
+
+  await title.fill(' ');
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveAccessibleDescription('제목을 입력하세요.');
+  expect(await calls(page)).toEqual([]);
+  await title.fill('가'.repeat(501));
+  await page.keyboard.press('Enter');
+
+  await expect(title).toHaveAccessibleDescription('작품 제목은 500자까지 쓸 수 있습니다.');
+  await expect(title).toBeFocused();
+  await title.fill('🌙'.repeat(500));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(workPanel(page)).toBeVisible();
+});
+
+test('고르기를 Esc나 취소로 그만두면 그대로고 초점이 고르던 책에 있다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  for (const cancel of [() => page.keyboard.press('Escape'), () => button(page, '취소').click()]) {
+    await startPicking(page);
+    await expect(checkbox(page, /^달빛 정류장/)).toBeFocused();
+    await cancel();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
+  }
+  expect(await calls(page)).toEqual([]);
+});
+
+test('고르기는 키보드로 되고 책을 열지 않는다', async ({ page }) => {
+  await page.goto('/app.html?library=6');
+  await startPicking(page);
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(page.getByText('2권 고름')).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Space');
+
+  await expect(page.getByText('1권 고름')).toBeVisible();
+  await expect(checkbox(page, /^달빛 정류장/)).not.toBeChecked();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('다른 작품에 든 책을 묶으면 그 묶음이 없어진다고 먼저 알린다', async ({ page }) => {
+  await page.goto('/app.html?library=6&works');
+  await startPicking(page);
+  await checkbox(page, /^소금바람 연대기/).click();
+  await expect(page.getByText('4권 고름')).toBeVisible();
+  await button(page, '묶기').click();
+
+  const dialog = page.getByRole('dialog', { name: '작품으로 묶기' });
+  await expect(dialog).toContainText(
+    '"소금바람 연대기"의 파일 3개가 옮겨 오고, "소금바람 연대기" 묶음은 없어집니다.',
+  );
+  await dialog.getByLabel('작품 제목').fill('모음');
+  await page.keyboard.press('Enter');
+
+  await expect(workPanel(page)).toContainText('파일 4개');
+  expect(await titles(page)).toContain('모음');
+  expect(await titles(page)).not.toContain('소금바람 연대기');
+});
+
+test('작품에 파일을 더하면 끝에 붙고 묻지 않는다', async ({ page }) => {
+  await openWork(page);
+  await button(page, '파일 더하기').click();
+  await expect(page.getByText('"소금바람 연대기"에 더할 책을 고르세요.')).toBeVisible();
+  await expect(checkbox(page, /^소금바람 연대기/)).toHaveCount(0);
+  await expect(button(page, '더하기')).toBeDisabled();
+  await checkbox(page, /^별을 세는 밤/).click();
+  await button(page, '더하기').click();
+
+  await expect(workPanel(page)).toContainText('파일 4개');
+  expect(await files(page)).toEqual([one, two, three, '별을 세는 밤']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('순서 바꾸기', () => {
+  const ways: Record<string, (page: Page) => Promise<void>> = {
+    끌기: async (page) => {
+      const grip = page.locator('[data-volume="9"] .grip');
+      const target = await page.locator('[data-volume="7"]').boundingBox();
+      await grip.hover();
+      await page.mouse.down();
+      await page.mouse.move(target!.x + 10, target!.y + 5, { steps: 8 });
+      await page.mouse.up();
+    },
+    'Alt+↑': async (page) => {
+      await button(page, `${three} 열기`).focus();
+      await page.keyboard.press('Alt+ArrowUp');
+      await page.keyboard.press('Alt+ArrowUp');
+      await expect(button(page, `${three} 열기`)).toBeFocused();
+    },
+    단추: async (page) => {
+      await button(page, `${three} 위로`).click();
+      await button(page, `${three} 위로`).click();
+      await expect(button(page, `${three} 위로`)).toBeDisabled();
+    },
+  };
+  for (const [name, move] of Object.entries(ways)) {
+    test(`${name}로 셋째를 첫째로 옮기고 알린다`, async ({ page }) => {
+      await openWork(page);
+      await move(page);
+
+      await expect(page.getByRole('status').getByText('1번째로 옮김')).toBeAttached();
+      expect(await files(page)).toEqual([three, one, two]);
+      await expect
+        .poll(async () => (await calls(page)).at(-1))
+        .toEqual(['work_reorder', { work: 1, books: [9, 7, 8] }]);
+      // 저장된 순서로 다시 열린다. 읽던 책은 이제 셋째다.
+      await button(page, '닫기').click();
+      await button(page, '소금바람 연대기 작품 정보').click();
+      expect(await files(page)).toEqual([three, one, two]);
+      await expect(workPanel(page)).toContainText('3/3 파일');
+    });
+  }
+
+  test('끌다가 Esc를 누르면 제자리로 돌아가고 패널은 열려 있다', async ({ page }) => {
+    await openWork(page);
+    const target = await page.locator('[data-volume="7"]').boundingBox();
+    await page.locator('[data-volume="9"] .grip').hover();
+    await page.mouse.down();
+    await page.mouse.move(target!.x + 10, target!.y + 5, { steps: 8 });
+    await expect.poll(() => files(page)).toEqual([three, one, two]);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+
+    expect(await files(page)).toEqual([one, two, three]);
+    await expect(workPanel(page)).toBeVisible();
+    expect(await calls(page)).toEqual([]);
+  });
+
+  test('저장하는 동안 또 옮기면 마지막 순서까지 저장한다', async ({ page }) => {
+    await openWork(page, '&work_ms=150');
+    await button(page, `${one} 열기`).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.keyboard.press('Alt+ArrowDown');
+    expect(await files(page)).toEqual([two, three, one]);
+
+    await expect
+      .poll(async () => (await calls(page)).at(-1))
+      .toEqual(['work_reorder', { work: 1, books: [8, 9, 7] }]);
+    await expect(workPanel(page)).toContainText('1/3 파일');
+    expect(await files(page)).toEqual([two, three, one]);
+  });
+
+  test('저장하지 못하면 알리고 앞의 순서로 돌아간다', async ({ page }) => {
+    await openWork(page, '&work_reorder=db_unavailable');
+    await button(page, `${one} 아래로`).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await files(page)).toEqual([one, two, three]);
+  });
+});
+
+test('묶음을 풀면 책과 읽던 위치가 그대로 남는다', async ({ page }) => {
+  await openWork(page);
+  await button(page, '묶음 풀기').click();
+  const dialog = page.getByRole('dialog', { name: '작품 묶음을 풀까요?' });
+  await expect(dialog).toContainText('책과 읽던 위치, 북마크는 서재에 그대로 남습니다.');
+  await expect(dialog.getByRole('button', { name: '취소' })).toBeFocused();
+  await dialog.getByRole('button', { name: '묶음 풀기' }).click();
+
+  await expect(workPanel(page)).toHaveCount(0);
+  await expect(page.getByText('9권', { exact: true })).toBeVisible();
+  await expect(button(page, `${one} 다 읽음`)).toBeVisible();
+  await expect(button(page, `${two} 28% · 오늘`)).toBeVisible();
+  expect(await calls(page)).toEqual([['work_dissolve', { work: 1 }]]);
+});
+
+test('작품은 마지막으로 읽은 책을 열고 카드에 몇 번째인지 보인다', async ({ page }) => {
+  await page.goto('/app.html?library=6&works');
+  const card = page.getByRole('region', { name: '소금바람 연대기' });
+  await expect(card).toContainText('서해인 · 2/3 파일');
+  await expect(card).toContainText('49%');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => calls(page)).toEqual([['reader_open', 8]]);
+
+  // 다른 권을 읽고 나오면 그 권이 이어 읽을 책이다.
+  await button(page, '서재').click();
+  await button(page, '소금바람 연대기 작품 정보').click();
+  await button(page, `${three} 열기`).click();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await button(page, '서재').click();
+  await expect(card).toContainText('3/3 파일');
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['reader_open', 9]);
+});
+
+test('작품에서 한 권의 정보를 보고 닫으면 작품으로 돌아온다', async ({ page }) => {
+  await openWork(page);
+  await button(page, `${one} 책 정보`).click();
+  await expect(page.getByRole('complementary', { name: '책 정보' })).toBeVisible();
+  await expect(page.getByLabel('제목', { exact: true })).toHaveValue(one);
+  // 이미 작품에 든 책은 여기서 새로 묶지 않는다.
+  await expect(button(page, '작품으로 묶기')).toHaveCount(0);
+  await button(page, '닫기').click();
+  await expect(workPanel(page)).toBeVisible();
+});
+
+test('권을 빼면 작품에 남은 책을 보이고 한 권만 남으면 보통 책이다', async ({ page }) => {
+  await openWork(page);
+  const remove = async (name: string) => {
+    await button(page, `${name} 책 정보`).click();
+    await button(page, '서재에서 빼기').click();
+    await page.getByRole('dialog').getByRole('button', { name: '빼기' }).click();
+  };
+  await remove(three);
+  await expect(workPanel(page)).toContainText('파일 2개');
+  expect(await files(page)).toEqual([one, two]);
+  await remove(two);
+
+  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(button(page, `${one} 다 읽음`)).toBeVisible();
+  await expect(page.getByText('작품', { exact: true })).toHaveCount(0);
+});
+
+test('없는 파일은 작품 안에서 다시 찾는다', async ({ page }) => {
+  await openWork(page, '&works_missing=9');
+  const row = page.locator('[data-volume="9"]');
+  await expect(row).toContainText('파일을 찾을 수 없음');
+  await button(page, `${three} 다시 찾기`).click();
+  await expect(row).toContainText('1.2MB · 안 읽음');
+  expect(await calls(page)).toEqual([['library_relocate', { book: 9 }]]);
+});
+
+test('최소 창과 글자 200%에서도 작품 패널이 가로로 넘치지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.goto('/app.html?library=6&works');
+  await button(page, '소금바람 연대기 작품 정보').click();
+  // 작은 창에서는 패널이 본문을 덮는다.
+  const panel = page.getByRole('dialog', { name: '작품 정보' });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const overflow = await panel.evaluate((panel) =>
+    [panel, ...panel.querySelectorAll('*')]
+      .filter((each) => each.getBoundingClientRect().right > innerWidth + 0.5)
+      .map((each) => each.className),
+  );
+  expect(overflow).toEqual([]);
+});
