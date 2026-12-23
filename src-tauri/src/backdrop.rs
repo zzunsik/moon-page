@@ -7,14 +7,40 @@
 //! `tests/fixtures/backdrops.json`을 양쪽 시험이 함께 읽어, 한쪽만 고치면 실패한다.
 
 use moon_library::store::{Settings, Theme};
-use tauri::WebviewWindow;
 use tauri::window::Color;
+use tauri::{AppHandle, Manager, Webview, WebviewWindow};
+
+use crate::os;
 
 const LIGHT: Color = Color(251, 248, 241, 255);
 const DARK: Color = Color(30, 27, 23, 255);
 const SEPIA: Color = Color(241, 231, 208, 255);
 /// 고친 적 없는 사용자 색의 바탕.
 const CUSTOM: Color = Color(232, 238, 233, 255);
+
+/// 화면을 불러오기 시작할 때까지 웹뷰를 숨겨 창의 바탕을 보인다. 창을 만든 뒤에 부른다.
+///
+/// 그 전의 웹뷰에는 빈 문서가 있다. OS가 어둡게면 빈 문서는 칠한 색이 아니라 웹뷰의 어두운 색
+/// (`#121212`)으로 그려진다.
+pub fn hide_webview(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(os::MAIN_WINDOW) {
+        let webview: &Webview = window.as_ref();
+        if webview.hide().is_err() {
+            log::warn!("웹뷰를 숨기지 못했다");
+        }
+    }
+}
+
+/// 숨긴 웹뷰를 보인다. 화면을 불러오기 시작하면 부른다. 이미 보이면 아무 일도 없다.
+pub fn show_webview(webview: &Webview) {
+    if webview.show().is_err() {
+        log::error!("웹뷰를 보이지 못했다");
+    }
+    // 창이 초점을 받을 때 웹뷰가 숨어 있었으면 넘겨받지 못했다.
+    if webview.window().is_focused().unwrap_or(false) {
+        let _ = webview.set_focus();
+    }
+}
 
 /// 창과 웹뷰에 `settings`의 바탕색을 칠한다. 창을 보이기 전에 부른다.
 pub fn paint(window: &WebviewWindow, settings: &Settings) {
