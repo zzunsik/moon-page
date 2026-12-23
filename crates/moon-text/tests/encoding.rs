@@ -629,3 +629,49 @@ fn jamo_marks_short_korean() {
         assert_eq!(detect(&encode(EUC_KR, text)).encoding, EUC_KR, "{text}");
     }
 }
+
+#[test]
+fn each_syllable_shared_with_chinese_keeps_a_short_korean_word() {
+    // 낱말마다 `SHARED_WITH_KOREAN`의 글자 하나와 겹친다. 그 글자를 `COMMON_CHINESE`로 옮기면 GBK가 된다.
+    for (shared, text) in [
+        ("个", "몸통"),
+        ("了", "범죄"),
+        ("后", "빈칸"),
+        ("去", "결혼"),
+        ("会", "삔침"),
+        ("前", "품속"),
+        ("里", "논쟁"),
+        ("么", "척박"),
+        ("其", "페달"),
+        ("到", "돕던 날"),
+        ("对", "뚤뚤"),
+        ("道", "돛단배"),
+        ("都", "떼창"),
+        ("被", "굳건"),
+        ("起", "폅"),
+        ("把", "겉옷"),
+        ("能", "팝콘"),
+        ("那", "컸던"),
+        ("就", "앎"),
+        ("可", "옵션"),
+        ("还", "뻘쭘"),
+        ("你", "콱"),
+        ("地", "뒈져"),
+        ("大", "댕댕이"),
+        ("出", "놔줘"),
+        ("出", "냅둬, 놔둬"),
+    ] {
+        let bytes = encode(EUC_KR, text);
+        assert!(
+            decode(GBK, &bytes).contains(shared),
+            "{text}에는 {shared}와 겹치는 음절이 있어야 한다"
+        );
+        for count in [1, 100] {
+            assert_eq!(
+                detect(&bytes.repeat(count)).encoding,
+                EUC_KR,
+                "{count}번 반복: {text}"
+            );
+        }
+    }
+}
