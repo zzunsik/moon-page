@@ -255,7 +255,7 @@ if (import.meta.main) {
       JSON.parse(read('src-tauri/capabilities/default.json')),
       commandNames(read('src-tauri/src/ipc/command_names.rs')),
     ),
-    ...dependencyProblems(tree).filter(() => false),
+    ...dependencyProblems(tree),
     ...lintExceptionProblems(sources('*.rs')),
     ...cargoLintProblems(sources('*Cargo.toml')),
     ...eslintDisableProblems(sources('src')),
