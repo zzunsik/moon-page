@@ -768,6 +768,8 @@ describe('실제 앱의 테마', () => {
         await control.click();
         // 색 고르기 창은 누른 뒤 늦게 뜬다. 뜨기 전에 보낸 Esc는 사라진다.
         await driver.wait(() => popups() === 1, 15_000, `${name}이 열리지 않았다`);
+        // 앱을 켜고 처음 연 색 고르기 창은 보인 뒤에도 0.2초쯤 Esc를 놓친다. 준비된 때를 알 방법이 없어 기다린다.
+        await driver.sleep(500);
         await driver.actions().sendKeys(Key.ESCAPE).perform();
         await driver.wait(() => popups() === 0, 15_000, `첫 Esc로 ${name}이 닫혀야 한다`);
         await driver.sleep(500);
