@@ -246,3 +246,20 @@ fn only_a_listed_font_can_be_chosen() {
     assert_eq!(loaded.settings.typo_size, 22);
     assert_eq!(loaded.invalid_keys, ["typo.font"]);
 }
+
+#[test]
+fn failed_copy_leaves_no_unfinished_file() {
+    let folders = Folders::new();
+    let dbs = folders.dbs();
+    let source = folders.file("고른 글꼴.otf", &maru_buri("Regular"));
+    let font = folders.import(&dbs, &source).unwrap();
+    // 복사본이 있을 자리를 폴더로 막으면 이름을 바꾸지 못한다.
+    let copy = folders.data.path().join("fonts").join(&font.file_name);
+    fs::remove_file(&copy).unwrap();
+    fs::create_dir_all(copy.join("막음")).unwrap();
+
+    let result = folders.import(&dbs, &source);
+
+    assert!(matches!(result, Err(FontError::Save(_))), "{result:?}");
+    assert_eq!(folders.copies(), [font.file_name], "쓰던 파일이 남았다");
+}
