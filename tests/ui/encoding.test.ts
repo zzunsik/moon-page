@@ -506,3 +506,61 @@ test('지금 인코딩을 고르면 다음부터 묻지 않게 적고, 화면과
   await expect(page.locator('aside li').first()).toBeVisible();
   await expect(page.getByText('인코딩을 바꿨습니다.')).toHaveCount(0);
 });
+
+for (const [name, key] of [
+  ['목차', 'Control+t'],
+  ['설정', 'Control+,'],
+]) {
+  for (const width of [960, 800]) {
+    test(`배너가 떠 있거나 사라져도 옆 패널의 바닥이 창에 맞는다: ${name}, ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 600 });
+      await openBook(page, 'short&detected=GBK');
+      const box = () =>
+        page.locator('aside').evaluate((aside) => {
+          const { top, bottom } = aside.getBoundingClientRect();
+          return { top: Math.round(top), bottom: Math.round(bottom), window: innerHeight };
+        });
+      const fits = () =>
+        expect
+          .poll(async () => {
+            const { bottom, window } = await box();
+            return bottom - window;
+          })
+          .toBe(0);
+      await page.keyboard.press(key);
+      await fits();
+      const { top } = await box();
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(600);
+      // 덮는 패널이 열려 있으면 배너를 누를 수 없다. 닫고 배너를 닫은 뒤 다시 연다.
+      if (width < 960) await page.keyboard.press('Escape');
+      await page.getByRole('status').getByRole('button', { name: '닫기' }).click();
+      await expect(banner(page)).toBeHidden();
+      if (width < 960) {
+        await expect(page.locator('aside')).toHaveCount(0);
+        await page.keyboard.press(key);
+      }
+      await fits();
+      expect((await box()).top, '배너의 높이만큼 올라간다').toBeLessThan(top);
+    });
+  }
+}
+
+test('배너가 사라져 목차가 길어져도 읽는 장이 가운데에 있다', async ({ page }) => {
+  await openBook(page, 'serial&detected=GBK&at=22000');
+  await page.keyboard.press('Control+t');
+  /** 읽는 장이 서랍의 목록 칸 가운데에서 벗어난 px. */
+  const off = () =>
+    page.locator('aside li button[aria-current]').evaluate((row) => {
+      let box = row.parentElement!;
+      while (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY === 'visible')
+        box = box.parentElement!;
+      const [a, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
+      return Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2);
+    });
+  await expect.poll(off).toBeLessThan(3);
+  await page.getByRole('status').getByRole('button', { name: '닫기' }).click();
+  await expect(banner(page)).toBeHidden();
+  await expect.poll(off).toBeLessThan(3);
+});
