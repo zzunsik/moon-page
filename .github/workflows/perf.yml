@@ -60,11 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            channel: ''
-          - os: windows-latest
-            channel: msedge
+        os: [ubuntu-latest, windows-latest]
         run: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -82,12 +78,12 @@ jobs:
         run: npm ci
 
       - name: 시험용 브라우저
-        if: matrix.channel == ''
+        if: matrix.os == 'ubuntu-latest'
         run: npx playwright install --with-deps --only-shell chromium
 
       - name: 화면 측정
         env:
-          PERF_CHANNEL: ${{ matrix.channel }}
+          PERF_CHANNEL: ${{ matrix.os == 'windows-latest' && 'msedge' || '' }}
         run: npm run perf:web
 
   # 계측 빌드를 띄워 잰다. 기준 PC의 값이 아니므로 목표를 판정하지 않는다.

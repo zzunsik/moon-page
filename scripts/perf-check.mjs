@@ -55,7 +55,8 @@ export function medians(runs) {
   );
 }
 
-const ms = (/** @type {number} */ ns) => `${(ns / 1e6).toPrecision(3)}ms`;
+const ms = (/** @type {number} */ ns) =>
+  `${ns < 1e9 ? (ns / 1e6).toPrecision(3) : Math.round(ns / 1e6)}ms`;
 
 /** criterion이 폴더에 남긴 결과를 읽는다. @param {string} dir @returns {Times} */
 export function readResults(dir) {

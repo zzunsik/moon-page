@@ -15,6 +15,9 @@ test('기준값의 5배까지는 통과하고 넘으면 실패한다', () => {
   assert.deepEqual(regressions({ index: 5.1e6, hash: 1 }, { index: 1e6, hash: 1 }), [
     'index: 5.10ms, 기준값 1.00ms의 5.1배',
   ]);
+  assert.deepEqual(regressions({ index: 12e9 }, { index: 2e9 }), [
+    'index: 12000ms, 기준값 2000ms의 6.0배',
+  ]);
 });
 
 test('벤치와 기준값이 어긋나면 실패한다', () => {
