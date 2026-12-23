@@ -112,7 +112,7 @@ const textSizeKey = 'HKCU:\\Software\\Microsoft\\Accessibility';
 /** 설정의 "텍스트 크기"(%). 바꾼 적이 없으면 빈 글이다. */
 export const readTextSize = () =>
   powershell(`(Get-ItemProperty '${textSizeKey}' -ErrorAction Ignore).TextScaleFactor`);
-/** 다음에 켜는 앱부터 이 크기를 쓴다. */
+/** 값만 쓰고 알리지 않으므로 다음에 켜는 앱부터 이 크기를 쓴다. */
 export const setTextSize = (percent) =>
   powershell(
     percent
