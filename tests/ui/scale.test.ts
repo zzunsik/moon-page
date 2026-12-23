@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { sharpness } from './pixels';
 import { openBook, visible } from './reading';
 import { scaledTest } from './scaled';
-import { expect, openScreen, screens, test } from './screens';
+import { expect, openScreen, screens, settled, test } from './screens';
 
 // 화면 배율 100~250%에서 글자와 아이콘이 흐리지 않고, 읽는 중에 배율이 바뀌어도 자리를 지킨다(NF-ENV-05).
 // 실제 앱의 배율은 연기 시험(tests/smoke/accessibility.test.mjs)이 러너에서 되는 175%까지 본다.
@@ -19,6 +19,8 @@ for (const scale of [1, 1.5, 2.5]) {
     scaledTest('글자와 아이콘이 또렷하고 가로로 넘치지 않는다', async ({ page }) => {
       const look = async (name: string, locators: ReturnType<Page['locator']>[]) => {
         await openScreen(page, named(name), { theme: 'light' });
+        // 막대가 미끄러져 들어오는 동안에는 아이콘 자리가 비어 있다.
+        await settled(page);
         for (const locator of locators) {
           const png = (await locator.first().screenshot()).toString('base64');
           expect(await page.evaluate(sharpness, png), String(locator)).toBeGreaterThan(SHARP);
