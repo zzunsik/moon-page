@@ -4,18 +4,19 @@ import { mockBook, MockReader } from './reader';
 
 describe('MockReader.rewriteBookmarks', () => {
   it('바꾼 뒤에도 북마크의 글은 고칠 때까지 옛 글이고, 바뀐 글이 있을 때만 참이다', () => {
-    const reader = new MockReader('short', { detected: 'GBK' });
+    const reader = new MockReader('short');
     const { session } = reader.open(1);
-    const old = reader.mark(1, 1500).snippet;
-    reader.setEncoding(session, 'UTF-8');
-    expect(reader.listBookmarks(1)[0].snippet).toBe(old);
+    reader.mark(1, 1500, '옛 글');
+    reader.setUnwrap(session, false);
+    expect(reader.listBookmarks(1)[0].snippet).toBe('옛 글');
 
     expect(reader.rewriteBookmarks()).toBe(true);
 
-    const { segment, para, ch } = mockBook('short').place(1500);
-    const written = mockBook('short').snippet({ seg: segment.start, para, ch });
+    const text = mockBook('short', { unwrap: false });
+    const { segment, para, ch } = text.place(1500);
+    const written = text.snippet({ seg: segment.start, para, ch });
     expect(reader.listBookmarks(1)[0].snippet).toBe(written);
-    reader.setEncoding(session, 'UTF-8');
+    reader.setUnwrap(session, false);
     expect(reader.rewriteBookmarks()).toBe(false);
   });
 });
