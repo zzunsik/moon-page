@@ -37,7 +37,33 @@
   const id = $props.id();
   let panel: HTMLElement;
   let close: HTMLButtonElement;
+  /** 패널이 쓸 수 있는 높이(px). 창에서 패널 위의 머리와 알림 띠를 뺀 만큼이다. */
+  let room = $state(window.innerHeight);
   const opener = document.activeElement as HTMLElement | null;
+
+  function fit() {
+    // 패널은 창 위에 붙어 멈추므로, 함께 밀려 올라가는 부모로 잰다.
+    const above = Math.max(0, panel.parentElement!.getBoundingClientRect().top);
+    // 글자를 키우고 띠가 여럿 뜨면 남는 곳이 거의 없다. 그때는 절반을 쓰고 문서를 내려서 본다.
+    room = Math.max(window.innerHeight - above, window.innerHeight / 2);
+  }
+
+  onMount(() => {
+    fit();
+    // 띠가 뜨거나 사라지면 부모가 줄거나 문서가 길어진다. 그 자리에서 높이를 바꾸면
+    // 관찰이 끝나지 않았다는 오류가 나므로 다음 프레임에 맞춘다.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(panel.parentElement!);
+    observer.observe(document.documentElement);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
 
   onMount(() => {
     // 안의 내용이 스스로 초점을 가져갔으면 그대로 둔다.
@@ -59,7 +85,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onscroll={fit} onresize={fit} />
 
 <!-- 글자가 안 보이는 사용자 색을 골라도 되돌릴 수 있게, 패널의 글자와 바탕은 정해진 테마의 것을 쓴다. -->
 <aside
@@ -70,6 +96,7 @@
   aria-modal={covering ? 'true' : undefined}
   aria-labelledby="{id}-title"
   style:width="{width}px"
+  style:--room="{room}px"
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
@@ -89,10 +116,12 @@
     position: sticky;
     top: 0;
     box-sizing: border-box;
-    min-height: min(100%, 100vh);
-    max-height: 100vh;
+    min-height: min(100%, var(--room));
+    max-height: var(--room);
     align-self: start;
     overflow-y: auto;
+    /* 끝까지 내려도 뒤의 서재가 따라 움직이지 않는다. */
+    overscroll-behavior: contain;
     max-width: 100vw;
     background: var(--panel);
     box-shadow: var(--shadow);

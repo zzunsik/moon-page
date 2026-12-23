@@ -64,3 +64,65 @@ test('글자가 200%인 채로 목차를 열어도 읽는 장이 보인다', asy
     await expect(now).toBeInViewport({ ratio: 1 });
   }
 });
+
+/**
+ * 목차를 `times`번 여닫으며 열린 첫 프레임과 몇 프레임 뒤의 자리를 모은다. `again`이면 글자 크기를 바꿨다
+ * 되돌려 화면을 다시 배치한 뒤의 자리도 모은다. 스크린샷 시험이 찍기 전에 하는 일이다.
+ * `scrollTop`은 스크롤 자리, `off`는 읽는 장이 목록의 가운데에서 벗어난 px이다.
+ */
+const openings = (page: Page, options: { times: number; again: boolean }) =>
+  page.evaluate(async ({ times, again }) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const press = () =>
+      dispatchEvent(new KeyboardEvent('keydown', { key: 't', code: 'KeyT', ctrlKey: true }));
+    const place = () => {
+      const list = document.querySelector('aside .content')!;
+      const row = list.querySelector('[aria-current]')!.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      const off = row.top + row.height / 2 - box.top - box.height / 2;
+      return { scrollTop: list.scrollTop, off: Math.round(Math.abs(off)) };
+    };
+    const places = [];
+    const { style } = document.documentElement;
+    const size = style.fontSize;
+    for (let i = 0; i < times; i++) {
+      press();
+      await frame();
+      places.push(place());
+      for (let j = 0; j < 3; j++) await frame();
+      places.push(place());
+      if (again) {
+        style.fontSize = '150%';
+        await frame();
+        await frame();
+        style.fontSize = size;
+        await frame();
+        await frame();
+        places.push(place());
+      }
+      press();
+      await frame();
+    }
+    return places;
+  }, options);
+
+// 장이 5,000개면 글자 크기를 바꿀 때 그리지 않은 줄의 추정 높이까지 달라져 자리가 옮겨진다. 여는 자리만 본다.
+for (const { book, chapter, size, times, again } of [
+  { book: 'serial', chapter: 20, size: '100%', times: 100, again: true },
+  { book: 'serial', chapter: 20, size: '200%', times: 20, again: true },
+  { book: 'many', chapter: 3210, size: '100%', times: 100, again: false },
+  { book: 'many', chapter: 3210, size: '200%', times: 20, again: false },
+]) {
+  test(`목차를 ${times}번 열어도 늘 같은 자리에서 읽는 장이 가운데에 있다: ${book} ${size}`, async ({
+    page,
+  }) => {
+    await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+
+    const places = await openings(page, { times, again });
+
+    expect(places).toHaveLength(times * (again ? 3 : 2));
+    expect(Math.max(...places.map(({ off }) => off))).toBeLessThanOrEqual(1);
+    expect([...new Set(places.map(({ scrollTop }) => scrollTop))]).toHaveLength(1);
+  });
+}

@@ -377,6 +377,97 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
   expect(await page.evaluate(() => scrollY)).toBe(400);
 });
 
+/** 패널의 위와 아래(창 위쪽부터 px), 문서를 내린 만큼. */
+const placeOfPanel = (page: Page) =>
+  page.evaluate(() => {
+    const { top, bottom } = document.querySelector('aside')!.getBoundingClientRect();
+    // 창 위에 붙으면 -0이 되기도 한다.
+    return { top: Math.round(top) + 0, bottom: Math.round(bottom), scrollY };
+  });
+
+for (const [width, height] of [
+  [960, 720],
+  [800, 600],
+]) {
+  for (const size of ['100%', '200%']) {
+    for (const name of ['설정', '달빛 정류장 책 정보']) {
+      test(`패널이 창 안에 들고 안쪽만 스크롤된다: ${name} ${width}×${height} ${size}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto('/app.html?library=6&pairs');
+        await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+        const opener = button(page, name);
+        await expect(opener).toBeVisible();
+        // 책 정보 단추까지 내려가지 않게 눌러, 머리가 보이는 채로 연다.
+        await opener.evaluate((element: HTMLElement) => element.click());
+        await page.evaluate(() => scrollTo(0, 0));
+
+        await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: height, scrollY: 0 });
+        expect((await placeOfPanel(page)).top).toBeGreaterThan(0);
+
+        await page.mouse.move(width - 100, height - 100);
+        for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 600);
+        const panel = page.locator('aside');
+        await expect
+          .poll(() => panel.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop))
+          .toBeLessThan(1);
+        const last = panel.locator('button, input, select').last();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        expect(await placeOfPanel(page)).toMatchObject({ bottom: height, scrollY: 0 });
+      });
+    }
+  }
+}
+
+test('빈 서재에서 설정을 열어도 문서가 창보다 길어지지 않는다', async ({ page }) => {
+  await page.goto('/app.html?pairs');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await button(page, '설정').click();
+
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight))
+    .toBe(0);
+});
+
+test('패널을 연 채 서재를 내리거나 창을 바꾸거나 띠가 떠도 패널이 창 바닥에 맞는다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?library=1000&pairs&ask_update');
+  await expect(button(page, '확인하지 않기')).toBeVisible();
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+  const { top } = await placeOfPanel(page);
+
+  await button(page, '확인하지 않기').click();
+  await expect.poll(async () => (await placeOfPanel(page)).top).toBeLessThan(top);
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640 });
+
+  await page.evaluate(() => scrollTo(0, 30));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640, scrollY: 30 });
+  await page.evaluate(() => scrollTo(0, 2000));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ top: 0, bottom: 640 });
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ top: 0, bottom: 640 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 640, scrollY: 0 });
+});
+
+test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 남는다', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');
+  await expect(button(page, '확인하지 않기')).toBeVisible();
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await button(page, '설정').click();
+
+  await expect
+    .poll(() => page.locator('aside').evaluate((e) => Math.round(e.getBoundingClientRect().height)))
+    .toBe(300);
+});
+
 for (const name of ['설정', '달빛 정류장 책 정보']) {
   test(`작은 창에서 패널이 열리면 본문을 쓸 수 없다: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 600 });
