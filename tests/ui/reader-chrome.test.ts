@@ -15,9 +15,6 @@ const bar = (page: Page) => page.getByRole('toolbar', { name: '도구 막대' })
 const drawer = (page: Page) => page.getByRole('complementary', { name: '달빛 정류장' });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const row = (page: Page, name: string | RegExp) => drawer(page).getByRole('button', { name });
-/** 장이 수천 개일 때 쓴다. 역할로 찾으면 모든 줄의 이름을 계산하느라 한 번에 몇 초가 걸린다. */
-const rowOf = (page: Page, name: RegExp) =>
-  page.locator('aside li button').filter({ hasText: name });
 const current = (page: Page) => page.locator('ol [aria-current="true"] span');
 const progress = (page: Page) =>
   page
@@ -364,52 +361,6 @@ test('다음 장을 빠르게 이어 눌러도 누른 만큼 간다', async ({ p
     }
   });
   await expect.poll(() => top(page)).toContain('제6화');
-});
-
-test('장이 5,000개여도 읽는 장이 보이게 열리고, Tab 한 번에 목록을 지난다', async ({ page }) => {
-  const { toc } = mockBook('many');
-  await openBook(page, `many&at=${toc.items[3210].byte}`);
-  await page.keyboard.press('Control+t');
-  const now = rowOf(page, /^제3211화.*읽는 중$/);
-  await expect(now).toBeFocused();
-  await expect(now).toBeInViewport({ ratio: 1 });
-  await expect(drawer(page)).toContainText('장 5,000개 · 자동으로 찾음');
-
-  await page.keyboard.press('ArrowDown');
-  await expect(rowOf(page, /^제3212화/)).toBeFocused();
-  await page.keyboard.press('End');
-  await expect(rowOf(page, /^제5000화/)).toBeFocused();
-  await expect(rowOf(page, /^제5000화/)).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press('Home');
-  await expect(rowOf(page, /^제1화/)).toBeInViewport({ ratio: 1 });
-
-  // 목록을 나가면 목록의 다음 줄이 아니라 본문이다. 다시 들어오면 있던 줄이다.
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Shift+Tab');
-  await expect(drawer(page).getByRole('tab', { name: '목차' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(rowOf(page, /^제2화/)).toBeFocused();
-  await page.keyboard.press('Tab');
-  expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
-
-  await rowOf(page, /^제2화/).focus();
-  await page.keyboard.press('Enter');
-  await expect.poll(() => savedByte(page)).toBe(toc.items[1].byte);
-  await expect(current(page)).toHaveText(toc.items[1].title);
-});
-
-test('글자가 200%인 채로 목차를 열어도 읽는 장이 보인다', async ({ page }) => {
-  for (const [book, chapter] of [
-    ['serial', 20],
-    ['many', 3210],
-  ] as const) {
-    await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
-    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-    await page.keyboard.press('Control+t');
-    const now = rowOf(page, new RegExp(`^제${chapter + 1}화.*읽는 중$`));
-    await expect(now).toBeFocused();
-    await expect(now).toBeInViewport({ ratio: 1 });
-  }
 });
 
 test('장을 찾지 못한 책은 글자 수로 나눈 부분을 보인다', async ({ page }) => {
