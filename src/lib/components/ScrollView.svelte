@@ -8,6 +8,7 @@
     nearEdges,
     screenStep,
     type Direction,
+    type TurnOptions,
     type Scroll,
     type Size,
   } from '../reader/layout';
@@ -55,6 +56,8 @@
   const STILL_MS = 150;
   /** 멈추지 않아도 이만큼 지나면 저장한다. */
   const MOVING_MS = 1000;
+  /** 줄의 위가 이만큼(px) 잘려도 온전히 보이는 것으로 친다. 글자는 줄보다 조금 위로 넘칠 수 있다. */
+  const OVERHANG = 2;
 
   let segments = $state.raw([untrack(() => start.segment)]);
   /** 창이나 글자 크기가 바뀌어도 맨 위에 있어야 하는 글자. 독자가 움직일 때만 바뀐다. */
@@ -193,6 +196,11 @@
     if (still !== undefined) report();
   }
 
+  /** 이 화면을 떠나기 전에 부른다. 끝으로 와서 위쪽 글을 기다리던 중이면 지금 보이는 자리를 알린다. */
+  export function leave(): void {
+    if (still !== undefined || atEnd) report();
+  }
+
   function report() {
     clearTimeout(still);
     still = undefined;
@@ -203,16 +211,17 @@
     onmove(found);
   }
 
-  /** 화면 맨 위의 글자. */
+  /**
+   * 화면에서 위가 잘리지 않은 첫 줄의 첫 글자. 화면에 다음 파일 카드만 있으면 책의 마지막 글자다. 붙인
+   * 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다.
+   */
   export function top(): SegmentAt | null {
-    const all = articles();
-    const box = scroller.getBoundingClientRect();
-    const column = all[0]?.getBoundingClientRect();
-    if (!column) return null;
+    const view = scroller.getBoundingClientRect();
+    const start = view.top - OVERHANG;
     const found = firstPlace(
-      new DOMRect(column.left, box.top, column.width, box.height),
-      (y) => all.find((article) => article.getBoundingClientRect().bottom > y) ?? null,
-      line / 2,
+      scroller,
+      (rect) => rect.top < start,
+      (rect) => rect.top >= view.bottom,
     );
     const segment =
       found && segments.find(({ start }) => String(start) === found.article.dataset.seg);
@@ -228,12 +237,16 @@
     });
   }
 
-  export function turn(direction: Direction): void {
+  /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
+  export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
     const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     if (direction === 'next' && ended.next && left <= 1) return onpast();
     const step = screenStep(scroller.clientHeight, line);
+    const before = scroller.scrollTop;
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
-  }
+    // 스크롤 이벤트는 다음에 그릴 때 온다. 그 전에 조각이 붙어도 옛 자리로 되돌리지 않게 먼저 적는다.
+    if (scroller.scrollTop !== before) onscroll();
+  };
 
   /**
    * 그 자리가 지금 화면에 보이는지. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. `whole`이면

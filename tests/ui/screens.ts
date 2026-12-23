@@ -16,7 +16,7 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 2000,
+    height: 2100,
   },
   // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
   {
@@ -101,12 +101,23 @@ export const screens = [
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
     ready: '39%',
   },
+  // 두 단은 넓은 창에서만 보인다.
+  {
+    name: 'reader-spread',
+    path: '/app.html?book=short&at=5000',
+    ready: '39%',
+    width: 1600,
+    height: 900,
+  },
   { name: 'reader-bar', path: '/app.html?book=short', ready: '0%', key: 'Enter' },
   {
     name: 'reader-toc',
     path: '/app.html?book=serial&at=22000',
     ready: '50%',
     key: 'Control+t',
+    // 서랍과 시트가 본문을 덮지 않고 비키는 너비다.
+    width: 1280,
+    height: 720,
   },
   { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
   // 앞뒤로 옮겨 다닌 뒤라 고른 줄과 본문의 강조가 함께 보인다.
@@ -150,14 +161,30 @@ export const screens = [
     width: 800,
     height: 600,
   },
-  { name: 'reader-settings', path: '/app.html?book=short', ready: '0%', key: 'Control+,' },
+  {
+    name: 'reader-settings',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'reader-settings-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 800,
+    height: 600,
+  },
   // 이 책에만 적용하는 구역까지 보이게 창을 늘린다.
   {
     name: 'reader-settings-book',
     path: '/app.html?book=short',
     ready: '0%',
     key: 'Control+,',
-    height: 1600,
+    width: 1280,
+    height: 1900,
   },
   {
     name: 'encoding-band',

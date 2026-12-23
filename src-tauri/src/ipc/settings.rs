@@ -98,6 +98,9 @@ pub struct Settings {
     pub reader_mode: ReaderMode,
     #[serde(rename = "reader.columns")]
     pub reader_columns: Columns,
+    /// 넘김 애니메이션. OS가 애니메이션을 끄면 켜 두었어도 움직이지 않는다.
+    #[serde(rename = "reader.turn_animation")]
+    pub reader_turn_animation: bool,
     #[serde(rename = "typo.font")]
     pub typo_font: Font,
     /// px
@@ -139,6 +142,7 @@ impl From<store::Settings> for Settings {
         let store::Settings {
             reader_mode,
             reader_columns,
+            reader_turn_animation,
             typo_font,
             typo_size,
             typo_line_height,
@@ -158,6 +162,7 @@ impl From<store::Settings> for Settings {
         Self {
             reader_mode: reader_mode.into(),
             reader_columns: reader_columns.into(),
+            reader_turn_animation,
             typo_font: typo_font.into(),
             typo_size,
             typo_line_height,

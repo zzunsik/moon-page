@@ -929,6 +929,25 @@ fn settings_store_only_changed_keys() {
 }
 
 #[test]
+fn page_turn_animation_is_off_until_turned_on() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    let as_json = |settings: &Settings| serde_json::to_value(settings).expect("JSON이 아니다");
+    let loaded = store.settings().expect("설정을 읽지 못했다").settings;
+    assert_eq!(as_json(&loaded)["reader.turn_animation"], json!(false));
+
+    let changed = store.update_settings(&patch(json!({ "reader.turn_animation": true })));
+    assert_eq!(
+        changed
+            .map(|settings| as_json(&settings)["reader.turn_animation"].clone())
+            .ok(),
+        Some(json!(true))
+    );
+    let wrong = store.update_settings(&patch(json!({ "reader.turn_animation": "true" })));
+    assert!(wrong.is_err(), "참·거짓만 받는다: {wrong:?}");
+}
+
+#[test]
 fn null_resets_a_setting_to_default() {
     let dir = temp_dir();
     let mut store = open(dir.path(), "2026-01-01");

@@ -8,6 +8,8 @@ import { expect, test } from './screens';
 const trace = { mode: 'retain-on-failure', snapshots: false } as const;
 test.use({ trace });
 scaledTest.use({ trace });
+// 서랍이 본문을 덮지 않는 창이다.
+test.use({ viewport: { width: 1280, height: 720 } });
 
 async function openBook(page: Page, query: string) {
   await page.goto(`/app.html?book=${query}`);

@@ -23,6 +23,7 @@
 
   /** 글의 모양만 되돌린다. 테마, 읽기 방식, 앱 설정은 그대로다. */
   const defaults: SettingsPatch = {
+    'reader.columns': null,
     'typo.font': null,
     'typo.size': null,
     'typo.line_height': null,

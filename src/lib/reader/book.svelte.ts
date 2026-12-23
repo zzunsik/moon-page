@@ -44,7 +44,7 @@ interface Options {
   /** 열지 못했거나 열지 않기로 해 서재로 돌아간다. */
   leave: () => void;
   screen: Screen;
-  /** 화면이 아직 알리지 않은 자리를 알리게 한다. */
+  /** 자리를 옮기거나 글을 다시 만들기 전에, 화면이 아직 알리지 않은 자리를 알리게 한다. */
   flush: () => void;
 }
 
@@ -104,7 +104,10 @@ export class OpenBook {
   jumps = $state(0);
   /** 작품에서 이 책 다음의 파일. 책의 끝에 닿아야 묻는다. */
   next = $state.raw<NextFile | null>(null);
-  /** 자리를 옮긴 뒤 그 글자를 화면의 어디에 둘지. 장이나 책의 끝으로 가면 `end`다. */
+  /**
+   * 자리를 옮긴 뒤 그 글자를 화면의 어디에 둘지. 장이나 책의 끝으로 가면 `end`다. 화면이 자리를 알리면
+   * `start`로 돌아간다. 그 뒤에 모드를 바꿔 화면을 새로 만들면 `at`은 화면 맨 위의 글자다.
+   */
   landing: 'start' | 'end' = 'start';
   /** 목차. 장 색인이 끝나기 전이면 `pending`, 만들지 못했으면 `failed`다. */
   toc = $state.raw<Contents | 'pending' | 'failed'>('pending');
@@ -279,6 +282,7 @@ export class OpenBook {
       return;
     }
     this.at = at;
+    this.landing = 'start';
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
 
@@ -337,10 +341,10 @@ export class OpenBook {
         return at;
       }
       if (options.far) this.#leave(at, options.found ?? false);
-      this.landing = options.landing ?? 'start';
       this.byte = heading;
       this.#heading = null;
       this.moved(at);
+      this.landing = options.landing ?? 'start';
       this.jumps += 1;
       return at;
     } catch (reason) {

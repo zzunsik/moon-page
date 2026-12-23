@@ -5,6 +5,9 @@ import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
+// 서랍이 본문을 덮지 않고 비키는 너비다.
+test.use({ viewport: { width: 1280, height: 720 } });
+
 async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
   const saved = encodeURIComponent(JSON.stringify(settings));
   await page.goto(`/app.html?book=${query}&settings=${saved}`);
@@ -60,6 +63,9 @@ for (const mode of ['page', 'scroll'] as const) {
 
   test(`글자 크기, 창, 모드를 바꿔도 북마크한 글이 보이면 켜져 있다: ${mode}`, async ({ page }) => {
     await openBook(page, 'short', { 'reader.mode': mode });
+    // 포인터가 막대 위에 있는 동안은 막대가 숨지 않는다.
+    await page.mouse.move(640, 1);
+    await expect(mark(page)).toBeVisible();
     for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
     await page.waitForTimeout(300);
     await page.keyboard.press('Control+b');
@@ -188,6 +194,21 @@ test('목록에서 고르면 그 자리로 가고, 원래 자리로 돌아온다
 
 test('작은 창에서 고르면 서랍과 막대가 닫히고 바로 읽는다', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
+  await openBook(page, `short&marks=${segments[1].start}`);
+  await page.keyboard.press('Control+Shift+b');
+  await expect(rows(page).first()).toBeFocused();
+  // 본문이 가려진 동안에는 넣거나 지우지 않는다.
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Enter');
+  await expect(drawer(page)).toHaveCount(0);
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  await expect(page.locator('main')).toBeFocused();
+  await expect.poll(() => savedByte(page)).toBe(segments[1].start);
+  expect(await saved(page)).toEqual([segments[1].start]);
+});
+
+test('작은 창보다 넓어도 서랍이 본문을 덮는 창에서는 고르면 닫힌다', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 700 });
   await openBook(page, `short&marks=${segments[1].start}`);
   await page.keyboard.press('Control+Shift+b');
   await expect(rows(page).first()).toBeFocused();

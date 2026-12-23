@@ -365,6 +365,31 @@ test('스크롤 모드에서 키로 넘기면 앞 화면의 마지막 줄부터 
   await expect.poll(() => lastSaved(page)).toBeDefined();
 });
 
+test('다음 조각이 붙는 순간에 키로 넘겨도 제자리로 되돌아가지 않는다', async ({ page }) => {
+  await openBook(page, 'tiny&hold', { 'reader.mode': 'scroll' });
+  const segments = page.locator('[data-seg]');
+  // 넘길 만큼만 붙이고, 그다음 조각은 기다리게 둔다.
+  for (let count = 2; count <= 6; count += 1) {
+    await page.waitForTimeout(50);
+    await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+    await expect(segments).toHaveCount(count);
+  }
+  await page.waitForTimeout(50);
+
+  // 누른 키의 스크롤 이벤트가 오기 전에 조각이 온다. 한 작업에서 이어서 보내면 늘 그렇다.
+  const turned = await page.evaluate(() => {
+    const key = { key: 'PageDown', bubbles: true, cancelable: true };
+    document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', key));
+    dispatchEvent(new Event('segment-go'));
+    return document.querySelector('.scroller')!.scrollTop;
+  });
+  expect(turned).toBeGreaterThan(0);
+  await expect(segments).toHaveCount(7);
+  await page.waitForTimeout(300);
+  expect(await page.locator('.scroller').evaluate(({ scrollTop }) => scrollTop)).toBe(turned);
+  expect((await lastSaved(page))?.[0], '넘긴 자리를 저장한다').toBe('save');
+});
+
 test('스크롤이 멈추기 전에 모드를 바꾸거나 나가도 보던 곳이 남는다', async ({ page }) => {
   await openBook(page, 'short', { 'reader.mode': 'scroll' });
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');

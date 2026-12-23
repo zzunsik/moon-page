@@ -3,10 +3,13 @@ import { mockSettings } from '../ipc/mock/settings';
 import {
   defaultTypo,
   farSegments,
+  mustCover,
   nearEdges,
   pageAt,
   pageCount,
   screenStep,
+  singleColumn,
+  spreadFor,
   textBox,
   toastOverflow,
   turn,
@@ -27,6 +30,41 @@ describe('본문 칸', () => {
 
   it('설정을 읽지 못했을 때의 모습은 저장한 적 없는 설정과 같다', () => {
     expect(mockSettings).toMatchObject(defaultTypo);
+  });
+});
+
+describe('단', () => {
+  const at = (width: number, typo = {}) => spreadFor(width, { ...defaultTypo, ...typo }, 'auto');
+
+  it('자동은 창이 1600px 이상이고 한 단이 35자 이상일 때만 두 단이다', () => {
+    expect([at(1599), at(1600)].map(({ columns }) => columns)).toEqual([1, 2]);
+    // 24px이면 35자 두 단과 사이, 여백에 1,896px가 든다.
+    const large = { 'typo.size': 24 };
+    expect([at(1895, large), at(1896, large)].map(({ columns }) => columns)).toEqual([1, 2]);
+    // 줄을 일부러 짧게 골랐으면 창이 넓은 것으로 충분하다.
+    expect(at(1600, { 'typo.max_line': 30 }).columns).toBe(2);
+  });
+
+  it('고정한 단 수는 창 너비를 따지지 않는다', () => {
+    expect(spreadFor(800, defaultTypo, '2').columns).toBe(2);
+    expect(spreadFor(4000, defaultTypo, '1')).toEqual(singleColumn);
+  });
+
+  it('두 단의 너비는 정수인 단 둘과 5em을 더한 것이다', () => {
+    const spread = at(1600);
+    expect(spread.gap).toBe(95);
+    // 한 단은 (1600 − 96 − 95) ÷ 2 = 704.5px의 정수 부분이다.
+    expect(textBox({ width: 1600, height: 900 }, defaultTypo, spread).width).toBe(704 * 2 + 95);
+    // 아주 넓은 창에서는 최대 줄 길이를 따른다.
+    expect(textBox({ width: 3000, height: 900 }, defaultTypo, spread).width).toBe(722 * 2 + 95);
+  });
+
+  it('패널에 비킨 본문이 35자보다 좁으면 패널이 덮는다', () => {
+    const covers = (width: number, typo = {}) => mustCover(width, 380, { ...defaultTypo, ...typo });
+    expect([covers(1140), covers(1141)]).toEqual([true, false]);
+    // 30자를 골랐으면 30자가 들어가면 된다.
+    const short = { 'typo.max_line': 30 };
+    expect([covers(1045, short), covers(1046, short)]).toEqual([true, false]);
   });
 });
 
@@ -62,6 +100,29 @@ describe('쪽', () => {
     [1496, 2],
   ])('왼쪽에서 %f 떨어진 글자는 %i번째 쪽이다', (x, page) => {
     expect(pageAt(x, 700)).toBe(page);
+  });
+
+  // 너비 700에 사이 100이면 한 단이 300이고 쪽마다 800씩 옮긴다.
+  const pair = { columns: 2, gap: 100 } as const;
+  it.each([
+    [700, 1],
+    // 셋째 단까지 찼으면 마지막 쪽은 한 단만 찬다.
+    [1100, 2],
+    [1500, 2],
+    [1900, 3],
+  ])('두 단일 때 너비 %i는 %i쪽이다', (contentWidth, count) => {
+    expect(pageCount(contentWidth, 700, pair)).toBe(count);
+  });
+
+  it.each([
+    [0, 0],
+    [400, 0],
+    [699, 0],
+    [799.4, 1],
+    [1200, 1],
+    [1600, 2],
+  ])('두 단일 때 왼쪽에서 %f 떨어진 글자는 %i번째 쪽이다', (x, page) => {
+    expect(pageAt(x, 700, pair)).toBe(page);
   });
 
   it('조각 안에서만 넘기고 양 끝에서는 조각을 벗어난다', () => {
