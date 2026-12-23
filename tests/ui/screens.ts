@@ -129,8 +129,8 @@ export async function openScreen(
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
     await expect(page.getByText(screen.result)).toBeVisible();
-    // 글자가 커지면 다른 것이 마우스 아래로 온다.
-    await page.mouse.move(0, 0);
+    // 시트의 글자가 커지면 다른 줄이 마우스 아래로 온다.
+    if (screen.name === 'settings-fonts') await page.mouse.move(0, 0);
   }
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {
