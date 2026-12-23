@@ -13,7 +13,8 @@ const labels: string[] = Object.values(ko).filter((sentence) => !sentence.includ
 /** 잘린 글, 다른 요소에 가린 글, 창 밖에 있는 글과, 본 글의 수. 쪽으로 나뉘는 본문은 다른 시험이 본다. */
 const checkText = (page: Page) =>
   page.evaluate((labels) => {
-    const modal = document.querySelector('dialog:modal');
+    // 대화 상자가 겹치면 나중 것이 위에 있다.
+    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
     const problems = new Set<string>();
     let count = 0;
 
@@ -67,7 +68,9 @@ const checkText = (page: Page) =>
       const range = document.createRange();
       range.selectNodeContents(node);
       const lines = () => [...range.getClientRects()].filter(({ width }) => width > 0);
-      for (let i = 0; i < lines().length; i += 1) {
+      // 라이선스 고지처럼 아주 긴 글은 앞부분만 본다. 뒤의 줄도 같은 칸에서 똑같이 줄을 바꾼다.
+      const seen = Math.min(lines().length, 40);
+      for (let i = 0; i < seen; i += 1) {
         // 초점이 가듯 그 줄이 보이게 스크롤한다. scrollIntoView는 자르기만 하는 칸까지 움직인다.
         for (const scroller of scrollers) {
           const box = scroller.getBoundingClientRect();

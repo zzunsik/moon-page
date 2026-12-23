@@ -12,7 +12,8 @@ const checkTargets = (page: Page) =>
   page.evaluate((min) => {
     const kinds =
       'button, a[href], input, select, textarea, summary, [role="button"], [tabindex="0"]';
-    const modal = document.querySelector('dialog:modal');
+    // 대화 상자가 겹치면 나중 것이 위에 있다.
+    const modal = [...document.querySelectorAll('dialog:modal')].at(-1);
     const targets = [...document.querySelectorAll<HTMLElement>(kinds)].filter(
       (each) =>
         each.checkVisibility({ visibilityProperty: true }) &&
