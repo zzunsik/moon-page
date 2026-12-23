@@ -371,6 +371,41 @@ describe('릴리스 워크플로(release.yml, installer.yml)', () => {
     }
   });
 
+  test('올리기 직전에 태그를 다시 보고, 있는 태그에만 시험판인지를 적어 올린다', () => {
+    const [, publish] = code(release).split(/^ {2}publish:$/m);
+    const commands = runCommands(publish).join(' ').replace(/ \\ /g, ' ');
+    assert.ok(
+      commands.endsWith(
+        'node scripts/release.mjs confirm "$TAG" "$SHA" ' +
+          'gh release create "$TAG" release/*.exe release/SHA256SUMS ' +
+          '--verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
+      ),
+      commands,
+    );
+    assert.match(publish, /^ {10}SHA: \$\{\{ needs\.verify\.outputs\.sha \}\}$/m);
+    assert.match(publish, /^ {10}PRERELEASE: \$\{\{ needs\.verify\.outputs\.prerelease \}\}$/m);
+  });
+
+  test('설치 파일이 달라질 수 있는 파일을 바꾼 PR에서 돈다', () => {
+    const [, block] = /^ {4}paths:\n((?: {6}- .*\n)+)/m.exec(code(installer));
+    const paths = [...block.matchAll(/- (.*)/g)].map((m) => m[1]);
+    for (const path of [
+      ...['about.toml', 'licenses/**', 'public/**', 'vite.config.ts'],
+      ...['package.json', 'package-lock.json', 'Cargo.toml', 'Cargo.lock', 'src-tauri/Cargo.toml'],
+      ...['rust-toolchain.toml', 'scripts/build-release.mjs', 'scripts/node-version.mjs'],
+      ...['src-tauri/tauri.conf.json', 'src-tauri/windows/**', 'tests/installer/**'],
+    ]) {
+      assert.ok(paths.includes(path), `installer.yml의 paths에 ${path}가 없다`);
+    }
+  });
+
+  test('test-guard job이 PR의 변경 기록 조각을 본다', () => {
+    const commands = runCommands(all['test-guard']);
+    const command =
+      'node scripts/changelog.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$RUNNER_TEMP/pr.json"';
+    assert.equal(commands.filter((line) => line === command).length, 1, commands.join('\n'));
+  });
+
   test('캐시를 쓰지 않는다', () => {
     for (const yml of [release, installer]) {
       assert.doesNotMatch(code(yml), /rust-cache|actions\/cache|^ +cache:/m);

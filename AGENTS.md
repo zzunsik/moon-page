@@ -276,15 +276,22 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 ### 순서
 
+`release.mjs`는 `.nvmrc`의 Node 26으로 돌린다(`nvm use`). 낮은 Node에서는 오류로 끝난다.
+
 1. `node scripts/release.mjs prepare`가 제안하는 버전을 보고 정한다.
 2. `develop`에서 작업 브랜치를 만들고 `node scripts/release.mjs prepare <버전>`을 실행한다. 버전을 모두 바꾸고 `docs/releases/v<버전>.md`(릴리스 노트)를 만든다. 정식 버전이면 `CHANGELOG.md`에도 적고 조각을 지운다. 시험판은 조각을 남긴다.
-3. 릴리스 노트를 읽고 문장을 다듬는다. `{{SHA256}}`은 CI가 채우므로 그대로 둔다. `chore` PR로 `develop`에 머지한다.
-4. `develop` → `main` PR을 머지 커밋으로 머지한다.
+3. 릴리스 노트를 읽고 문장을 다듬는다. `{{SHA256}}`은 CI가 채우므로 그대로 둔다. v0.1.0을 준비하는 PR에서는 README "상태"의 "아직 정식으로 낸 버전은 없습니다"도 고친다. `chore` PR로 `develop`에 머지한다.
+4. `develop` → `main` PR을 머지 커밋으로 머지한다. 앞 릴리스 뒤에 핫픽스를 냈으면 아래 "핫픽스 다음 릴리스"대로 한다.
 5. 소유자가 `main`의 머지 커밋에 태그를 달고 올린다: `git fetch && git tag -a v<버전> -m v<버전> origin/main && git push origin v<버전>`
 6. `release.yml`이 태그, 버전, 릴리스 노트, `ci-passed`를 확인하고, 설치 파일을 만들어 시험한 뒤 GitHub Releases에 올린다. `ci-passed`가 아직 돌고 있으면 60분까지 기다린다.
 7. 올라간 설치 파일을 받아 해시와 출처 증명을 확인하고 한 번 설치해 본다.
 
-- 핫픽스는 `main`에서 `hotfix/*`를 만들어 2~3단계를 같은 PR에서 하고 `main`에 머지한다. 태그를 단 뒤 같은 변경을 `develop`에도 PR로 넣는다.
+- 핫픽스는 `main`에서 `hotfix/*`를 만들어 2~3단계를 같은 PR에서 하고 `main`에 머지한다. 태그를 단 뒤 같은 변경(버전, `CHANGELOG.md`, 릴리스 노트 포함)을 `develop`에도 PR로 넣는다.
+- 핫픽스 다음 릴리스: `develop`은 squash만 받아 `main`의 핫픽스 커밋이 이력에 들어오지 않는다. 그대로 `develop` → `main` PR을 열면 버전 파일과 `CHANGELOG.md`가 충돌한다. 4단계를 이렇게 바꾼다.
+  1. 3단계까지 `develop`에 머지한 뒤 릴리스 브랜치에 `main`을 머지한다: `git fetch && git switch --no-track -c chore/<이슈번호>-release-<버전> origin/develop && git merge origin/main`
+  2. 충돌한 파일이 버전 파일 5개와 `CHANGELOG.md`뿐이면 `develop` 쪽을 쓴다: `git checkout --ours -- <파일>`. `git add <파일>` 뒤 `git commit`한다. 다른 파일도 충돌하면 그 핫픽스가 `develop`에 들어갔는지 먼저 본다. 넣지 않은 변경을 `develop` 쪽으로 덮으면 3에서 드러나지 않는다.
+  3. `git diff origin/develop HEAD`에 아무것도 나오지 않아야 한다. 나오면 `develop`에 넣지 않은 핫픽스 변경이다. `develop`에 PR로 먼저 넣고 1부터 다시 한다.
+  4. 이 브랜치에서 `main`으로 PR을 열어 머지 커밋으로 머지한다. 그다음 릴리스부터는 4단계 그대로 한다.
 - 확인에서 멈추면 릴리스는 생기지 않는다. GitHub 장애처럼 저장소와 관계없는 실패면 그 실행을 다시 돌린다. 저장소를 고쳐야 하면 다음 버전으로 다시 낸다. 올린 태그를 다른 커밋으로 옮기지 않는다.
 - 올린 릴리스에 문제가 있으면 파일을 바꾸지 않고 다음 PATCH를 낸다.
 

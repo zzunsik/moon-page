@@ -1,4 +1,4 @@
-// 만든 설치 파일로 설치 → 앱 띄우기 → 위에 다시 설치 → 지우기를 차례로 해 본다(#12).
+// 만든 설치 파일로 설치 → 앱 띄우기 → 위에 다시 설치 → 지우기(앱을 켜 둔 채로도)를 차례로 해 본다(#12).
 // 실제 앱 데이터 폴더와 레지스트리를 쓰므로 CI의 Windows 러너에서만 돈다(.github/workflows/installer.yml).
 // 배포 빌드는 MOON_PAGE_DATA_DIR을 보지 않는다. 화면이 떴는지는 로그로 안다. 웹뷰가 그려지고 IPC로
 // app_subscribe를 불러야 명령줄로 받은 파일을 넣고 로그를 남긴다(src-tauri/src/files.rs).
@@ -217,6 +217,16 @@ test('지우면 앱과 등록이 없어지고 책 기록은 남는다', async ()
   assert.equal(registry(openWith, 'MoonPage.txt'), null);
   assert.equal(registry(progId), null);
   assert.equal(txtDefault(), defaultApp);
+  assert.deepEqual(books(), saved);
+});
+
+test('앱을 켜 둔 채 지워도 앱을 닫고 지우며 책 기록은 남는다', async () => {
+  install();
+  await openWithRegisteredCommand(first);
+  assert.ok(appIsRunning());
+  await uninstall();
+  assert.ok(!appIsRunning(), '지우기 프로그램이 켜진 앱을 닫지 않았다');
+  assert.equal(registry(uninstallKey, 'DisplayVersion'), null);
   assert.deepEqual(books(), saved);
 });
 

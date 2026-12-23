@@ -17,12 +17,19 @@ on:
       - .github/workflows/release.yml
       - about.toml
       - Cargo.lock
+      - Cargo.toml
+      - licenses/**
       - package-lock.json
+      - package.json
+      - public/**
       - rust-toolchain.toml
       - scripts/build-release.mjs
+      - scripts/node-version.mjs
+      - src-tauri/Cargo.toml
       - src-tauri/tauri.conf.json
       - src-tauri/windows/**
       - tests/installer/**
+      - vite.config.ts
 
 permissions:
   contents: read

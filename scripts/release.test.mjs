@@ -2,7 +2,7 @@
 // 실행: node --test scripts/release.test.mjs
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -284,6 +284,46 @@ describe('태그 확인', () => {
     git('checkout', '-q', sha);
     git('tag', 'v0.2.0');
     assert.equal((await check(dir, 'v0.2.0')).sha, sha);
+  });
+
+  test('체크아웃한 커밋이 태그의 커밋이 아니면 멈춘다', async () => {
+    const { dir, git, commit } = released('0.2.0');
+    git('tag', 'v0.2.0');
+    git('update-ref', 'refs/remotes/origin/main', commit());
+    await assert.rejects(check(dir, 'v0.2.0'), /체크아웃한 커밋이 태그의 커밋이 아닙니다/);
+  });
+
+  test('올리기 직전에 원격의 태그가 확인한 커밋을 가리키는지 다시 본다', () => {
+    const { dir, git, commit, sha } = released('0.2.0');
+    const remote = tmp();
+    git('init', '-q', '--bare', remote);
+    git('remote', 'add', 'origin', remote);
+    // 이 PC의 pre-push 훅을 타지 않게, 원격이 가져가게 한다.
+    const publish = () =>
+      git('-C', remote, 'fetch', '-q', '--force', dir, 'refs/tags/*:refs/tags/*');
+    const confirm = (commitSha) =>
+      spawnSync(
+        process.execPath,
+        [join(root, 'scripts/release.mjs'), 'confirm', 'v0.2.0', commitSha],
+        { cwd: dir, encoding: 'utf8' },
+      );
+
+    let result = confirm(sha);
+    assert.equal(result.status, 1, '태그가 없으면 멈춘다');
+    assert.match(result.stderr, /v0\.2\.0/);
+
+    for (const annotated of [[], ['-a', '-m', '글']]) {
+      git('tag', '-f', ...annotated, 'v0.2.0', sha);
+      publish();
+      assert.equal(confirm(sha).status, 0, annotated.join());
+    }
+
+    const moved = commit();
+    git('tag', '-f', '-a', '-m', '글', 'v0.2.0', moved);
+    publish();
+    result = confirm(sha);
+    assert.equal(result.status, 1, '옮긴 태그로 올린다');
+    assert.ok(result.stderr.includes(moved), result.stderr);
   });
 
   test('ci-passed가 없으면 멈춘다', async () => {

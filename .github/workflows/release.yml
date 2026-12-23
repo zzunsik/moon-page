@@ -90,12 +90,15 @@ jobs:
         with:
           subject-path: release/*.exe
 
+      # 앞의 확인과 빌드가 도는 동안 태그가 옮겨졌을 수 있어 바로 앞에서 다시 본다.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.verify.outputs.sha }}
           PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
+          node scripts/release.mjs confirm "$TAG" "$SHA"
           gh release create "$TAG" release/*.exe release/SHA256SUMS \
             --verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"

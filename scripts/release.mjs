@@ -10,8 +10,11 @@
 //     읽고, sha=와 prerelease=를 표준 출력에 적는다($GITHUB_OUTPUT에 붙여 쓴다).
 //   node scripts/release.mjs assemble <태그> <설치 파일이 있는 폴더> <결과 폴더>
 //     올릴 파일(설치 파일, SHA256SUMS)과 릴리스 본문(notes.md)을 만든다.
+//   node scripts/release.mjs confirm <태그> <커밋>
+//     원격(origin)의 태그가 아직 그 커밋을 가리키는지 본다. release.yml이 올리기 직전에 부른다.
 // 종료 코드: 0 통과, 1 규칙 위반, 2 사용법·git 오류.
 
+import './node-version.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -220,6 +223,27 @@ export function assemble(tag, from, to, root = '.') {
   writeFileSync(join(to, 'notes.md'), read(root, notesPath(version)).replaceAll(HASH, hash));
 }
 
+/** verify 뒤에 태그를 옮기면 확인하지 않은 커밋의 이름으로 올라간다. 원격의 태그를 다시 본다. */
+export function confirm(tag, sha, root = '.') {
+  versionOf(tag);
+  const ref = `refs/tags/${tag}`;
+  const lines = execFileSync('git', ['ls-remote', 'origin', ref, `${ref}^{}`], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  const found = Object.fromEntries(
+    lines
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split('\t').reverse()),
+  );
+  // annotated 태그는 태그 객체와, 그것이 가리키는 커밋(^{})이 함께 나온다.
+  const now = found[`${ref}^{}`] ?? found[ref];
+  if (now !== sha) {
+    throw new Refused(`태그 ${tag}가 확인한 커밋 ${sha}가 아니라 ${now ?? '없는 것'}을 가리킵니다`);
+  }
+}
+
 /** GitHub에서 커밋의 `ci-passed` check run을 읽는다. */
 async function ciRuns(sha) {
   const repo = process.env.GITHUB_REPOSITORY ?? 'zzunsik/moon-page';
@@ -263,8 +287,12 @@ async function main([command, ...args]) {
     assemble(...args);
     return 0;
   }
+  if (command === 'confirm' && args.length === 2) {
+    confirm(...args);
+    return 0;
+  }
   console.error(
-    '사용: node scripts/release.mjs prepare [<버전>] | verify <태그> | assemble <태그> <폴더> <결과 폴더>',
+    '사용: node scripts/release.mjs prepare [<버전>] | verify <태그> | assemble <태그> <폴더> <결과 폴더> | confirm <태그> <커밋>',
   );
   return 2;
 }
