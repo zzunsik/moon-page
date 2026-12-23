@@ -1,14 +1,13 @@
 // 임시(#44): "넘기고 1초 뒤 강제로 끝내도 그 쪽에서 다시 열린다"를 되풀이하고, 늦으면 그때의 상태를 남긴다.
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { By, Key } from 'selenium-webdriver';
+import { By } from 'selenium-webdriver';
 import { powershell } from './connections.mjs';
-import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
+import { launchApp, makeDataDir, waitForNoApp } from './launch.mjs';
 
-const { APP_LABEL = '?', LOAD = '0', MINUTES = '8', OUT = 'tmp-out', END = 'kill' } = process.env;
+const { APP_LABEL = '?', LOAD = '0', MINUTES = '8', OUT = 'tmp-out' } = process.env;
 mkdirSync(OUT, { recursive: true });
 const driverLog = process.env.TMP_DRIVER_LOG;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -112,14 +111,32 @@ async function untilHeading(app, name, dataDir) {
 }
 
 const launches = [];
+const netLog = join(process.env.RUNNER_TEMP ?? '.', 'netlog.json');
+const variants = (process.env.VARIANTS ?? '지금').split('|');
+let keep = null;
+/** 디버그 포트와 함께 시험할 인자를 정책으로 넘긴다. */
+function setArguments(variant) {
+  const extra = variant === '지금' ? '' : ` ${variant}`;
+  const value = `--remote-debugging-port=0 --log-net-log=${netLog} --net-log-capture-mode=Everything${extra}`;
+  execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'moon-page.exe', '/t', 'REG_SZ', '/d', value, '/f'], { stdio: 'ignore' });
+}
+/** 앞에서 띄운 앱의 기록. 앱이 끝나야 다 쓴다. */
+function keepNetLog() {
+  if (keep && existsSync(netLog)) copyFileSync(netLog, join(OUT, `${keep}-net.json`));
+  keep = null;
+}
 async function launch(kind, i, dataDir) {
+  keepNetLog();
+  setArguments(kind);
   if (driverLog) rmSync(driverLog, { force: true });
   const from = Date.now();
   const app = await launchApp(dataDir);
   const opened = Date.now() - from;
-  const name = `${String(i).padStart(3, '0')}-${kind}`;
+  const name = `${String(i).padStart(3, '0')}-${kind.replace(/[^\w가-힣]+/g, '_').slice(0, 40)}`;
   const heading = await untilHeading(app, name, dataDir);
-  launches.push({ i, kind, opened, heading, at: clock() });
+  const response = await tryTo(() => app.driver.executeScript("return performance.getEntriesByType('navigation')[0].responseStart"));
+  launches.push({ i, kind, opened, heading, response, at: clock() });
+  if (i <= 2 || heading < 0 || heading > 2_000) keep = name;
   if (heading < 0 || heading > 3_000) {
     say(`  늦음: ${name} 띄우기 ${opened}ms, h1 ${heading}ms`);
     if (driverLog && existsSync(driverLog)) copyFileSync(driverLog, join(OUT, `${name}-driver.log`));
@@ -128,55 +145,37 @@ async function launch(kind, i, dataDir) {
   return app;
 }
 
-const novels = makeDataDir();
-const novel = join(novels, '긴 책.txt');
-const lines = Array.from({ length: 900 }, (_, i) => `${i + 1}번째 등불이 켜졌다.`);
-writeFileSync(novel, `제1화 등대\n\n${lines.join('\n\n')}\n`);
-say(`${APP_LABEL} 부하 ${LOAD} 끝내기 ${END} cpu ${cpus().length} ${clock()}`);
+say(`${APP_LABEL} 부하 ${LOAD} cpu ${cpus().length} ${clock()}`);
 
 let errors = 0;
+const dataDir = makeDataDir();
 for (let i = 1; Date.now() - started < Number(MINUTES) * 60_000; i += 1) {
-  const dataDir = makeDataDir();
-  let app;
-  try {
-    app = await launch('first', i, dataDir);
-    await promisify(execFile)(application, [novel], {
-      timeout: 15_000,
-      env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
-    });
-    await app.driver.wait(async () => (await app.driver.findElements(By.css('.clip:not(.hidden) [data-p]'))).length > 0, 30_000, '책이 열리지 않았다');
-    for (let n = 0; n < 4; n += 1) {
-      await app.driver.actions().sendKeys(Key.PAGE_DOWN).perform();
-      await sleep(100);
+  for (const variant of variants) {
+    let app;
+    try {
+      app = await launch(variant, i, dataDir);
+    } catch (error) {
+      errors += 1;
+      say(`  ${i}: ${String(error?.stack ?? error).slice(0, 600)}`);
     }
-    await sleep(1_000);
-    if (END === 'kill') {
-      execFileSync('taskkill', ['/F', '/IM', 'moon-page.exe']);
-      await waitForNoApp();
-    }
-    await app.close().catch(() => {});
-    app = await launch('again', i, dataDir);
-  } catch (error) {
-    errors += 1;
-    say(`  ${i}: ${String(error?.stack ?? error).slice(0, 600)}`);
-  }
-  await app?.close().catch(() => {});
-  try {
-    removeDataDir(dataDir);
-  } catch {
-    // 늦게 풀리는 파일은 러너와 함께 사라진다.
+    await tryTo(() => execFileSync('taskkill', ['/F', '/IM', 'moon-page.exe'], { stdio: 'ignore' }));
+    await waitForNoApp();
+    await app?.close().catch(() => {});
   }
 }
+keepNetLog();
 for (const burner of burners) burner.kill();
 
 const line = (kind) => {
   const each = launches.filter((launch) => launch.kind === kind);
-  const times = each.map(({ heading }) => (heading < 0 ? 60_000 : heading)).sort((a, b) => a - b);
-  const at = (q) => times[Math.min(times.length - 1, Math.floor(times.length * q))];
-  const over = (ms) => times.filter((time) => time > ms).length;
-  return `| ${APP_LABEL} | ${LOAD} | ${END} | ${kind} | ${each.length} | ${at(0.5)} | ${at(0.9)} | ${times.at(-1)} | ${over(3_000)} | ${over(15_000)} | ${errors} |`;
+  const row = (values) => {
+    const times = values.map((ms) => (typeof ms === 'number' && ms >= 0 ? Math.round(ms) : 60_000)).sort((a, b) => a - b);
+    const at = (q) => times[Math.min(times.length - 1, Math.floor(times.length * q))];
+    return `${at(0.5)} / ${at(0.9)} / ${times.at(-1)} / ${times.filter((ms) => ms > 3_000).length}`;
+  };
+  return `| ${APP_LABEL} | ${kind} | ${each.length} | ${row(each.map(({ heading }) => heading))} | ${row(each.map(({ response }) => response))} | ${errors} |`;
 };
-const summary = `| 앱 | 부하 | 끝내기 | 켜기 | 횟수 | h1 중앙값 | 90% | 최대 | 3초 넘음 | 15초 넘음 | 오류 |\n|---|---|---|---|---|---|---|---|---|---|---|\n${line('first')}\n${line('again')}\n`;
+const summary = `| 앱 | 인자 | 횟수 | h1 중앙값 / 90% / 최대 / 3초 넘은 수 | 첫 문서 응답 중앙값 / 90% / 최대 / 3초 넘은 수 | 오류 |\n|---|---|---|---|---|---|\n${variants.map(line).join('\n')}\n`;
 say(summary);
 writeFileSync(join(OUT, 'launches.json'), JSON.stringify(launches));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
