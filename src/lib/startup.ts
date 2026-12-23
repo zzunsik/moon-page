@@ -9,6 +9,7 @@ import { library } from './state/library.svelte';
 import { settings } from './state/settings.svelte';
 import { updates } from './state/updates.svelte';
 import { view } from './state/view.svelte';
+import { setTheme, systemTheme } from './theme/theme';
 
 /** 어디서도 잡지 않은 예외를 알리고 종류만 로그에 남긴다. 시작할 때 한 번 부른다. */
 export function watchUiErrors(): void {
@@ -24,6 +25,21 @@ export function watchUiErrors(): void {
   window.addEventListener('unhandledrejection', ({ reason }) => {
     tell('unhandled_rejection', reason);
   });
+}
+
+/**
+ * 설정을 읽어 고른 테마로 첫 화면을 보인다. 시작할 때 한 번 부른다.
+ *
+ * 테마를 정하기 전에는 내용이 숨어 있고(app.css) Rust가 창에 칠한 색만 보인다. 읽지 못했거나 0.5초 안에
+ * 오지 않으면 저장한 적 없는 설정과 같은 테마로 보인다. Rust도 이때 같은 색을 칠한다(window_state.rs의
+ * `WAIT`). 늦게 온 설정은 App.svelte가 적용한다.
+ */
+export async function showInTheme(): Promise<void> {
+  const show = () => setTheme(settings.current ?? systemTheme);
+  const late = setTimeout(show, 500);
+  await settings.load();
+  clearTimeout(late);
+  show();
 }
 
 /** 앱이 보내는 알림을 받는다. 시작할 때 한 번 부른다. */

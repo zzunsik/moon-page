@@ -1,5 +1,6 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
+mod backdrop;
 mod closing;
 mod commands;
 mod files;

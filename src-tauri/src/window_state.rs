@@ -1,20 +1,21 @@
 //! 창의 자리와 크기를 기억했다가 다음에 그대로 연다(docs/architecture.md 6.6절).
 //!
-//! 창은 숨긴 채로 만들고(`tauri.conf.json`의 `visible`), 자리와 크기를 맞춘 뒤에 보인다. 창이 바뀌면
-//! 잠잠해진 뒤에 저장하고, 끝날 때 한 번 더 저장한다. Windows를 끄거나 앱이 갑자기 끝나도 남는다.
+//! 창은 숨긴 채로 만들고(`tauri.conf.json`의 `visible`), 자리와 크기를 맞추고 고른 테마의 바탕색을 칠한 뒤에
+//! 보인다. 창이 바뀌면 잠잠해진 뒤에 저장하고, 끝날 때 한 번 더 저장한다. Windows를 끄거나 앱이 갑자기
+//! 끝나도 남는다.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use moon_library::store::{StoreError, WindowState};
+use moon_library::store::{Settings, StoreError, WindowState};
 use tauri::{
     AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, Window, WindowEvent,
 };
 
 use crate::library::Library;
-use crate::{os, perf};
+use crate::{backdrop, os, perf};
 
 /// 저장한 상태를 기다리는 상한. 저장소를 여는 일이 길어져도(스키마 올리기 등) 창은 뜬다.
 const WAIT: Duration = Duration::from_millis(500);
@@ -44,6 +45,13 @@ struct States {
     /// 저장된 것으로 치는 상태. 처음에는 창을 연 직후의 것이다. 모니터를 잠시 뺀 채로 켰다 꺼도
     /// 사용자가 창을 바꾸지 않았으면 전에 저장한 자리가 남는다.
     saved: Option<WindowState>,
+}
+
+/// 창을 보이기 전에 저장소에서 읽는 것. 읽지 못한 것은 처음 켰을 때의 값이다.
+#[derive(Debug, Default, PartialEq)]
+struct Saved {
+    window: Option<WindowState>,
+    settings: Settings,
 }
 
 impl WindowMemory {
@@ -76,7 +84,7 @@ pub fn start(app: &AppHandle) {
     // 스레드가 없으면 기억하지 못할 뿐이고 창은 보여야 한다.
     if started.is_err() {
         log::error!("창 상태를 저장할 스레드를 만들지 못했다");
-        open(app, None);
+        open(app, Saved::default());
     }
 }
 
@@ -118,25 +126,32 @@ pub fn save(app: &AppHandle) {
     });
 }
 
-/// 저장한 상태를 읽는다. 없거나 깨졌거나 저장소가 늦게 열리면 `None`이다.
-fn load(app: &AppHandle) -> Option<WindowState> {
-    let library = app.try_state::<Arc<Library>>()?;
+/// 창을 보이기 전에 읽을 것을 읽는다. 저장소가 늦게 열리면 기다리지 않는다.
+fn load(app: &AppHandle) -> Saved {
+    let Some(library) = app.try_state::<Arc<Library>>() else {
+        return Saved::default();
+    };
     let library = Arc::clone(&library);
-    within(WAIT, move || {
-        let loaded = library.with(|store| match store.window_state() {
-            Err(StoreError::InvalidSetting) => {
-                log::warn!("깨진 설정 값이라 쓰지 않는다: window.state");
-                Ok(None)
-            }
-            other => other,
-        });
-        // 저장소를 열지 못한 것은 저장소가 로그에 남겼다.
-        loaded.ok().flatten()
+    within(WAIT, move || read(&library)).unwrap_or_else(|| {
+        log::warn!("저장소가 늦게 열려 창을 기본 크기와 바탕색으로 연다");
+        Saved::default()
     })
-    .unwrap_or_else(|| {
-        log::warn!("저장소가 늦게 열려 창을 기본 크기로 연다");
-        None
-    })
+}
+
+/// 저장소를 열지 못한 것과 깨진 테마 값은 저장소와 `settings_get`이 로그에 남긴다.
+fn read(library: &Library) -> Saved {
+    let window = library.with(|store| match store.window_state() {
+        Err(StoreError::InvalidSetting) => {
+            log::warn!("깨진 설정 값이라 쓰지 않는다: window.state");
+            Ok(None)
+        }
+        other => other,
+    });
+    let settings = library.with(|store| store.settings());
+    Saved {
+        window: window.ok().flatten(),
+        settings: settings.map(|loaded| loaded.settings).unwrap_or_default(),
+    }
 }
 
 /// `work`를 다른 스레드에서 하고 `limit`까지 기다린다. 넘기면 `None`이고 `work`는 계속 돈다.
@@ -166,12 +181,14 @@ fn on_main_thread<T: Send + 'static>(
     result.recv().ok()
 }
 
-/// 창을 맞추고 보인다. 창 조작이 바로 끝나도록 메인 스레드에서 부른다.
-fn open(app: &AppHandle, saved: Option<WindowState>) {
+/// 창을 맞추고 칠한 뒤 보인다. 웹뷰의 화면을 기다리지 않으므로 웹뷰가 실패해도 창은 뜬다. 창 조작이 바로
+/// 끝나도록 메인 스레드에서 부른다.
+fn open(app: &AppHandle, saved: Saved) {
     let Some(window) = app.get_webview_window(os::MAIN_WINDOW) else {
         return;
     };
-    let state = arrange(&window, saved);
+    backdrop::paint(&window, &saved.settings);
+    let state = arrange(&window, saved.window);
     if window.show().is_err() {
         log::error!("창을 보이지 못했다");
     }
@@ -422,12 +439,15 @@ fn on_screen(state: WindowState, screen: &Screen) -> WindowState {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::thread;
     use std::time::Duration;
 
-    use moon_library::store::WindowState;
+    use moon_library::store::{Settings, Theme, WindowState};
+    use serde_json::json;
 
-    use super::{Place, Screen, States, on_screen, place, within};
+    use super::{Place, Saved, Screen, States, on_screen, place, read, within};
+    use crate::library::Library;
 
     /// Windows 11의 보통 창. 왼쪽, 오른쪽, 아래에 보이지 않는 테두리가 있다.
     const FRAME: (f64, f64) = (16.0, 39.0);
@@ -597,5 +617,34 @@ mod tests {
             7
         };
         assert_eq!(within(Duration::from_millis(20), late), None);
+    }
+
+    #[test]
+    fn window_and_theme_are_read_together_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read(&Library::new(dir.path())), Saved::default(), "처음 켬");
+
+        let moved = window(120, 80, 960.0, 720.0);
+        let sepia = json!({ "theme.follow_os": false, "theme.name": "sepia" });
+        Library::new(dir.path())
+            .with(|store| {
+                store.save_window_state(&moved)?;
+                store.update_settings(sepia.as_object().unwrap())
+            })
+            .unwrap();
+
+        let saved = read(&Library::new(dir.path()));
+        assert_eq!(saved.window, Some(moved));
+        assert_eq!(saved.settings.theme_name, Theme::Sepia);
+        assert!(!saved.settings.theme_follow_os);
+    }
+
+    #[test]
+    fn unreadable_store_opens_like_the_first_start() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("library.db"), "SQLite 파일이 아니다").unwrap();
+        let saved = read(&Library::new(dir.path()));
+        assert_eq!(saved.window, None);
+        assert_eq!(saved.settings, Settings::default());
     }
 }

@@ -47,6 +47,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
+// &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
@@ -342,6 +343,9 @@ mockIPC(async (cmd, args) => {
       failOnce(cmd);
       return null;
     case 'settings_get':
+      if (params.has('settings_waits')) {
+        await new Promise((resolve) => addEventListener('settings-go', resolve, { once: true }));
+      }
       failIfAsked(cmd);
       return stored;
     case 'settings_set': {
