@@ -35,9 +35,37 @@
 - 빠진 라이선스 파일: 크레이트와 npm 패키지의 폴더, `public/`을 하위 폴더까지 훑는다. 이름이 `LICENSE`, `COPYING`, `COPYRIGHT`, `NOTICE`, `OFL` 등인 파일의 글이 고지에 없으면 빌드가 실패하고 파일의 자리와 해시를 알린다. 크레이트의 `license` 값에 드러나지 않는 것(`regex-syntax`에 든 유니코드 표의 라이선스 등)을 놓치지 않으려는 것이다. 고치는 방법은 둘이다.
   - 지켜야 하는 글이면 위 1, 2번처럼 `licenses/`에 옮긴다.
   - 고르지 않은 라이선스의 글처럼 빼도 되면 `licenses/omitted.json`에 이유, 해시, 파일 자리를 적는다. 해시로 맞추므로 버전이 올라도 글이 같으면 그대로 두고, 글이 바뀌거나 파일이 없어지면 다시 확인한다.
-- 소스 주석에만 있는 표시는 자동으로 찾지 않는다. 2026-12-23에 한 번 훑어 다른 프로젝트에서 옮겨 온 것이 분명한 다섯 가지를 `licenses/`에 넣었다: `dtoa`(RapidJSON), `tao`(W3C), `tauri`와 `tauri-plugin-fs`(Deno), `ts-rs`(rustc), `icu_provider`(rustc-hash). 주석만 옮긴 글이 가리키는 MIT와 Apache-2.0의 전문은 같은 고지의 다른 곳에 있다. 이 크레이트의 버전을 올리면 주석을 다시 본다.
+- Rust 표준 라이브러리: `Cargo.lock`에 없어 cargo-about과 폴더 검사가 보지 못한다. `licenses/sources.json`에 `std`로 버전을 적고 `rust-lang/rust`의 그 태그에서 글을 옮긴다. 버전이 `rust-toolchain.toml`과 다르거나, 주소의 커밋이 `rustc -vV`의 `commit-hash`와 다르면 빌드가 실패한다. 버전은 `npm run test:scripts`도 본다. Rust를 올리는 PR에서 글을 새 태그의 것과 견줘 다시 옮기고 버전과 커밋을 고친다.
+- npm 패키지가 다른 프로젝트에서 옮겨 온 코드는 `licenses/sources.json`에 `packages`로 패키지 이름을 적는다. 지금은 `svelte`의 `svelte/easing`이 옮긴 eases 하나다.
+- 소스 주석에만 있는 표시는 자동으로 찾지 않는다. 아래 "손으로 훑기"대로 사람이 본다.
 - WebView2 로더: `webview2-com-sys`가 Microsoft의 `WebView2LoaderStatic.lib`를 앱에 넣는다. 크레이트 0.39.1의 x64 파일은 NuGet `Microsoft.Web.WebView2` 1.0.3800.47의 것과 해시가 같다. 그 패키지의 `LICENSE.txt`는 바이너리로 배포할 때도 저작권 표시와 조건을 넣으라고 해서, `LICENSE.txt`와 `NOTICE.txt`를 고지에 넣는다. 크레이트를 올리면 같은 폴더의 `WebView2Loader.dll`에 적힌 버전으로 패키지를 찾아 해시를 견주고 두 파일을 다시 옮긴다.
 - MPL-2.0 크레이트는 고치지 않고 쓴다. 고지에 적은 crates.io 주소가 소스를 받는 곳이다.
+
+### 손으로 훑기
+
+라이선스 파일에 이름이 빠진 저작권 표시는 소스 주석에만 있다. 2026-12-23에 두 번 훑어 찾은 것이다.
+
+| 어디서 | 넣은 것 |
+| --- | --- |
+| 크레이트의 Rust 소스 | `dtoa`(RapidJSON), `tao`(W3C), `tauri`와 `tauri-plugin-fs`(Deno), `ts-rs`(rustc), `icu_provider`(rustc-hash) |
+| `aws-lc-sys`의 C와 어셈블리 | CloudFlare(ChaCha20-Poly1305), Joshua E. Hill(jitterentropy) |
+| `libsqlite3-sys`의 `sqlite3.c` | fpfmt(소수를 읽는 `sqlite3Fp10Convert2`) |
+| Rust 표준 라이브러리 | 유니코드 표, crossbeam-channel(`std::sync::mpsc`), compiler-builtins |
+
+주석만 옮긴 글이 가리키는 MIT, Apache-2.0, ISC의 전문은 같은 고지의 다른 곳에 있다.
+
+다시 볼 때: `aws-lc-sys`, `libsqlite3-sys`, Rust, 위 표의 크레이트를 올릴 때. C나 어셈블리가 든 크레이트를 새로 들일 때도 본다. 버전이 달라지면 빌드가 실패하므로 그때 아래 순서로 본다.
+
+1. Windows x64에서 컴파일하는 파일을 고른다.
+   - `aws-lc-sys`: `builder/cc_builder/`의 `universal.rs`와 `win_x86_64.rs`에 적힌 파일, 거기서 `#include`로 들어가는 파일. `.asm`은 머리말이 없으므로 같은 이름의 `.pl`을 본다. `sha256-x86_64.asm`은 `sha512-x86_64.pl`이 만든다.
+   - SQLite: `sqlite3.c`. 저작권을 포기한 코드라 `Copyright`로는 나오지 않는다. "adapted from", "taken from"과 주소를 찾는다.
+   - 표준 라이브러리: `rust-src`의 `library/`, 저장소의 `REUSE.toml`, 툴체인에 든 `share/doc/rust/COPYRIGHT-library.html`. 묶어 쓰는 크레이트는 `rust-std`(x86_64-pc-windows-msvc)에 든 `.rlib`로 좁힌다.
+2. `Copyright`, `(c)`, "written by", "adapted from" 등을 찾아 고지에 이름이 없는 것만 남긴다. `aws-lc-sys`는 `LICENSE`에 적힌 이름과 견준다.
+3. 표시를 요구하는 라이선스인지 본다. Apache-2.0을 고를 수 있거나 저작권을 포기한 코드면 넣지 않는다.
+4. 배포 파일에 있는지 본다. 설치 파일을 풀어 `moon-page.exe`에서 찾는다.
+   - 어셈블리와 compiler-builtins: `.obj`나 `.rlib`의 함수마다 링크할 때 바뀌는 자리(재배치)를 뺀 바이트를 찾는다. `aws-lc-sys`의 `.obj`는 `builder/prebuilt-nasm/`에 있다.
+   - C와 Rust: 그 파일에만 있는 상수표나 소스 경로 문자열을 찾는다.
+5. 있으면 원본의 글을 고치지 않고 `licenses/`에 옮기고 `licenses/sources.json`에 적는다.
 
 ## 코드 서명
 

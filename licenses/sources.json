@@ -70,5 +70,65 @@
     "license": "rustc-hash",
     "file": "icu-rustc-hash.txt",
     "source": "https://github.com/unicode-org/icu4x/blob/031d9e89f6a3fd26a14491e090729d46094328fd/provider/core/src/marker.rs"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "ISC (CloudFlare)",
+    "file": "aws-lc-cloudflare.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "jitterentropy-library",
+    "file": "jitterentropy.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/jitterentropy/jitterentropy-library/LICENSE"
+  },
+  {
+    "crates": ["aws-lc-sys 0.48.0"],
+    "license": "jitterentropy-library (Joshua E. Hill)",
+    "file": "jitterentropy-health.txt",
+    "source": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-health.c"
+  },
+  {
+    "crates": ["libsqlite3-sys 0.40.0"],
+    "license": "fpfmt",
+    "file": "fpfmt.txt",
+    "source": "https://github.com/rsc/fpfmt/blob/ec108cbb39e2cae8e1961d79ba34bd9cc8249f80/LICENSE"
+  },
+  {
+    "packages": ["svelte"],
+    "license": "eases",
+    "file": "eases.txt",
+    "source": "https://github.com/mattdesl/eases/blob/4eb8bc4c7ea4ed98b075c899cb5867461de4330a/LICENSE.md"
+  },
+  {
+    "std": "1.100.1",
+    "license": "Rust",
+    "file": "rust-std-copyright.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/COPYRIGHT"
+  },
+  {
+    "std": "1.100.1",
+    "license": "MIT",
+    "file": "rust-std-mit.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/LICENSE-MIT"
+  },
+  {
+    "std": "1.100.1",
+    "license": "Unicode-3.0",
+    "file": "rust-std-unicode.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/LICENSES/Unicode-3.0.txt"
+  },
+  {
+    "std": "1.100.1",
+    "license": "crossbeam-channel",
+    "file": "rust-std-crossbeam.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sync/mpmc/mod.rs"
+  },
+  {
+    "std": "1.100.1",
+    "license": "compiler-builtins",
+    "file": "rust-std-compiler-builtins.txt",
+    "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/compiler-builtins/LICENSE.txt"
   }
 ]

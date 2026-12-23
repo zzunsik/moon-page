@@ -29,7 +29,20 @@ function crate(name, version, files = {}) {
   return { name, version, source: 'registry', manifest_path: join(dir, 'Cargo.toml') };
 }
 
-const renderNotices = (options) => builder.renderNotices({ folders: [], omitted: [], ...options });
+const toolchain = { version: '1.2.3', commit: 'c'.repeat(40) };
+/** 표준 라이브러리에서 옮겨 둔 글. */
+const std = {
+  std: toolchain.version,
+  license: 'Moon Tables',
+  source: `https://github.com/rust-lang/rust/blob/${toolchain.commit}/LICENSE`,
+  text: 'Copyright 1999 표준 별의 글',
+};
+
+const renderNotices = ({ copied = [], ...options }) =>
+  builder.renderNotices({
+    ...{ folders: [], omitted: [], toolchain, copied: [std, ...copied] },
+    ...options,
+  });
 
 /** `files`의 `path`를 고지에서 빼는 목록의 한 항목. */
 const omit = (files, name, path) => ({
@@ -215,13 +228,92 @@ describe('크레이트의 저작권 표시', () => {
       [...new Set(sources.map(({ file }) => file)), 'omitted.json', 'sources.json'].sort(),
       readdirSync(dir).sort(),
     );
-    for (const { file, source, crates } of sources) {
+    for (const { file, source, crates, packages, std } of sources) {
       const text = readFileSync(new URL(file, dir), 'utf8');
-      assert.match(text, /^(\/\/ )?Copyright (\(c\) |© )?(\d{4}|Microsoft )/im, file);
+      const notice =
+        /^[\s/*#]*(It is )?Copyright (\(c\) |© )?(\d{4}|Microsoft |The Rust Project )/im;
+      assert.match(text, notice, file);
       assert.match(source, /^https:\/\/(github\.com\/.+\/blob\/[0-9a-f]{40}|www\.nuget\.org)\//);
-      assert.ok(crates.length > 0);
+      const users = [crates, packages, std].filter((user) => user?.length > 0);
+      assert.equal(users.length, 1, `${file}을 쓰는 것을 한 가지로 적는다`);
     }
   });
+});
+
+describe('Cargo.lock과 라이선스 파일에 드러나지 않는 것', () => {
+  const root = new URL('../', import.meta.url);
+  const read = (path) => readFileSync(new URL(path, root), 'utf8');
+  const sources = JSON.parse(read('licenses/sources.json'));
+
+  test('표준 라이브러리의 글을 버전, 출처와 함께 넣는다', () => {
+    let notices = '';
+    assert.doesNotThrow(() => (notices = renderNotices({ rust, web, fonts })));
+    const url = `https://github.com/rust-lang/rust/tree/${toolchain.version}`;
+    const head = `Moon Tables\n- Rust 표준 라이브러리 1.2.3 (${url})\n출처: ${std.source}\n`;
+    assert.ok(notices.includes(head), notices);
+    assert.ok(notices.includes(std.text));
+  });
+
+  test('표준 라이브러리의 글이 쓰는 툴체인의 것이 아니면 만들지 않는다', () => {
+    const render = (...copied) =>
+      builder.renderNotices({ rust, web, fonts, folders: [], omitted: [], toolchain, copied });
+    assert.throws(() => render(std, { ...std, std: '1.2.2' }), /1\.2\.2.*1\.2\.3/);
+    const source = std.source.replaceAll('c'.repeat(40), 'd'.repeat(40));
+    assert.throws(() => render(std, { ...std, source }), new RegExp(toolchain.commit));
+    assert.throws(() => render(), /표준 라이브러리/);
+  });
+
+  test('npm 패키지가 옮겨 온 코드의 글을 넣고, 쓰지 않는 패키지면 만들지 않는다', () => {
+    const copied = (name) => [
+      {
+        ...{ packages: [name], license: 'Eclipse' },
+        ...{ source: 'https://example.invalid/eclipse', text: 'Copyright 2001 일식' },
+      },
+    ];
+    let notices = '';
+    assert.doesNotThrow(
+      () => (notices = renderNotices({ rust, web, fonts, copied: copied('@sun/api') })),
+    );
+    const url = 'https://www.npmjs.com/package/@sun/api/v/3.0.0';
+    assert.ok(notices.includes(`Eclipse\n- @sun/api 3.0.0 (${url})\n출처: https://example`));
+    assert.ok(notices.includes('Copyright 2001 일식'));
+    assert.throws(
+      () => renderNotices({ rust, web, fonts, copied: copied('@sun/other') }),
+      /@sun\/other/,
+    );
+  });
+
+  test('저장소에 옮겨 둔 표준 라이브러리의 버전은 rust-toolchain.toml과 같다', () => {
+    const [, channel] = /^channel = "(.+)"$/m.exec(read('rust-toolchain.toml'));
+    const versions = sources.filter(({ std }) => std).map(({ std }) => std);
+    const message =
+      'Rust를 올렸으면 표준 라이브러리의 글을 다시 옮긴다(docs/release.md "라이선스 고지")';
+    assert.deepEqual([...new Set(versions)], [channel], message);
+  });
+
+  // 한 번 훑어 찾은 것(docs/release.md "라이선스 고지"). 자동으로 찾지 않으므로 빠지면 여기서만 드러난다.
+  for (const [name, user, pattern] of [
+    ['유니코드 표', 'std', /Copyright © 1991-2024 Unicode, Inc\.[^]*this copyright and permission/],
+    ['Rust 프로젝트', 'std', /Copyright \(c\) The Rust Project Contributors\s+Permission is/],
+    ['crossbeam', 'std', /Copyright \(c\) 2019 The Crossbeam Project Developers[^]*Permission is/],
+    ['compiler-builtins', 'std', /Copyright \(c\) 2009-2016 by the contributors listed in CREDITS/],
+    ['CloudFlare', 'aws-lc-sys', /Copyright \(c\) 2015, CloudFlare Ltd\.\n.*Identifier: ISC/],
+    ['jitterentropy', 'aws-lc-sys', /Copyright \(C\) 2021 - 2025, Joshua E\. Hill/],
+    ['fpfmt', 'libsqlite3-sys', /Copyright \(c\) 2009 The Go Authors[^]*Redistributions in binary/],
+    ['eases', 'svelte', /Copyright \(c\) 2014 Matt DesLauriers\s+Permission is/],
+  ]) {
+    test(`${name}의 저작권 표시가 있다`, () => {
+      const texts = sources
+        .filter(({ crates = [], packages = [], std }) =>
+          user === 'std' ? std : [...crates, ...packages].some((id) => id.split(' ')[0] === user),
+        )
+        .map(({ file }) => read(`licenses/${file}`));
+      assert.ok(
+        texts.some((text) => pattern.test(text)),
+        `${user}에 ${pattern}이 없다`,
+      );
+    });
+  }
 });
 
 describe('폴더에 든 라이선스 파일', () => {

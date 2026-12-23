@@ -183,17 +183,64 @@ function crateNotices(rust, copied) {
 }
 
 /**
+ * 표준 라이브러리에서 옮겨 둔 글의 고지. Cargo.lock에 없어 cargo-about과 폴더 검사가 보지 않으므로,
+ * 글의 버전과 커밋이 앱을 만드는 툴체인(`toolchain`)과 같은지 여기서 본다.
+ */
+function stdNotices(copied, toolchain) {
+  const { version, commit } = toolchain;
+  const own = copied.filter(({ std }) => std);
+  const problems = own.flatMap(({ std, file, source }) => {
+    if (std !== version) {
+      return `licenses/sources.json의 표준 라이브러리 ${std}(${file})이 쓰는 버전 ${version}과 다릅니다`;
+    }
+    if (source.includes(`/${commit}/`)) return [];
+    return `licenses/sources.json의 ${file}은 Rust ${version}을 만든 커밋 ${commit}의 글이 아닙니다`;
+  });
+  if (own.length === 0) problems.push('licenses/sources.json에 표준 라이브러리의 글이 없습니다');
+  check(problems);
+  const user = `Rust 표준 라이브러리 ${version} (https://github.com/rust-lang/rust/tree/${version})`;
+  return own.map(({ license, text, source }) => {
+    return { title: license, users: [user], text, sources: [source] };
+  });
+}
+
+/**
+ * npm 패키지가 다른 프로젝트에서 옮겨 온 코드의 고지. 글이 패키지의 버전에 따라 달라지지 않아 이름으로만
+ * 맞춘다. 버전까지 맞추면 매주 오는 의존성 갱신이 까닭 없이 막힌다.
+ */
+function packageNotices(web, copied) {
+  const own = copied.filter((entry) => entry.packages);
+  const isUsed = (name) => web.some((item) => item.name === name);
+  check(
+    own
+      .flatMap(({ packages }) => packages)
+      .filter((name) => !isUsed(name))
+      .map((name) => `licenses/sources.json의 ${name}을 쓰지 않습니다`),
+  );
+  return own.map(({ packages, license, text, source }) => {
+    const users = web.filter(({ name }) => packages.includes(name)).map(npmUser);
+    return { title: license, users, text, sources: [source] };
+  });
+}
+
+const npmUser = ({ name, version }) =>
+  `${name} ${version} (https://www.npmjs.com/package/${name}/v/${version})`;
+
+/**
  * 고지 전문. `rust`는 `cargo about --format json`의 출력, `web`은 Vite `build.license`의 JSON,
  * `fonts`는 글꼴 라이선스 파일의 [이름, 내용] 목록, `copied`는 licenses/sources.json에 글을 붙인 것이다.
+ * `toolchain`은 앱을 만드는 Rust의 버전과 커밋이다.
  * `folders`는 크레이트 말고 앱에 들어가는 것(npm 패키지, 글꼴)의 폴더, `omitted`는 licenses/omitted.json이다.
  */
-export function renderNotices({ rust, web, fonts, copied = [], folders, omitted }) {
-  const crates = crateNotices(rust, copied);
+export function renderNotices({ rust, web, fonts, copied, toolchain, folders, omitted }) {
+  const crates = crateNotices(
+    rust,
+    copied.filter((entry) => entry.crates),
+  );
   const packages = web.map(({ name, version, identifier, text }) => {
     if (!text) throw new Error(`${name}의 라이선스 전문이 없습니다`);
     if (isBlank(text)) throw new Error(`저작권 표시가 빈 틀입니다: ${name} ${version}`);
-    const url = `https://www.npmjs.com/package/${name}/v/${version}`;
-    return { title: identifier, users: [`${name} ${version} (${url})`], text };
+    return { title: identifier, users: [npmUser({ name, version })], text };
   });
   const block = ({ title, users, text, sources = [] }) =>
     [
@@ -207,8 +254,9 @@ export function renderNotices({ rust, web, fonts, copied = [], folders, omitted 
     '글꼴\n',
     ...fonts.map(fontBlock),
     '화면(JavaScript)\n',
-    ...packages.map(block),
+    ...[...packages, ...packageNotices(web, copied)].map(block),
     '앱(Rust)\n',
+    ...stdNotices(copied, toolchain).map(block),
     ...crates.blocks.map(block),
   ].join('\n');
   check(folderProblems([...crates.folders, ...folders], omitted, notices));
@@ -239,6 +287,15 @@ function rustLicenses() {
   return JSON.parse(result.stdout);
 }
 
+/** 앱을 만드는 Rust. 버전은 rust-toolchain.toml에 적힌 것, 커밋은 실제로 도는 컴파일러의 것이다. */
+function rustToolchain() {
+  const [, version] = /^channel = "(.+)"$/m.exec(readFileSync('rust-toolchain.toml', 'utf8'));
+  const { stdout } = spawnSync('rustc', ['-vV'], { encoding: 'utf8' });
+  const commit = /^commit-hash: ([0-9a-f]{40})$/m.exec(stdout ?? '')?.[1];
+  if (!commit) throw new Error('rustc -vV에서 커밋을 읽지 못했습니다');
+  return { version, commit };
+}
+
 async function main() {
   const { build } = await import('vite');
   await build({ build: { license: { fileName: 'licenses/web.json' } } });
@@ -262,7 +319,9 @@ async function main() {
     { name: 'public', version: '', dir: 'public' },
   ];
   const omitted = JSON.parse(readFileSync('licenses/omitted.json', 'utf8'));
-  const notices = renderNotices({ rust: rustLicenses(), web, fonts, copied, folders, omitted });
+  const toolchain = rustToolchain();
+  const rust = rustLicenses();
+  const notices = renderNotices({ rust, web, fonts, copied, toolchain, folders, omitted });
   writeFileSync('dist/licenses/third-party.txt', notices);
   console.log(`라이선스 고지: dist/licenses/third-party.txt(${notices.length}자)`);
 }
