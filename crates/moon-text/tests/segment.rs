@@ -789,3 +789,40 @@ fn amount_read_does_not_depend_on_the_file_size() {
     assert!(segment.range.contains(&middle));
     assert!(file.read < 2_000_000, "{}바이트를 읽었다", file.read);
 }
+
+#[test]
+fn saved_bytes_point_at_the_same_letters_when_the_form_changes() {
+    // 규칙을 고치면 같은 파일의 문단 형태가 달라질 수 있다. 전에 저장한 위치와 북마크는 바이트다.
+    let wrapped: Vec<String> = Prose::new(7_919)
+        .paragraphs(300)
+        .iter()
+        .map(|one| wrap_chars(&format!("\u{3000}{one}"), 50))
+        .collect();
+    let mut book = Book::new(EUC_KR, &wrapped.join("\n"));
+    let now = book.format;
+    assert_eq!(now.form, Form::HardWrap(Wrap::Chars { width: 50 }));
+    book.format.form = Form::HardWrap(Wrap::Words { width: 49 });
+    let before = book.forward(None);
+    book.format = now;
+    let after = book.forward(None);
+    assert!(texts(&before) != texts(&after), "이은 글은 달라져야 한다");
+
+    let letters = |segments: &[Segment]| -> Vec<(u64, char)> {
+        let mut found = Vec::new();
+        for segment in segments {
+            for (paragraph, one) in segment.paragraphs.iter().enumerate() {
+                for (unit, letter) in one.text.chars().enumerate() {
+                    if !letter.is_whitespace() {
+                        let byte = segment.byte_at(Place { paragraph, unit }).unwrap();
+                        found.push((byte, letter));
+                    }
+                }
+            }
+        }
+        found
+    };
+    assert!(
+        letters(&before) == letters(&after),
+        "같은 바이트가 다른 글자를 가리킨다"
+    );
+}

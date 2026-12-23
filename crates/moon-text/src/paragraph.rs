@@ -10,6 +10,8 @@ const SAMPLE_LINES: usize = 2_000;
 const NEAR_WIDTH: usize = 3;
 /// 구분선으로 볼 때, 앞 문장이 끝나지 않았어도 받는 부호의 수.
 const CLEAR_DIVIDER: usize = 3;
+/// 폭 근처인 줄이 이만큼 있어야 전각 들여쓰기까지 세어 끊은 파일인지 본다.
+const ENOUGH_LINES: usize = 100;
 /// 이보다 좁으면 하드 랩으로 보지 않는다. 짧은 줄로만 된 시를 잇지 않으려는 것이다.
 const MIN_WRAP_WIDTH: usize = 20;
 
@@ -56,7 +58,8 @@ pub struct Signals {
     /// 폭 근처에서 가장 흔한 줄 길이. 글자 수로 끊은 파일의 폭이다.
     /// 끊은 뒤에 빈칸으로 들여쓴 줄은 이보다 길 수 있어 90분위와 따로 잰다.
     pub common_length: usize,
-    /// 폭 근처인 줄 가운데 길이가 `common_length`인 줄.
+    /// 폭 근처인 줄 가운데 길이가 `common_length`인 줄. 전각 들여쓰기를 넣고 잰 비율이 더 크면
+    /// `common_length`와 함께 그쪽을 쓴다.
     pub at_common_length: f64,
 }
 
@@ -113,22 +116,23 @@ pub fn measure(text: &str) -> Signals {
         .map(|line| line.trim_start_matches('\u{3000}').chars().count())
         .collect();
 
-    let mut sorted = lengths.clone();
-    sorted.sort_unstable();
-    let width = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0);
+    let width = widest(&lengths);
     let near: Vec<&str> = filled
         .iter()
         .zip(&lengths)
         .filter(|&(_, &length)| length + NEAR_WIDTH >= width)
         .map(|(&line, _)| line)
         .collect();
-    let (at_common, common_length) = (width.saturating_sub(NEAR_WIDTH)..=width)
-        .map(|candidate| {
-            let same = lengths.iter().filter(|&&length| length == candidate);
-            (same.count(), candidate)
-        })
-        .max()
-        .unwrap_or_default();
+    let (mut at_common_length, mut common_length) = most_common_length(&lengths);
+    // 들여쓰기까지 세어 끊은 파일은 빼고 재면 문단의 첫 줄만 폭보다 짧다. 넣고 재서 길이가 더 몰리면
+    // 그쪽을 쓴다. 줄이 적으면 낱말에서 끊은 파일도 우연히 몰려 보이므로 전처럼 빼고 잰 것만 쓴다.
+    if near.len() >= ENOUGH_LINES {
+        let whole: Vec<usize> = filled.iter().map(|line| line.chars().count()).collect();
+        let (share, length) = most_common_length(&whole);
+        if share > at_common_length {
+            (at_common_length, common_length) = (share, length);
+        }
+    }
     let mid_sentence = near.iter().filter(|line| !ends_sentence(line)).count();
     let indented = filled.iter().filter(|line| is_indented(line)).count();
 
@@ -143,8 +147,31 @@ pub fn measure(text: &str) -> Signals {
         mid_sentence: ratio(mid_sentence, near.len()),
         width,
         common_length,
-        at_common_length: ratio(at_common, near.len()),
+        at_common_length,
     }
+}
+
+/// 줄 길이의 90분위.
+fn widest(lengths: &[usize]) -> usize {
+    let mut sorted = lengths.to_vec();
+    sorted.sort_unstable();
+    sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0)
+}
+
+/// 폭 근처에서 가장 흔한 길이와, 폭 근처인 줄 가운데 그 길이인 줄의 비율. 비율이 앞이다.
+fn most_common_length(lengths: &[usize]) -> (f64, usize) {
+    let width = widest(lengths);
+    let near = lengths
+        .iter()
+        .filter(|&&length| length + NEAR_WIDTH >= width);
+    let (count, length) = (width.saturating_sub(NEAR_WIDTH)..=width)
+        .map(|candidate| {
+            let same = lengths.iter().filter(|&&length| length == candidate);
+            (same.count(), candidate)
+        })
+        .max()
+        .unwrap_or_default();
+    (ratio(count, near.count()), length)
 }
 
 impl Signals {

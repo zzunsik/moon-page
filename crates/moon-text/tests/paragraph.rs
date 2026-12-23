@@ -509,3 +509,47 @@ fn joined_line_points_at_its_first_letter() {
         );
     }
 }
+
+#[test]
+fn chars_wrapped_with_the_indent_counted_are_joined_without_spaces() {
+    // 전각 들여쓰기까지 세어 끊으면 문단의 첫 줄만 그만큼 짧다. 문단이 짧으면 그런 줄이 많다.
+    for width in [25, 30, 35, 40, 45, 50, 60] {
+        for seed in 1..=10 {
+            let expected = Prose::new(seed * 7_919).paragraphs(300);
+            for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
+                for separator in ["\n", "\n\n"] {
+                    let text = joined(&expected, separator, |one| {
+                        wrap_chars(&format!("{indent}{one}"), width)
+                    });
+                    let signals = measure(&text);
+                    assert_eq!(
+                        signals.form(),
+                        Form::HardWrap(Wrap::Chars { width }),
+                        "폭 {width}, seed {seed}, {indent:?}: {signals:?}"
+                    );
+                    assert!(
+                        texts(&paragraphs(&text, signals.form())) == expected,
+                        "폭 {width}, seed {seed}, {indent:?}: 이은 문단이 원래 문단과 다르다"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn indent_is_counted_into_the_width_only_with_enough_lines() {
+    // 들여쓰기까지 세면 두 줄의 길이가 같다.
+    let pair = "\u{3000}하린은 낡은 등대 아래에서 젖은 편지를 읽\n고 도겸은 나루터에서 아무 말도 하지 않았다\n";
+    let lengths: Vec<usize> = pair.lines().map(|line| line.chars().count()).collect();
+    assert_eq!(lengths, [24, 24]);
+    for (pairs, share) in [(1, 0.5), (49, 0.5), (50, 1.0)] {
+        let signals = measure(&pair.repeat(pairs));
+        assert_eq!(
+            (signals.common_length, signals.at_common_length),
+            (24, share),
+            "{}줄: 줄이 적으면 우연히 몰린 것과 가를 수 없다",
+            pairs * 2
+        );
+    }
+}

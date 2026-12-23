@@ -13,7 +13,7 @@ use crate::paragraph::{Boundaries, Form, is_blank};
 
 /// 장 규칙의 판 번호. 규칙, 걸러내기, 나누는 기준을 바꾸면 올린다.
 /// 저장해 둔 장 색인은 이 번호가 다르면 다시 만든다(docs/architecture.md 6장).
-pub const RULES_VERSION: u32 = 2;
+pub const RULES_VERSION: u32 = 3;
 
 /// 이보다 긴 줄은 제목으로 보지 않는다(글자 수, 앞뒤 빈칸 제외).
 const MAX_HEADING_CHARS: usize = 40;
