@@ -55,7 +55,7 @@
 <style>
   dialog {
     box-sizing: border-box;
-    width: 720px;
+    width: 800px;
     max-width: calc(100vw - 2 * var(--space-24));
     max-height: calc(100vh - 2 * var(--space-24));
     padding: 0;
