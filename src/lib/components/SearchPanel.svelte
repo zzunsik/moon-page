@@ -92,12 +92,18 @@
     {#if search.hits.length > 0}
       <ToolbarButton
         label={text('search.prev')}
-        shortcut="Shift+F3"
+        shortcut="prev_result"
+        data-repeats
         onclick={() => search.step('prev')}
       >
         {#snippet icon()}<Icon name="up" size={18} />{/snippet}
       </ToolbarButton>
-      <ToolbarButton label={text('search.next')} shortcut="F3" onclick={() => search.step('next')}>
+      <ToolbarButton
+        label={text('search.next')}
+        shortcut="next_result"
+        data-repeats
+        onclick={() => search.step('next')}
+      >
         {#snippet icon()}<Icon name="down" size={18} />{/snippet}
       </ToolbarButton>
     {/if}
