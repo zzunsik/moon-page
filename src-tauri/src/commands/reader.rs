@@ -12,6 +12,7 @@ use crate::ipc::{
     SeekTo, Segment, SegmentAt, Toc, ViewPos,
 };
 use crate::library::Books;
+use crate::perf;
 
 /// 책을 읽던 곳에서 연다. 어느 책인지 모르면 후보를 돌려준다. `resume`은 다시 열 때 앞의 세션이다.
 #[tauri::command]
@@ -21,14 +22,17 @@ pub async fn reader_open(
     events: Channel<BookEvent>,
     resume: Option<u64>,
 ) -> Result<OpenResult, AppError> {
-    with_books(app, move |books, jobs| {
+    perf::mark("reader_open_start");
+    let opened = with_books(app, move |books, jobs| {
         let book = BookId(book);
         match resume {
             None => open(books, jobs, book, events),
             Some(last) => reopen(books, jobs, book, SessionId(last), events),
         }
     })
-    .await
+    .await;
+    perf::mark("reader_open_end");
+    opened
 }
 
 /// 후보 가운데 읽을 책을 고른다. `null`은 "새 책"이다.
@@ -52,13 +56,16 @@ pub async fn reader_segment(
     from: u64,
     dir: Direction,
 ) -> Result<Option<Segment>, AppError> {
-    with_books(app, move |books, _| {
+    perf::mark("segment_start");
+    let segment = with_books(app, move |books, _| {
         let segment = books.segment(SessionId(session), from, dir.into());
         segment
             .map(|segment| segment.map(Into::into))
             .map_err(|error| log_failure("조각을 읽지 못했다", error.into()))
     })
-    .await
+    .await;
+    perf::mark("segment_end");
+    segment
 }
 
 /// 장, 바이트, 책의 처음이나 끝이 있는 조각.
@@ -282,6 +289,7 @@ fn send(book: BookId, events: &Channel<BookEvent>, event: Event<AppError>) {
         BookEvent::JobFailed { code } => {
             log::error!("책 {}의 뒤 작업이 실패했다: {code:?}", book.0);
         }
+        BookEvent::IndexReady { .. } => perf::mark("index_ready"),
         // 진행률은 잦아서 남기지 않는다. 작품 알림에는 제목이 있다.
         _ => {}
     }

@@ -6,7 +6,6 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use std::fmt::Write;
 use std::fs::{self, File};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -35,19 +34,9 @@ impl Drop for Book {
     }
 }
 
-/// 장 하나가 약 6KB인 지어낸 책. 크기는 UTF-8 기준이다(docs/formats.md 7.1절).
+/// 크기는 UTF-8 기준이다.
 fn book(encoding: &'static Encoding, megabytes: usize) -> Book {
-    let mut rng = common::Rng::new(27);
-    let mut text = String::with_capacity(megabytes * MB + 10_000);
-    let mut chapter = 0;
-    while text.len() < megabytes * MB {
-        chapter += 1;
-        write!(text, "제{chapter}화\n\n").expect("String에는 늘 쓸 수 있다");
-        for _ in 0..60 {
-            text.push_str(&common::sentence(&mut rng));
-            text.push_str("\n\n");
-        }
-    }
+    let text = common::long_novel(27, megabytes * MB);
     let name = format!("{}/{megabytes}MB", encoding.name());
     let file_name = format!("reading-{}-{megabytes}.txt", encoding.name());
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(file_name);

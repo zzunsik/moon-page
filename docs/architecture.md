@@ -869,11 +869,12 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 
 | 층 | 도구 | 무엇을 | 어디서 |
 |---|---|---|---|
-| Rust 벤치 | `crates/*/benches/`(criterion, 개발 의존성). 시험 파일은 formats 13장의 지어낸 문장 생성기를 Rust 시험 도우미로 옮겨 실행 때 만든다(저장소에 큰 파일을 넣지 않음) | 감지·디코드, 첫 조각, 저장 위치 조각, 색인+해시, 검색, 1,000권 서재 질의 | 기준 PC에서 `npm run perf:rust`. CI에서는 `--quick`으로 돌려 기준값의 5배를 넘으면 실패 |
+| Rust 벤치 | `crates/*/benches/`(criterion, 개발 의존성). 시험 파일은 formats 13장의 지어낸 문장 생성기를 Rust 시험 도우미로 옮겨 실행 때 만든다(저장소에 큰 파일을 넣지 않음) | 감지·디코드, 첫 조각, 저장 위치 조각, 색인+해시, 검색, 1,000권 서재 질의 | 기준 PC에서 `npm run perf:rust`. CI에서는 `npm run perf:check`가 `--quick`으로 돌려 기준값(`scripts/perf-baseline.json`)의 5배를 넘으면 실패 |
 | 화면 측정 | Playwright + 목 IPC(실제 크기의 조각 응답) + Chromium | 조각 그리기, 장 안·장 경계 쪽 넘김 시간 분포, 스크롤 프레임 간격, 렌더러 메모리 | 기준 PC에서 `npm run perf:web`. CI는 돌리지 않거나 참고값만 |
-| 실제 앱 계측 | 기능 플래그 `perf`로 빌드한 앱. Rust는 `Instant`, 웹뷰는 `performance.mark`로 구간 시각을 남기고, 끝나면 JSON 파일로 쓴다. 프로세스 메모리는 PowerShell `Get-Process`(앱 + WebView2 자식) | 파일 고름 → 첫 화면, 콜드 캐시, IPC 조각 전달 시간, 앱 시작 → 서재 | 기준 PC에서 손으로 또는 실제 앱 연기 시험 도구(#11)로 |
+| 실제 앱 계측 | 기능 플래그 `perf`로 빌드한 앱. Rust는 `Instant`, 웹뷰는 `performance.mark`로 구간 시각을 남긴다(`src-tauri/src/perf.rs`, `src/lib/perf.ts`). `npm run perf:app`이 두 기록과 메모리를 모아 JSON 파일로 쓴다. 프로세스 메모리는 PowerShell `Get-Process`(앱 + WebView2 자식) | 파일 고름 → 첫 화면, 콜드 캐시, IPC 조각 전달 시간, 앱 시작 → 서재 | 기준 PC에서 `npm run perf:app`([절차](perf/reference-pc.md)). 실제 앱 연기 시험 도구(#11)로 앱을 띄운다 |
 
 - 결과는 `docs/perf/<날짜>.md`에 조건(기기, 빌드, 캐시 상태, 반복 수)과 함께 남긴다. 성능에 닿는 PR은 바뀐 항목의 전후 값을 PR 본문에 붙인다.
+- 계측은 `perf`를 켠 빌드에만 들어간다. 기록에는 코드에 적어 둔 이름과 시각만 남는다. 앱 명령과 웹뷰 권한은 더하지 않는다. 웹뷰의 표시는 WebDriver로 읽는다. 기본 빌드에 계측이 없는지는 `src/lib/perf.test.ts`와 연기 시험이 본다.
 - 콜드 캐시: Windows에서 파일 캐시를 비우는 확실한 방법은 재부팅이다. 측정 스크립트는 "재부팅 직후 첫 실행" 절차를 적고, 그 밖의 방법(큰 파일로 캐시 밀어내기)은 참고값으로만 쓴다.
 
 | ID | 잴 것 | 층 | 통과 기준 |
