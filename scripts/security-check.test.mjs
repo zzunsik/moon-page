@@ -2,8 +2,21 @@
 // 실행: node --test scripts/security-check.test.mjs
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   capabilityProblems,
   cargoLintProblems,
@@ -226,5 +239,141 @@ describe('src/의 eslint-disable', () => {
     ]) {
       assert.deepEqual(eslintDisableProblems([['src/main.ts', `${body}\n`]]), []);
     }
+  });
+});
+
+describe('린트를 끄지 않는 글은 통과한다', () => {
+  for (const body of [
+    'let list = file.expect("warnings 목록을 읽는다");',
+    'fn main() { list.expect(warnings); }',
+    '// #[allow(warnings)]는 쓰지 않는다',
+    '/* #![allow(clippy::all)] */',
+    '/// `#[allow(clippy::disallowed_methods)]`는 update.rs에만 단다.',
+    '#[allow(dead_code, reason = "warnings")]',
+    '#[doc = "#[allow(warnings)]"]',
+    'let text = r#"#[allow(warnings)] "따옴표""#;',
+    '#[deny(warnings, clippy::all)]',
+  ]) {
+    test(`Rust: ${body}`, () => {
+      assert.deepEqual(lintExceptionProblems([['src-tauri/src/os.rs', `${body}\n`]]), []);
+    });
+  }
+
+  for (const body of [
+    '[lints.clippy]\nneedless_return = "allow" # style',
+    "[lints.rust]\nunexpected_cfgs = { level = 'warn', check-cfg = ['cfg(all)'] }",
+    "[lints.rust.unexpected_cfgs]\nlevel = 'warn'\ncheck-cfg = [\n  'cfg(all)',\n]",
+    '[features] # lints\nall = []',
+  ]) {
+    test(`Cargo.toml: ${JSON.stringify(body)}`, () => {
+      assert.deepEqual(cargoLintProblems([['Cargo.toml', `${body}\n`]]), []);
+    });
+  }
+});
+
+describe('글자와 섞여 있어도 끄는 속성은 실패한다', () => {
+  for (const body of [
+    `fn f<'a>(x: &'a str) { x == '"'; }\n#[allow(warnings)]\nfn g() { "끝"; }`,
+    '/* 설명 */ #[allow(clippy::all)] // 까닭',
+    '#[allow(\n    // 까닭\n    clippy::disallowed_types,\n)]',
+    '#[allow(dead_code, reason = "a)]")]\n#![expect(clippy::style, reason = "b")]',
+  ]) {
+    test(JSON.stringify(body), () => {
+      assert.equal(lintExceptionProblems([['src-tauri/src/os.rs', body]]).length, 1);
+    });
+  }
+});
+
+describe('스크립트 실행', () => {
+  const script = fileURLToPath(new URL('./security-check.mjs', import.meta.url));
+
+  /** 저장소의 설정만 옮긴 임시 저장소에서 `change`로 바꾼 뒤 스크립트를 돌린다. */
+  function run(change) {
+    const dir = mkdtempSync(join(tmpdir(), 'security-check-'));
+    try {
+      const put = (path, body) => {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), body);
+      };
+      for (const path of ['tauri.conf.json', 'capabilities', 'src/ipc/command_names.rs']) {
+        cpSync(new URL(path, root), join(dir, 'src-tauri', path), { recursive: true });
+      }
+      put('Cargo.toml', '[workspace]\n');
+      put('src/main.ts', 'export {};\n');
+      // cargo는 의존성 목록만 답하는 가짜를 쓴다. 진짜는 크레이트를 모두 내려받는다.
+      put('bin/cargo', '#!/bin/sh\ncat "$(dirname "$0")/tree"\n');
+      spawnSync('chmod', ['+x', join(dir, 'bin/cargo')]);
+      put('bin/tree', '0 moon-page v0.1.0\n1 ureq v3.0.0\n');
+      spawnSync('git', ['init', '--quiet'], { cwd: dir });
+      spawnSync('git', ['add', '.'], { cwd: dir });
+      change({ put, append: (path, body) => appendFileSync(join(dir, path), body), dir });
+      const env = { ...process.env, PATH: join(dir, 'bin') + delimiter + process.env.PATH };
+      const { status, stderr } = spawnSync(process.execPath, [script], {
+        cwd: dir,
+        env,
+        encoding: 'utf8',
+      });
+      return { status, stderr };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test('정한 값과 같으면 0으로 끝난다', () => {
+    assert.deepEqual(
+      run(() => {}),
+      { status: 0, stderr: '' },
+    );
+  });
+
+  // 검사를 부르는 줄을 하나라도 지우면 그 검사의 시험이 실패한다.
+  for (const [name, change, found] of [
+    [
+      '설정',
+      ({ put }) => {
+        const conf = JSON.parse(read('tauri.conf.json'));
+        conf.app.withGlobalTauri = true;
+        put('src-tauri/tauri.conf.json', JSON.stringify(conf));
+      },
+      'withGlobalTauri',
+    ],
+    [
+      '덮어쓰는 설정 파일',
+      ({ put }) => put('src-tauri/tauri.windows.conf.json', '{}'),
+      'tauri.windows.conf.json',
+    ],
+    [
+      'capabilities',
+      ({ put }) => put('src-tauri/capabilities/extra.json', '{}'),
+      'capabilities/extra.json',
+    ],
+    ['의존성', ({ append }) => append('bin/tree', '1 reqwest v0.12.0\n'), 'moon-page → reqwest'],
+    [
+      'Rust 린트 예외',
+      ({ put }) => put('src-tauri/src/os.rs', '#![allow(warnings)]\n'),
+      'src-tauri/src/os.rs',
+    ],
+    [
+      'Cargo.toml의 린트',
+      ({ append }) => append('Cargo.toml', '[workspace.lints.clippy]\nall = "allow"\n'),
+      'Cargo.toml',
+    ],
+    [
+      'eslint-disable',
+      ({ append }) => append('src/main.ts', '/* eslint-disable */\n'),
+      'src/main.ts',
+    ],
+  ]) {
+    test(`${name}: 어긋나면 1로 끝나고 어디인지 알린다`, () => {
+      const { status, stderr } = run(change);
+      assert.equal(status, 1, stderr);
+      assert.ok(stderr.includes(found), stderr);
+      assert.equal(stderr.match(/^- /gm).length, 1, stderr);
+    });
+  }
+
+  test('지우고 스테이징하지 않은 파일은 건너뛴다', () => {
+    const result = run(({ dir }) => rmSync(join(dir, 'src/main.ts')));
+    assert.deepEqual(result, { status: 0, stderr: '' });
   });
 });

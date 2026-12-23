@@ -1,25 +1,7 @@
-import type { Page } from '@playwright/test';
-import { cases, expect, test } from './screens';
+import { cases, expect, layOutAgain, test } from './screens';
 
 // 같은 이미지 안에서만 찍으므로 여유를 두지 않는다. 여유를 두면 옅은 색 변화를 놓친다.
 const exact = { fullPage: true, threshold: 0, maxDiffPixels: 0 };
-
-/**
- * 화면을 처음부터 다시 배치한다. 고르기 상자의 글자는 처음 배치한 자리와 다시 배치한 자리가 1px 다르고,
- * 찍는 동안 다시 배치되는지는 그때그때 달랐다(#99, macOS에서 재현). 초점과 창 크기는 그대로다.
- */
-async function layOutAgain(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const painted = () =>
-      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    const { style } = document.documentElement;
-    const size = style.fontSize;
-    style.fontSize = '150%';
-    await painted();
-    style.fontSize = size;
-    await painted();
-  });
-}
 
 for (const { name, open } of cases) {
   test(`기준 이미지와 같다: ${name}`, async ({ page }) => {

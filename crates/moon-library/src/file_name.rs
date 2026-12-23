@@ -4,11 +4,11 @@ use std::path::Path;
 
 use crate::nfc::nfc;
 
-/// 권·회차·부속편·갈래·상태를 나타내는 말. 하나라도 들어 있으면 작가로 보지 않는다.
+/// 권·회차·부속편·갈래·상태·연재처·시기를 나타내는 말. 하나라도 들어 있으면 작가로 보지 않는다.
 ///
 /// 새 낱말이 나올 때마다 늘리는 목록이 아니다. 대부분은 [`looks_like_a_name`]의 모양에서 걸러지고,
 /// 여기에는 성처럼 보이는 글자로 시작하거나(`이세계`, `전자책`) `@` 뒤에 오는 말만 있으면 된다.
-const NOT_AUTHORS: [&str; 33] = [
+const NOT_AUTHORS: [&str; 44] = [
     "완",
     "연재",
     "외전",
@@ -42,6 +42,17 @@ const NOT_AUTHORS: [&str; 33] = [
     "이야기",
     "정주행",
     "지은이",
+    "문피아",
+    "조아라",
+    "한국어",
+    "신소설",
+    "공유용",
+    "유년기",
+    "성년기",
+    "성장기",
+    "전성기",
+    "고대사",
+    "현대사",
 ];
 
 /// 권·회차·부속편·갈래·판을 나타내는 말의 끝 글자(`최종화`, `현대물`, `한글판`).
@@ -192,6 +203,39 @@ mod tests {
         ] {
             let (title, author) = title_and_author(Path::new(&format!("{name}.txt")));
             assert_eq!((title.as_str(), author), (name, None));
+        }
+    }
+
+    #[test]
+    fn publishers_languages_and_periods_stay_in_the_title() {
+        for name in [
+            // 연재처
+            "[문피아] 달빛 정류장",
+            "[조아라] 달빛 정류장",
+            // 언어와 나누는 까닭
+            "[한국어] 달빛 정류장",
+            "[신소설] 달빛 정류장",
+            "[공유용] 달빛 정류장",
+            // 시기로 나눈 부제. 나누면 두 권의 제목이 같아진다.
+            "달빛 정류장 - 유년기",
+            "달빛 정류장 - 소년기",
+            "달빛 정류장 - 성년기",
+            "달빛 정류장 - 성장기",
+            "달빛 정류장 - 전성기",
+            "달빛 정류장 - 고대사",
+            "달빛 정류장 - 현대사",
+        ] {
+            let (title, author) = title_and_author(Path::new(&format!("{name}.txt")));
+            assert_eq!((title.as_str(), author), (name, None));
+        }
+        // 같은 글자로 끝나는 이름은 작가로 본다.
+        for author in ["한준기", "김현사", "이무용", "전성호"] {
+            let name = format!("달빛 정류장 - {author}.txt");
+            let (title, found) = title_and_author(Path::new(&name));
+            assert_eq!(
+                (title.as_str(), found.as_deref()),
+                ("달빛 정류장", Some(author))
+            );
         }
     }
 

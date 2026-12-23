@@ -216,19 +216,20 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
         } else {
             lines.len() - 1
         };
-        let cut = heads
+        let last_start = heads
             .clone()
             .rev()
-            .find(|&index| index < known && starts[index])
+            .find(|&index| index < known && starts[index]);
+        // 앞에 빈 줄이 있으면 빈 줄만 남기고 나눈다. 문단 안에서 나누지 않아도 된다.
+        let after_blank = (filled > 0).then_some(filled);
+        let cut = last_start
+            .or(after_blank)
             .or_else(|| heads.last())
             .map(|index| lines[index].raw.start);
         let cut = cut.or_else(|| {
             let line = &lines[filled];
             let half = line.text + (cap - line.text) / 2;
-            decoded
-                .cut_inside(self.format.encoding, &raw, line, half..cap, Side::Last)
-                // 앞의 빈 줄이 상한을 거의 채워 줄 안에 나눌 곳이 없다. 빈 줄만 앞에 남긴다.
-                .or((filled > 0).then_some(line.raw.start))
+            decoded.cut_inside(self.format.encoding, &raw, line, half..cap, Side::Last)
         });
         Ok(cut.map_or(window_end, |at| start + at as u64))
     }
@@ -262,9 +263,15 @@ impl<'a, R: Read + Seek> Segments<'a, R> {
         let starts = self.paragraph_starts(&decoded);
         // 창이 줄 중간에서 시작하면 첫 줄의 길이를 몰라 둘째 줄이 문단 시작인지도 모른다.
         let known = if window_start == limit { 1 } else { 2 };
+        // 뒤에 빈 줄이 있으면 빈 줄만 남기고 나눈다. 문단 안에서 나누지 않아도 된다.
+        let before_blank = lines
+            .get(filled + 1)
+            .filter(|line| line.raw.start < raw.len())
+            .map(|_| filled + 1);
         let cut = heads
             .clone()
             .find(|&index| index >= known && starts[index])
+            .or(before_blank)
             .or_else(|| heads.clone().next())
             .map(|index| lines[index].raw.start);
         let cut = cut.or_else(|| {

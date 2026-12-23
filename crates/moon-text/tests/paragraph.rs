@@ -509,3 +509,46 @@ fn joined_line_points_at_its_first_letter() {
         );
     }
 }
+
+/// `width`자마다 끊되, 다음 줄이 `.`이나 `,`로 시작하게 되면 앞 글자까지 함께 내린다(금칙 처리).
+fn wrap_keeping_marks(paragraph: &str, width: usize) -> String {
+    let mut lines = vec![Vec::new()];
+    for letter in paragraph.chars() {
+        let line = lines.last_mut().expect("줄이 늘 하나는 있다");
+        if line.len() < width {
+            line.push(letter);
+            continue;
+        }
+        let moved = ['.', ','].contains(&letter).then(|| line.pop()).flatten();
+        lines.push(moved.into_iter().chain([letter]).collect());
+    }
+    let lines: Vec<String> = lines.iter().map(|line| line.iter().collect()).collect();
+    lines.join("\n")
+}
+
+#[test]
+fn indented_text_wrapped_without_leading_marks_is_joined_without_spaces() {
+    // 들여쓰기까지 세어 40자로 끊었다. 부호를 피해 39자가 된 줄은 줄 끝 빈칸이 지워진 줄이 아니다.
+    // 폭을 40으로 재면 그 줄 뒤에 빈칸이 들어가 `읽었 다.`가 된다(#121에서 되돌린 까닭).
+    for seed in [1, 2, 3] {
+        let mut prose = Prose::new(seed * 7_919);
+        let expected: Vec<String> = (0..300)
+            .map(|index| {
+                let sentences: Vec<String> = (0..=index % 3).map(|_| prose.sentence()).collect();
+                sentences.join(" ")
+            })
+            .collect();
+        let text = joined(&expected, "\n", |one| {
+            wrap_keeping_marks(&format!("\u{3000}{one}"), 40)
+        });
+        let moved = text.lines().filter(|line| {
+            !line.starts_with('\u{3000}') && line.chars().count() == 39 && !line.ends_with('.')
+        });
+        assert!(moved.count() > 0, "seed {seed}: 앞 글자까지 내린 줄이 없다");
+        assert_eq!(
+            texts(&paragraphs(&text, measure(&text).form())),
+            expected,
+            "seed {seed}: 이은 문단이 원래 문단과 다르다"
+        );
+    }
+}
