@@ -227,6 +227,8 @@ test('단축키로 탭을 오가고, 같은 단축키로 닫는다', async ({ pa
   await expect(drawer(page)).toContainText('장 3개');
   await tab(page, '목차').focus();
   await page.keyboard.press('ArrowRight');
+  await expect(tab(page, '검색')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await expect(tab(page, '북마크 0')).toBeFocused();
   await expect(tab(page, '북마크 0')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Control+Shift+b');
