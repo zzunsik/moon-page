@@ -307,6 +307,15 @@ jobs:
         shell: pwsh
         run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
 
+      # Windows 11과 Server 2025에서 SO_RANDOMIZE_PORT를 켠 소켓은 자동 할당된 포트가 65535번이면 연결이
+      # 10055(WSAENOBUFS)로 실패한다. msedgedriver가 이 옵션을 써서 약 16,000번에 한 번 앱에 붙지 못한다(#112).
+      # 기본 범위(49152~65535)에서 65535번만 뺀다. msedgedriver가 161이 되면 지운다. Chromium이 거기서 고쳤다:
+      # https://github.com/chromium/chromium/commit/4282d704504f75375d1947ad7c0d79ab7ebd41be
+      - name: 자동 할당 포트에서 65535번 빼기
+        run: |
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383
+          netsh int ipv6 set dynamicport tcp start=49152 num=16383
+
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci 2>&1 | tee "$RUNNER_TEMP/smoke-test.log"
 
