@@ -61,6 +61,9 @@ struct Outbox<'a, E> {
 impl<D: Databases> Reader<D> {
     /// 책에서 `query`를 찾는다. 기다리지 않는다. 같은 책의 앞 검색은 취소한다. 책을 닫아도 취소된다.
     ///
+    /// `order`는 화면이 누른 차례대로 매긴 순번이고 1부터다. 명령은 스레드 여럿에서 돌아 뒤바뀌어 올 수 있다.
+    /// 더 나중에 누른 검색을 이미 받았으면 찾지 않고 곧바로 취소로 끝낸다.
+    ///
     /// # Errors
     ///
     /// 검색어를 받을 수 없으면 [`OpenError::Query`]고, 앞 검색은 그대로 돈다.
@@ -69,6 +72,7 @@ impl<D: Databases> Reader<D> {
         jobs: &JobRunner,
         session: SessionId,
         query: &str,
+        order: u64,
         on_event: impl Fn(SearchEvent<D::Error>) + Send + 'static,
     ) -> Result<SearchId, OpenError<D::Error>> {
         let query = Query::new(query)?;
@@ -77,6 +81,13 @@ impl<D: Databases> Reader<D> {
         let Some(Slot::Reading(reading)) = sessions.slots.get_mut(&session) else {
             return Err(OpenError::NoSuchSession);
         };
+        if order <= reading.search_order {
+            sessions.last_search = search.0;
+            drop(sessions);
+            on_event(SearchEvent::Cancelled);
+            return Ok(search);
+        }
+        reading.search_order = order;
         let task = Task {
             path: reading.path.clone(),
             stamp: reading.stamp,

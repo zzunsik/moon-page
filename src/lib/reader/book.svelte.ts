@@ -114,6 +114,11 @@ export class OpenBook {
     onclear: () => {
       this.found = null;
       this.#searchReturn = 0;
+      // 앞의 결과로 옮기는 중이면 그만둔다. 늦게 끝나 화면을 옮기고 다시 강조하지 않게 한다.
+      if (this.#finding === this.#goes) {
+        this.#goes += 1;
+        this.#heading = null;
+      }
     },
     onerror: (reason, retry) => this.failed(reason, retry),
   });
@@ -140,6 +145,8 @@ export class OpenBook {
   #closed = false;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
+  /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
+  #finding: number | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
   /**
@@ -254,6 +261,7 @@ export class OpenBook {
     const mine = this.#goes;
     const heading = this.#byteOf(to);
     this.#heading = heading;
+    this.#finding = options.found ? mine : null;
     try {
       const at = await readerSeek(this.#session!, to);
       if (options.far && !this.#closed && mine === this.#goes) {
@@ -274,6 +282,8 @@ export class OpenBook {
       return at;
     } catch (reason) {
       if (mine === this.#goes) this.#heading = null;
+      // 그만둔 이동이라 다시 시도할 것이 없다.
+      else if (options.found) return null;
       const retry = () =>
         options.found ? this.search.pick(this.search.picked ?? 0) : void this.go(to, options);
       this.failed(reason, retry);

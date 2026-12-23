@@ -190,13 +190,17 @@ export function readerClose(session: number): Promise<void> {
  * 책에서 찾고 검색의 번호를 받는다. 같은 책의 앞 검색은 취소된다. 결과는 `results`로 오고 이 응답보다
  * 먼저 올 수 있다. 빈칸뿐이면 `invalid_input`, 앞뒤 빈칸을 뺀 글이 1,000자를 넘으면 `input_too_long`으로
  * 거절된다.
+ *
+ * `order`는 세션 안에서 누른 차례대로 1부터 매긴 순번이다. 요청이 뒤바뀌어 도착해도 나중에 누른 검색이
+ * 남고, 늦게 온 앞 검색에는 `cancelled`만 온다.
  */
 export function searchStart(
   session: number,
   query: string,
+  order: number,
   results: Channel<SearchEvent>,
 ): Promise<number> {
-  return invoke<number>('search_start', { session, query, results });
+  return invoke<number>('search_start', { session, query, order, results });
 }
 
 /** 검색을 멈춘다. `results`로 `cancelled`가 온다. 이미 끝났으면 아무 일도 없다. */

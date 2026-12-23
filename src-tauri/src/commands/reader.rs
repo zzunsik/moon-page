@@ -241,6 +241,7 @@ pub(super) fn log_failure(what: &str, error: AppError) -> AppError {
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -508,6 +509,9 @@ mod tests {
         assert!(app.library.with(|_| Ok(())).is_err(), "저장소를 닫는다");
     }
 
+    /// 화면이 누른 차례대로 매기는 검색의 순번.
+    static NEXT_ORDER: AtomicU64 = AtomicU64::new(1);
+
     /// 채널로 온 검색 알림을 JSON으로 받는다.
     fn search(app: &App, session: u64, query: &str) -> (Result<u64, AppError>, Receiver<Value>) {
         let (sender, received) = mpsc::channel();
@@ -522,7 +526,9 @@ mod tests {
                 .send(serde_json::from_str(&json).unwrap());
             Ok(())
         });
-        let started = search::start(&app.books, &app.jobs, SessionId(session), query, results);
+        let order = NEXT_ORDER.fetch_add(1, Ordering::Relaxed);
+        let session = SessionId(session);
+        let started = search::start(&app.books, &app.jobs, session, query, order, results);
         (started, received)
     }
 

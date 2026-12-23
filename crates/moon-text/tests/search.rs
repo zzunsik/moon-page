@@ -137,10 +137,95 @@ fn line_longer_than_many_blocks_loses_and_repeats_nothing() {
     let hits = find(&bytes, format(EUC_KR, Form::LinePerParagraph), needle);
     // 마지막 조각 뒤에는 찾을 말이 없다.
     assert!(bytes_of(&hits) == expected[..expected.len() - 1], "CP949");
+}
 
-    // 겹쳐 보는 곳에서도 겹치는 일치를 두 번 세지 않는다.
-    let same = "아".repeat(400_001);
-    assert_eq!(find_in(&same, "아아아").len(), 400_001 / 3);
+#[test]
+fn matches_do_not_overlap_where_a_long_paragraph_is_cut() {
+    // 앞의 글자 수를 바꿔, 끊는 자리가 일치의 처음, 가운데, 끝에 한 번씩 오게 한다.
+    for shift in 0..3 {
+        let text = format!("{}{}", "나".repeat(shift), "아".repeat(800_000));
+        assert!(text.len() > 2 * BLOCK_LEN);
+        let hits = find(
+            text.as_bytes(),
+            format(UTF_8, Form::LinePerParagraph),
+            "아아아",
+        );
+        assert!(
+            bytes_of(&hits) == whole(&text, "아아아"),
+            "앞에 {shift}자: {}개",
+            hits.len()
+        );
+    }
+}
+
+/// 한글 음절을 자모로 나눈 글(NFD).
+fn split_jamo(text: &str) -> String {
+    let split = |c: char| {
+        let index = u32::from(c).wrapping_sub(0xac00);
+        let parts = if index < 11_172 {
+            let tail = (!index.is_multiple_of(28)).then_some(0x11a7 + index % 28);
+            [
+                Some(0x1100 + index / 588),
+                Some(0x1161 + index % 588 / 28),
+                tail,
+            ]
+        } else {
+            [Some(u32::from(c)), None, None]
+        };
+        parts.into_iter().flatten().filter_map(char::from_u32)
+    };
+    text.chars().flat_map(split).collect()
+}
+
+#[test]
+fn text_around_a_match_is_whole_where_a_long_paragraph_is_cut() {
+    // 열두 글자 안에 하나씩 나와, 어디서 끊어도 바로 뒤에 찾을 말이 있다. 번호가 있어 어긋나면 드러난다.
+    let words: Vec<String> = (0..150_000).map(|i| format!("등불{i} 꺼진")).collect();
+    let forms = [
+        (Form::LinePerParagraph, " "),
+        (Form::BlankLine, "\n"),
+        (Form::HardWrap(Wrap::Words { width: 10 }), "\n"),
+        (Form::HardWrap(Wrap::Chars { width: 10 }), " \n"),
+    ];
+    for (form, between) in forms {
+        let text = words.join(between);
+        assert!(text.len() > 2 * BLOCK_LEN);
+        let [paragraph] = &paragraphs(&text, form)[..] else {
+            panic!("{form:?}: 한 문단이어야 한다")
+        };
+        let shown = &paragraph.text;
+        let expected: Vec<[String; 3]> = whole(shown, "등불")
+            .into_iter()
+            .map(|at| {
+                let (before, rest) = shown.split_at(usize::try_from(at).unwrap());
+                let from = before.char_indices().rev().nth(11);
+                let (found, after) = rest.split_at("등불".len());
+                [
+                    before[from.map_or(0, |(at, _)| at)..].to_owned(),
+                    found.to_owned(),
+                    after.chars().take(40).collect(),
+                ]
+            })
+            .collect();
+        for split in [false, true] {
+            let as_saved = |text: &str| match split {
+                true => split_jamo(text),
+                false => text.to_owned(),
+            };
+            let text = as_saved(&text);
+            let hits = find(text.as_bytes(), format(UTF_8, form), "등불");
+            assert_eq!(hits.len(), expected.len(), "{form:?} {split}");
+            for (hit, expected) in hits.iter().zip(&expected) {
+                let found = [&hit.before, &hit.text, &hit.after].map(String::as_str);
+                assert_eq!(
+                    found,
+                    expected.each_ref().map(|one| as_saved(one)),
+                    "{form:?}, 자모를 나눔: {split}, {}바이트",
+                    hit.byte
+                );
+            }
+        }
+    }
 }
 
 #[test]

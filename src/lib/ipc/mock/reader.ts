@@ -230,6 +230,8 @@ interface Session {
   version: number;
   /** 도는 검색. 하나만 돈다. */
   search?: Search;
+  /** 받은 검색 가운데 가장 나중에 누른 것의 순번. */
+  searchOrder?: number;
 }
 
 interface Search {
@@ -270,6 +272,7 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 북마크는 바이트 차례로 두고, 같은 바이트에 또 더하면 있던 것을 준다. 처음 연 책을 합치면(F-1) 북마크도
  *   옮기고, 후보에서 잘못 고른 책이면(F-2) 그 책에 둔다.
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
+ *   더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 취소로 끝낸다.
  *
  * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
  * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
@@ -384,6 +387,7 @@ export class MockReader {
   search(
     session: number,
     query: string,
+    order: number,
     send: (event: SearchEvent) => void,
     pause: () => Promise<void>,
   ): number {
@@ -391,8 +395,13 @@ export class MockReader {
     if (!wanted) throw fail('invalid_input');
     if ([...wanted].length > SEARCH.query) throw fail('input_too_long');
     const reading = this.#reading(session);
-    if (reading.search) reading.search.cancelled = true;
     this.#lastSearch += 1;
+    if (order <= (reading.searchOrder ?? 0)) {
+      send({ type: 'cancelled' });
+      return this.#lastSearch;
+    }
+    reading.searchOrder = order;
+    if (reading.search) reading.search.cancelled = true;
     const search: Search = { id: this.#lastSearch, cancelled: false };
     reading.search = search;
     void this.#find(reading, search, wanted, send, pause);

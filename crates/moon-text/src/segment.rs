@@ -419,18 +419,9 @@ impl Segment {
                 unit: last.text.encode_utf16().count(),
             });
         };
-        let next = one.pieces.partition_point(|piece| piece.source <= decoded);
-        let limit = one
-            .pieces
-            .get(next)
-            .map_or(one.text.len(), |piece| piece.at);
-        let at = next.checked_sub(1).map_or(0, |piece| {
-            let piece = one.pieces[piece];
-            (piece.at + decoded - piece.source).min(limit)
-        });
         Some(Place {
             paragraph,
-            unit: one.text[..at].encode_utf16().count(),
+            unit: one.text[..one.at(decoded)].encode_utf16().count(),
         })
     }
 }
@@ -441,6 +432,20 @@ impl Joined {
         self.pieces
             .last()
             .map_or(0, |piece| piece.source + self.text.len() - piece.at)
+    }
+
+    /// 디코드한 글의 위치가 이 문단에서 어디인지. 문단에 들지 않는 곳이면 다음 글자고, 문단보다 뒤면
+    /// 문단의 끝이다.
+    pub fn at(&self, decoded: usize) -> usize {
+        let next = self.pieces.partition_point(|piece| piece.source <= decoded);
+        let limit = self
+            .pieces
+            .get(next)
+            .map_or(self.text.len(), |piece| piece.at);
+        next.checked_sub(1).map_or(0, |piece| {
+            let piece = self.pieces[piece];
+            (piece.at + decoded - piece.source).min(limit)
+        })
     }
 }
 
@@ -469,8 +474,13 @@ impl Source {
         }
     }
 
+    /// 디코드한 글 전체.
+    pub fn text(&self) -> &str {
+        &self.decoded.text
+    }
+
     /// 디코드한 글의 위치를 원본 위치로 바꾼다.
-    fn raw_at(&self, text: usize) -> usize {
+    pub fn raw_at(&self, text: usize) -> usize {
         let line = &self.decoded.lines[self.decoded.line_at(text)];
         char_starts(self.encoding, &self.raw[line.raw.clone()])
             .take_while(|start| line.text + start.text <= text)
@@ -480,7 +490,7 @@ impl Source {
     }
 
     /// 원본 위치에 있는 글자를 디코드한 글에서 찾는다. 줄바꿈이면 줄 끝이다.
-    fn text_at(&self, raw: usize) -> usize {
+    pub fn text_at(&self, raw: usize) -> usize {
         let lines = &self.decoded.lines;
         let index = lines.partition_point(|line| line.raw.start <= raw);
         let Some(line) = index.checked_sub(1).map(|index| &lines[index]) else {

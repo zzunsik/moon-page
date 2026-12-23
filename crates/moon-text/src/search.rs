@@ -20,7 +20,14 @@ pub const MAX_QUERY_CHARS: usize = 1_000;
 /// 검색어 한 글자는 많아야 자모 셋이고, 자모 하나는 많아야 4바이트다.
 const OVERLAP: usize = 32 * 1024;
 
-/// 결과에 함께 담는 앞뒤 글의 길이(글자). 앞의 글은 글자를 200%로 키워도 찾은 말이 두 줄 안에 보일 만큼이다.
+/// 이어서 찾을 때 함께 넘기는, 이미 찾은 글의 바이트. 앞 문맥보다 길어야 한다. 하드 랩은 앞줄의 길이를 보고
+/// 줄을 이으므로 가장 긴 줄보다도 넉넉히 길게 둔다.
+const LEAD: usize = 4 * 1024;
+
+/// 한글 한 글자를 이루는 자모의 최대 개수.
+const MAX_JAMO: usize = 3;
+
+/// 결과에 함께 담는 앞뒤 글의 길이(글자). 자모가 나뉜 한글은 합친 글자로 센다. 앞의 글은 글자를 200%로 키워도 찾은 말이 두 줄 안에 보일 만큼이다.
 const BEFORE_CHARS: usize = 12;
 const AFTER_CHARS: usize = 40;
 
@@ -89,10 +96,12 @@ pub fn search(
     query: &Query,
     mut on_step: impl FnMut(Step) -> ControlFlow<()>,
 ) -> io::Result<()> {
-    // 아직 찾지 않은 글과 새로 읽은 블록.
+    // 아직 찾지 않은 글과 새로 읽은 블록. 문단 가운데면 그 앞의 글도 조금 있다.
     let mut buffer = Vec::new();
     let mut buffer_start = 0;
+    // `buffer`에서 글이 시작하는 곳과, 아직 찾지 않은 글이 시작하는 곳.
     let mut at = usize::try_from(format.start).map_err(io::Error::other)?;
+    let mut from = at;
     reader.seek(SeekFrom::Start(0))?;
     loop {
         let read = reader
@@ -104,9 +113,9 @@ pub fn search(
             return Ok(());
         }
         at = at.min(buffer.len());
+        from = from.min(buffer.len());
 
-        let rest = &buffer[at..];
-        let part = Part::new(&format, rest, last);
+        let part = Part::new(&format, &buffer[at..], from - at, last);
         let start = buffer_start + at as u64;
         let done = part.search(query, start, |hit| on_step(Step::Hit(hit)));
         let ControlFlow::Continue(done) = done else {
@@ -115,26 +124,39 @@ pub fn search(
         if last {
             return Ok(());
         }
-        buffer.drain(..at + done);
-        buffer_start += (at + done) as u64;
+        // 문단 가운데서 끊었으면 앞의 글을 조금 남긴다. 아니면 다음 글이 문단의 시작이라 남길 것이 없다.
+        let done = at + done;
+        let kept = match part.cut {
+            true => at + char_cut(&format, &buffer[at..done], LEAD),
+            false => done,
+        };
+        buffer.drain(..kept);
+        buffer_start += kept as u64;
         at = 0;
+        from = done - kept;
     }
 }
 
 /// 한 번에 찾는 글.
 struct Part {
     source: Source,
+    /// 여기부터 찾는다. 앞은 이미 찾은 글이고, 결과의 앞 문맥에만 쓴다.
+    from: usize,
     /// 여기 앞에서 시작하는 일치만 센다. 나머지는 다음에 읽을 글과 함께 다시 본다.
     limit: usize,
+    /// `limit`이 문단의 가운데다.
+    cut: bool,
 }
 
 impl Part {
-    /// `bytes`는 문단의 시작에서 시작한다. `last`가 아니면 뒤에 글이 더 있다.
-    fn new(format: &Format, bytes: &[u8], last: bool) -> Self {
+    /// `last`가 아니면 뒤에 글이 더 있다.
+    fn new(format: &Format, bytes: &[u8], from: usize, last: bool) -> Self {
         if last {
             return Self {
                 source: Source::new(format, bytes.to_vec()),
+                from,
                 limit: bytes.len(),
+                cut: false,
             };
         }
         let lines = whole_lines(format, bytes);
@@ -142,18 +164,24 @@ impl Part {
         // 마지막 문단은 다음 블록으로 이어질 수 있다.
         let open = source.joined.last().map(|one| one.pieces[0].source);
         let limit = open.map_or(lines, |open| source.line_start(open));
-        if limit > 0 || bytes.len() <= BLOCK_LEN {
-            return Self { source, limit };
+        if limit > from || bytes.len() <= BLOCK_LEN {
+            return Self {
+                source,
+                from,
+                limit: limit.max(from),
+                cut: false,
+            };
         }
 
         // 1MB보다 긴 문단이다. 글자 사이에서 끊고, 끊은 곳에 걸친 일치를 놓치지 않게 겹쳐 본다.
-        let limit = char_cut(format, bytes, OVERLAP);
-        // 하드 랩은 줄 가운데서 다시 시작하면 다르게 이어진다. 가까이에 줄머리가 있으면 거기로 한다.
-        let near = char_cut(format, &bytes[..limit], OVERLAP);
-        let head = whole_lines(format, &bytes[near..limit]);
+        let source = Source::new(format, bytes.to_vec());
+        let cut = source.text_at(char_cut(format, bytes, OVERLAP));
+        let limit = source.raw_at(whole_char(source.text(), cut));
         Self {
-            source: Source::new(format, bytes.to_vec()),
-            limit: if head > 0 { near + head } else { limit },
+            source,
+            from,
+            limit,
+            cut: true,
         }
     }
 
@@ -166,9 +194,12 @@ impl Part {
         mut on_hit: impl FnMut(Hit) -> ControlFlow<()>,
     ) -> ControlFlow<(), usize> {
         let mut cursor = self.source.cursor();
+        let from = self.source.text_at(self.from);
         let mut done = self.limit;
         for paragraph in &self.source.joined {
-            for found in matches(&paragraph.text, query) {
+            let from = paragraph.at(from);
+            for found in matches(&paragraph.text[from..], query) {
+                let found = from + found.start..from + found.end;
                 let raw = cursor.raw_at(paragraph.source_at(found.start));
                 if raw >= self.limit {
                     return ControlFlow::Continue(done);
@@ -203,16 +234,34 @@ impl Paragraph {
 }
 
 fn hit(byte: u64, paragraph: &str, found: Range<usize>) -> Hit {
-    let before = &paragraph[..found.start];
-    let from = before.char_indices().rev().nth(BEFORE_CHARS - 1);
+    let before = tail(&paragraph[..found.start], (BEFORE_CHARS + 1) * MAX_JAMO);
+    // 자모 가운데서 잘린 앞머리는 세는 글자보다 앞에 있다.
+    let starts: Vec<usize> = folded(before).map(|(at, _)| at).collect();
+    let from = starts.len().checked_sub(BEFORE_CHARS);
     let after = &paragraph[found.end..];
-    let to = after.char_indices().nth(AFTER_CHARS);
+    let to = folded(after).nth(AFTER_CHARS);
     Hit {
         byte,
-        before: before[from.map_or(0, |(at, _)| at)..].to_owned(),
+        before: before[from.map_or(0, |from| starts[from])..].to_owned(),
         text: paragraph[found].to_owned(),
         after: after[..to.map_or(after.len(), |(at, _)| at)].to_owned(),
     }
+}
+
+/// `text`의 마지막 `chars`자.
+fn tail(text: &str, chars: usize) -> &str {
+    let from = text.char_indices().rev().nth(chars - 1);
+    &text[from.map_or(0, |(at, _)| at)..]
+}
+
+/// `at`이 나뉜 자모의 가운데면 그 글자의 처음, 아니면 `at`.
+fn whole_char(text: &str, at: usize) -> usize {
+    let start = at - tail(&text[..at], MAX_JAMO - 1).len();
+    folded(&text[start..])
+        .map(|(offset, _)| start + offset)
+        .take_while(|&start| start <= at)
+        .last()
+        .unwrap_or(at)
 }
 
 /// `text`에서 찾은 범위. 앞에서부터이고 겹치지 않는다.

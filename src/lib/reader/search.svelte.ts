@@ -39,6 +39,9 @@ export class BookSearch {
   /** 지금 검색의 채널과 번호. 새로 찾거나 멈추면 앞의 채널로 늦게 온 결과는 버린다. */
   #running: { results: OpenChannel<SearchEvent>; id: Promise<number> } | null = null;
 
+  /** 마지막으로 보낸 검색의 순번. 요청은 뒤바뀌어 도착할 수 있다. */
+  #order = 0;
+
   constructor(options: Options) {
     this.#options = options;
   }
@@ -51,7 +54,8 @@ export class BookSearch {
       return;
     }
     const results = openChannel<SearchEvent>((event) => this.#handle(event));
-    const id = searchStart(this.#options.session(), this.query, results.channel);
+    this.#order += 1;
+    const id = searchStart(this.#options.session(), this.query, this.#order, results.channel);
     const running = { results, id };
     this.#running = running;
     this.status = 'searching';

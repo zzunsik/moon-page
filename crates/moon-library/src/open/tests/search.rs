@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
@@ -25,10 +26,20 @@ impl World {
     }
 
     fn try_search(&self, session: SessionId, query: &str) -> Result<Search, OpenError<StoreError>> {
+        self.search_as(next_order(), session, query)
+    }
+
+    /// 화면에서 `order`번째로 누른 검색을 지금 받는다.
+    fn search_as(
+        &self,
+        order: u64,
+        session: SessionId,
+        query: &str,
+    ) -> Result<Search, OpenError<StoreError>> {
         let (sender, events) = mpsc::channel();
         let id = self
             .reader
-            .search(&self.jobs, session, query, move |event| {
+            .search(&self.jobs, session, query, order, move |event| {
                 let _ = sender.send(event);
             })?;
         Ok(Search { id, events })
@@ -59,6 +70,12 @@ impl Search {
             }
         }
     }
+}
+
+/// 부를 때마다 커지는 순번.
+fn next_order() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// 결과가 `count`개인 글.
@@ -193,6 +210,39 @@ fn new_search_cancels_the_one_before_it() {
 }
 
 #[test]
+fn search_pressed_later_wins_even_if_it_arrives_first() {
+    let world = World::new();
+    let book = world.known("달.txt", &story("달", "하나"), 0);
+    let session = world.open_indexed(book);
+    let other = world.known("별.txt", &story("별", "둘"), 0);
+    let other = world.open_indexed(other);
+    let held = world.hold_jobs();
+    // 셋을 차례로 눌렀는데 셋째가 먼저 왔다.
+    let third = world.search_as(3, session, "종이").unwrap();
+    let late = [1, 2].map(|order| world.search_as(order, session, "등불이").unwrap());
+    // 다른 책에서 매긴 순번과는 견주지 않는다.
+    let elsewhere = world.search_as(1, other, "종이").unwrap();
+    drop(held);
+
+    let (hits, last) = third.finish();
+    assert_eq!(hits.len(), 40, "{last:?}");
+    assert!(matches!(last, SearchEvent::Done { .. }), "{last:?}");
+    for search in late {
+        let (hits, last) = search.finish();
+        assert!(
+            hits.is_empty() && matches!(last, SearchEvent::Cancelled),
+            "{last:?}"
+        );
+    }
+    assert_eq!(elsewhere.finish().0.len(), 40);
+
+    // 받지 않은 검색어의 순번은 쓰지 않는다.
+    assert!(world.search_as(9, session, " ").is_err());
+    let next = world.search_as(4, session, "종이").unwrap();
+    assert_eq!(next.finish().0.len(), 40);
+}
+
+#[test]
 fn search_stops_in_the_middle_when_cancelled_or_closed() {
     let stops: [fn(&World, SessionId, SearchId); 3] = [
         |world, _, search| world.reader.cancel_search(search),
@@ -209,7 +259,7 @@ fn search_stops_in_the_middle_when_cancelled_or_closed() {
         let (sender, events) = mpsc::channel();
         let id = world
             .reader
-            .search(&world.jobs, session, "달", move |event| {
+            .search(&world.jobs, session, "달", next_order(), move |event| {
                 let is_first = matches!(event, SearchEvent::Hits(_));
                 let _ = sender.send(event);
                 if is_first && arrived.send(()).is_ok() {
@@ -260,7 +310,7 @@ fn file_changed_or_gone_ends_the_search_with_its_reason() {
         };
         let id = world
             .reader
-            .search(&world.jobs, session, "달", on_event)
+            .search(&world.jobs, session, "달", next_order(), on_event)
             .unwrap();
         let (_, last) = Search { id, events }.finish();
         assert!(is_file_problem(name, &last), "{name}: {last:?}");

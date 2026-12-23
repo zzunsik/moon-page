@@ -248,6 +248,8 @@ struct Session<E> {
     jobs: JobGroup,
     /// 마지막으로 시작한 검색. 버리면 취소된다.
     search: Option<(SearchId, JobGroup)>,
+    /// 받은 검색 가운데 가장 나중에 누른 것의 순번.
+    search_order: u64,
 }
 
 /// [`Reader::start`]의 결과.
@@ -754,6 +756,7 @@ impl<D: Databases> Reader<D> {
             events: Arc::clone(events),
             jobs,
             search: None,
+            search_order: 0,
         }));
         let session = sessions.next_id();
         sessions.slots.insert(session, slot);

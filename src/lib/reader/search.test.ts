@@ -8,6 +8,7 @@ import { BookSearch } from './search.svelte';
 /** 아직 번호를 받지 않은 검색. */
 interface Started {
   query: string;
+  order: number;
   send: (event: SearchEvent) => void;
   answer: (id: number) => void;
   fail: (reason: unknown) => void;
@@ -26,9 +27,13 @@ beforeEach(() => {
       cancelled.push((args as { search: number }).search);
       return null;
     }
-    const { query, results } = args as { query: string; results: Channel<SearchEvent> };
+    const { query, order, results } = args as {
+      query: string;
+      order: number;
+      results: Channel<SearchEvent>;
+    };
     return new Promise((answer, fail) => {
-      started.push({ query, send: (event) => results.onmessage(event), answer, fail });
+      started.push({ query, order, send: (event) => results.onmessage(event), answer, fail });
     });
   });
   search = new BookSearch({
@@ -76,6 +81,10 @@ it('앞 검색의 결과가 새 검색의 결과보다 늦게 와도 섞이지 �
   first.answer(1);
   await settled();
   expect(cancelled).toEqual([1]);
+});
+
+it('누른 차례대로 순번을 매긴다', () => {
+  expect(['달', '별', '달'].map((query) => start(query).order)).toEqual([1, 2, 3]);
 });
 
 it('늦게 온 앞 검색의 실패는 새 검색을 건드리지 않는다', async () => {

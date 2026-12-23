@@ -61,6 +61,7 @@ import { themeFromUrl } from './theme-param';
 // &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
 // &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
 // &search_start=<코드>  처음 한 번 그 오류로 검색하지 못한다
+// &search_late         첫 검색 요청이, 시험이 창에 search-arrive를 보낼 때 도착한다
 // ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
 // 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
 // <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
@@ -380,14 +381,25 @@ mockIPC(async (cmd, args) => {
     case 'reader_toc':
       return reader.toc((args as { session: number }).session);
     case 'search_start': {
-      const { session, query, results } = args as {
+      const { session, query, order, results } = args as {
         session: number;
         query: string;
+        order: number;
         results: Channel<SearchEvent>;
       };
       record(cmd, query);
       failOnce(cmd);
-      return reader.search(session, query, (event) => results.onmessage(event), pauseSearch());
+      if (params.has('search_late')) {
+        params.delete('search_late');
+        await new Promise((resolve) => addEventListener('search-arrive', resolve, { once: true }));
+      }
+      return reader.search(
+        session,
+        query,
+        order,
+        (event) => results.onmessage(event),
+        pauseSearch(),
+      );
     }
     case 'search_cancel':
       record(cmd, args);

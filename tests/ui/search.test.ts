@@ -12,6 +12,8 @@ async function openBook(page: Page, query: string, mode: 'page' | 'scroll' = 'pa
 const field = (page: Page) => page.getByRole('textbox', { name: '찾을 말' });
 const rows = (page: Page) => page.locator('aside li button');
 const picked = (page: Page) => page.locator('aside li button[aria-current]');
+const mark = (page: Page) =>
+  page.getByRole('toolbar').getByRole('button', { name: '북마크', exact: true });
 const back = (page: Page) => page.getByRole('button', { name: '원래 자리로' });
 async function find(page: Page, query: string) {
   await page.keyboard.press('Control+f');
@@ -25,6 +27,8 @@ const send = (page: Page, name: string, detail?: unknown) =>
   ] as const);
 const savedByte = (page: Page) =>
   page.evaluate(() => JSON.parse(document.documentElement.dataset.shelf!).positions[1] as number);
+const marks = (page: Page) =>
+  page.evaluate(() => JSON.parse(document.documentElement.dataset.shelf!).bookmarks[1] as number[]);
 const calls = (page: Page, name: string) =>
   page.evaluate(
     (name) =>
@@ -35,16 +39,29 @@ const calls = (page: Page, name: string) =>
   );
 
 /** 강조한 글과, 그 글이 본문 칸 안에 다 보이는지. */
-const highlighted = (page: Page) =>
-  page.evaluate(() => {
+const highlighted = (page: Page, inside = '.view, .scroller') =>
+  page.evaluate((selector) => {
     const ranges = [...(CSS.highlights.get('found') ?? [])] as Range[];
-    const box = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+    const box = document.querySelector(selector)!.getBoundingClientRect();
     return ranges.map((range) => {
       const { left, right, top, bottom, width } = range.getBoundingClientRect();
       const inside =
         left >= box.left && right <= box.right && top >= box.top && bottom <= box.bottom;
       return [range.toString(), range.startContainer.isConnected && width > 0 && inside];
     });
+  }, inside);
+
+const nextFrame = (page: Page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+/** 화면에 펼친 쪽이나 스크롤한 자리. */
+const topOf = (page: Page) =>
+  page.evaluate(() => {
+    const scroller = document.querySelector('.scroller');
+    const article = document.querySelector<HTMLElement>('.clip:not(.hidden) article');
+    return scroller ? scroller.scrollTop : `${article!.dataset.seg} ${article!.style.transform}`;
   });
 
 const short = mockBook('short');
@@ -77,6 +94,59 @@ for (const mode of ['page', 'scroll'] as const) {
   });
 }
 
+/** 새 말로 찾거나 칸을 비운다. */
+const clears = {
+  '새로 찾기': async (page: Page) => {
+    await field(page).fill('없는 말');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('찾은 곳이 없습니다.')).toBeVisible();
+  },
+  '칸 비우기': async (page: Page) => {
+    await field(page).fill('');
+    await expect(rows(page)).toHaveCount(0);
+  },
+};
+
+for (const mode of ['page', 'scroll'] as const) {
+  for (const [name, clear] of Object.entries(clears)) {
+    test(`앞에서 찾은 글의 강조를 지운다: ${name}, ${mode}`, async ({ page }) => {
+      await openBook(page, 'short', mode);
+      await find(page, '붉은 실');
+      await expect(rows(page).first()).toBeVisible();
+      await page.keyboard.press('F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      await clear(page);
+      await expect.poll(() => highlighted(page)).toEqual([]);
+    });
+
+    test(`결과로 옮기는 중이면 그만둔다: ${name}, ${mode}`, async ({ page }) => {
+      await openBook(page, 'short&save_ms=700', mode);
+      await find(page, '붉은 실');
+      await expect(rows(page).first()).toBeVisible();
+      // 화면에 없는 결과라 위치를 저장한 뒤에 옮긴다. 저장이 늦은 동안 지운다.
+      await page.keyboard.press('PageDown');
+      await page.locator('main').focus();
+      await page.keyboard.press('PageDown');
+      const seen = await topOf(page);
+      // 스크롤은 다음 프레임에 알려진다. 그 전에 옮기면 저장할 것이 없어 바로 옮겨진다.
+      await nextFrame(page);
+      await page.keyboard.press('Shift+F3');
+      await expect(picked(page)).toHaveCount(1);
+      await clear(page);
+      await page.waitForTimeout(1700);
+      expect(await highlighted(page)).toEqual([]);
+      expect(await topOf(page)).toBe(seen);
+      await expect(back(page)).toHaveCount(0);
+
+      // 그만둔 뒤에도 다시 찾아 옮길 수 있다.
+      await find(page, '붉은 실');
+      await expect(rows(page).first()).toBeVisible();
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+    });
+  }
+}
+
 test('모든 결과를 차례로 지나며 강조가 목록과 맞는다', async ({ page }) => {
   await openBook(page, 'short');
   await find(page, '붉은 실');
@@ -91,6 +161,82 @@ test('모든 결과를 차례로 지나며 강조가 목록과 맞는다', async
     String(lamps.length),
   );
 });
+
+for (const mode of ['page', 'scroll'] as const) {
+  test.describe(`북마크와 섞어 쓰기: ${mode}`, () => {
+    const far = short.segments[2].paragraphs[3].b;
+
+    test('검색 결과로 옮긴 자리에 북마크를 넣고 지워도 강조와 돌아갈 자리는 그대로다', async ({
+      page,
+    }) => {
+      await openBook(page, `short&at=5000&marks=${far}`, mode);
+      const start = await savedByte(page);
+      await find(page, '붉은 실');
+      await expect(rows(page).first()).toBeVisible();
+      // 가장 가까운 결과는 이미 보일 수 있어 화면이 바뀔 때까지 앞으로 간다.
+      for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      await expect.poll(() => savedByte(page)).not.toBe(start);
+      const here = await savedByte(page);
+      expect(lamps.map(({ byte }) => byte)).toContain(here);
+
+      await page.keyboard.press('Control+b');
+      await expect(mark(page)).toHaveAttribute('aria-pressed', 'true');
+      // 찾은 글이 아니라 그 화면의 맨 위 글자에 들어간다.
+      const [added, ...others] = (await marks(page)).filter((byte) => byte !== far);
+      expect(others).toEqual([]);
+      expect(added).toBeLessThanOrEqual(here);
+      expect(await highlighted(page)).toEqual([['붉은 실', true]]);
+      await page.keyboard.press('Control+b');
+      await expect(mark(page)).toHaveAttribute('aria-pressed', 'false');
+      expect(await marks(page)).toEqual([far]);
+      expect(await highlighted(page)).toEqual([['붉은 실', true]]);
+
+      await back(page).click();
+      await expect.poll(() => savedByte(page)).toBe(start);
+      await expect(back(page)).toHaveCount(0);
+    });
+
+    test('북마크로 옮긴 뒤에도 다음 결과를 강조하고, 떠난 차례의 거꾸로 돌아온다', async ({
+      page,
+    }) => {
+      await openBook(page, `short&at=5000&marks=${far}`, mode);
+      const seen = [await savedByte(page)];
+      const moved = async () => {
+        await expect.poll(() => savedByte(page)).not.toBe(seen.at(-1));
+        seen.push(await savedByte(page));
+      };
+      const pickMark = async () => {
+        const go = page.locator('aside .go');
+        // 북마크 탭이 열려 있을 때 누르면 닫힌다.
+        if ((await go.count()) === 0) await page.keyboard.press('Control+Shift+b');
+        await go.click();
+        await expect.poll(() => savedByte(page)).toBe(far);
+      };
+
+      await find(page, '붉은 실');
+      await expect(rows(page).first()).toBeVisible();
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      await moved();
+      await pickMark();
+      await moved();
+      // 고른 결과의 다음부터 이어 간다. 여러 번 옮겨도 이번에 떠난 자리 하나만 쌓는다.
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      await page.keyboard.press('Shift+F3');
+      await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
+      await moved();
+      await pickMark();
+
+      for (const byte of [...seen].reverse()) {
+        await page.keyboard.press('Alt+ArrowLeft');
+        await expect.poll(() => savedByte(page)).toBe(byte);
+      }
+      await expect(back(page)).toHaveCount(0);
+    });
+  });
+}
 
 test('돌아온 뒤 다시 옮기면 새로 떠난 자리로 돌아온다', async ({ page }) => {
   await openBook(page, 'short');
@@ -184,14 +330,40 @@ test.describe('검색하는 동안', () => {
     expect(await calls(page, 'search_cancel')).toEqual([['search_cancel', { search: 1 }]]);
   });
 
-  test('책을 닫고 다시 열어도 앞의 결과가 오지 않는다', async ({ page }) => {
-    await openBook(page, 'full&search_waits=2');
+  test('책을 닫고 다시 열면 앞의 검색어, 결과, 강조가 없다', async ({ page }) => {
+    // 서재에서 다시 여는 책도 같은 모양이다.
+    await openBook(page, 'full&library=2&search_waits=2');
     await find(page, '밤');
     await expect(page.getByText('찾는 중… 50개')).toBeVisible();
+    await page.keyboard.press('F3');
+    await expect.poll(() => highlighted(page)).toEqual([['밤', true]]);
     await page.keyboard.press('Control+w');
     await expect(page.locator('[data-seg]')).toHaveCount(0);
-    await send(page, 'search-go');
     await expect.poll(() => calls(page, 'search_cancel')).toHaveLength(1);
+    expect(await highlighted(page, 'body')).toEqual([]);
+
+    await page.getByRole('button', { name: '이어 읽기' }).click();
+    await expect(page.locator('[data-seg]').first()).toBeAttached();
+    await page.keyboard.press('Control+f');
+    await send(page, 'search-go');
+    await expect(field(page)).toHaveValue('');
+    await page.waitForTimeout(100);
+    await expect(rows(page)).toHaveCount(0);
+    expect(await highlighted(page)).toEqual([]);
+  });
+
+  test('앞의 요청이 늦게 도착해도 나중에 누른 검색이 남는다', async ({ page }) => {
+    await openBook(page, 'short&search_late&search_waits=1');
+    await find(page, '밤');
+    await expect(page.getByText('찾는 중… 0개')).toBeVisible();
+    await field(page).fill('붉은 실');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => calls(page, 'search_start')).toHaveLength(2);
+    // 둘째가 도는 동안 첫째가 도착한다.
+    await send(page, 'search-arrive');
+    await expect.poll(() => calls(page, 'search_cancel')).toHaveLength(1);
+    await send(page, 'search-go');
+    await expect(page.getByText(`${lamps.length}개를 찾았습니다.`)).toBeVisible();
   });
 
   test('파일이 바뀌면 까닭을 알리고 찾은 것은 남는다', async ({ page }) => {

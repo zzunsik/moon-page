@@ -10,16 +10,18 @@ use super::reader::{log_failure, with_books};
 use crate::ipc::{AppError, SearchEvent};
 use crate::library::Books;
 
-/// 책에서 찾는다. 같은 책의 앞 검색은 취소한다. 결과는 `results`로 온다.
+/// 책에서 찾는다. 같은 책의 앞 검색은 취소한다. 결과는 `results`로 온다. `order`는 웹뷰가 누른 차례대로
+/// 매긴 순번이다. 명령이 뒤바뀌어 돌아도 나중에 누른 검색이 남는다.
 #[tauri::command]
 pub async fn search_start(
     app: AppHandle,
     session: u64,
     query: String,
+    order: u64,
     results: Channel<SearchEvent>,
 ) -> Result<u64, AppError> {
     with_books(app, move |books, jobs| {
-        start(books, jobs, SessionId(session), &query, results)
+        start(books, jobs, SessionId(session), &query, order, results)
     })
     .await
 }
@@ -40,10 +42,11 @@ pub(super) fn start(
     jobs: &JobRunner,
     session: SessionId,
     query: &str,
+    order: u64,
     results: Channel<SearchEvent>,
 ) -> Result<u64, AppError> {
     let started = Instant::now();
-    let search = books.search(jobs, session, query, move |event| {
+    let search = books.search(jobs, session, query, order, move |event| {
         let event = SearchEvent::from(event);
         match &event {
             SearchEvent::Done { total, .. } => {
