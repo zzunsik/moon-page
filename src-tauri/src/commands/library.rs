@@ -266,6 +266,7 @@ mod tests {
                 "work": {
                     "work": work, "title": "연작", "position": 1, "progress": null,
                     "volumes": [volume(2, "2화"), volume(1, "10화")],
+                    "removed": 0,
                 },
             }] })
         );
@@ -282,6 +283,19 @@ mod tests {
         assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
         let error = library.with(|store| store.dissolve_work(WorkId(99)));
         assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
+
+        // 한 권만 보이면 보통 책이고, 작품은 따로 알린다.
+        library
+            .with(|store| store.remove(BookId(2), false))
+            .unwrap();
+        assert_eq!(
+            to_value(list(&books, LibrarySort::Recent).unwrap()).unwrap(),
+            json!({ "continue": null, "items": [{
+                "book": 1, "title": "책 1", "author": null, "progress": null,
+                "last_opened_at": null, "missing": false,
+                "hidden_work": { "title": "연작", "removed": 1 },
+            }] })
+        );
     }
 
     #[test]
