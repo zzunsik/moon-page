@@ -335,6 +335,67 @@ test.describe('순서 바꾸기', () => {
     });
   }
 
+  test('끄는 중에 다른 손가락을 움직이고 떼어도 첫 손가락만 따라간다', async ({ page }) => {
+    await openWork(page);
+    const middle = async (selector: string) => {
+      const { x, y, width, height } = (await page.locator(selector).boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    const grip = await middle('[data-volume="7"] .grip');
+    const rows = [await middle('[data-volume="7"]'), await middle('[data-volume="9"]')];
+    // 어느 손가락의 어떤 이벤트가 목록에 왔는지 적는다. 오지 않으면 아무것도 확인하지 못한다.
+    await page.evaluate(() => {
+      const log: string[] = [];
+      Object.assign(globalThis, { pointerLog: log });
+      for (const type of ['pointermove', 'pointerup']) {
+        document
+          .querySelector('[data-volume]')!
+          .parentElement!.addEventListener(
+            type,
+            (event) => log.push(`${type} ${(event as PointerEvent).isPrimary ? '첫째' : '둘째'}`),
+            { capture: true },
+          );
+      }
+    });
+    const log = () =>
+      page.evaluate(() => (globalThis as unknown as { pointerLog: string[] }).pointerLog);
+
+    const touch = await page.context().newCDPSession(page);
+    type Point = { x: number; y: number };
+    const send = (type: string, first?: Point, second?: Point) =>
+      touch.send('Input.dispatchTouchEvent', {
+        type: type as 'touchMove',
+        touchPoints: [first, second].flatMap((at, id) => (at ? [{ ...at, id }] : [])),
+      });
+    const held = { x: grip.x, y: grip.y + 12 };
+    await send('touchStart', grip);
+    await send('touchMove', held);
+    await expect(page.locator('.lifted')).toHaveCount(1);
+    const place = await page.locator('.lifted').boundingBox();
+
+    await send('touchStart', held, rows[0]);
+    for (let step = 1; step <= 8; step++) {
+      const y = rows[0].y + ((rows[1].y + 10 - rows[0].y) * step) / 8;
+      await send('touchMove', held, { x: rows[0].x, y });
+    }
+    await expect.poll(log).toContain('pointermove 둘째');
+    expect(await files(page)).toEqual([one, two, three]);
+    expect(await page.locator('.lifted').boundingBox()).toEqual(place);
+
+    // 둘째 손가락만 뗀다.
+    await send('touchEnd', undefined, { x: rows[0].x, y: rows[1].y + 10 });
+    await expect.poll(log).toContain('pointerup 둘째');
+    await expect(page.locator('.lifted')).toHaveCount(1);
+
+    // 첫 손가락으로 이어서 끌고 놓는다.
+    await send('touchMove', { x: grip.x, y: rows[1].y + 10 });
+    await expect.poll(() => files(page)).toEqual([two, three, one]);
+    expect(await calls(page)).toEqual([]);
+    await send('touchEnd');
+    await expect(page.locator('.lifted')).toHaveCount(0);
+    await expect.poll(() => calls(page)).toEqual([['work_reorder', { work: 1, books: [8, 9, 7] }]]);
+  });
+
   for (const [end, name, way, back, order] of [
     ['맨 위', three, '위로', 'ArrowDown', [one, three, two]],
     ['맨 아래', one, '아래로', 'ArrowUp', [two, one, three]],
