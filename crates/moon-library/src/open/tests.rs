@@ -4,6 +4,7 @@ mod bookmark;
 mod format;
 mod overlap;
 mod position;
+mod random;
 mod search;
 mod shelf;
 mod undo;
