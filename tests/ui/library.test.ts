@@ -487,6 +487,20 @@ test('패널이 줄어도 초점이 있는 컨트롤이 바닥 줄에 가리지 
   expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
 });
 
+test('창이 잠깐 아주 작아졌다 돌아와도 패널이 내려가 있지 않는다', async ({ page }) => {
+  await page.goto('/app.html?library=6&pairs');
+  await button(page, '설정').click();
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  // 화면을 통째로 찍을 때 브라우저가 창을 1px로 줄였다 되돌리기도 한다.
+  await page.setViewportSize({ width: 960, height: 1 });
+  await expect.poll(async () => (await placeOfPanel(page)).bottom).not.toBe(720);
+  await page.setViewportSize({ width: 960, height: 720 });
+  await expect.poll(() => placeOfPanel(page)).toMatchObject({ bottom: 720 });
+
+  expect(await page.locator('aside').evaluate((e) => e.scrollTop)).toBe(0);
+});
+
 test('글자가 커진 바로 그때 Tab을 눌러도 다음 컨트롤이 바닥 줄에 가리지 않는다', async ({
   page,
 }) => {
