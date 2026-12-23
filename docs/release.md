@@ -12,9 +12,10 @@
 
 만들기: `npm run build:installer`. Windows에서 돌리고 `cargo-about`이 필요하다. 결과는 `target/release/bundle/nsis/`에 생긴다.
 
-`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
+`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 앱을 켜 둔 채 다시 설치하고 지우는 것도 본다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
 
 - 설치 화면과 지우는 화면의 문구
+- 버전이 다른 설치본 위에 설치하기. 앞 버전을 제거할지 묻는 화면에서 "제거하지 않기"를 골랐을 때와 "설치하기 전에 제거하기"를 골랐을 때 모두 책 기록이 남는지. CI에는 같은 버전의 설치 파일만 있다
 - 지울 때 데이터 삭제를 골랐을 때의 확인 창("아니요"면 데이터가 남는지)
 - 탐색기의 "연결 프로그램" 목록에 보이는 이름과 아이콘
 - 내려받은 파일을 실행할 때의 SmartScreen 경고
@@ -24,9 +25,14 @@
 - 자리: `dist/licenses/third-party.txt`. 앱에서는 `/licenses/third-party.txt`로 읽는다.
 - 설치 파일을 만들 때만 생긴다. 개발 빌드와 `npm run build`에는 없다.
 - 만드는 것: `scripts/build-release.mjs`가 셋을 한 파일로 모은다.
-  - Rust: [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9.3. 허용하는 라이선스는 `about.toml`에 있고, 목록에 없는 라이선스가 들어오면 빌드가 실패한다.
+  - Rust: [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9.3. 허용하는 라이선스는 `about.toml`에 있고, 목록에 없는 라이선스가 들어오면 빌드가 실패한다. 우리 크레이트는 뺀다.
   - 화면: Vite의 `build.license`. 번들에 실제로 들어간 패키지만 나온다.
   - 글꼴: `public/licenses/`
+- 저작권 표시: cargo-about은 라이선스 파일을 알아보지 못하면 저작권자가 빈 표준 전문을 준다. 그때는 크레이트에 든 파일을 쓰고, 파일이 없으면 저장소에서 옮겨 둔 `licenses/`의 글을 쓴다. `COPYRIGHT`, `COPYING`, `NOTICE`, `LICENSE-THIRD-PARTY`처럼 따로 둔 표시도 넣는다.
+- 빈 틀(`<year>`, `<owner>` 등)이 하나라도 남거나 `licenses/sources.json`의 버전이 쓰는 크레이트와 다르면 빌드가 실패한다. 의존성을 올린 PR에서는 `installer.yml`이 돌고, 컴파일하기 전에 고지를 만들어 몇 분 안에 드러난다. 고치는 순서:
+  1. 크레이트의 `.cargo_vcs_info.json`에서 그 버전을 만든 커밋을 보고, 저장소의 그 커밋에 있는 라이선스 파일을 고치지 않고 `licenses/`에 옮긴다.
+  2. `licenses/sources.json`에 크레이트와 버전, 커밋이 든 주소를 적는다. 저작권자를 짐작해 적지 않는다. 저장소에도 없으면 소유자에게 알린다.
+- WebView2 로더: `webview2-com-sys`가 Microsoft의 `WebView2LoaderStatic.lib`를 앱에 넣는다. 크레이트 0.39.1의 x64 파일은 NuGet `Microsoft.Web.WebView2` 1.0.3800.47의 것과 해시가 같다. 그 패키지의 `LICENSE.txt`는 바이너리로 배포할 때도 저작권 표시와 조건을 넣으라고 해서, `LICENSE.txt`와 `NOTICE.txt`를 고지에 넣는다. 크레이트를 올리면 같은 폴더의 `WebView2Loader.dll`에 적힌 버전으로 패키지를 찾아 해시를 견주고 두 파일을 다시 옮긴다.
 - MPL-2.0 크레이트는 고치지 않고 쓴다. 고지에 적은 crates.io 주소가 소스를 받는 곳이다.
 
 ## 코드 서명

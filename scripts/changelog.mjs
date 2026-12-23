@@ -6,6 +6,7 @@
 //   PR 제목은 --pr-json(GitHub API의 PR JSON)에서 먼저 읽고, 없으면 환경 변수 PR_TITLE에서 읽는다.
 // 종료 코드: 0 통과, 1 규칙 위반, 2 사용법·git 오류.
 
+import './node-version.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

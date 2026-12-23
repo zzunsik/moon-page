@@ -59,5 +59,6 @@
 - CI와 저장소 관리용 Node 스크립트는 `scripts/*.mjs`에 둔다. Node 내장 모듈만 쓴다(`scripts/test-guard.mjs`, `scripts/identifier-scan.mjs`). ESLint 설정을 시험하는 `scripts/eslint-network.test.mjs`만 `eslint`를 가져온다. 화면과 실제 앱을 재는 `scripts/perf-web.mjs`와 `scripts/perf-app.mjs`는 브라우저 도구를 쓴다.
 - 보안 설정(CSP, capabilities)과 네트워크 크레이트의 정한 값은 `scripts/security-check.mjs`에 있다. 값을 바꾸려면 docs/architecture.md 7장의 결정을 먼저 고친다.
 - 스크립트마다 `scripts/<이름>.test.mjs` 자체 테스트를 두고 `npm run test:scripts`(`node --test`)로 돌린다.
+- `import.meta.main`을 보고 시작하는 스크립트는 `./node-version.mjs`를 맨 먼저 가져온다. 이 값이 없는 낮은 Node에서 아무 일도 하지 않고 성공으로 끝나는 것을 막는다(`scripts/node-version.test.mjs`).
 - 종료 코드: 0 통과, 1 검사 실패, 2 사용법·git 오류. 식별 정보 스캔은 금지어 목록 파일이 없을 때도 push를 막으려고 1을 낸다(`scripts/identifier-scan.mjs`).
 - git 훅은 `.githooks/`에 두고 내용은 `scripts/`의 Node 스크립트를 부르기만 한다(`.githooks/pre-push`).
