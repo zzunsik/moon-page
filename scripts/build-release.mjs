@@ -205,6 +205,26 @@ function stdNotices(copied, toolchain) {
 }
 
 /**
+ * 설치 프로그램과 지우는 프로그램에 들어가는 것(NSIS와 플러그인)의 고지. 어느 버전이 들어가는지는 설치 파일을
+ * 만드는 Tauri CLI가 정하므로, 글을 확인한 CLI의 버전이 쓰는 것(`cli`)과 같은지 본다.
+ */
+function installerNotices(copied, cli) {
+  const own = copied.filter(({ installer }) => installer);
+  const problems = own
+    .filter(({ installer }) => installer !== cli)
+    .map(
+      ({ installer, file }) =>
+        `licenses/sources.json의 설치 프로그램 ${installer}(${file})이 쓰는 Tauri CLI ${cli}과 다릅니다`,
+    );
+  if (own.length === 0) problems.push('licenses/sources.json에 설치 프로그램의 글이 없습니다');
+  check(problems);
+  const users = [npmUser({ name: '@tauri-apps/cli', version: cli })];
+  return own.map(({ license, text, source }) => {
+    return { title: license, users, text, sources: [source] };
+  });
+}
+
+/**
  * npm 패키지가 다른 프로젝트에서 옮겨 온 코드의 고지. 글이 패키지의 버전에 따라 달라지지 않아 이름으로만
  * 맞춘다. 버전까지 맞추면 매주 오는 의존성 갱신이 까닭 없이 막힌다.
  */
@@ -229,10 +249,10 @@ const npmUser = ({ name, version }) =>
 /**
  * 고지 전문. `rust`는 `cargo about --format json`의 출력, `web`은 Vite `build.license`의 JSON,
  * `fonts`는 글꼴 라이선스 파일의 [이름, 내용] 목록, `copied`는 licenses/sources.json에 글을 붙인 것이다.
- * `toolchain`은 앱을 만드는 Rust의 버전과 커밋이다.
+ * `toolchain`은 앱을 만드는 Rust의 버전과 커밋, `cli`는 설치 파일을 만드는 Tauri CLI의 버전이다.
  * `folders`는 크레이트 말고 앱에 들어가는 것(npm 패키지, 글꼴)의 폴더, `omitted`는 licenses/omitted.json이다.
  */
-export function renderNotices({ rust, web, fonts, copied, toolchain, folders, omitted }) {
+export function renderNotices({ rust, web, fonts, copied, toolchain, cli, folders, omitted }) {
   const crates = crateNotices(
     rust,
     copied.filter((entry) => entry.crates),
@@ -258,6 +278,9 @@ export function renderNotices({ rust, web, fonts, copied, toolchain, folders, om
     '앱(Rust)\n',
     ...stdNotices(copied, toolchain).map(block),
     ...crates.blocks.map(block),
+    '설치 프로그램(NSIS)\n',
+    '고치지 않고 씁니다. 소스는 출처에 적은 저장소의 그 커밋에서 받을 수 있습니다.\n',
+    ...installerNotices(copied, cli).map(block),
   ].join('\n');
   check(folderProblems([...crates.folders, ...folders], omitted, notices));
   return notices;
@@ -320,8 +343,9 @@ async function main() {
   ];
   const omitted = JSON.parse(readFileSync('licenses/omitted.json', 'utf8'));
   const toolchain = rustToolchain();
+  const cli = lock.packages['node_modules/@tauri-apps/cli'].version;
   const rust = rustLicenses();
-  const notices = renderNotices({ rust, web, fonts, copied, toolchain, folders, omitted });
+  const notices = renderNotices({ rust, web, fonts, copied, toolchain, cli, folders, omitted });
   writeFileSync('dist/licenses/third-party.txt', notices);
   console.log(`라이선스 고지: dist/licenses/third-party.txt(${notices.length}자)`);
 }

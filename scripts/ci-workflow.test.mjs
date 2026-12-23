@@ -92,8 +92,9 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.match(scripts['test:rust:ci'], /cargo nextest run .*--profile ci --retries 0/);
   });
 
-  test('web job은 check:web과 test:scripts를 부른다', () => {
-    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts']);
+  // build:release는 cargo-about이 필요해 npm run check에 없고 CI에서만 돈다.
+  test('web job은 check:web, test:scripts와 라이선스 고지를 부른다', () => {
+    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', 'build:release']);
   });
 
   test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
