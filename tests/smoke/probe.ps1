@@ -26,13 +26,4 @@ public static class Probe {
   }
 }
 '@
-function Range($start, $num) {
-  netsh int ipv4 set dynamicport tcp start=$start num=$num | Out-Null
-  if ($LASTEXITCODE) { throw 'netsh' }
-  "== $start..$($start + $num - 1)"
-}
-[Probe]::Run($Count, $false)
 [Probe]::Run($Count, $true)
-Range 49152 16383; [Probe]::Run($Count, $true)
-Range 65281 255; [Probe]::Run($Count / 10, $true)
-Range 65280 255; [Probe]::Run($Count, $true)

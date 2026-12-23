@@ -16,9 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 65535번 포트가 자동 할당 범위에 있을 때와 없을 때
-        range: [with-65535, without-65535]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,13 +35,17 @@ jobs:
           run-id: 51240628324
           github-token: ${{ github.token }}
       - run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
-      - run: |
-          $start = if ('${{ matrix.range }}' -eq 'with-65535') { 65281 } else { 65280 }
-          foreach ($family in 'ipv4', 'ipv6') {
-            netsh int $family set dynamicport tcp start=$start num=255
-            if ($LASTEXITCODE) { exit 1 }
-          }
+      - shell: bash
+        run: |
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383
+          netsh int ipv6 set dynamicport tcp start=49152 num=16383
       - run: node tests/smoke/repeat.mjs plain 240
+      # 뜨지 않는 앱은 여전히 잡는지 본다. 실패해야 통과다.
+      - if: matrix.shard == 1
+        shell: bash
+        run: |
+          cp /c/Windows/System32/where.exe target/debug/moon-page.exe
+          if CI=1 node --test --test-name-pattern='닫자마자' tests/smoke/scenario.test.mjs; then exit 1; fi
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -55,4 +57,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - shell: bash
+        run: |
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383
+          netsh int ipv6 set dynamicport tcp start=49152 num=16383
       - run: ./tests/smoke/probe.ps1 -Count 200000
