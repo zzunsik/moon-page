@@ -1,0 +1,43 @@
+# 릴리스와 설치 파일
+
+릴리스하는 순서와 버전 규칙은 [AGENTS.md](../AGENTS.md) "릴리스"에 있다. 이 문서는 설치 파일이 하는 일과 정한 까닭을 적는다([#12](https://github.com/zzunsik/moon-page/issues/12)).
+
+## 설치 파일
+
+- NSIS 설치 파일(`*-setup.exe`) 하나만 만든다. Windows x64용이다.
+- 사용자 폴더(`%LOCALAPPDATA%\Moon Page`)에 설치해서 관리자 권한이 필요 없다.
+- WebView2 런타임이 없으면 설치기가 내려받아 설치한다(NF-ENV-03).
+- 앱 데이터는 다른 폴더(`%LOCALAPPDATA%\io.github.zzunsik.moonpage`)에 있다. 위에 다시 설치하거나 앱을 지워도 남는다. 지우는 화면에서 데이터 삭제를 직접 고르고 확인 창에서도 "예"를 눌러야 지운다.
+- `.txt`는 `OpenWithProgids`로 "연결 프로그램" 목록에만 넣는다(OPEN-05). `tauri.conf.json`의 `fileAssociations`는 기본 앱을 바꾸므로 쓰지 않는다. 등록과 제거는 `src-tauri/windows/hooks.nsh`가 한다.
+
+만들기: `npm run build:installer`. Windows에서 돌리고 `cargo-about`이 필요하다. 결과는 `target/release/bundle/nsis/`에 생긴다.
+
+`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
+
+- 설치 화면과 지우는 화면의 문구
+- 지울 때 데이터 삭제를 골랐을 때의 확인 창("아니요"면 데이터가 남는지)
+- 탐색기의 "연결 프로그램" 목록에 보이는 이름과 아이콘
+- 내려받은 파일을 실행할 때의 SmartScreen 경고
+
+## 라이선스 고지
+
+- 자리: `dist/licenses/third-party.txt`. 앱에서는 `/licenses/third-party.txt`로 읽는다.
+- 설치 파일을 만들 때만 생긴다. 개발 빌드와 `npm run build`에는 없다.
+- 만드는 것: `scripts/build-release.mjs`가 셋을 한 파일로 모은다.
+  - Rust: [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9.3. 허용하는 라이선스는 `about.toml`에 있고, 목록에 없는 라이선스가 들어오면 빌드가 실패한다.
+  - 화면: Vite의 `build.license`. 번들에 실제로 들어간 패키지만 나온다.
+  - 글꼴: `public/licenses/`
+- MPL-2.0 크레이트는 고치지 않고 쓴다. 고지에 적은 crates.io 주소가 소스를 받는 곳이다.
+
+## 코드 서명
+
+결정: 서명하지 않는다. 대신 경고가 뜨는 까닭과 파일을 확인하는 방법을 README와 릴리스 노트에 적고, 해시와 빌드 출처 증명을 함께 올린다. 2026-12-23에 견준 내용이다.
+
+| 방법 | 비용 | 걸리는 점 |
+| --- | --- | --- |
+| 서명하지 않음 | 없음 | SmartScreen 경고가 뜨고 스마트 앱 컨트롤이 막을 수 있다 |
+| [SignPath Foundation](https://signpath.org/terms) | 오픈 소스는 무료 | 게시자가 SignPath Foundation으로 보인다. 심사를 받고, 서명할 때마다 승인하고, 서명 정책을 공개해야 한다 |
+| Azure Artifact Signing | 월 $9.99부터 | 개인은 미국과 캐나다에서만 가입할 수 있다([tech-stack.md](tech-stack.md) 1절) |
+| OV 인증서 | 업체마다 다름 | 유료다. 새 인증서는 평판이 쌓일 때까지 경고가 뜰 수 있다 |
+
+앱 안 자동 업데이트도 만들지 않는다([requirements.md](requirements.md) APP-02). 그래서 업데이트 서명 키가 없다.

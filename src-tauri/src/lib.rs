@@ -28,7 +28,7 @@ use tauri::{Manager, RunEvent};
 ///
 /// ```
 /// let version = moon_page_lib::app_version();
-/// assert_eq!(version.split('.').count(), 3);
+/// assert!(semver::Version::parse(version).is_ok());
 /// ```
 #[must_use]
 pub fn app_version() -> &'static str {
@@ -170,17 +170,19 @@ fn log_failure(what: &str, result: io::Result<()>) {
 
 #[cfg(test)]
 mod tests {
+    use semver::Version;
+
     use super::app_version;
 
+    /// 시험판은 `0.2.0-rc.1`이다. 업데이트 확인과 설치기가 이 모양으로 새 버전을 견준다.
     #[test]
-    fn app_version_is_semver_core() {
-        let parts: Vec<&str> = app_version().split('.').collect();
-        assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다");
-        for part in parts {
-            assert!(
-                !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()),
-                "숫자가 아닌 부분: {part:?}"
-            );
-        }
+    fn app_version_is_semver() {
+        let version = Version::parse(app_version()).expect("SemVer여야 한다");
+        assert_eq!(version.build.as_str(), "", "빌드 꼬리표를 쓰지 않는다");
+        let pre = version.pre.as_str();
+        assert!(
+            pre.is_empty() || pre.starts_with("rc."),
+            "시험판은 rc.N이다: {pre:?}"
+        );
     }
 }
