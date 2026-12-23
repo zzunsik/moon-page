@@ -428,6 +428,15 @@ jobs:
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$pr_json" || { echo "PR을 API로 읽지 못해 이벤트 값을 씁니다."; rm -f "$pr_json"; }
           node scripts/test-guard.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$pr_json"
 
+      # feat와 fix PR에 changelog.d/ 조각이 있는지 본다(#12). 제목은 앞 단계가 읽은 현재 값을 쓴다.
+      - name: 변경 기록 조각
+        if: (success() || failure()) && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/changelog.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$RUNNER_TEMP/pr.json"
+
       - name: push는 판정하지 않음
         if: github.event_name != 'pull_request'
         run: echo "push 이벤트는 비교할 PR이 없어 판정하지 않습니다." | tee -a "$GITHUB_STEP_SUMMARY"
