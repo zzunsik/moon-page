@@ -211,9 +211,9 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.shard == 2 && 2 || 20 }} # 실험: 묶음 2를 취소시킨다
+    timeout-minutes: 20
     # 스크린샷을 찍는 이미지(scripts/ui-shots.mjs의 IMAGE) 안에서 돌린다. 브라우저와 글꼴이 들어 있어 설치하지 않는다.
-    # 러너에 설치하면 apt 서버가 느린 날에 글꼴을 받는 데만 5분 가까이 걸리고, 글꼴을 빼면 시험이 실패한다(#144).
+    # 러너에 설치하면 apt 서버가 느린 날에 글꼴을 받느라 5분 가까이 걸린다. 글꼴 없이 돌리면 시험 8개가 실패했다(#144).
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # Chromium은 공유 메모리가 모자라면 죽는다: https://playwright.dev/docs/docker

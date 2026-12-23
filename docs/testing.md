@@ -63,7 +63,7 @@
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 - CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
-- CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 이 이미지에는 브라우저와 한글 글꼴이 들어 있다. 한글 글꼴이 없는 Linux에서 돌리면 책의 끝을 여는 시험(`next-file.test.ts` 등)이 실패한다(#144).
+- CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 브라우저와 OS 글꼴이 이미지에 들어 있다. 글꼴을 더 깔지 않은 Linux 러너에서 돌렸을 때는 책이나 장의 끝으로 가는 시험(`next-file.test.ts` 등) 8개가 실패했다(#144).
 
 ### 스크린샷이 늘 같게 그려지는 조건
 
