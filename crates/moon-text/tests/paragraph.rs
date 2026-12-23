@@ -510,155 +510,45 @@ fn joined_line_points_at_its_first_letter() {
     }
 }
 
-#[test]
-fn chars_wrapped_with_the_indent_counted_are_joined_without_spaces() {
-    // 전각 들여쓰기까지 세어 끊으면 문단의 첫 줄만 그만큼 짧다. 문단이 짧으면 그런 줄이 많다.
-    for width in [25, 30, 35, 40, 45, 50, 60] {
-        for seed in 1..=10 {
-            let expected = Prose::new(seed * 7_919).paragraphs(300);
-            for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
-                for separator in ["\n", "\n\n"] {
-                    let text = joined(&expected, separator, |one| {
-                        wrap_chars(&format!("{indent}{one}"), width)
-                    });
-                    let signals = measure(&text);
-                    assert_eq!(
-                        signals.form(),
-                        Form::HardWrap(Wrap::Chars { width }),
-                        "폭 {width}, seed {seed}, {indent:?}: {signals:?}"
-                    );
-                    assert!(
-                        texts(&paragraphs(&text, signals.form())) == expected,
-                        "폭 {width}, seed {seed}, {indent:?}: 이은 문단이 원래 문단과 다르다"
-                    );
-                }
-            }
+/// `width`자마다 끊되, 다음 줄이 `.`이나 `,`로 시작하게 되면 앞 글자까지 함께 내린다(금칙 처리).
+fn wrap_keeping_marks(paragraph: &str, width: usize) -> String {
+    let mut lines = vec![Vec::new()];
+    for letter in paragraph.chars() {
+        let line = lines.last_mut().expect("줄이 늘 하나는 있다");
+        if line.len() < width {
+            line.push(letter);
+            continue;
         }
+        let moved = ['.', ','].contains(&letter).then(|| line.pop()).flatten();
+        lines.push(moved.into_iter().chain([letter]).collect());
     }
+    let lines: Vec<String> = lines.iter().map(|line| line.iter().collect()).collect();
+    lines.join("\n")
 }
 
 #[test]
-fn indent_is_counted_into_the_width_only_with_enough_lines() {
-    // 들여쓰기까지 세면 두 줄의 길이가 같다.
-    let pair = "\u{3000}하린은 낡은 등대 아래에서 젖은 편지를 읽\n고 도겸은 나루터에서 아무 말도 하지 않았다\n";
-    let lengths: Vec<usize> = pair.lines().map(|line| line.chars().count()).collect();
-    assert_eq!(lengths, [24, 24]);
-    for (pairs, share) in [(1, 0.5), (49, 0.5), (50, 1.0)] {
-        let signals = measure(&pair.repeat(pairs));
+fn indented_text_wrapped_without_leading_marks_is_joined_without_spaces() {
+    // 들여쓰기까지 세어 40자로 끊었다. 부호를 피해 39자가 된 줄은 줄 끝 빈칸이 지워진 줄이 아니다.
+    // 폭을 40으로 재면 그 줄 뒤에 빈칸이 들어가 `읽었 다.`가 된다(#121에서 되돌린 까닭).
+    for seed in [1, 2, 3] {
+        let mut prose = Prose::new(seed * 7_919);
+        let expected: Vec<String> = (0..300)
+            .map(|index| {
+                let sentences: Vec<String> = (0..=index % 3).map(|_| prose.sentence()).collect();
+                sentences.join(" ")
+            })
+            .collect();
+        let text = joined(&expected, "\n", |one| {
+            wrap_keeping_marks(&format!("\u{3000}{one}"), 40)
+        });
+        let moved = text.lines().filter(|line| {
+            !line.starts_with('\u{3000}') && line.chars().count() == 39 && !line.ends_with('.')
+        });
+        assert!(moved.count() > 0, "seed {seed}: 앞 글자까지 내린 줄이 없다");
         assert_eq!(
-            (signals.common_length, signals.at_common_length),
-            (24, share),
-            "{}줄: 줄이 적으면 우연히 몰린 것과 가를 수 없다",
-            pairs * 2
+            texts(&paragraphs(&text, measure(&text).form())),
+            expected,
+            "seed {seed}: 이은 문단이 원래 문단과 다르다"
         );
     }
-}
-
-/// 40자로 끊으면 둘째 줄이 폭보다 조금 짧게 끝나는 문단이 많은 글.
-fn nearly_full_second_lines() -> Vec<String> {
-    let two_lines = "하린은 낡은 등대 아래에서 젖은 편지를 조심스럽게 펼쳐 읽었으며, 도겸은 물안개 낀 나루터에서 한참 동안 아무 말도 하지 않고 서 있었다.";
-    let three_lines = "비가 그치고 해가 기울 무렵, 새봄은 언덕 위 온실에서 혼자 주머니 속 열쇠를 만지작거렸다. 이안은 불 꺼진 간이역에서 발소리가 멎기를 기다렸고 라온은 웃었다.";
-    let lengths = |one: &str| -> Vec<usize> {
-        let wrapped = wrap_chars(one, 40);
-        wrapped.lines().map(|line| line.chars().count()).collect()
-    };
-    assert_eq!(
-        (lengths(two_lines), lengths(three_lines)),
-        (vec![40, 37], vec![40, 40, 9])
-    );
-    [two_lines, two_lines, three_lines]
-        .repeat(50)
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-#[test]
-fn indent_added_after_wrapping_does_not_widen_the_width() {
-    // 끊은 뒤에 들여쓰면 문단의 첫 줄만 그만큼 길다. 들여쓰기를 넣고 잰 길이가 더 몰리지만
-    // 들여쓰지 않은 줄은 모두 원래 폭에서 끊겼다.
-    let expected = nearly_full_second_lines();
-    for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
-        for separator in ["\n", "\n\n"] {
-            let text = joined(&expected, separator, |one| {
-                format!("{indent}{}", wrap_chars(one, 40))
-            });
-            assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 40 }), &expected);
-        }
-    }
-}
-
-#[test]
-fn one_longer_line_does_not_widen_the_width() {
-    // 앞의 글에, 손으로 고쳐 폭을 넘겼고 들여쓰지 않은 줄이 하나 있다.
-    let mut expected = nearly_full_second_lines();
-    let mut wrapped: Vec<String> = expected
-        .iter()
-        .map(|one| format!("\u{3000}{}", wrap_chars(one, 40)))
-        .collect();
-    let edited =
-        "윤슬은 골목 끝 헌책방에서 등불을 하나 더 켜 두고 라온이 돌아오기를 밤새 기다렸는데";
-    assert!(edited.chars().count() > 41, "들여쓴 줄보다 길어야 한다");
-    expected.insert(5, edited.to_owned());
-    wrapped.insert(5, edited.to_owned());
-    let text = wrapped.join("\n") + "\n";
-    assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 40 }), &expected);
-}
-
-#[test]
-fn width_counted_in_bytes_is_not_taken_from_the_indent() {
-    // CP949의 바이트 수로 끊으면 줄마다 글자 수가 다르다. 들여쓰기를 넣고 잰 길이가 우연히 몰려도
-    // 문장 중간에서 끊긴 줄의 길이가 흩어지면 글자 수로 끊은 폭으로 보지 않는다.
-    let wrap_bytes = |one: &str| {
-        let (mut wrapped, mut used) = (String::new(), 0);
-        for letter in one.chars() {
-            let size = if letter.is_ascii() { 1 } else { 2 };
-            if used + size > 35 {
-                wrapped.push('\n');
-                used = 0;
-            }
-            wrapped.push(letter);
-            used += size;
-        }
-        wrapped
-    };
-    for seed in [7_908, 15_815] {
-        let mut prose = Prose::new(seed);
-        let expected: Vec<String> = (0..100).map(|_| prose.sentence()).collect();
-        let text = joined(&expected, "\n", |one| wrap_bytes(&format!("\u{3000}{one}")));
-        assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 19 }), &expected);
-    }
-}
-
-#[test]
-fn indent_counted_into_the_width_may_be_followed_by_another_indent() {
-    // 들여쓰기까지 세어 끊은 뒤에 한 번 더 들여쓰면 문단의 첫 줄만 폭보다 길다.
-    let expected = Prose::new(104_729).paragraphs(300);
-    for indent in ["\u{3000}", "\u{3000}\u{3000}"] {
-        let text = joined(&expected, "\n", |one| {
-            format!("{indent}{}", wrap_chars(&format!("{indent}{one}"), 50))
-        });
-        assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 50 }), &expected);
-    }
-}
-
-#[test]
-fn one_edited_line_does_not_hide_the_counted_indent() {
-    // 들여쓰기까지 세어 끊은 글에, 손으로 고쳐 길이가 달라진 줄이 하나 있다.
-    let mut expected = Prose::new(104_729).paragraphs(300);
-    let mut wrapped: Vec<String> = expected
-        .iter()
-        .map(|one| wrap_chars(&format!("\u{3000}{one}"), 50))
-        .collect();
-    let edited =
-        "윤슬은 골목 끝 헌책방에서 등불을 하나 더 켜 두고 라온이 돌아오기를 밤새도록 기다렸는데";
-    assert!(
-        (47..50).contains(&edited.chars().count()),
-        "폭 근처이고 폭과 달라야 한다: {}",
-        edited.chars().count()
-    );
-    expected.insert(5, edited.to_owned());
-    wrapped.insert(5, edited.to_owned());
-    let text = wrapped.join("\n") + "\n";
-    assert_reads_as(&text, Form::HardWrap(Wrap::Chars { width: 50 }), &expected);
 }
