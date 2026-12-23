@@ -162,12 +162,15 @@ describe('책을 열어 읽고 닫았다가 다시 여는 실제 앱', { skip: !
 
   test('다시 열면 보던 쪽이 나오고 비정상 종료를 알리지 않는다', async () => {
     app = await launchApp(dataDir);
-    const page = await openBook(app.driver, dataDir, novel);
-    assert.ok(page.includes(last), `${last}번째 문단이 없는 쪽이 열렸다: ${page}`);
-    const band = By.xpath(`//*[contains(text(), '${text('recovered.title')}')]`);
-    assert.deepEqual(await app.driver.findElements(band), []);
-    await closeWindow();
-    await app.close().catch(() => {});
+    try {
+      const page = await openBook(app.driver, dataDir, novel);
+      assert.ok(page.includes(last), `${last}번째 문단이 없는 쪽이 열렸다: ${page}`);
+      const band = By.xpath(`//*[contains(text(), '${text('recovered.title')}')]`);
+      assert.deepEqual(await app.driver.findElements(band), []);
+    } finally {
+      await closeWindow();
+      await app.close().catch(() => {});
+    }
   });
 
   test('원본 파일과 그 폴더가 그대로다', () => {
@@ -245,7 +248,9 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
 
   // 책을 연 채로 멈춰, 웹뷰가 읽던 위치를 보내지 못한다.
   test('웹뷰가 멈췄어도 창이 닫힌다', async () => {
-    await app.driver.executeScript('setTimeout(() => { while (true) {} }, 0);');
+    // 바로 멈추면 드라이버가 이 스크립트의 답을 받지 못하고 5분을 기다린다. 답한 뒤에 멈추게 한다.
+    await app.driver.executeScript('setTimeout(() => { while (true) {} }, 1_000);');
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
     const took = await closeWindow();
     assert.ok(took < 5_000, `닫는 데 ${took}ms 걸렸다`);
     assert.ok(!existsSync(join(dataDir, 'running')), '정상 종료하지 않았다');
