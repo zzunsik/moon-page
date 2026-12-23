@@ -52,6 +52,8 @@
 
   h2 {
     margin: 1.2em 0 1.8em;
+    /* 번호 줄과 이름 줄이 두 쪽으로 갈라지지 않게 한다. 한 쪽보다 긴 제목은 그래도 나뉜다. */
+    break-inside: avoid;
     break-after: avoid;
     font-size: 1.3em;
     font-weight: 600;
