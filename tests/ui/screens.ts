@@ -16,7 +16,17 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 1200,
+    height: 2800,
+  },
+  // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
+  {
+    name: 'settings-fonts',
+    path: '/app.html?fonts=2&font_import=font_too_large&settings={"typo.font":{"user":1}}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '글꼴 파일 불러오기(ttf, otf)',
+    result: '글꼴 파일이 너무 큽니다.',
+    height: 2800,
   },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
@@ -35,6 +45,7 @@ export const screens = [
     press: '달빛 정류장 책 정보',
     opens: '책 정보',
     then: '서재에서 빼기',
+    result: '이 책을 서재에서 뺄까요?',
   },
   // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
   { name: 'reader-page', path: '/app.html?book=short', ready: '1번째 정류장' },
@@ -52,6 +63,11 @@ export const screens = [
     name: 'reader-not-saved',
     path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
     ready: '지금 읽는 곳은 저장되지 않습니다.',
+  },
+  {
+    name: 'reader-font',
+    path: '/app.html?book=short&fonts=1&font_bytes=font_invalid&settings={"typo.font":{"user":1}}',
+    ready: '마루 부리로 보입니다.',
   },
   { name: 'choose-many', path: '/app.html?book=short&choose=many', ready: '20권 있습니다.' },
   { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
@@ -112,7 +128,7 @@ export async function openScreen(
   }
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '이 책을 서재에서 뺄까요?' })).toBeVisible();
+    await expect(page.getByText(screen.result)).toBeVisible();
   }
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {

@@ -370,7 +370,7 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
   await expect(last).not.toBeInViewport();
 
   await page.mouse.move(800, 300);
-  await page.mouse.wheel(0, 600);
+  await page.mouse.wheel(0, 3000);
 
   await expect(last).toBeInViewport();
   expect(await page.evaluate(() => scrollY)).toBe(400);

@@ -4,6 +4,7 @@
   import { belongsToControl, shortcut, turnKey } from '../reader/keys';
   import { OpenBook } from '../reader/book.svelte';
   import { defaultTypo, margins, textBox, type Typo } from '../reader/layout';
+  import { fonts } from '../state/fonts.svelte';
   import { settings } from '../state/settings.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
@@ -49,16 +50,15 @@
   const margin = $derived(margins[typo['typo.margin']]);
   const line = $derived(typo['typo.size'] * typo['typo.line_height']);
 
+  // 사용자 글꼴은 다 불러온 뒤에 바뀐다. 그때도 설정을 바꾼 것처럼 자리를 지킨다.
+  const font = $derived(fonts.family(typo['typo.font']));
+  const look = $derived({ ...typo, font });
+
   // 글을 다시 배치하면 알리지 않은 자리를 찾을 수 없다. 화면을 바꾸기 전에 알린다.
   $effect.pre(() => {
-    void [box, typo, line];
+    void [box, look, line];
     untrack(() => content?.flush());
   });
-
-  // 사용자 글꼴은 #33이 더한다. 그때까지는 기본 글꼴로 보인다.
-  const font = $derived(
-    typo['typo.font'] === 'malgun_gothic' ? "'Malgun Gothic', sans-serif" : 'var(--font-body)',
-  );
 
   function onkeydown(event: KeyboardEvent) {
     // 한글을 조합하는 중이거나 대화 상자가 떠 있으면 읽기 화면의 키가 아니다.
@@ -115,7 +115,7 @@
         start={book.at}
         {box}
         {line}
-        {typo}
+        typo={look}
         label={text('reader.body')}
         load={(from, direction) => book.segment(from, direction)}
         onmove={(at) => book.moved(at)}

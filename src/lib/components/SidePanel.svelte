@@ -12,14 +12,17 @@
     width: number;
     /** 작은 창이라 본문을 덮는지. 덮을 때는 대화 상자로 읽힌다. */
     covering: boolean;
+    /** 바닥 한 줄. 패널 안을 스크롤해도 자리를 지킨다. */
+    footer?: Snippet;
     onclose: () => void;
     children: Snippet;
   }
 
-  let { title, note, width, covering, onclose, children }: Props = $props();
+  let { title, note, width, covering, footer, onclose, children }: Props = $props();
 
   const id = $props.id();
   let close: HTMLButtonElement;
+  let footerHeight = $state(0);
 
   onMount(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -48,6 +51,7 @@
   aria-modal={covering ? 'true' : undefined}
   aria-labelledby="{id}-title"
   style:width="{width}px"
+  style:scroll-padding-bottom="{footerHeight}px"
 >
   <header>
     <h2 id="{id}-title">{title}</h2>
@@ -57,6 +61,7 @@
     {#if note}<p>{note}</p>{/if}
   </header>
   <div class="content">{@render children()}</div>
+  {#if footer}<footer bind:offsetHeight={footerHeight}>{@render footer()}</footer>{/if}
 </aside>
 
 <style>
@@ -114,5 +119,15 @@
 
   .content {
     padding: var(--space-16) var(--space-20);
+  }
+
+  footer {
+    position: sticky;
+    bottom: 0;
+    padding: var(--space-12) var(--space-20);
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: var(--ui-sm);
   }
 </style>

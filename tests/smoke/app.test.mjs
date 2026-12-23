@@ -4,7 +4,15 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
@@ -564,6 +572,48 @@ async function waitForBackground(driver, expected, message) {
     .wait(async () => (await read()) === expected, 15_000)
     .catch(async () => assert.equal(await read(), expected, message));
 }
+
+describe('사용자 글꼴을 고른 실제 앱', () => {
+  // 앱에 넣은 마루 부리(SIL OFL 1.1)를 불러온 것으로 한다. 이름은 내용의 BLAKE3다(docs/architecture.md 6.2절).
+  const source = new URL('../../public/fonts/maruburi/MaruBuri-Regular.otf', import.meta.url);
+  const fileName = 'b9f14dfab8f1bc969f42793b1d6a73752e2b86a5856fa82bc20cb1911563021d.otf';
+  let dataDir;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    // 저장소는 앱이 만든다.
+    app = await launchApp(dataDir);
+    await invoke(app.driver, 'settings_get');
+    await app.close();
+    app = undefined;
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    db.prepare('INSERT INTO font VALUES (?, ?, ?, ?)').run(1, '지어낸 글꼴', fileName, 1);
+    db.prepare('INSERT INTO setting VALUES (?, ?)').run('typo.font', '{"user":1}');
+    db.close();
+    mkdirSync(join(dataDir, 'fonts'), { recursive: true });
+    copyFileSync(source, join(dataDir, 'fonts', fileName));
+  });
+  afterEach(() => app?.close());
+  after(() => removeDataDir(dataDir));
+
+  const loaded = () =>
+    app.driver.executeScript(
+      "return [...document.fonts].some((font) => /user-font-1/.test(font.family) && font.status === 'loaded')",
+    );
+
+  test('복사본을 웹뷰가 불러온다', async () => {
+    app = await launchApp(dataDir);
+    await app.driver.wait(loaded, 15_000, '글꼴을 불러오지 못했다');
+  });
+
+  test('복사본이 없어졌으면 앱이 뜨고 알린다', async () => {
+    rmSync(join(dataDir, 'fonts', fileName));
+    app = await launchApp(dataDir);
+    const band = await app.driver.wait(until.elementLocated(By.css('.band')), 15_000);
+    assert.match(await band.getText(), new RegExp(text('font_unusable.title')));
+    assert.equal(await loaded(), false);
+  });
+});
 
 // docs/DESIGN.md 3.1절의 --bg
 const lightBackground = 'rgb(251, 248, 241)';

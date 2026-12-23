@@ -10,6 +10,10 @@ export class SettingsState {
   failed = $state(false);
 
   #saved: Settings | null = null;
+  /** 저장하지 않고 화면에만 보이는 값. */
+  #previewed: Partial<Settings> = {};
+  /** 보냈거나 보낼 차례를 기다리는 저장. 먼저 부른 것부터다. */
+  #sending: SettingsPatch[] = [];
   #last: Promise<unknown> = Promise.resolve();
 
   /** 저장된 설정을 읽는다. 시작할 때 한 번 부른다. 실패하면 알린다. */
@@ -24,23 +28,30 @@ export class SettingsState {
 
   /** 저장하지 않고 화면에만 보인다. 색을 끌어서 고르는 동안 쓴다. */
   preview(change: Partial<Settings>): void {
-    if (this.current) this.current = { ...this.current, ...change };
+    this.#previewed = { ...this.#previewed, ...change };
+    this.#show();
   }
 
   /**
-   * 저장하고, 돌아온 값을 화면에 적용한다. 실패하면 알리고 마지막으로 저장된 값으로 돌아간다.
-   * 저장했는지를 돌려준다.
+   * 화면에 바로 적용하고 저장한다. 실패하면 알리고 그 값만 마지막으로 저장된 것으로 되돌린다.
+   * 저장했는지를 돌려준다. 기본값(`null`)은 Rust가 알므로 저장한 뒤에 보인다.
    *
    * 앞의 저장이 끝난 뒤에 보낸다. 응답 순서가 뒤바뀌면 옛 설정이 화면에 남는다.
    */
   save(patch: SettingsPatch): Promise<boolean> {
+    this.#previewed = without(this.#previewed, patch);
+    this.#sending = [...this.#sending, patch];
+    this.#show();
+    const done = () => (this.#sending = this.#sending.filter((each) => each !== patch));
     const saved = this.#last.then(async () => {
       try {
-        this.#accept(await settingsSet(patch));
+        const settings = await settingsSet(patch);
+        done();
+        this.#accept(settings);
         return true;
       } catch (reason) {
-        // 새 객체로 바꿔야 먼저 움직인 컨트롤도 저장된 값으로 돌아간다.
-        this.current = this.#saved && { ...this.#saved };
+        done();
+        this.#show();
         alerts.show(reason);
         return false;
       }
@@ -51,8 +62,29 @@ export class SettingsState {
 
   #accept(settings: Settings): void {
     this.#saved = settings;
-    this.current = settings;
+    this.#show();
   }
+
+  /**
+   * 저장된 값에 아직 답이 오지 않은 것과 미리 보는 것을 얹는다. 이어서 바꾸는 동안 앞의 응답이 와도
+   * 옛 값이 보이지 않는다. 늘 새 객체라 먼저 움직인 컨트롤도 이 값으로 돌아온다.
+   */
+  #show(): void {
+    if (!this.#saved) return;
+    let shown = { ...this.#saved };
+    for (const patch of this.#sending) shown = { ...shown, ...withoutNull(patch) };
+    this.current = { ...shown, ...this.#previewed };
+  }
+}
+
+function without(settings: Partial<Settings>, keys: object): Partial<Settings> {
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => !(key in keys)));
+}
+
+function withoutNull(patch: SettingsPatch): Partial<Settings> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== null),
+  ) as Partial<Settings>;
 }
 
 export const settings = new SettingsState();
