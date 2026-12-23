@@ -106,7 +106,6 @@ const openings = (page: Page, options: { times: number; again: boolean }) =>
     return places;
   }, options);
 
-// 장이 5,000개면 글자 크기를 바꿀 때 그리지 않은 줄의 추정 높이까지 달라져 자리가 옮겨진다. 여는 자리만 본다.
 for (const { book, chapter, size, times, again } of [
   { book: 'serial', chapter: 20, size: '100%', times: 100, again: true },
   { book: 'serial', chapter: 20, size: '200%', times: 20, again: true },
@@ -126,3 +125,57 @@ for (const { book, chapter, size, times, again } of [
     expect([...new Set(places.map(({ scrollTop }) => scrollTop))]).toHaveLength(1);
   });
 }
+
+for (const { book, chapter } of [
+  { book: 'serial', chapter: 20 },
+  { book: 'many', chapter: 3210 },
+]) {
+  test(`목차를 연 채 글자와 창의 크기가 바뀌어도 읽는 장이 가운데에 남는다: ${book}`, async ({
+    page,
+  }) => {
+    await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
+    const off = () =>
+      page.evaluate(() => {
+        const list = document.querySelector('aside .content')!.getBoundingClientRect();
+        const row = document.querySelector('aside [aria-current]')!.getBoundingClientRect();
+        return Math.round(Math.abs(row.top + row.height / 2 - list.top - list.height / 2));
+      });
+    const resize = (size: string) =>
+      page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+
+    await page.keyboard.press('Control+t');
+    for (const size of ['200%', '150%', '100%']) {
+      await resize(size);
+      await expect.poll(off, size).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 960, height: 600 });
+    await expect.poll(off, '창').toBeLessThanOrEqual(1);
+  });
+}
+
+test('목록을 만진 뒤에는 글자 크기가 바뀌어도 읽는 장으로 되돌리지 않는다', async ({ page }) => {
+  const now = row(page, /읽는 중$/);
+  const open = async () => {
+    await openBook(page, `serial&at=${mockBook('serial').toc.items[20].byte}`);
+    await page.keyboard.press('Control+t');
+    await expect(now).toBeInViewport({ ratio: 1 });
+  };
+  const grow = () =>
+    page.evaluate(async () => {
+      document.documentElement.style.fontSize = '120%';
+      for (let i = 0; i < 5; i++) await new Promise((done) => requestAnimationFrame(done));
+    });
+
+  await open();
+  await page.mouse.move(180, 400);
+  await page.mouse.wheel(0, -2000);
+  await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
+  await grow();
+  await expect(now).not.toBeInViewport();
+
+  await open();
+  await page.keyboard.press('Home');
+  await expect(row(page, /^제1화/)).toBeInViewport({ ratio: 1 });
+  await grow();
+  await expect(now).not.toBeInViewport();
+});

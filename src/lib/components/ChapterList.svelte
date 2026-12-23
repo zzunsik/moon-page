@@ -34,10 +34,26 @@
       (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
     }
     const row = rowAt(stop);
-    row?.scrollIntoView({ block: 'center' });
+    const center = () => row?.scrollIntoView({ block: 'center' });
+    center();
     // 목차를 기다리는 동안 서랍 안의 다른 곳으로 옮긴 초점은 빼앗지 않는다.
-    const panel = list.closest('aside');
-    if (!panel?.contains(document.activeElement)) row?.focus({ preventScroll: true });
+    const panel = list.closest('aside')!;
+    if (!panel.contains(document.activeElement)) row?.focus({ preventScroll: true });
+
+    // 글자나 창의 크기가 바뀌면 줄의 높이도 바뀐다. 목록을 만지기 전까지는 읽는 장을 가운데에 둔다.
+    // 브라우저의 스크롤 보정에 맡기면 그때그때 다른 자리에 멈춘다(#108).
+    const observer = new ResizeObserver(center);
+    observer.observe(list);
+    observer.observe(panel);
+    const touched = new AbortController();
+    const release = () => {
+      observer.disconnect();
+      touched.abort();
+    };
+    for (const event of ['wheel', 'pointerdown', 'keydown']) {
+      panel.addEventListener(event, release, { passive: true, signal: touched.signal });
+    }
+    return release;
   });
 
   function onkeydown(event: KeyboardEvent) {
