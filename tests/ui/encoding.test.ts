@@ -373,6 +373,33 @@ test('누르고 있는 Enter가 대화 상자를 열고 바로 고르거나, 닫
   expect(await calls(page)).toEqual([['reader_encoding_preview']]);
 });
 
+test('누르고 있는 Space가 대화 상자를 열고 바로 고르거나, 닫고 다시 열지 않는다', async ({
+  page,
+}) => {
+  await openBook(page, 'short&at=5000&detected=GBK');
+  const hold = async () => {
+    for (let i = 0; i < 4; i += 1) await page.keyboard.down('Space');
+  };
+  await change(page).focus();
+  await page.keyboard.press('Space');
+  await expect(dialog(page)).toBeVisible();
+  await dialog(page).getByRole('button', { name: '취소' }).focus();
+  // Space는 뗄 때 눌린다. 닫히고 초점이 배너로 돌아온 뒤에 또 누르고 있는다.
+  await page.keyboard.press('Space');
+  await expect(dialog(page)).toBeHidden();
+  await expect(change(page)).toBeFocused();
+
+  // 본문에서 누르고 있던 Space가 옮겨 온 초점의 단추를 누르지 않는다.
+  await body(page).focus();
+  await page.keyboard.down('Space');
+  await change(page).focus();
+  await hold();
+  await page.keyboard.up('Space');
+  await page.waitForTimeout(100);
+  await expect(dialog(page)).toBeHidden();
+  expect(await calls(page)).toEqual([['reader_encoding_preview']]);
+});
+
 test('두 번 누르기가 대화 상자의 단추나 그 뒤의 단추를 누르지 않는다', async ({ page }) => {
   await openBook(page, 'short&detected=GBK');
   await change(page).dblclick();
