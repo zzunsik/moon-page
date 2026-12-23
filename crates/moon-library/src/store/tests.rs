@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 use super::{
     Cache, CustomTheme, Day, IndexKey, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError,
-    UpdateCheck, backup,
+    UpdateCheck, WindowState, backup,
     migrate::{self, MIGRATIONS},
 };
 
@@ -1087,6 +1087,82 @@ fn last_update_check_is_replaced_and_survives_reopen() {
 }
 
 // cache.db
+
+#[test]
+fn window_state_survives_reopen_and_stays_out_of_the_settings() {
+    let dir = temp_dir();
+    let first = WindowState {
+        x: -1200,
+        y: 40,
+        width: 1000.5,
+        height: 700.0,
+        maximized: false,
+    };
+    let second = WindowState {
+        maximized: true,
+        ..first
+    };
+    let mut store = open(dir.path(), "2026-01-02");
+    assert_eq!(store.window_state().unwrap(), None, "저장한 적이 없다");
+
+    store.save_window_state(&first).unwrap();
+    store.save_window_state(&second).unwrap();
+    drop(store);
+
+    let mut store = open(dir.path(), "2026-01-02");
+    assert_eq!(store.window_state().unwrap(), Some(second));
+    let loaded = store.settings().unwrap();
+    assert_eq!(loaded.settings, Settings::default());
+    assert_eq!(loaded.invalid_keys, [""; 0], "깨진 설정으로 보지 않는다");
+    // 화면은 이 값을 바꿀 수 없다.
+    let refused = store.update_settings(&patch(json!({ "window.state": null })));
+    assert!(matches!(refused, Err(StoreError::InvalidSetting)));
+    assert_eq!(store.window_state().unwrap(), Some(second));
+}
+
+#[test]
+fn broken_window_state_is_refused_and_can_be_saved_over() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-02");
+    let state = |x: &str, width: &str, height: &str| {
+        format!(r#"{{"x":{x},"y":0,"width":{width},"height":{height},"maximized":false}}"#)
+    };
+    for broken in [
+        String::new(),
+        "{".to_owned(),
+        "null".to_owned(),
+        r#"{"x":1,"y":2}"#.to_owned(),
+        state("0", "0", "720"),
+        state("0", "960", "-720"),
+        state("0", "1e300", "720"),
+        state("0", "null", "720"),
+        state("99999999999", "960", "720"),
+        state("0.5", "960", "720"),
+    ] {
+        store
+            .conn
+            .execute(
+                "INSERT OR REPLACE INTO setting (key, value) VALUES ('window.state', ?1)",
+                [&broken],
+            )
+            .unwrap();
+        let loaded = store.window_state();
+        assert!(
+            matches!(loaded, Err(StoreError::InvalidSetting)),
+            "{broken}: {loaded:?}"
+        );
+    }
+
+    let good = WindowState {
+        x: 0,
+        y: 0,
+        width: 960.0,
+        height: 720.0,
+        maximized: false,
+    };
+    store.save_window_state(&good).unwrap();
+    assert_eq!(store.window_state().unwrap(), Some(good));
+}
 
 fn cache_with_index(dir: &Path) -> Cache {
     let cache = Cache::open(dir, 1).expect("캐시를 열지 못했다");

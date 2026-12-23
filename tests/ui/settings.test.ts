@@ -225,7 +225,7 @@ test.describe('키보드', () => {
 
     const order = [await focused(page)];
     const rings = [await page.locator(':focus').evaluate((e) => getComputedStyle(e).outline)];
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 24; i++) {
       await page.keyboard.press('Tab');
       order.push(await focused(page));
       // 라디오는 투명하고, 포커스 표시는 그것을 감싼 타일에 그린다.
@@ -261,9 +261,11 @@ test.describe('키보드', () => {
       '첫 줄 들여쓰기',
       '넘김 애니메이션',
       '업데이트 확인',
+      '데이터 폴더 열기',
+      '앱 정보',
       '기본값으로 되돌리기',
     ]);
-    expect(rings).toEqual(Array(19).fill('2px solid rgb(154, 74, 46)'));
+    expect(rings).toEqual(Array(21).fill('2px solid rgb(154, 74, 46)'));
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { name: '보기 설정' })).toBeHidden();

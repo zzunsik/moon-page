@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::sync::Arc;
 
 use moon_library::jobs::JobRunner;
@@ -13,15 +14,38 @@ use crate::library::{Library, with_store};
 use crate::lifecycle::Lifecycle;
 use crate::{closing, files, logging, os, report, update};
 
+/// 의존성과 글꼴의 라이선스 고지. 설치 파일을 만들 때만 앱에 넣는다(docs/architecture.md 3.3절).
+const NOTICES: &str = "licenses/third-party.txt";
+
 /// 앱과 웹뷰 버전, 라이선스 고지 유무를 알려 준다.
 #[tauri::command]
-pub fn app_info() -> AppInfo {
+pub fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         version: crate::app_version().to_owned(),
         webview_version: tauri::webview_version().ok(),
-        // 고지 파일은 릴리스 빌드 이슈(#12)가 만든다. 그 전에는 보일 것이 없다.
-        notices_available: false,
+        notices_available: has_notices(&app),
     }
+}
+
+/// 라이선스 고지의 글. 없으면 `internal`이다. 화면은 있을 때만 부른다.
+#[tauri::command]
+pub async fn app_notices(app: AppHandle) -> Result<String, AppError> {
+    let notices = has_notices(&app)
+        .then(|| app.asset_resolver().get(NOTICES.to_owned()))
+        .flatten();
+    let Some(notices) = notices else {
+        log::error!("라이선스 고지를 읽지 못했다");
+        return Err(ErrorCode::Internal.into());
+    };
+    Ok(String::from_utf8_lossy(&notices.bytes).into_owned())
+}
+
+/// 읽어서 확인하지 않는다. Tauri는 없는 파일을 달라고 하면 `index.html`을 준다.
+fn has_notices(app: &AppHandle) -> bool {
+    let assets = app.asset_resolver();
+    assets
+        .iter()
+        .any(|(name, _)| name.trim_start_matches('/') == NOTICES)
 }
 
 /// 앱이 보내는 알림을 받기 시작한다.
@@ -65,7 +89,10 @@ fn subscribe(lifecycle: &Lifecycle, events: &Channel<AppEvent>) {
 pub async fn app_copy_problem_report(app: AppHandle) -> Result<ProblemReport, AppError> {
     let copied = tauri::async_runtime::spawn_blocking(move || {
         let report = problem_report(&app);
-        hand_over(|| os::copy(&app, report), os::open_new_issue)
+        hand_over(
+            || os::copy(&app, report),
+            || os::open_page(ExternalPage::NewIssue),
+        )
     });
     copied
         .await
@@ -130,6 +157,31 @@ pub async fn app_open_external(target: ExternalPage) -> Result<(), AppError> {
     Err(ErrorCode::Internal.into())
 }
 
+/// 앱 데이터 폴더를 파일 탐색기로 연다. 사본을 만들거나 다른 PC로 옮길 때 쓴다(DATA-06).
+#[tauri::command]
+pub async fn app_open_data_folder(app: AppHandle) -> Result<(), AppError> {
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        let data_dir = crate::data_dir(&app).ok_or(ErrorCode::DataFolderMissing)?;
+        open_folder(&data_dir, os::open_folder)
+    });
+    opened
+        .await
+        .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
+}
+
+/// 경로는 로그에 남기지 않는다.
+fn open_folder(path: &Path, open: impl FnOnce(&Path) -> bool) -> Result<(), AppError> {
+    if !path.is_dir() {
+        log::error!("데이터 폴더가 없다");
+        return Err(ErrorCode::DataFolderMissing.into());
+    }
+    if !open(path) {
+        log::error!("데이터 폴더를 열지 못했다");
+        return Err(ErrorCode::DataFolderFailed.into());
+    }
+    Ok(())
+}
+
 /// 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`다.
 #[tauri::command]
 pub async fn app_take_reader_guide(app: AppHandle) -> Result<bool, AppError> {
@@ -144,8 +196,8 @@ mod tests {
 
     use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::{hand_over, subscribe};
-    use crate::ipc::{ErrorCode, ProblemReport};
+    use super::{hand_over, open_folder, subscribe};
+    use crate::ipc::{ErrorCode, ExternalPage, ProblemReport};
     use crate::lifecycle::Lifecycle;
 
     /// `data_dir`에서 앱을 시작하고 구독했을 때 웹뷰가 받는 JSON.
@@ -194,6 +246,53 @@ mod tests {
                 hand_over(|| true, || page_opened),
                 Ok(ProblemReport { page_opened }),
                 "복사는 됐다"
+            );
+        }
+    }
+
+    /// 화면은 이름만 넘긴다. 주소를 넘기는 길은 없다.
+    #[test]
+    fn only_the_three_named_pages_are_accepted() {
+        let page = |json: &str| serde_json::from_str::<ExternalPage>(json);
+        assert!(matches!(page(r#""releases""#), Ok(ExternalPage::Releases)));
+        assert!(matches!(page(r#""new_issue""#), Ok(ExternalPage::NewIssue)));
+        assert!(matches!(
+            page(r#""repository""#),
+            Ok(ExternalPage::Repository)
+        ));
+        for refused in [
+            r#""https://example.com""#,
+            r#""https://github.com/zzunsik/moon-page""#,
+            r#""Releases""#,
+            r#""""#,
+            r#"{"repository":"https://example.com"}"#,
+            "null",
+            "0",
+        ] {
+            assert!(page(refused).is_err(), "받으면 안 된다: {refused}");
+        }
+    }
+
+    #[test]
+    fn data_folder_that_cannot_be_opened_is_told_apart_from_a_missing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opened = Vec::new();
+        let mut open = |answer: bool| {
+            open_folder(dir.path(), |path| {
+                opened.push(path.to_owned());
+                answer
+            })
+        };
+        assert_eq!(open(true), Ok(()));
+        assert_eq!(open(false), Err(ErrorCode::DataFolderFailed.into()));
+        assert_eq!(opened, [dir.path(), dir.path()]);
+
+        let file = dir.path().join("파일");
+        fs::write(&file, "").unwrap();
+        for gone in [dir.path().join("없는 폴더"), file] {
+            assert_eq!(
+                open_folder(&gone, |_| panic!("없는 폴더를 열었다")),
+                Err(ErrorCode::DataFolderMissing.into())
             );
         }
     }
