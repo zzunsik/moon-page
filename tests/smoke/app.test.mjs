@@ -764,6 +764,32 @@ describe('실제 앱의 테마', () => {
     await waitForBackground(app.driver, sepiaBackground, '다시 켜니 고른 테마가 아니다');
   });
 
+  /**
+   * 웹뷰가 앱 창 위에 띄운 창의 수. 펼친 목록과 색 고르기 창은 DOM에 없어 Windows에서 센다.
+   *
+   * 도움말 풍선도 같은 종류의 창이지만 마우스를 통과시킨다(WS_EX_TRANSPARENT). 그것은 세지 않는다.
+   */
+  const popups = () =>
+    Number(
+      powershell(`$ErrorActionPreference = 'Stop'
+        $native = Add-Type -Name Popup -Namespace Moon -PassThru -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+          [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint relation);
+          [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
+        $app = (Get-Process moon-page).Id
+        $count = 0
+        $window = [IntPtr]::Zero
+        while (($window = $native::FindWindowEx([IntPtr]::Zero, $window, 'Chrome_WidgetWin_1', [NullString]::Value)) -ne [IntPtr]::Zero) {
+          $owner = 0
+          $null = $native::GetWindowThreadProcessId($native::GetWindow($window, 4), [ref]$owner)
+          $transparent = $native::GetWindowLong($window, -20) -band 0x20
+          if ($owner -eq $app -and $native::IsWindowVisible($window) -and -not $transparent) { $count++ }
+        }
+        $count`),
+    );
+
   // 펼친 목록과 색 고르기 창은 웹뷰가 그린다. Windows의 WebView2에서만 확인한다.
   for (const [name, selector] of [
     ['고르기 상자의 목록', 'aside select'],
@@ -789,9 +815,16 @@ describe('실제 앱의 테마', () => {
 
         // 드라이버는 시트 바닥 줄에 가린 컨트롤도 화면에 있는 것으로 보고 스크롤하지 않는다.
         await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
+        assert.equal(popups(), 0, '누르기 전에 이미 열린 것이 있다');
         await control.click();
-        // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
+        // 색 고르기 창은 누른 뒤 늦게 뜬다. 뜨기 전에 보낸 Esc는 사라진다.
+        await driver.wait(() => popups() === 1, 15_000, `${name}이 열리지 않았다`);
+        // 앱을 켜고 처음 연 색 고르기 창은 보인 뒤에도 잠시 Esc를 놓친다. 재 보니 0.17초까지 놓치고 0.57초부터
+        // 들었다. 준비된 때를 알 방법이 없어 넉넉히 기다린다.
+        await driver.sleep(1_000);
+        assert.equal(popups(), 1, `Esc를 보내기 전에 ${name}이 저절로 닫혔다`);
         await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.wait(() => popups() === 0, 15_000, `첫 Esc로 ${name}이 닫혀야 한다`);
         await driver.sleep(500);
         assert.equal(await sheets(), 1, '열린 것만 닫혀야 하는데 시트까지 닫혔다');
 
