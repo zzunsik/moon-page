@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
-import { openBook, shows } from './reading';
+import { lastSaved, openBook, shows } from './reading';
 import { expect, test } from './screens';
 
 const scroll: Partial<Settings> = { 'reader.mode': 'scroll' };
@@ -157,8 +157,12 @@ for (const [name, width, settings] of views) {
       const last = paragraphs.length - 1;
       const end = { seg, para: last, ch: paragraphs[last].t.length - 1 };
       await expect.poll(() => shows(page, end)).toBe(true);
-      // 위쪽 글이 다 붙은 뒤에 자리를 알린다. 그 뒤로도 더 바뀌지 않는지 본다.
-      await expect.poll(async () => (await percents()).length, { timeout: 10_000 }).toBe(2);
+      // 위쪽 글이 다 붙은 뒤에 맨 위의 글자를 알린다. 그것을 저장한 뒤로도 더 바뀌지 않는지 본다.
+      const reported = async () => {
+        const place = await lastSaved(page);
+        return place !== undefined && (place.seg !== seg || place.para !== last);
+      };
+      await expect.poll(reported, { timeout: 10_000 }).toBe(true);
       await page.waitForTimeout(600);
       const seen = await percents();
       expect(seen, `바뀐 차례 ${seen.join(' → ')}`).toHaveLength(2);
