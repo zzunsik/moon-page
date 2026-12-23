@@ -109,22 +109,31 @@ impl Cache {
 
     /// 파일의 `byte`가 든 장의 제목. 색인이 없거나 첫 장보다 앞이면 `None`이다.
     ///
-    /// 서재는 책을 어떤 인코딩으로 읽었는지 모르므로 마지막에 만든 색인에서 찾는다.
+    /// `encoding`과 `unwrap`은 책마다 고른 것이다. 인코딩을 고르지 않았으면 서재는 무엇으로 읽었는지 모르므로
+    /// 마지막에 만든 색인에서 찾는다.
     ///
     /// # Errors
     ///
     /// [`Cache::index`]와 같다.
-    pub fn chapter_at(&self, file_id: &[u8], byte: u64) -> Result<Option<String>, StoreError> {
+    pub fn chapter_at(
+        &self,
+        file_id: &[u8],
+        byte: u64,
+        encoding: Option<&str>,
+        unwrap: bool,
+    ) -> Result<Option<String>, StoreError> {
         let latest = self
             .conn
             .query_row(
-                "SELECT encoding, unwrap FROM chapter_index
-                 WHERE file_id = ?1 AND rules_version = ?2 ORDER BY built_at DESC LIMIT 1",
-                params![file_id, self.rules_version],
-                |row| Ok((row.get::<_, String>(0)?, row.get(1)?)),
+                "SELECT encoding FROM chapter_index
+                 WHERE file_id = ?1 AND rules_version = ?2 AND unwrap = ?3
+                       AND encoding = coalesce(?4, encoding)
+                 ORDER BY built_at DESC LIMIT 1",
+                params![file_id, self.rules_version, unwrap, encoding],
+                |row| row.get::<_, String>(0),
             )
             .optional()?;
-        let Some((encoding, unwrap)) = latest else {
+        let Some(encoding) = latest else {
             return Ok(None);
         };
         let key = IndexKey {

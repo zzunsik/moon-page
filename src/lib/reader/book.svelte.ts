@@ -4,16 +4,20 @@ import { openChannel } from '../ipc/channels';
 import {
   readerChoose,
   readerClose,
+  readerEncodingPreview,
   readerNextFile,
   readerOpen,
   readerSavePosition,
   readerSeek,
   readerSegment,
+  readerSetEncoding,
+  readerSetUnwrap,
   readerToc,
 } from '../ipc/commands';
 import type { BookEvent } from '../ipc/types/BookEvent';
 import type { Candidate } from '../ipc/types/Candidate';
 import type { Direction } from '../ipc/types/Direction';
+import type { EncodingPreview } from '../ipc/types/EncodingPreview';
 import type { NextFile } from '../ipc/types/NextFile';
 import type { ReadyBook } from '../ipc/types/ReadyBook';
 import type { SeekTo } from '../ipc/types/SeekTo';
@@ -59,6 +63,8 @@ let currentSaver: PositionSaver | null = null;
 
 /** 지금 열린 책의 북마크. */
 let currentBookmarks: Bookmarks | null = null;
+/** 지금 열린 책. 인코딩과 줄 잇기를 바꾸는 중이면 기다린다. */
+let currentBook: OpenBook | null = null;
 
 /** 닫은 책의 마지막 위치가 서재 목록에 나올 때까지 기다린다. */
 export async function lastBookWritten(): Promise<void> {
@@ -67,11 +73,21 @@ export async function lastBookWritten(): Promise<void> {
   await written;
 }
 
-/** 열린 책과 닫는 중인 책의 위치와 북마크를 Rust에 다 보낼 때까지 기다린다. */
+/** 열린 책과 닫는 중인 책의 위치, 북마크, 고른 인코딩을 Rust에 다 보낼 때까지 기다린다. */
 export async function positionsSent(): Promise<void> {
   await currentSaver?.finish();
   await currentBookmarks?.finish();
+  await currentBook?.changesSent();
   await written;
+}
+
+/** 글을 다시 만드는 일 하나. */
+interface Change {
+  /** 이미 그렇게 읽고 있다. */
+  isCurrent: () => boolean;
+  send: () => Promise<SegmentAt>;
+  apply: () => void;
+  retry: () => void;
 }
 
 /** 읽기 화면에 열린 책. 화면 하나에 한 번만 쓴다. */
@@ -96,6 +112,12 @@ export class OpenBook {
   byte = $state(0);
   /** "원래 자리로" 돌아갈 곳의 원본 바이트. 멀리 옮긴 차례대로다. */
   returns = $state.raw<number[]>([]);
+  /** 지금 읽는 인코딩의 이름. */
+  encoding = $state('');
+  /** 끊긴 줄을 이어 붙이는지. */
+  unwrap = $state(true);
+  /** 인코딩을 고르지 않았고 글자가 깨져 보일 것 같다. */
+  suspect = $state(false);
 
   /** 읽은 만큼. 장 색인이 끝나기 전에도 안다. */
   readonly progress = $derived(this.ready?.size ? this.byte / this.ready.size : 0);
@@ -154,6 +176,16 @@ export class OpenBook {
   #finding: number | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
+  /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
+  #changing: Promise<unknown> | null = null;
+  /** 지금 인코딩을 적는 중이면 끝날 때. 뒤에 고른 것을 덮지 않게 기다린다. */
+  #keeping: Promise<unknown> | null = null;
+  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
+  #missed: SegmentAt | null = null;
+  /** 글을 바꾼 적이 있다. 책을 확인한 뒤에 북마크의 글도 바뀐다. */
+  #changed = false;
+  /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
+  #tocs = 0;
   /**
    * 이번 검색에서 떠난 자리가 `returns`에서 몇 번째인지. 0이면 아직 없다. 맨 뒤에 있는 동안에는 결과를 옮겨
    * 다녀도 더 쌓지 않아 "원래 자리로" 한 번에 돌아온다.
@@ -173,6 +205,8 @@ export class OpenBook {
       onerror: (reason, retry) => this.failed(reason, retry),
     });
     currentBookmarks = this.bookmarks;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    currentBook = this;
     // 화면을 바꿀 때 새 화면이 먼저 만들어지고 앞의 화면이 닫힌다. 앞의 책이 닫기를 시작한 뒤에 본다.
     this.#opening = Promise.resolve()
       .then(() => (this.#closed ? undefined : previous))
@@ -242,6 +276,10 @@ export class OpenBook {
   /** 화면이 옮긴 자리를 적고 저장한다. */
   moved(at: SegmentAt): void {
     if (this.#closed) return;
+    if (this.#changing) {
+      this.#missed = at;
+      return;
+    }
     this.at = at;
     this.#saver.save({ seg: at.segment.start, para: at.para, ch: at.ch });
   }
@@ -285,6 +323,11 @@ export class OpenBook {
     this.#heading = heading;
     this.#finding = options.found ? mine : null;
     try {
+      if (this.#changing) {
+        await this.#changing;
+        // 장의 번호는 옛 목차의 것이다.
+        if (typeof to === 'object') to = { byte: heading };
+      }
       const at = await readerSeek(this.#session!, to);
       if (options.far && !this.#closed && mine === this.#goes) {
         this.#options.flush();
@@ -311,6 +354,109 @@ export class OpenBook {
       this.failed(reason, retry);
       return null;
     }
+  }
+
+  /** 고를 수 있는 인코딩과 첫 몇 줄. */
+  previews(): Promise<EncodingPreview[]> {
+    return readerEncodingPreview(this.#session!);
+  }
+
+  /** 인코딩을 바꾼다. 바꿨으면 참이다. */
+  async setEncoding(encoding: string): Promise<boolean> {
+    const done = await this.#change({
+      isCurrent: () => encoding === this.encoding,
+      send: () => readerSetEncoding(this.#session!, encoding),
+      apply: () => (this.encoding = encoding),
+      retry: () => void this.setEncoding(encoding),
+    });
+    if (done) this.suspect = false;
+    return done;
+  }
+
+  /** 끊긴 줄을 이어 붙일지 바꾼다. 바꿨으면 참이다. */
+  setUnwrap(unwrap: boolean): Promise<boolean> {
+    return this.#change({
+      isCurrent: () => unwrap === this.unwrap,
+      send: () => readerSetUnwrap(this.#session!, unwrap),
+      apply: () => (this.unwrap = unwrap),
+      retry: () => void this.setUnwrap(unwrap),
+    });
+  }
+
+  /** 지금 인코딩이 맞다고 적어 다시 묻지 않게 한다. 적지 못하면 다음에 열 때 한 번 더 묻는다. */
+  keepEncoding(): void {
+    this.suspect = false;
+    if (this.#changing) {
+      void this.#changing.then(() => this.keepEncoding());
+      return;
+    }
+    this.#keeping = readerSetEncoding(this.#session!, this.encoding).catch(() => {});
+  }
+
+  /** 지금 쓰는 것을 고른 것으로 적는다. 글이 그대로라 화면과 검색 결과를 두고, 옮기던 것도 막지 않는다. */
+  async #keep(send: () => Promise<unknown>, retry: () => void): Promise<boolean> {
+    try {
+      const sent = send();
+      this.#keeping = sent.catch(() => {});
+      await sent;
+      return true;
+    } catch (reason) {
+      this.failed(reason, retry);
+      return false;
+    }
+  }
+
+  /** 글을 다시 만들고 같은 원본 바이트에서 화면을 새로 그린다. 이어서 바꾸면 차례대로 한다. */
+  async #change({ isCurrent, send, apply, retry }: Change): Promise<boolean> {
+    while (this.#changing) await this.#changing;
+    if (isCurrent()) return this.#keep(send, retry);
+    // 옮기는 중이던 것은 옛 글의 자리로 가므로 그만둔다.
+    this.#goes += 1;
+    this.#heading = null;
+    this.#options.flush();
+    const work = async () => {
+      await this.#saver.finish();
+      await this.bookmarks.finish();
+      await this.#keeping;
+      return send();
+    };
+    const sent = work();
+    this.#changing = sent.catch(() => {});
+    try {
+      const at = await sent;
+      this.#changing = null;
+      apply();
+      if (this.#closed) return false;
+      this.#changed = true;
+      this.at = at;
+      this.landing = 'start';
+      this.toc = 'pending';
+      this.jumps += 1;
+      // 옛 글에서 찾은 것이다. Rust도 하던 검색을 끊었다.
+      this.search.clear();
+      void this.#loadToc();
+      void this.bookmarks.load();
+      return true;
+    } catch (reason) {
+      this.#changing = null;
+      if (this.#missed) this.moved(this.#missed);
+      this.failed(reason, retry);
+      return false;
+    } finally {
+      this.#missed = null;
+    }
+  }
+
+  /** 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
+  async changesSent(): Promise<void> {
+    // 이어서 고른 것은 앞의 것이 끝나면 바로 시작한다.
+    while (this.#changing) await this.#changing;
+    await this.#keeping;
+  }
+
+  /** 글을 다시 만드는 중이다. 지금 보이는 자리에 북마크를 넣을 수 없다. */
+  get changing(): boolean {
+    return this.#changing !== null;
   }
 
   /** `at`으로 떠나기 전의 자리를 쌓는다. */
@@ -358,6 +504,7 @@ export class OpenBook {
     this.#closed = true;
     if (currentSaver === this.#saver) currentSaver = null;
     if (currentBookmarks === this.bookmarks) currentBookmarks = null;
+    if (currentBook === this) currentBook = null;
     this.#events.close();
     this.search.cancel();
     toasts.clear();
@@ -366,6 +513,7 @@ export class OpenBook {
       if (this.#session === null) return;
       await this.#saver.finish();
       await this.bookmarks.finish();
+      await this.changesSent();
       // 닫지 못해도 할 수 있는 일이 없고, 다음 책은 열려야 한다.
       await readerClose(this.#session).catch(() => {});
     });
@@ -376,6 +524,9 @@ export class OpenBook {
     this.#book = ready.book;
     this.at = ready.start;
     this.byte = ready.byte;
+    this.encoding = ready.encoding;
+    this.unwrap = ready.unwrap ?? true;
+    this.suspect = ready.suspect ?? false;
     this.ready = ready;
     void this.#loadToc();
     void this.bookmarks.load();
@@ -383,12 +534,15 @@ export class OpenBook {
   }
 
   async #loadToc(): Promise<void> {
+    this.#tocs += 1;
+    const mine = this.#tocs;
     try {
       const toc = await readerToc(this.#session!);
+      if (mine !== this.#tocs) return;
       if (toc.type === 'ready') this.toc = { kind: toc.kind, items: toc.items };
     } catch {
       // 까닭은 Rust가 로그에 남겼다. 읽는 데는 지장이 없다.
-      this.#tocFailed();
+      if (mine === this.#tocs) this.#tocFailed();
     }
   }
 
@@ -422,6 +576,8 @@ export class OpenBook {
         } else if (event.kind === 'merged') {
           void this.bookmarks.load();
           if (event.saved_byte !== null) void this.#offer(event.saved_byte);
+        } else if (this.#changed) {
+          void this.bookmarks.load();
         }
         return;
       case 'left_work':

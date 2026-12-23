@@ -34,7 +34,10 @@ impl<D: Databases> Reader<D> {
     ) -> Result<u64, OpenError<D::Error>> {
         let position = self.in_segment(session, segment, |shown| position_at(shown, place))?;
         let byte = position.byte;
-        self.reading(session, |session| session.unsaved = Some(position))?;
+        self.reading(session, |session| {
+            session.byte = byte;
+            session.unsaved = Some(position);
+        })?;
         self.write_soon();
         Ok(byte)
     }
@@ -81,7 +84,7 @@ impl<D: Databases> Reader<D> {
         })
     }
 
-    fn write_soon(self: &Arc<Self>) {
+    pub(super) fn write_soon(self: &Arc<Self>) {
         let mut sessions = self.sessions();
         if sessions.write_scheduled || !sessions.has_unsaved() {
             return;

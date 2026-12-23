@@ -9,7 +9,7 @@ export type Bookmark = { id: number,
  */
 byte: number, 
 /**
- * 북마크할 때 그 자리에 있던 글. 새 판에서는 지금 글과 다를 수 있다.
+ * 북마크할 때 그 자리에 있던 글. 인코딩을 바꾸면 새 글이 된다. 새 판에서는 지금 글과 다를 수 있다.
  */
 snippet: string, 
 /**

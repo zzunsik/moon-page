@@ -70,7 +70,7 @@ impl<D: Databases> Reader<D> {
 }
 
 /// `place`부터의 글. 조각의 끝이라 모자라면 앞의 글로 채운다.
-fn snippet(segment: &Segment, place: Place) -> Redacted<String> {
+pub(super) fn snippet(segment: &Segment, place: Place) -> Redacted<String> {
     let mut text: Vec<char> = Vec::new();
     let mut at = 0;
     for (index, paragraph) in segment.paragraphs.iter().enumerate() {

@@ -23,6 +23,9 @@ pub(crate) struct ShelfRow {
     pub title: Redacted<String>,
     pub author: Option<Redacted<String>>,
     pub file_id: Option<Vec<u8>>,
+    /// 책마다 고른 인코딩의 이름과 하드 랩 풀기.
+    pub encoding: Option<String>,
+    pub unwrap: Option<bool>,
     pub last_opened_at: Option<i64>,
     /// 읽던 위치.
     pub byte: Option<u64>,
@@ -45,7 +48,7 @@ impl Store {
         };
         let mut statement = self.conn.prepare(&format!(
             "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path,
-                    work_id, work_order
+                    work_id, work_order, encoding_override, unwrap_override
              FROM book
              LEFT JOIN reading_position ON reading_position.book_id = book.id
              LEFT JOIN book_path ON book_path.book_id = book.id
@@ -67,6 +70,8 @@ impl Store {
                 title: Redacted::new(row.get(1)?),
                 author: row.get::<_, Option<String>>(2)?.map(Redacted::new),
                 file_id: row.get(3)?,
+                encoding: row.get(10)?,
+                unwrap: row.get(11)?,
                 last_opened_at: row.get(4)?,
                 byte: row.get(5)?,
                 size: row.get(6)?,

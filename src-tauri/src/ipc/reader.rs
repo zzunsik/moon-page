@@ -36,6 +36,14 @@ pub struct ReadyBook {
     pub book: i64,
     pub title: String,
     pub encoding: String,
+    /// 하드 랩 풀기를 껐을 때만 있고 `false`다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unwrap: Option<bool>,
+    /// 글자가 깨져 보일 것 같을 때만 있다. 인코딩을 고른 책에는 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub suspect: Option<bool>,
     pub start: SegmentAt,
     /// `start`의 원본 바이트.
     #[ts(type = "number")]
@@ -43,6 +51,15 @@ pub struct ReadyBook {
     /// 원본의 크기(바이트). 진행률은 `byte / size`다.
     #[ts(type = "number")]
     pub size: u64,
+}
+
+/// 고를 수 있는 인코딩 하나와, 그것으로 읽은 첫 몇 줄.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct EncodingPreview {
+    /// `reader_set_encoding`에 넘길 이름.
+    pub encoding: String,
+    pub lines: Vec<String>,
 }
 
 /// `reader_toc`의 결과.
@@ -108,7 +125,7 @@ pub struct Bookmark {
     /// 원본 바이트.
     #[ts(type = "number")]
     pub byte: u64,
-    /// 북마크할 때 그 자리에 있던 글. 새 판에서는 지금 글과 다를 수 있다.
+    /// 북마크할 때 그 자리에 있던 글. 인코딩을 바꾸면 새 글이 된다. 새 판에서는 지금 글과 다를 수 있다.
     pub snippet: String,
     /// 유닉스 밀리초.
     #[ts(type = "number")]
@@ -295,6 +312,8 @@ impl From<Ready> for ReadyBook {
             book: ready.book.0,
             title: text(&ready.title),
             encoding: ready.encoding.name().to_owned(),
+            unwrap: (!ready.unwrap).then_some(false),
+            suspect: ready.suspect.then_some(true),
             start: (ready.segment, ready.place).into(),
             byte: ready.byte,
             size: ready.size,
@@ -375,6 +394,15 @@ impl From<store::Candidate> for Candidate {
             byte: candidate.byte,
             size: candidate.size,
             last_opened_at: candidate.last_opened_at,
+        }
+    }
+}
+
+impl From<open::EncodingPreview> for EncodingPreview {
+    fn from(preview: open::EncodingPreview) -> Self {
+        Self {
+            encoding: preview.encoding.name().to_owned(),
+            lines: preview.lines.expose().clone(),
         }
     }
 }

@@ -8,7 +8,15 @@ export type ReadyBook = { session: number,
 /**
  * 세션의 책. 열라고 한 책과 다를 수 있다.
  */
-book: number, title: string, encoding: string, start: SegmentAt, 
+book: number, title: string, encoding: string, 
+/**
+ * 하드 랩 풀기를 껐을 때만 있고 `false`다.
+ */
+unwrap?: boolean, 
+/**
+ * 글자가 깨져 보일 것 같을 때만 있다. 인코딩을 고른 책에는 없다.
+ */
+suspect?: boolean, start: SegmentAt, 
 /**
  * `start`의 원본 바이트.
  */

@@ -23,7 +23,8 @@ use rusqlite::{Connection, config::DbConfig};
 pub use app_state::UpdateCheck;
 pub use backup::{DailyBackup, Day};
 pub(crate) use books::{
-    Before, BookFile, Hashed, Identified, Opening, PathId, Seat, Settled, ShelfRow, WorkRow,
+    Before, BookFile, Hashed, Identified, Opening, Overrides, PathId, Seat, Settled, ShelfRow,
+    WorkRow,
 };
 pub use books::{BookId, Bookmark, BookmarkId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};
 pub use cache::{Cache, IndexKey};

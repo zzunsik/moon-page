@@ -3,6 +3,7 @@ import type { BookEvent } from '../types/BookEvent';
 import type { Bookmark } from '../types/Bookmark';
 import type { Candidate } from '../types/Candidate';
 import type { Direction } from '../types/Direction';
+import type { EncodingPreview } from '../types/EncodingPreview';
 import type { ErrorCode } from '../types/ErrorCode';
 import type { OpenResult } from '../types/OpenResult';
 import type { Paragraph } from '../types/Paragraph';
@@ -134,12 +135,78 @@ function single([title, ...texts]: string[]): Segment[] {
   return [{ start: 0, end, chapter: 0, paragraphs }];
 }
 
-/** 지어낸 책의 조각과 그 안의 자리. */
-export function mockBook(shape: string) {
-  const segments =
-    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes]);
+/** 고를 수 있는 인코딩. Rust의 `CHOICES`(crates/moon-text/src/encoding.rs)와 같다. */
+const encodings = ['UTF-8', 'EUC-KR', 'UTF-16LE', 'UTF-16BE', 'Shift_JIS', 'GBK', 'Big5'];
 
-  const parts = shape === 'lighthouse' || shape === 'parts';
+/**
+ * UTF-8로 쓴 글을 `encoding`으로 잘못 읽은 글과, 글자마다 시작하는 바이트. 한글과 ASCII가 아닌 글자는 모두
+ * "?"로 둔다. 그대로 두면 앱의 글꼴에 없는 글자를 OS마다 다르게 그린다.
+ */
+function misread(text: string, encoding: string): { t: string; starts: number[] } {
+  const decoder = new TextDecoder(encoding);
+  const raw = new TextEncoder().encode(text);
+  const starts: number[] = [];
+  let t = '';
+  let start = 0;
+  raw.forEach((_, i) => {
+    const last = i === raw.length - 1;
+    const decoded = decoder.decode(raw.subarray(i, i + 1), { stream: !last });
+    if (decoded) {
+      const shown = [...decoded].map((c) => (/[\x20-\x7e가-힣]/.test(c) ? c : '?'));
+      starts.push(...shown.map(() => start));
+      t += shown.join('');
+      start = i + 1;
+    }
+  });
+  // 마지막 글자 바로 뒤.
+  starts.push(raw.length);
+  return { t, starts };
+}
+
+/** 문장마다 줄을 바꿔 쓴 것으로 본다. 줄을 잇지 않으면 문장 하나가 문단 하나다. */
+const splitLines = (paragraphs: Paragraph[]): Paragraph[] =>
+  paragraphs.flatMap(({ b, t, heading }) => {
+    if (heading) return [{ b, t, heading }];
+    let at = b;
+    return t.split(/(?<=[.?!]"?) /).map((line) => {
+      const one = { b: at, t: line };
+      at += bytes(line) + 1;
+      return one;
+    });
+  });
+
+export interface Reading {
+  /** 책은 UTF-8이다. 다른 것으로 읽으면 깨진 글이 되고 장 제목도 찾지 못한다. */
+  encoding?: string;
+  /** 거짓이면 끊긴 줄을 잇지 않는다. */
+  unwrap?: boolean;
+}
+
+/** 지어낸 책의 조각과 그 안의 자리. */
+export function mockBook(shape: string, { encoding = 'UTF-8', unwrap = true }: Reading = {}) {
+  const written =
+    shape === 'lighthouse' ? single(lighthouse) : write(shapes[shape as keyof typeof shapes]);
+  const right = encoding === 'UTF-8';
+  /** 잘못 읽은 문단의 글자마다 시작하는 바이트. 문단의 처음부터 센다. */
+  const misreadStarts = new Map<Paragraph, number[]>();
+  const segments = written.map((segment): Segment => {
+    const lines = unwrap ? segment.paragraphs : splitLines(segment.paragraphs);
+    if (right) return { ...segment, paragraphs: lines };
+    const paragraphs = lines.map(({ b, t }) => {
+      const read = misread(t, encoding);
+      const paragraph = { b, t: read.t };
+      misreadStarts.set(paragraph, read.starts);
+      return paragraph;
+    });
+    return { ...segment, paragraphs };
+  });
+  /** 문단에서 `ch`번째 글자가 시작하는 바이트. 문단의 처음부터 센다. */
+  const startOf = (paragraph: Paragraph, ch: number): number =>
+    misreadStarts.get(paragraph)?.[ch] ?? bytes(paragraph.t.slice(0, ch));
+  const endOf = (paragraph: Paragraph): number =>
+    paragraph.b + (misreadStarts.get(paragraph)?.at(-1) ?? bytes(paragraph.t));
+
+  const parts = !right || shape === 'lighthouse' || shape === 'parts';
   const items: TocItem[] = segments
     .filter(({ chapter }, i) => chapter !== segments[i - 1]?.chapter)
     .map(({ start, paragraphs }, i) => ({
@@ -150,11 +217,11 @@ export function mockBook(shape: string) {
   /** 조각 안의 자리. 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
   const placeIn = (segment: Segment, byte: number): SegmentAt => {
     const { paragraphs } = segment;
-    const next = paragraphs.findIndex(({ b, t }) => b + bytes(t) > byte);
+    const next = paragraphs.findIndex((each) => endOf(each) > byte);
     const para = next < 0 ? paragraphs.length - 1 : next;
     const { b, t } = paragraphs[para];
     let ch = 0;
-    while (ch < t.length && b + bytes(t.slice(0, ch + 1)) <= byte) ch += 1;
+    while (ch < t.length && b + startOf(paragraphs[para], ch + 1) <= byte) ch += 1;
     return { segment, para, ch };
   };
   const place = (byte: number): SegmentAt =>
@@ -180,7 +247,8 @@ export function mockBook(shape: string) {
   function* find(query: string): Generator<SearchHit> {
     const wanted = folded([...query.normalize('NFC')]);
     const joined = wanted.join('');
-    for (const { b, t } of segments.flatMap(({ paragraphs }) => paragraphs)) {
+    for (const paragraph of segments.flatMap(({ paragraphs }) => paragraphs)) {
+      const { b, t } = paragraph;
       const chars = [...t];
       const text = folded(chars);
       if (!text.join('').includes(joined)) continue;
@@ -188,7 +256,7 @@ export function mockBook(shape: string) {
         if (!wanted.every((c, i) => text[at + i] === c)) continue;
         const end = at + wanted.length;
         yield {
-          byte: b + bytes(chars.slice(0, at).join('')),
+          byte: b + startOf(paragraph, chars.slice(0, at).join('').length),
           before: chars.slice(Math.max(0, at - SEARCH.before), at).join(''),
           match: chars.slice(at, end).join(''),
           after: chars.slice(end, end + SEARCH.after).join(''),
@@ -212,13 +280,19 @@ export function mockBook(shape: string) {
     byte: ({ seg, para, ch }: ViewPos): number | null => {
       const paragraph = segments.find(({ start }) => start === seg)?.paragraphs[para];
       if (!paragraph || ch > paragraph.t.length) return null;
-      return paragraph.b + bytes(paragraph.t.slice(0, ch));
+      return paragraph.b + startOf(paragraph, ch);
     },
   };
 }
 
 interface Session {
   book: number;
+  /** 지금 읽는 방법. */
+  reading: Required<Reading>;
+  /** 고르고 아직 책에 쓰지 않은 것. */
+  chosen: Reading;
+  /** 읽는 자리의 원본 바이트. 읽는 방법을 바꿔도 그대로다. */
+  byte: number;
   /** 어느 책에서 이어 읽을지 고르는 중이면 그 후보. */
   choosing: Candidate[] | null;
   /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
@@ -243,7 +317,8 @@ interface Search {
 interface Left {
   session: number;
   book: number;
-  byte: number;
+  byte: number | null;
+  chosen: Reading;
   version: number;
 }
 
@@ -256,6 +331,8 @@ interface ReaderOptions {
   unconfirmed?: boolean;
   /** `index_ready` 알림이 올 때까지 장 색인을 만드는 중으로 둔다. */
   indexing?: boolean;
+  /** 감지한 인코딩. 책은 UTF-8이라 다른 것이면 깨져 보인다. */
+  detected?: string;
 }
 
 const fail = (code: ErrorCode): AppError => ({ code, retry: false });
@@ -274,6 +351,9 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
  *   더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 취소로 끝낸다.
  *
+ * - 고른 인코딩과 줄 잇기는 위치처럼 책을 확인한 뒤에 책에 쓴다. 바꾸면 읽던 바이트에서 다시 보이고, 북마크의
+ *   글도 새 글이 된다. 색인이 끝날 때까지 목차는 다시 `pending`이고, 하던 검색은 취소된다.
+ *
  * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
  * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
  */
@@ -282,8 +362,13 @@ export class MockReader {
   readonly positions = new Map<number, number>();
   /** 책마다의 북마크. */
   readonly bookmarks = new Map<number, Bookmark[]>();
+  /** 책마다 고른 것. */
+  readonly overrides = new Map<number, Reading>();
   #lastBookmark = 0;
+  readonly #shape: string;
+  /** 바르게 읽은 책. */
   readonly #book: ReturnType<typeof mockBook>;
+  readonly #texts = new Map<string, ReturnType<typeof mockBook>>();
   readonly #options: ReaderOptions;
   readonly #sessions = new Map<number, Session>();
   /** 지운 책 → 고른 책. */
@@ -297,6 +382,7 @@ export class MockReader {
   #indexed: boolean;
 
   constructor(shape: string, options: ReaderOptions = {}) {
+    this.#shape = shape;
     this.#book = mockBook(shape);
     this.#options = options;
     this.#indexed = !options.indexing;
@@ -327,6 +413,9 @@ export class MockReader {
     if (candidates && !this.#known.has(book)) {
       const session = this.#add({
         book,
+        reading: this.#readingOf({}),
+        chosen: {},
+        byte: 0,
         choosing: candidates,
         confirmed: false,
         unsaved: null,
@@ -355,8 +444,7 @@ export class MockReader {
   }
 
   segment(session: number, from: number, direction: Direction): Segment | null {
-    this.#reading(session);
-    const { segments } = this.#book;
+    const { segments } = this.#textOf(session);
     const found =
       direction === 'next'
         ? segments.find(({ start }) => start >= from)
@@ -365,19 +453,19 @@ export class MockReader {
   }
 
   toc(session: number): Toc {
-    this.#reading(session);
-    return this.#indexed ? this.#book.toc : { type: 'pending' };
+    const { toc } = this.#textOf(session);
+    return this.#indexed ? toc : { type: 'pending' };
   }
 
   seek(session: number, to: SeekTo): SegmentAt {
-    this.#reading(session);
-    if (to === 'start') return this.#place(0);
-    if (to === 'end') return this.#place(Infinity);
-    if ('byte' in to) return this.#place(to.byte);
+    const text = this.#textOf(session);
+    if (to === 'start') return this.#place(text, 0);
+    if (to === 'end') return this.#place(text, Infinity);
+    if ('byte' in to) return this.#place(text, to.byte);
     if (!this.#indexed) throw fail('index_pending');
-    const chapter = this.#book.toc.items[to.chapter];
+    const chapter = text.toc.items[to.chapter];
     if (!chapter) throw fail('invalid_input');
-    return this.#place(chapter.byte);
+    return this.#place(text, chapter.byte);
   }
 
   /**
@@ -416,13 +504,13 @@ export class MockReader {
   }
 
   async #find(
-    { version }: Session,
+    { version, reading }: Session,
     search: Search,
     query: string,
     send: (event: SearchEvent) => void,
     pause: () => Promise<void>,
   ): Promise<void> {
-    const found = this.#book.find(query);
+    const found = this.#text(reading).find(query);
     let total = 0;
     let truncated = false;
     send({ type: 'progress', done_bytes: this.size, total_bytes: this.size });
@@ -452,8 +540,9 @@ export class MockReader {
   /** 저장하고 원본 바이트를 돌려준다. */
   save(session: number, at: ViewPos): number {
     const reading = this.#reading(session);
-    const byte = this.#book.byte(at);
+    const byte = this.#textOf(session).byte(at);
     if (byte === null) throw fail('invalid_input');
+    reading.byte = byte;
     reading.unsaved = byte;
     this.#write(reading);
     return byte;
@@ -461,22 +550,80 @@ export class MockReader {
 
   /** `segment`에서 시작하는 조각 안의 자리. */
   places(session: number, segment: number, bytes: number[]): ViewPos[] {
-    this.#reading(session);
-    const found = this.#book.segments.find(({ start }) => start === segment);
+    const text = this.#textOf(session);
+    const found = text.segments.find(({ start }) => start === segment);
     if (!found || bytes.some((byte) => byte < found.start || byte > found.end)) {
       throw fail('invalid_input');
     }
     return bytes.map((byte) => {
-      const at = this.#book.placeIn(found, byte);
+      const at = text.placeIn(found, byte);
       return { seg: segment, para: at.para, ch: at.ch };
     });
   }
 
   addBookmark(session: number, at: ViewPos): Bookmark {
     const { book } = this.#reading(session);
-    const byte = this.#book.byte(at);
+    const text = this.#textOf(session);
+    const byte = text.byte(at);
     if (byte === null) throw fail('invalid_input');
-    return this.mark(book, byte, this.#book.snippet(at));
+    return this.mark(book, byte, text.snippet(at));
+  }
+
+  /** 고를 수 있는 인코딩마다 첫 세 줄. */
+  previews(session: number): EncodingPreview[] {
+    const { reading } = this.#reading(session);
+    return this.#choices(reading).map((encoding) => ({
+      encoding,
+      lines: this.#text({ ...reading, encoding })
+        .segments.flatMap(({ paragraphs }) => paragraphs)
+        .slice(0, 3)
+        .map(({ t }) => [...t].slice(0, 60).join('')),
+    }));
+  }
+
+  setEncoding(session: number, encoding: string): SegmentAt {
+    if (!this.#choices(this.#reading(session).reading).includes(encoding)) {
+      throw fail('invalid_input');
+    }
+    return this.#change(session, { encoding });
+  }
+
+  setUnwrap(session: number, unwrap: boolean): SegmentAt {
+    return this.#change(session, { unwrap });
+  }
+
+  #change(session: number, chosen: Reading): SegmentAt {
+    const found = this.#reading(session);
+    const { encoding, unwrap } = found.reading;
+    found.reading = { encoding, unwrap, ...chosen };
+    found.chosen = { ...found.chosen, ...chosen };
+    const same = encoding === found.reading.encoding && unwrap === found.reading.unwrap;
+    if (!same) {
+      this.#indexed = false;
+      if (found.search) found.search.cancelled = true;
+      found.unsaved = found.byte;
+    }
+    this.#write(found);
+    return this.#place(this.#textOf(session), found.byte);
+  }
+
+  #choices({ encoding }: Required<Reading>): string[] {
+    return [...new Set([...encodings, this.#options.detected ?? 'UTF-8', encoding])];
+  }
+
+  #readingOf(chosen: Reading): Required<Reading> {
+    return { encoding: this.#options.detected ?? 'UTF-8', unwrap: true, ...chosen };
+  }
+
+  #text(reading: Required<Reading>): ReturnType<typeof mockBook> {
+    const key = `${reading.encoding} ${reading.unwrap}`;
+    const text = this.#texts.get(key) ?? mockBook(this.#shape, reading);
+    this.#texts.set(key, text);
+    return text;
+  }
+
+  #textOf(session: number): ReturnType<typeof mockBook> {
+    return this.#text(this.#reading(session).reading);
   }
 
   /** 북마크를 적는다. 시험이 미리 넣을 때도 쓴다. */
@@ -485,11 +632,12 @@ export class MockReader {
     const known = marks.find((each) => each.byte === byte);
     if (known) return known;
     this.#lastBookmark += 1;
-    const at = this.#book.place(byte);
+    const text = this.#text(this.#readingOf(this.overrides.get(book) ?? {}));
+    const at = text.place(byte);
     const added = {
       id: this.#lastBookmark,
       byte,
-      snippet: snippet ?? this.#book.snippet({ seg: at.segment.start, para: at.para, ch: at.ch }),
+      snippet: snippet ?? text.snippet({ seg: at.segment.start, para: at.para, ch: at.ch }),
       created_at: Date.now(),
     };
     this.bookmarks.set(
@@ -518,9 +666,10 @@ export class MockReader {
     const closed = this.#sessions.get(session);
     this.#sessions.delete(session);
     if (closed?.search) closed.search.cancelled = true;
-    if (closed && !closed.confirmed && closed.unsaved !== null) {
-      const { book, unsaved: byte } = closed;
-      this.#left = { session, book, byte, version: closed.version };
+    const chose = Object.keys(closed?.chosen ?? {}).length > 0;
+    if (closed && !closed.confirmed && (closed.unsaved !== null || chose)) {
+      const { book, unsaved: byte, chosen, version } = closed;
+      this.#left = { session, book, byte, chosen, version };
     }
   }
 
@@ -558,15 +707,24 @@ export class MockReader {
     return this.#indexed ? segment : { ...segment, chapter: null };
   }
 
-  #place(byte: number): SegmentAt {
-    const at = this.#book.place(byte);
+  #place(text: ReturnType<typeof mockBook>, byte: number): SegmentAt {
+    const at = text.place(byte);
     return { ...at, segment: this.#sent(at.segment) };
   }
 
   #write(session: Session): void {
-    if (!session.confirmed || session.unsaved === null) return;
-    this.positions.set(session.book, session.unsaved);
+    if (!session.confirmed) return;
+    if (session.unsaved !== null) this.positions.set(session.book, session.unsaved);
     session.unsaved = null;
+    if (Object.keys(session.chosen).length === 0) return;
+    this.overrides.set(session.book, { ...this.overrides.get(session.book), ...session.chosen });
+    session.chosen = {};
+    const text = this.#text(session.reading);
+    const marks = this.listBookmarks(session.book).map((mark) => {
+      const { segment, para, ch } = text.place(mark.byte);
+      return { ...mark, snippet: text.snippet({ seg: segment.start, para, ch }) };
+    });
+    this.bookmarks.set(session.book, marks);
   }
 
   #add(session: Session): number {
@@ -584,9 +742,16 @@ export class MockReader {
     const left = this.#left;
     const same = left?.session === resume && left?.book === book && left?.version === this.#version;
     const unsaved = left && same ? left.byte : null;
+    const chosen = left && same ? left.chosen : {};
+    const picked = { ...this.overrides.get(book), ...chosen };
+    const reading = this.#readingOf(picked);
+    const text = this.#text(reading);
     const version = this.#version;
     const session = this.#add({
       book,
+      reading,
+      chosen,
+      byte: unsaved ?? saved,
       choosing: null,
       confirmed,
       unsaved,
@@ -594,14 +759,17 @@ export class MockReader {
       version,
     });
     this.#write(this.#sessions.get(session)!);
-    const start = this.#place(unsaved ?? saved);
+    const start = this.#place(text, unsaved ?? saved);
     return {
       session,
       book,
       title: candidate?.title ?? this.#book.title,
-      encoding: 'UTF-8',
+      encoding: reading.encoding,
+      ...(!reading.unwrap && { unwrap: false }),
+      // 목에서는 책을 틀리게 감지했을 때만 의심한다.
+      ...(!picked.encoding && reading.encoding !== 'UTF-8' && { suspect: true }),
       start,
-      byte: this.#book.byte({ seg: start.segment.start, para: start.para, ch: start.ch })!,
+      byte: text.byte({ seg: start.segment.start, para: start.para, ch: start.ch })!,
       size: this.#book.size,
     };
   }

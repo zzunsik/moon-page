@@ -65,6 +65,10 @@ import { themeFromUrl } from './theme-param';
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
 // &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
+// &detected=<이름>     인코딩을 이것으로 틀리게 감지했다. 책은 UTF-8이다
+// &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
+// &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
+// &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
@@ -146,6 +150,7 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   candidates: params.has('choose') ? choices : null,
   unconfirmed: params.has('unconfirmed'),
   indexing: params.has('indexing'),
+  detected: params.get('detected') ?? undefined,
 });
 for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
 let bookEvents: Channel<BookEvent> | undefined;
@@ -153,6 +158,7 @@ const recordShelf = () => {
   const shelf = {
     positions: Object.fromEntries(reader.positions),
     sessions: reader.sessions,
+    overrides: Object.fromEntries(reader.overrides),
     bookmarks: Object.fromEntries(
       [...reader.bookmarks].map(([book, marks]) => [book, marks.map(({ byte }) => byte)]),
     ),
@@ -482,6 +488,33 @@ mockIPC(async (cmd, args) => {
         bytes: number[];
       };
       return reader.places(session, segment, bytes);
+    }
+    case 'reader_encoding_preview':
+      record(cmd);
+      await wait('preview_ms');
+      failOnce(cmd);
+      return reader.previews((args as { session: number }).session);
+    case 'reader_set_encoding':
+    case 'reader_set_unwrap': {
+      const { session, encoding, unwrap } = args as {
+        session: number;
+        encoding: string;
+        unwrap: boolean;
+      };
+      record(cmd, args);
+      await wait('change_ms');
+      failOnce(cmd);
+      const at =
+        cmd === 'reader_set_encoding'
+          ? reader.setEncoding(session, encoding)
+          : reader.setUnwrap(session, unwrap);
+      recordShelf();
+      const toc = reader.toc(session);
+      if (toc.type === 'pending' && !params.has('indexing')) {
+        const done = () => sendBookEvent({ type: 'index_ready', toc_kind: 'chapters' });
+        void wait('index_ms').then(done);
+      }
+      return at;
     }
     case 'bookmark_add': {
       const { session, at } = args as { session: number; at: ViewPos };
