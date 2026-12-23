@@ -211,7 +211,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.shard == 2 && 2 || 20 }} # 실험: 묶음 2를 취소시킨다
     # 스크린샷을 찍는 이미지(scripts/ui-shots.mjs의 IMAGE) 안에서 돌린다. 브라우저와 글꼴이 들어 있어 설치하지 않는다.
     # 러너에 설치하면 apt 서버가 느린 날에 글꼴을 받는 데만 5분 가까이 걸리고, 글꼴을 빼면 시험이 실패한다(#144).
     container:
