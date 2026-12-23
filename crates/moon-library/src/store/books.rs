@@ -15,8 +15,10 @@ use super::{Store, StoreError};
 use crate::file_name;
 use crate::redact::Redacted;
 
+mod bookmarks;
 mod shelf;
 
+pub use bookmarks::{Bookmark, BookmarkId};
 pub(crate) use shelf::ShelfRow;
 
 /// `book.id`.

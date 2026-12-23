@@ -100,6 +100,29 @@ pub async fn reader_save_position(
     .await
 }
 
+/// 원본 바이트마다 조각 안의 자리. `segment`는 조각의 `start`다.
+#[tauri::command]
+pub async fn reader_places(
+    app: AppHandle,
+    session: u64,
+    segment: u64,
+    bytes: Vec<u64>,
+) -> Result<Vec<ViewPos>, AppError> {
+    with_books(app, move |books, _| {
+        let places = books.places(SessionId(session), segment, &bytes);
+        let places = places.map(|places| {
+            let at = places.into_iter().map(|place| ViewPos {
+                seg: segment,
+                para: place.paragraph,
+                ch: place.unit,
+            });
+            at.collect()
+        });
+        places.map_err(|error| log_failure("자리를 찾지 못했다", error.into()))
+    })
+    .await
+}
+
 /// 책을 닫고 끝나지 않은 뒤 작업을 취소한다. 읽던 위치는 바로 쓴다.
 #[tauri::command]
 pub async fn reader_close(app: AppHandle, session: u64) -> Result<(), AppError> {
@@ -225,13 +248,16 @@ mod tests {
     use moon_library::jobs::JobRunner;
     use moon_library::open::{Reader, SessionId};
     use moon_library::store::BookId;
+    use moon_text::segment::Place;
     use rusqlite::Connection;
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
     use super::super::search;
     use super::{choose, open};
-    use crate::ipc::{AppError, BookEvent, ErrorCode, OpenResult, SearchEvent, Toc, ViewPos};
+    use crate::ipc::{
+        AppError, BookEvent, Bookmark, ErrorCode, OpenResult, SearchEvent, Toc, ViewPos,
+    };
     use crate::library::{self, Books, Library, SharedLibrary};
     use crate::logging;
 
@@ -441,6 +467,26 @@ mod tests {
     }
 
     #[test]
+    fn bookmark_reaches_the_webview() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        let (_opened, _received) = app.open(1);
+        let at: ViewPos = serde_json::from_value(json!({ "seg": 0, "para": 3, "ch": 3 })).unwrap();
+
+        let added = app.books.add_bookmark(SessionId(1), at.seg, at.place());
+
+        let added = Bookmark::from(added.unwrap());
+        assert!(added.created_at > 1_700_000_000_000, "밀리초다");
+        assert_eq!(
+            to_value(&added).unwrap(),
+            json!({
+                "id": 1, "byte": 72, "created_at": added.created_at,
+                "snippet": "ER-TITLE MARKER-TEXT 바람이 불었다. 제2화 비가 왔다.",
+            })
+        );
+    }
+
+    #[test]
     fn quitting_writes_the_position_before_the_store_closes() {
         let app = App::new();
         app.add(1, "달.txt", TEXT);
@@ -564,6 +610,12 @@ mod tests {
         let (_, received) = app.open(3);
         choose(&app.books, &app.jobs, SessionId(2), None).unwrap();
         events_until(&received, "index_ready");
+        let place = Place {
+            paragraph: 1,
+            unit: 0,
+        };
+        app.books.add_bookmark(SessionId(3), 0, place).unwrap();
+        assert!(app.books.add_bookmark(SessionId(9), 0, place).is_err());
         app.add(4, "MARKER-PATH.txt", "MARKER-TEXT 하나뿐인 글");
         let (_, received) = app.open(4);
         events_until(&received, "index_ready");

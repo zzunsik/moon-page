@@ -1,12 +1,15 @@
 <!-- 왼쪽 목차 서랍(docs/DESIGN.md 7.4·7.5절). -->
 <script lang="ts" module>
-  export type DrawerTab = 'toc' | 'search';
+  export type DrawerTab = 'toc' | 'search' | 'bookmarks';
 </script>
 
 <script lang="ts">
+  import type { Bookmark } from '../ipc/types/Bookmark';
+  import type { SeekTo } from '../ipc/types/SeekTo';
   import type { Contents } from '../reader/book.svelte';
   import type { BookSearch } from '../reader/search.svelte';
   import { text } from '../strings/ko';
+  import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import SearchPanel from './SearchPanel.svelte';
   import SidePanel from './SidePanel.svelte';
@@ -19,16 +22,21 @@
     /** 지금 읽는 장의 번호. */
     current: number | null;
     search: BookSearch;
+    /** 아직 받지 못했으면 `null`이다. */
+    bookmarks: readonly Bookmark[] | null;
+    /** 지금 읽는 자리의 원본 바이트. */
+    byte: number;
     tab: DrawerTab;
     /** 너비 px. */
     width: number;
     /** 작은 창이라 본문을 덮는지. */
     covering: boolean;
-    /** 고른 장으로 간다. */
-    onpick: (chapter: number) => void;
-    /** 검색 결과를 고른다. `byMouse`는 키보드가 아니라 마우스로 골랐는지다. */
+    /** 고른 곳으로 간다. `byMouse`는 키보드가 아니라 마우스로 골랐는지다. */
+    onpick: (to: SeekTo, byMouse: boolean) => void;
+    /** 검색 결과를 고른다. */
     onfound: (index: number, byMouse: boolean) => void;
-    onclose: () => void;
+    onremove: (bookmark: Bookmark) => Promise<void>;
+    onclose: (byMouse: boolean) => void;
   }
 
   let {
@@ -36,19 +44,28 @@
     toc,
     current,
     search,
+    bookmarks,
+    byte,
     tab = $bindable(),
     width,
     covering,
     onpick,
     onfound,
+    onremove,
     onclose,
   }: Props = $props();
 
   const id = $props.id();
-  const tabList = [
+  const count = $derived(bookmarks?.length.toLocaleString('ko'));
+  const tabList = $derived([
     { id: 'toc', label: text('reader.toc') },
     { id: 'search', label: text('search.tab') },
-  ] as const;
+    {
+      id: 'bookmarks',
+      label: count === undefined ? text('reader.bookmark') : text('bookmark.tab', { count }),
+    },
+  ] as const);
+  const names = { toc: 'reader.toc', search: 'search.tab', bookmarks: 'reader.bookmark' } as const;
 
   let searchPanel = $state<SearchPanel>();
 
@@ -77,16 +94,27 @@
   {tabs}
   footer={tab === 'toc' && typeof toc === 'object' ? footer : undefined}
 >
-  <div
-    {id}
-    role="tabpanel"
-    aria-label={text(tab === 'toc' ? 'reader.toc' : 'search.tab')}
-    class:fill={tab === 'search'}
-  >
+  <div {id} role="tabpanel" aria-label={text(names[tab])} class:fill={tab === 'search'}>
     {#if tab === 'search'}
       <SearchPanel bind:this={searchPanel} {search} {toc} onpick={onfound} />
+    {:else if tab === 'bookmarks'}
+      {#if bookmarks?.length}
+        <BookmarkList
+          items={bookmarks}
+          {toc}
+          {byte}
+          onpick={({ byte }, byMouse) => onpick({ byte }, byMouse)}
+          {onremove}
+        />
+      {:else if bookmarks}
+        <p>{text('bookmark.empty')}</p>
+      {/if}
     {:else if typeof toc === 'object'}
-      <ChapterList items={toc.items} {current} {onpick} />
+      <ChapterList
+        items={toc.items}
+        {current}
+        onpick={(chapter, byMouse) => onpick({ chapter }, byMouse)}
+      />
     {:else}
       <p role="status">{text(`toc.${toc}`)}</p>
     {/if}

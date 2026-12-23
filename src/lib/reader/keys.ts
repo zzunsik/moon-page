@@ -19,7 +19,8 @@ export function turnKey({ key, shiftKey, ctrlKey, altKey, metaKey }: Key): Direc
   return shiftKey ? null : (turns[key] ?? null);
 }
 
-export type Shortcut = 'mode' | 'library' | 'toc' | 'settings' | 'search';
+export type Shortcut =
+  'mode' | 'library' | 'toc' | 'settings' | 'search' | 'bookmark' | 'bookmarks';
 
 const shortcuts: Record<string, Shortcut> = {
   KeyM: 'mode',
@@ -27,12 +28,15 @@ const shortcuts: Record<string, Shortcut> = {
   KeyT: 'toc',
   Comma: 'settings',
   KeyF: 'search',
+  KeyB: 'bookmark',
 };
+
+const shiftShortcuts: Record<string, Shortcut> = { KeyB: 'bookmarks' };
 
 /** 읽기 화면의 Ctrl 단축키. 한글 입력 상태에서도 되게 글자가 아니라 자판의 자리를 본다. */
 export function shortcut(event: Key & Pick<KeyboardEvent, 'code'>): Shortcut | null {
-  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return null;
-  return shortcuts[event.code] ?? null;
+  if (!event.ctrlKey || event.altKey || event.metaKey) return null;
+  return (event.shiftKey ? shiftShortcuts : shortcuts)[event.code] ?? null;
 }
 
 const moves: Record<string, Move> = {

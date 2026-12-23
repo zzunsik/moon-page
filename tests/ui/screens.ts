@@ -88,6 +88,12 @@ export const screens = [
     query: '달'.repeat(1_001),
     result: '검색어는 1,000자까지 쓸 수 있습니다.',
   },
+  {
+    name: 'reader-bookmarks',
+    path: '/app.html?book=short&at=5000&marks=0,1500,5000,9000',
+    ready: '39%',
+    key: 'Control+Shift+B',
+  },
   // 작은 창에서는 서랍이 본문을 덮는다.
   {
     name: 'reader-names',

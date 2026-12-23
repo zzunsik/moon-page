@@ -21,6 +21,7 @@
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
   import CandidateDialog from './CandidateDialog.svelte';
+  import type { SeekTo } from '../ipc/types/SeekTo';
   import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import Icon from './Icon.svelte';
   import PageView from './PageView.svelte';
@@ -88,7 +89,11 @@
         resume,
         reopen: view.reopen,
         leave: view.showLibrary,
-        shows: (at, whole) => content?.shows(at, whole) ?? false,
+        screen: {
+          shows: (at, whole) => content?.shows(at, whole) ?? false,
+          top: () => content?.top() ?? null,
+          segments: () => content?.shownSegments() ?? [],
+        },
         flush: () => content?.flush(),
       }),
   );
@@ -137,6 +142,19 @@
   $effect(() => {
     panelOpen = panel !== null;
     return () => (panelOpen = false);
+  });
+
+  // 화면에 보이는 글이나 북마크가 바뀌면 단추를 켤지 다시 본다.
+  $effect(() => {
+    void [content, book.at, book.bookmarks.items, box, look, line];
+    untrack(() => void book.bookmarks.check());
+  });
+
+  $effect(() => {
+    // 글꼴이 늦게 오면 쪽이 달라진다.
+    const check = () => void book.bookmarks.check();
+    document.fonts.addEventListener('loadingdone', check);
+    return () => document.fonts.removeEventListener('loadingdone', check);
   });
 
   // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
@@ -201,24 +219,11 @@
     void tick().then(() => drawer?.focusSearch());
   }
 
-  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
-  function pickChapter(chapter: number) {
-    void book.go({ chapter }, { far: true });
-    return leaveDrawer();
-  }
-
-  /** 마우스로 골랐으면 바로 키로 넘길 수 있게 초점을 본문에 둔다. */
-  async function pickFound(index: number, byMouse: boolean) {
-    book.search.pick(index);
-    await leaveDrawer();
-    if (byMouse) focusBody();
-  }
-
-  async function leaveDrawer() {
-    if (!covering) return;
+  async function closeDrawer(byMouse: boolean) {
     panel = null;
+    if (!byMouse) return;
+    // 덮인 본문의 inert가 풀린 뒤에야 초점을 받는다.
     await tick();
-    closeBar();
     focusBody();
   }
 
@@ -235,6 +240,36 @@
       count: count.toLocaleString('ko'),
       index: index.toLocaleString('ko'),
     });
+  }
+
+  function pick(to: SeekTo, byMouse: boolean) {
+    void book.go(to, { far: true });
+    return leaveDrawer(byMouse);
+  }
+
+  function pickFound(index: number, byMouse: boolean) {
+    book.search.pick(index);
+    return leaveDrawer(byMouse);
+  }
+
+  /** 본문을 덮는 서랍은 고르면 닫고, 옆에 붙은 서랍은 이어서 고를 수 있게 둔다. */
+  async function leaveDrawer(byMouse: boolean) {
+    if (covering) {
+      panel = null;
+      await tick();
+      closeBar();
+    }
+    // 마우스로 골랐으면 바로 키로 넘길 수 있게 한다.
+    if (covering || byMouse) focusBody();
+  }
+
+  /** 막대가 숨어 있어도 켜지고 꺼진 것이 보이게 막대를 부른다. */
+  async function toggleBookmark() {
+    if (!book.ready || covered) return;
+    openBar();
+    notice = '';
+    const done = await book.bookmarks.toggle();
+    if (done) notice = text(`bookmark.${done}`);
   }
 
   async function goBack() {
@@ -283,6 +318,8 @@
       if (command === 'library') view.showLibrary();
       else if (command === 'mode') changeMode();
       else if (command === 'search') openSearch();
+      else if (command === 'bookmark') void toggleBookmark();
+      else if (command === 'bookmarks') togglePanel('toc', 'bookmarks');
       else togglePanel(command);
       return;
     }
@@ -389,6 +426,18 @@
           >
             {#snippet icon()}<Icon name="search" size={20} />{/snippet}
           </ToolbarButton>
+          <ToolbarButton
+            label={text('reader.bookmark')}
+            shortcut="Ctrl+B"
+            pressed={book.bookmarks.visible !== null}
+            onkeydown={(event) => {
+              // 누르고 있는 동안 넣고 지우기를 되풀이하지 않는다.
+              if (event.key === 'Enter' && event.repeat) event.preventDefault();
+            }}
+            onclick={() => void toggleBookmark()}
+          >
+            {#snippet icon()}<Icon name="bookmark" size={20} />{/snippet}
+          </ToolbarButton>
         {/if}
         <ToolbarButton
           label={text('settings.open')}
@@ -410,12 +459,15 @@
         toc={book.toc}
         current={book.chapter}
         search={book.search}
+        bookmarks={book.bookmarks.items}
+        byte={book.byte}
         bind:tab
         width={panelWidths.toc}
         {covering}
-        onpick={(chapter) => void pickChapter(chapter)}
+        onpick={(to, byMouse) => void pick(to, byMouse)}
         onfound={(index, byMouse) => void pickFound(index, byMouse)}
-        onclose={() => (panel = null)}
+        onremove={(bookmark) => book.bookmarks.remove(bookmark)}
+        onclose={(byMouse) => void closeDrawer(byMouse)}
       />
     </div>
   {:else if panel === 'settings'}

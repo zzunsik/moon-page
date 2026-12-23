@@ -1,5 +1,6 @@
 import type { AppError } from '../types/AppError';
 import type { BookEvent } from '../types/BookEvent';
+import type { Bookmark } from '../types/Bookmark';
 import type { Candidate } from '../types/Candidate';
 import type { Direction } from '../types/Direction';
 import type { ErrorCode } from '../types/ErrorCode';
@@ -146,9 +147,8 @@ export function mockBook(shape: string) {
       byte: start,
     }));
 
-  /** 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
-  const place = (byte: number): SegmentAt => {
-    const segment = segments.find(({ end }) => end > byte) ?? segments[segments.length - 1];
+  /** 조각 안의 자리. 빈 줄이면 다음 글자의 자리고, 뒤에 글자가 없으면 마지막 문단의 끝이다. */
+  const placeIn = (segment: Segment, byte: number): SegmentAt => {
     const { paragraphs } = segment;
     const next = paragraphs.findIndex(({ b, t }) => b + bytes(t) > byte);
     const para = next < 0 ? paragraphs.length - 1 : next;
@@ -156,6 +156,24 @@ export function mockBook(shape: string) {
     let ch = 0;
     while (ch < t.length && b + bytes(t.slice(0, ch + 1)) <= byte) ch += 1;
     return { segment, para, ch };
+  };
+  const place = (byte: number): SegmentAt =>
+    placeIn(segments.find(({ end }) => end > byte) ?? segments[segments.length - 1], byte);
+
+  /** 그 자리부터 40자. 조각의 끝이라 모자라면 앞의 글로 채운다. */
+  const snippet = ({ seg, para, ch }: ViewPos): string => {
+    const { paragraphs } = segments.find(({ start }) => start === seg)!;
+    const before = [
+      ...paragraphs.slice(0, para).map(({ t }) => t),
+      paragraphs[para].t.slice(0, ch),
+    ];
+    const at = [...before.join(' ')].length;
+    const text = [...paragraphs.map(({ t }) => t).join(' ')];
+    const end = Math.min(text.length, at + 40);
+    return text
+      .slice(Math.min(at, Math.max(0, end - 40)), end)
+      .join('')
+      .trim();
   };
 
   /** 문단마다 앞에서부터, 겹치지 않게 찾는다. */
@@ -184,8 +202,10 @@ export function mockBook(shape: string) {
     find,
     title: shape === 'lighthouse' ? '등대지기의 밤' : '달빛 정류장',
     segments,
+    snippet,
     toc: { type: 'ready', kind: parts ? 'parts' : 'chapters', items } satisfies Toc,
     place,
+    placeIn,
     /** 원본의 크기(바이트). */
     size: segments[segments.length - 1].end,
     /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
@@ -247,7 +267,8 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 확인하지 못한 세션의 위치는 책에 쓰지 않고, 그 세션을 다시 열 때만 쓴다. 파일이 바뀌었으면 버린다.
  *
  * - 색인이 끝나기 전에는 목차가 `pending`이고, 장으로 가면 `index_pending`이다. 조각에도 장 번호가 없다.
- *
+ * - 북마크는 바이트 차례로 두고, 같은 바이트에 또 더하면 있던 것을 준다. 처음 연 책을 합치면(F-1) 북마크도
+ *   옮기고, 후보에서 잘못 고른 책이면(F-2) 그 책에 둔다.
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
  *
  * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
@@ -256,6 +277,9 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
 export class MockReader {
   /** 책마다 저장된 위치(바이트). */
   readonly positions = new Map<number, number>();
+  /** 책마다의 북마크. */
+  readonly bookmarks = new Map<number, Bookmark[]>();
+  #lastBookmark = 0;
   readonly #book: ReturnType<typeof mockBook>;
   readonly #options: ReaderOptions;
   readonly #sessions = new Map<number, Session>();
@@ -421,6 +445,60 @@ export class MockReader {
     return byte;
   }
 
+  /** `segment`에서 시작하는 조각 안의 자리. */
+  places(session: number, segment: number, bytes: number[]): ViewPos[] {
+    this.#reading(session);
+    const found = this.#book.segments.find(({ start }) => start === segment);
+    if (!found || bytes.some((byte) => byte < found.start || byte > found.end)) {
+      throw fail('invalid_input');
+    }
+    return bytes.map((byte) => {
+      const at = this.#book.placeIn(found, byte);
+      return { seg: segment, para: at.para, ch: at.ch };
+    });
+  }
+
+  addBookmark(session: number, at: ViewPos): Bookmark {
+    const { book } = this.#reading(session);
+    const byte = this.#book.byte(at);
+    if (byte === null) throw fail('invalid_input');
+    return this.mark(book, byte, this.#book.snippet(at));
+  }
+
+  /** 북마크를 적는다. 시험이 미리 넣을 때도 쓴다. */
+  mark(book: number, byte: number, snippet?: string): Bookmark {
+    const marks = this.bookmarks.get(book) ?? [];
+    const known = marks.find((each) => each.byte === byte);
+    if (known) return known;
+    this.#lastBookmark += 1;
+    const at = this.#book.place(byte);
+    const added = {
+      id: this.#lastBookmark,
+      byte,
+      snippet: snippet ?? this.#book.snippet({ seg: at.segment.start, para: at.para, ch: at.ch }),
+      created_at: Date.now(),
+    };
+    this.bookmarks.set(
+      book,
+      [...marks, added].sort((a, b) => a.byte - b.byte),
+    );
+    return added;
+  }
+
+  listBookmarks(book: number): Bookmark[] {
+    return this.bookmarks.get(book) ?? [];
+  }
+
+  /** 이미 없으면 아무 일도 하지 않는다. */
+  removeBookmark(id: number): void {
+    for (const [book, marks] of this.bookmarks) {
+      this.bookmarks.set(
+        book,
+        marks.filter((each) => each.id !== id),
+      );
+    }
+  }
+
   /** 없는 번호면 아무 일도 하지 않는다. */
   close(session: number): void {
     const closed = this.#sessions.get(session);
@@ -440,11 +518,26 @@ export class MockReader {
     if (event.kind === 'merged') {
       if (event.saved_byte !== null) this.positions.set(event.book, event.saved_byte);
       session.unsaved = null;
+      this.#mergeBookmarks(session.book, event.book);
     }
     session.book = event.book;
     session.confirmed = true;
     this.#known.add(event.book);
     this.#write(session);
+  }
+
+  #mergeBookmarks(from: number, into: number): void {
+    const chosen = this.#options.candidates?.some(({ book }) => book === from);
+    if (chosen || from === into) return;
+    const kept = this.listBookmarks(into);
+    const moved = this.listBookmarks(from).filter(
+      ({ byte }) => !kept.some((each) => each.byte === byte),
+    );
+    this.bookmarks.set(
+      into,
+      [...kept, ...moved].sort((a, b) => a.byte - b.byte),
+    );
+    this.bookmarks.delete(from);
   }
 
   #sent(segment: Segment): Segment {
