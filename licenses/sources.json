@@ -96,6 +96,30 @@
     "source": "https://github.com/rsc/fpfmt/blob/ec108cbb39e2cae8e1961d79ba34bd9cc8249f80/LICENSE"
   },
   {
+    "crates": ["muda 0.22.2"],
+    "license": "win32-custom-menubar-aero-theme",
+    "file": "muda-menubar.txt",
+    "source": "https://github.com/adzm/win32-custom-menubar-aero-theme/blob/035484d62a0caf21d31b16dff0e9f64905b7b9c2/LICENSE"
+  },
+  {
+    "crates": ["muda 0.22.2"],
+    "license": "win32-darkmode",
+    "file": "muda-darkmode.txt",
+    "source": "https://github.com/ysc3839/win32-darkmode/blob/8238e85031badcb92d967336d1ea05c444eaca96/LICENSE"
+  },
+  {
+    "crates": ["zmij 1.0.23"],
+    "license": "zmij (C++)",
+    "file": "zmij.txt",
+    "source": "https://github.com/vitaut/zmij/blob/b32688a1849d1b8f092c1740c61a6b05ea4679ae/LICENSE"
+  },
+  {
+    "crates": ["infer 0.22.0"],
+    "license": "filetype",
+    "file": "infer-filetype.txt",
+    "source": "https://github.com/h2non/filetype/blob/4af2d19f91989ab6b626f0e325066a0d7ebdf3fd/LICENSE"
+  },
+  {
     "packages": ["svelte"],
     "license": "eases",
     "file": "eases.txt",
@@ -130,5 +154,35 @@
     "license": "compiler-builtins",
     "file": "rust-std-compiler-builtins.txt",
     "source": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/compiler-builtins/LICENSE.txt"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "NSIS 3.13",
+    "file": "nsis.txt",
+    "source": "https://github.com/NSIS-Dev/nsis/blob/a4ba28e60bd9e7c271cd2bfc1558889ce3355653/COPYING"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "NSISdl",
+    "file": "nsis-nsisdl.txt",
+    "source": "https://github.com/NSIS-Dev/nsis/blob/a4ba28e60bd9e7c271cd2bfc1558889ce3355653/Contrib/NSISdl/License.txt"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "Modern UI 2",
+    "file": "nsis-mui2.txt",
+    "source": "https://github.com/NSIS-Dev/nsis/blob/a4ba28e60bd9e7c271cd2bfc1558889ce3355653/Contrib/Modern%20UI%202/License.txt"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "nsis-tauri-utils 0.6.1",
+    "file": "nsis-tauri-utils.txt",
+    "source": "https://github.com/tauri-apps/nsis-tauri-utils/blob/0e7fc3e4bb8abef88a58c2f8a0644c75bf4334ab/LICENSE_MIT"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "nsis-plugin 0.1.2",
+    "file": "nsis-plugin.txt",
+    "source": "https://github.com/idleberg/nsis-plugin/blob/34f57a6ae5a4bc454e2e4bbe837cab8272879e6c/LICENSE-MIT"
   }
 ]
