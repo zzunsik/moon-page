@@ -532,10 +532,6 @@ fn link_folder(target: &Path, link: &Path) {
 fn hidden_entries_are_passed_over_without_counting() {
     let folders = Folders::new();
     folders.write("달.txt", TEXT);
-    folders.write(".숨김.txt", TEXT);
-    folders.write(".빈 파일.txt", "");
-    folders.write_deep(".숨은 폴더/속.txt", TEXT);
-    folders.write_deep(&format!(".숨은 폴더/{}깊음.txt", "단계/".repeat(8)), TEXT);
     folders.write_deep("$RECYCLE.BIN/S-1/$RABC123.txt", TEXT);
     folders.write_deep("바다/system volume information/기록.txt", TEXT);
     let chosen = folders.novels.path().file_name().unwrap().to_str().unwrap();
@@ -547,6 +543,44 @@ fn hidden_entries_are_passed_over_without_counting() {
     };
     assert_eq!(folders.add_all(), expected);
     assert_eq!(folders.books(), ["달: 달.txt*"]);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn dot_names_are_passed_over_without_counting() {
+    let folders = Folders::new();
+    folders.write("달.txt", TEXT);
+    folders.write(".숨김.txt", TEXT);
+    folders.write(".빈 파일.txt", "");
+    folders.write_deep(".숨은 폴더/속.txt", TEXT);
+    folders.write_deep(&format!(".숨은 폴더/{}깊음.txt", "단계/".repeat(8)), TEXT);
+
+    let expected = FolderIntake {
+        added: 1,
+        ..FolderIntake::default()
+    };
+    assert_eq!(folders.add_all(), expected);
+    assert_eq!(folders.books(), ["달: 달.txt*"]);
+}
+
+/// Windows에서 점은 숨김 표시가 아니다. 탐색기에도 보인다.
+#[cfg(windows)]
+#[test]
+fn dot_names_are_ordinary_on_windows() {
+    let folders = Folders::new();
+    folders.write("달.txt", TEXT);
+    folders.write(".별.txt", TEXT);
+    folders.write_deep(".모음/등대.txt", TEXT);
+
+    let expected = FolderIntake {
+        added: 3,
+        ..FolderIntake::default()
+    };
+    assert_eq!(folders.add_all(), expected);
+    assert_eq!(
+        folders.books(),
+        [".별: .별.txt*", "달: 달.txt*", "등대: 등대.txt*"]
+    );
 }
 
 /// 시스템 속성만 있는 폴더에는 들어간다. 아이콘을 바꾼 보통 폴더에도 붙는다.

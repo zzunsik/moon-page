@@ -72,8 +72,7 @@ impl Store {
 
     /// 목록에서 뺀다. 그 글꼴로 읽고 있었으면 설정도 기본값으로 되돌린다.
     ///
-    /// SQLite는 지운 마지막 번호를 다음 글꼴에 다시 준다. 설정을 남겨 두면 나중에 불러온 다른
-    /// 글꼴이 본문에 쓰인다.
+    /// 설정을 남겨 두면 목록에 없는 글꼴을 가리킨다.
     pub(crate) fn remove_font(&mut self, id: FontId) -> Result<Option<UserFont>, StoreError> {
         let font = self.font(id)?;
         let in_use = self.settings()?.settings.typo_font == Font::User(id.0);

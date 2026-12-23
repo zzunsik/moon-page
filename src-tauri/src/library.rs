@@ -184,6 +184,7 @@ mod tests {
     use serde_json::to_string;
 
     use super::Library;
+    use crate::ipc::ErrorCode;
 
     fn names(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
@@ -251,6 +252,24 @@ mod tests {
 
         assert!(fs::read(&path).unwrap() == bytes, "DB를 건드렸다");
         assert_eq!(names(&dir.path().join("backups")), copies);
+    }
+
+    /// 되돌린 DB나 반쯤 고친 DB를 앱이 도는 중에 다시 열지 않는다.
+    #[test]
+    fn failed_opening_is_not_tried_again_until_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let _first = run_once(dir.path());
+        let path = dir.path().join("library.db");
+        let good = fs::read(&path).unwrap();
+        fs::write(&path, "DB가 아니다. ".repeat(100)).unwrap();
+        let library = Library::new(dir.path());
+        let answer = |library: &Library| library.with(|_| Ok(())).map_err(|error| error.code);
+        assert_eq!(answer(&library), Err(ErrorCode::DbCorrupt));
+
+        fs::write(&path, good).unwrap();
+
+        assert_eq!(answer(&library), Err(ErrorCode::DbCorrupt));
+        assert_eq!(answer(&Library::new(dir.path())), Ok(()), "다시 켰다");
     }
 
     #[test]

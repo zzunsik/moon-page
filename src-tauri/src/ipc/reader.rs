@@ -259,6 +259,8 @@ pub enum BookEvent {
         kept_in: i64,
         kept_in_title: String,
     },
+    /// 인코딩이나 줄 잇기를 바꿔 북마크의 글을 다시 만들었다. 목록을 다시 받는다.
+    BookmarksChanged,
     /// 원본이 바뀌었다. 다시 열어야 한다.
     FileChanged,
     /// 어느 책의 파일인지 확인하지 못해 이 세션의 위치를 저장하지 않는다. 까닭은 이어서 오는
@@ -450,6 +452,7 @@ impl From<Event<AppError>> for BookEvent {
                 kept_in: left.kept_in.0,
                 kept_in_title: text(&left.kept_in_title),
             },
+            Event::BookmarksChanged => Self::BookmarksChanged,
             Event::FileChanged => Self::FileChanged,
             Event::PositionNotSaved => Self::PositionNotSaved,
             Event::JobFailed(error) => Self::JobFailed {

@@ -1342,6 +1342,80 @@ fn opening_a_locked_cache_does_not_clear_it() {
     assert_eq!(index_count(&cache), 2, "잠겼을 뿐인데 비웠다");
 }
 
+/// 비우기까지만 끝나고 스키마를 만들지 못한 캐시.
+fn emptied_cache(dir: &Path) -> Cache {
+    let cache = cache_with_index(dir);
+    run_sql(&cache.conn, "DROP TABLE chapter_index; DROP TABLE meta;");
+    cache
+}
+
+#[test]
+fn cache_emptied_without_a_schema_is_made_again() {
+    let (key, toc) = (index_key(&[1; 32]), index_of(3));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    let found = cache.index(key);
+    assert!(matches!(found, Ok(None)), "읽기: {found:?}");
+    cache.save_index(key, &toc).expect("저장하지 못했다");
+    assert_eq!(cache.index(key).unwrap().as_ref(), Some(&toc));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    cache.save_index(key, &toc).expect("바로 저장하지 못했다");
+    assert_eq!(cache.index(key).unwrap().as_ref(), Some(&toc));
+
+    let dir = temp_dir();
+    let cache = emptied_cache(dir.path());
+    let chapter = cache.chapter_at(key.file_id, 0, None, key.unwrap);
+    assert!(matches!(chapter, Ok(None)), "장 이름: {chapter:?}");
+    assert_eq!(index_count(&cache), 0, "표가 없다");
+}
+
+/// 표가 멀쩡하면 다른 까닭의 오류로 비우지 않는다.
+#[test]
+fn cache_with_its_schema_is_not_cleared_by_other_errors() {
+    let dir = temp_dir();
+    let cache = cache_with_index(dir.path());
+    run_sql(
+        &cache.conn,
+        "CREATE TRIGGER broken BEFORE INSERT ON chapter_index
+         BEGIN INSERT INTO nowhere VALUES (1); END;",
+    );
+
+    let saved = cache.save_index(index_key(&[1; 32]), &index_of(3));
+
+    assert!(matches!(saved, Err(StoreError::Sqlite(_))), "{saved:?}");
+    assert_eq!(index_count(&cache), 2);
+}
+
+/// 가장 큰 번호를 쓴 AUTOINCREMENT 표에 넣으면 디스크가 가득 찬 것과 같은 오류(`SQLITE_FULL`)가 난다.
+/// <https://sqlite.org/autoinc.html>
+#[test]
+fn opening_with_a_full_disk_does_not_clear_the_cache() {
+    let dir = temp_dir();
+    let cache = cache_with_index(dir.path());
+    run_sql(
+        &cache.conn,
+        "CREATE TABLE full_disk (id INTEGER PRIMARY KEY AUTOINCREMENT);
+         INSERT INTO full_disk VALUES (9223372036854775807);
+         CREATE TRIGGER fills BEFORE DELETE ON chapter_index
+         BEGIN INSERT INTO full_disk VALUES (NULL); END;",
+    );
+    drop(cache);
+
+    // 장 규칙이 바뀌어 옛 색인을 지우다가 실패한다.
+    let opened = Cache::open(dir.path(), 2);
+
+    assert!(
+        matches!(&opened, Err(StoreError::Sqlite(cause))
+            if cause.sqlite_error_code() == Some(ErrorCode::DiskFull)),
+        "{opened:?}"
+    );
+    let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
+    assert_eq!(index_count(&cache), 2, "가득 찼을 뿐인데 비웠다");
+}
+
 /// 화면이나 열린 책이 지운 줄의 번호를 들고 있을 수 있다.
 #[test]
 fn deleted_numbers_are_not_used_again() {
@@ -1372,6 +1446,34 @@ fn deleted_numbers_are_not_used_again() {
             &store.conn,
             &format!("DELETE FROM {table} WHERE id = {deleted}"),
         );
+        run_sql(&store.conn, insert);
+
+        assert!(
+            store.conn.last_insert_rowid() > deleted,
+            "{table}가 지운 번호 {deleted}을 다시 썼다"
+        );
+    }
+}
+
+/// 뒤에서 북마크의 글을 고치는 동안이나 설정에 지운 번호가 남아 있어도 다른 줄을 가리키지 않는다.
+#[test]
+fn deleted_bookmark_and_font_numbers_are_not_used_again() {
+    let dir = temp_dir();
+    let store = open(dir.path(), "2026-01-01");
+    add_book(&store.conn, "달");
+    for (table, insert) in [
+        (
+            "bookmark",
+            "INSERT INTO bookmark (book_id, byte, snippet, created_at) VALUES (1, 1, '', 1)",
+        ),
+        (
+            "font",
+            "INSERT INTO font (family, file_name, added_at) VALUES ('마루', 'a.otf', 1)",
+        ),
+    ] {
+        run_sql(&store.conn, insert);
+        let deleted = store.conn.last_insert_rowid();
+        run_sql(&store.conn, &format!("DELETE FROM {table}"));
         run_sql(&store.conn, insert);
 
         assert!(
