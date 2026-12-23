@@ -34,11 +34,15 @@ test('콜드 결과에는 읽기 측정이 없어도 요약을 만든다', () =>
   const lines = report({
     conditions: { mode: 'cold' },
     books: 1000,
+    alone: [400],
     starts: [{ total: 900, before_run: 50, webview: 600, page: 200, draw: 50, list: 12 }],
     opens: { 'utf8-start-50': [{ total: 150, rust: 9 }] },
   });
   assert.equal(lines[0], 'mode=cold');
-  assert.ok(lines.includes('앱 시작 → 서재: 1번, 중앙값 900.0ms, p95 900.0ms, 최대 900.0ms'));
+  assert.ok(
+    lines.includes('앱 시작 → 서재(NF-PERF-11), 가장 느린 값: 450.0ms'),
+    '드라이버 없이 띄운 값에 그리는 시간을 더한다',
+  );
   assert.ok(
     lines.includes(
       '파일 고름 → 첫 화면, utf8-start-50: 1번, 중앙값 150.0ms, p95 150.0ms, 최대 150.0ms',

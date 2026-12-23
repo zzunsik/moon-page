@@ -122,6 +122,10 @@ jobs:
       - name: 실제 앱 측정
         run: npm run perf:app
 
+      # 재부팅한 것이 아니라 콜드 값은 아니다. 기준 PC에서 쓸 명령이 도는지 본다.
+      - name: 콜드 측정 명령 확인
+        run: npm run perf:app -- --cold
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-app

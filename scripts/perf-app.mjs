@@ -141,7 +141,7 @@ const createdAt = () =>
 
 /**
  * 드라이버 없이 띄워 서재 목록을 다 읽을 때까지 잰다. 웹뷰를 보지 못해 화면에 그린 때는 알 수 없다.
- * 드라이버로 띄운 값과 견줘 앱 시작에 드라이버가 더하는 시간을 가른다.
+ * CI에서 드라이버가 앱 시작을 1초 넘게 늦췄으므로 NF-PERF-11은 이 값에 그리는 시간을 더해 본다.
  */
 async function startAlone() {
   rmSync(join(dataDir, 'perf.jsonl'), { force: true });
@@ -317,6 +317,7 @@ function restore() {
 
 /** @returns 잰 값. 재부팅한 직후에는 책마다 처음 여는 한 번만 뜻이 있다. */
 async function measureCold() {
+  const alone = [await startAlone()];
   const { opened, time, books } = await start();
   try {
     const opens = {};
@@ -324,7 +325,7 @@ async function measureCold() {
       opens[name] = [await openBook(opened.driver, name)];
       await backToLibrary(opened.driver);
     }
-    return { books, starts: [time], opens };
+    return { books, alone, starts: [time], opens };
   } finally {
     await closeApp(opened);
   }
@@ -365,19 +366,21 @@ async function measureWarm() {
 /** 결과를 사람이 읽을 줄로 바꾼다. */
 export function report({ conditions, books, alone, starts, opens, reading }) {
   const pick = (list, key) => list.map((each) => each[key]);
+  const worst = Math.max(...alone) + Math.max(...pick(starts, 'draw'));
   const lines = [
     Object.entries(conditions)
       .map(([name, value]) => `${name}=${value}`)
       .join(', '),
     `서재의 칸 ${books}개`,
-    describe('앱 시작 → 서재', pick(starts, 'total')),
+    `앱 시작 → 서재(NF-PERF-11), 가장 느린 값: ${worst.toFixed(1)}ms`,
+    describe('  드라이버 없이 앱 시작 → 서재 목록을 다 읽음', alone),
+    describe('  서재 목록을 다 읽음 → 그림', pick(starts, 'draw')),
+    describe('드라이버로 띄운 앱 시작 → 서재', pick(starts, 'total')),
     describe('  프로세스 생성 → Rust 시작', pick(starts, 'before_run')),
     describe('  Rust 시작 → 웹뷰가 화면을 받기 시작', pick(starts, 'webview')),
     describe('  화면을 받기 시작 → 서재 목록을 다 읽음', pick(starts, 'page')),
-    describe('  서재 목록을 다 읽음 → 그림', pick(starts, 'draw')),
     describe('  그 가운데 서재 목록 읽기(Rust)', pick(starts, 'list')),
   ];
-  if (alone) lines.push(describe('드라이버 없이 앱 시작 → 서재 목록을 다 읽음', alone));
   for (const [name, times] of Object.entries(opens)) {
     lines.push(describe(`파일 고름 → 첫 화면, ${name}`, pick(times, 'total')));
     lines.push(describe(`  열기(Rust)`, pick(times, 'rust')));
