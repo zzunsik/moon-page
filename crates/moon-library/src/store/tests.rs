@@ -1381,6 +1381,34 @@ fn deleted_numbers_are_not_used_again() {
     }
 }
 
+/// 뒤에서 북마크의 글을 고치는 동안이나 설정에 지운 번호가 남아 있어도 다른 줄을 가리키지 않는다.
+#[test]
+fn deleted_bookmark_and_font_numbers_are_not_used_again() {
+    let dir = temp_dir();
+    let store = open(dir.path(), "2026-01-01");
+    add_book(&store.conn, "달");
+    for (table, insert) in [
+        (
+            "bookmark",
+            "INSERT INTO bookmark (book_id, byte, snippet, created_at) VALUES (1, 1, '', 1)",
+        ),
+        (
+            "font",
+            "INSERT INTO font (family, file_name, added_at) VALUES ('마루', 'a.otf', 1)",
+        ),
+    ] {
+        run_sql(&store.conn, insert);
+        let deleted = store.conn.last_insert_rowid();
+        run_sql(&store.conn, &format!("DELETE FROM {table}"));
+        run_sql(&store.conn, insert);
+
+        assert!(
+            store.conn.last_insert_rowid() > deleted,
+            "{table}가 지운 번호 {deleted}을 다시 썼다"
+        );
+    }
+}
+
 // 첫 실행 안내
 
 #[test]

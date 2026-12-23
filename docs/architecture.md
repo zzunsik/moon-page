@@ -609,9 +609,9 @@ flowchart TD
 | `book_path` | `id` PK AUTOINCREMENT, `book_id` FK, `path` TEXT, `path_key` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). `path`는 받은 그대로(파일 열기용), `path_key`는 아래 규칙으로 정규화한 값(같은 경로 판정용). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
 | `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at` | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11 |
 | `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신 | READ-01, DATA-02 |
-| `bookmark` | `id` PK, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
+| `bookmark` | `id` PK AUTOINCREMENT, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
-| `font` | `id` PK, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
+| `font` | `id` PK AUTOINCREMENT, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
 | `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 읽기 화면의 첫 실행 안내를 보였는지(`reader.guide_shown`). 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
 
 `cache.db`
@@ -621,7 +621,7 @@ flowchart TD
 | `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
 | `meta` | `key`, `value` | 캐시 스키마 판 |
 
-- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호도 화면이 들지만 두었다. 화면은 북마크 명령을 하나씩 차례로 보내고, 지운 번호는 목록에서 바로 뺀다. 책을 합치면 목록을 다시 받는다. `font`의 번호는 `typo.font` 설정이 들고 있어, 글꼴을 뺄 때 같은 트랜잭션에서 그 설정을 지운다. 나머지 표는 스스로 매기는 번호가 없다.
+- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호는 화면과, 뒤에서 글을 고치는 작업(5.2절)이 들고 있다. `font`의 번호는 `typo.font` 설정이 들고 있다. 글꼴을 뺄 때는 같은 트랜잭션에서 그 설정도 지운다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
@@ -659,7 +659,7 @@ flowchart TD
 
 결정(`library.db`)
 1. 마이그레이션은 `crates/moon-library/migrations/NNNN_설명.sql`이다. `include_str!`로 넣고 rusqlite_migration이 `PRAGMA user_version`으로 판을 센다([tech-stack §6]).
-2. **머지된 마이그레이션 파일은 고치지 않는다.** 바꿀 것이 있으면 새 번호를 더한다. 예외: 첫 릴리스 전에 #28에서 `0001_init.sql`을 한 번 고쳤다(6.2절 `AUTOINCREMENT`). 그 전에 만든 개발용 `library.db`에는 반영되지 않는다.
+2. **머지된 마이그레이션 파일은 고치지 않는다.** 바꿀 것이 있으면 새 번호를 더한다. 예외: 첫 릴리스 전에 #28과 #119에서 `0001_init.sql`을 고쳤다(6.2절 `AUTOINCREMENT`). 그 전에 만든 개발용 `library.db`도 그대로 열리지만, 고친 것은 반영되지 않는다.
 3. 되돌리는 마이그레이션(down)은 두지 않는다. 되돌리기는 사본으로 한다.
 4. 적용 전에 SQLite 온라인 백업 API(`rusqlite::backup`)로 `backups/library-before-v{N}-{날짜}.db`를 만든다. N은 올라갈 판이다. 방금 만든 빈 DB는 사본을 만들지 않는다. 적용은 트랜잭션 하나로 한다. 실패하면 이전 상태로 되돌리고 `db_migration_failed`를 알린다(DATA-03).
    - 보통은 트랜잭션이 되돌린다. 중간에 커밋된 것이 있을 때만 사본으로 되돌리고, 그것도 실패하면 `db_restore_failed`를 알린다.
