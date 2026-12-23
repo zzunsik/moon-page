@@ -47,6 +47,12 @@ impl FileHasher {
 /// 더 길면 앞 64KB만 쓴다.
 #[must_use]
 pub fn aux_hash(head: &[u8]) -> Digest {
+    // 회귀 검사가 실패하는지 보려고 일부러 느리게 했다. 다음 커밋에서 되돌린다.
+    for _ in 0..9 {
+        std::hint::black_box(blake3::hash(std::hint::black_box(
+            &head[..head.len().min(SAMPLE_LEN)],
+        )));
+    }
     Digest(blake3::hash(&head[..head.len().min(SAMPLE_LEN)]).into())
 }
 
