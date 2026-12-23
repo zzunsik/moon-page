@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,13 @@ export const application = fileURLToPath(
 function edgeDriverPath() {
   // PATH에 있는 드라이버(GitHub 러너)는 Edge 버전이라 WebView2와 다를 수 있다. 사용 통계는 보내지 않는다.
   const args = ['--browser', 'webview2', '--skip-driver-in-path', '--avoid-stats'];
-  return binaryPaths([...args, '--output', 'json']).driverPath;
+  const { driverPath } = binaryPaths([...args, '--output', 'json']);
+  // 임시(#44): 드라이버의 자세한 기록을 남긴다.
+  const log = process.env.TMP_DRIVER_LOG;
+  if (!log) return driverPath;
+  const wrapper = `${log}.cmd`;
+  writeFileSync(wrapper, `@"${driverPath}" %* --verbose --readable-timestamp "--log-path=${log}"\r\n`);
+  return wrapper;
 }
 
 /** tauri-driver와 msedgedriver가 듣는 포트. tauri-driver의 기본값이다. */
@@ -133,7 +139,11 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
     await waitForDriver(`${server}status`, exited);
     const capabilities = new Capabilities({
       browserName: 'wry',
-      'tauri:options': { application: app },
+      // 임시(#44): WebView2 사용자 데이터 폴더를 정해 견준다.
+      'tauri:options': {
+        application: app,
+        ...(process.env.TMP_UDF && { webviewOptions: { userDataFolder: process.env.TMP_UDF } }),
+      },
     });
     const driver = await new Builder()
       .usingServer(server)
