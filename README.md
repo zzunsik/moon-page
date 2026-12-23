@@ -65,7 +65,7 @@ npx playwright install --only-shell chromium
 11. `node --test "scripts/*.test.mjs"` (test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트)
 12. `playwright test` (axe-core 접근성, 키보드, 테마, 글꼴)
 13. `node scripts/ui-shots.mjs` (고정한 Linux 이미지 안의 브라우저로 찍어 기준 이미지와 비교. Docker가 없으면 건너뛴다)
-14. `node scripts/smoke.mjs` (앱을 디버그로 빌드해 띄우고 시작 화면과 IPC를 확인. macOS에서는 건너뛴다. Windows에서는 관리자 권한이 아닌 터미널에서 돌린다)
+14. `node scripts/smoke.mjs` (앱을 디버그로 빌드해 띄우고 책 열기, 위치 복원, 닫기 등을 확인. macOS에서는 건너뛴다. Windows에서는 관리자 권한이 아닌 터미널에서 돌린다)
 
 CI(`.github/workflows/ci.yml`)도 같은 npm 스크립트를 부릅니다. nextest만 `--profile ci`로 돌고, 연기 시험은 `app-build`가 만든 앱을 씁니다([AGENTS.md](AGENTS.md) "검사 명령").
 
