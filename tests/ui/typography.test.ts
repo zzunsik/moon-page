@@ -510,3 +510,17 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
   expect(Object.keys(patch).every((key) => key.startsWith('typo.'))).toBe(true);
   expect(new Set(Object.values(patch))).toEqual(new Set([null]));
 });
+
+test('글자가 200%여도 분할 단추의 이름이 한 줄이다', async ({ page }) => {
+  await openSheet(page);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const lines = await page.locator('aside .segments label').evaluateAll((labels) =>
+    labels.map((label) => {
+      // 글자 노드만 잰다. 고르는 칸은 단추 전체를 덮는다.
+      const range = document.createRange();
+      range.selectNodeContents([...label.childNodes].find((node) => node.textContent?.trim())!);
+      return range.getClientRects().length;
+    }),
+  );
+  expect(lines).toEqual([1, 1, 1, 1]);
+});

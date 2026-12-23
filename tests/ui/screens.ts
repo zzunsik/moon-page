@@ -16,7 +16,7 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 2800,
+    height: 2000,
   },
   // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
   {
@@ -26,7 +26,7 @@ export const screens = [
     press: '설정',
     then: '글꼴 파일 불러오기(ttf, otf)',
     result: '글꼴 파일이 너무 큽니다.',
-    height: 2800,
+    height: 2000,
   },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
@@ -129,6 +129,8 @@ export async function openScreen(
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
     await expect(page.getByText(screen.result)).toBeVisible();
+    // 글자가 커지면 다른 것이 마우스 아래로 온다.
+    await page.mouse.move(0, 0);
   }
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
   await page.evaluate(async (percent) => {

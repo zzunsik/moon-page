@@ -51,6 +51,7 @@
     align-items: center;
     padding: 0 var(--space-12);
     font-size: var(--ui-sm);
+    white-space: nowrap;
     /* 대비 테마가 고른 칸의 바탕을 지운다. 토큰이 이미 시스템 색이라 그대로 쓴다. */
     forced-color-adjust: none;
   }

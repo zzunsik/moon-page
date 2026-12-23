@@ -641,8 +641,11 @@ describe('사용자 글꼴을 고른 실제 앱', () => {
   test('복사본이 없어졌으면 앱이 뜨고 알린다', async () => {
     rmSync(join(dataDir, 'fonts', fileName));
     app = await launchApp(dataDir);
-    const band = await app.driver.wait(until.elementLocated(By.css('.band')), 15_000);
-    assert.match(await band.getText(), new RegExp(text('font_unusable.title')));
+    // 앞의 시험이 앱을 끝낸 방식 때문에 다른 띠도 함께 뜰 수 있다.
+    const notice = By.xpath(
+      `//*[contains(@class, 'band')][contains(., '${text('font_unusable.title')}')]`,
+    );
+    await app.driver.wait(until.elementLocated(notice), 15_000, '알리지 않았다');
     assert.equal(await loaded(), false);
   });
 });
@@ -717,6 +720,8 @@ describe('실제 앱의 테마', () => {
         const control = await driver.wait(until.elementLocated(By.css(selector)), 15_000);
         const sheets = async () => (await driver.findElements(By.css('aside'))).length;
 
+        // 드라이버는 시트 바닥 줄에 가린 컨트롤도 화면에 있는 것으로 보고 스크롤하지 않는다.
+        await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
         await control.click();
         // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
         await driver.actions().sendKeys(Key.ESCAPE).perform();
