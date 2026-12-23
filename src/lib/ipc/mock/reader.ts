@@ -40,8 +40,12 @@ interface Shape {
   title?: (chapter: number) => string;
   /** 장 제목이 없어 글자 수로 나눈 책. */
   parts?: boolean;
-  /** 조각 하나에 이어 담는 장의 수. 처음 연 책은 색인 전이라 장이 아니라 고정 창으로 나눈다. */
-  window?: number;
+  /** 처음 연 책처럼 장이 아니라 고정 창으로 나눈다. */
+  windows?: boolean;
+  /** 장 제목을 한 줄씩 적은 목차가 앞에 붙는다. 색인 전에는 목차의 줄도 제목으로 준다. */
+  contents?: boolean;
+  /** 장 몇 개마다 장 제목 바로 위에 부 제목이 붙는다. */
+  sections?: number;
 }
 
 const longTitle = (chapter: number) =>
@@ -70,13 +74,24 @@ const shapes = {
     title: longTitle,
   },
   /** 처음 연 책. 조각 하나에 장이 여럿이라 제목이 쪽 중간에 온다. `&indexing`과 함께 연다. */
-  fresh: { chapters: 5, paragraphs: 40, long: false, window: 5 },
+  fresh: { chapters: 5, paragraphs: 40, long: false, windows: true },
   /** `fresh`와 같지만 장이 짧다. */
-  fresh_short: { chapters: 200, paragraphs: 3, long: false, window: 200 },
-  /** `fresh`와 같지만 제목이 실제 창 하나에 드는 만큼 많다. */
-  fresh_many: { chapters: 474, paragraphs: 4, long: false, window: 474 },
-  /** `fresh`와 같지만 장 이름이 아주 길고 창이 둘이다. */
-  fresh_names: { chapters: 4, paragraphs: 5, long: false, window: 2, title: longTitle },
+  fresh_short: { chapters: 200, paragraphs: 3, long: false, windows: true },
+  /** `fresh`와 같지만 장이 짧고 많다. 장 이름은 한 줄에 다 들어가지 않는다(Rust가 제목으로 보는 40자 안). */
+  fresh_many: {
+    chapters: 500,
+    paragraphs: 4,
+    long: false,
+    windows: true,
+    title: (chapter) =>
+      `제${chapter + 1}화 막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 나눈 이야기`,
+  },
+  /** `fresh`와 같지만 앞의 목차가 한 쪽을 넘는다. */
+  fresh_contents: { chapters: 30, paragraphs: 3, long: false, windows: true, contents: true },
+  /** `fresh`와 같지만 다섯 장마다 부 제목이 붙는다. */
+  fresh_sections: { chapters: 150, paragraphs: 3, long: false, windows: true, sections: 5 },
+  /** `fresh`와 같지만 장 이름이 아주 길다. Rust는 40자가 넘는 줄을 제목으로 보지 않아 실제로는 이보다 짧다. */
+  fresh_names: { chapters: 4, paragraphs: 5, long: false, windows: true, title: longTitle },
 } satisfies Record<string, Shape>;
 
 /** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
@@ -132,13 +147,14 @@ function write(shape: Shape, how?: string): Segment[] {
   const segments: Segment[] = [];
   let at = 0;
   let turn = 0;
-  const add = (chapter: number, texts: string[], { heading = false, continued = false } = {}) => {
+  /** 앞의 `headings`개가 제목이다. */
+  const add = (chapter: number, texts: string[], { headings = 0, continued = false } = {}) => {
     const start = at;
-    const all = how ? hollow(texts, how, segments.length, heading) : texts;
+    const all = how ? hollow(texts, how, segments.length, headings > 0) : texts;
     const paragraphs = all.map((t, i): Paragraph => {
       const b = at;
       at += bytes(t) + BLANK;
-      return heading && i === 0 ? { b, t, heading } : { b, t };
+      return i < headings ? { b, t, heading: true } : { b, t };
     });
     segments.push({ start, end: at, chapter, ...(continued && { continued }), paragraphs });
   };
@@ -149,8 +165,14 @@ function write(shape: Shape, how?: string): Segment[] {
       return `${sentences[(turn * 7) % sentences.length]} ${turn}번째 밤이었다.`;
     }).join(' ');
 
+  const titleOf = (chapter: number) =>
+    shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
+  if (shape.contents) {
+    const titles = Array.from({ length: shape.chapters }, (_, chapter) => titleOf(chapter));
+    add(0, titles, { headings: titles.length });
+  }
   for (let chapter = 0; chapter < shape.chapters; chapter += 1) {
-    const title = shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
+    const title = titleOf(chapter);
     if (shape.parts) {
       add(
         chapter,
@@ -158,28 +180,40 @@ function write(shape: Shape, how?: string): Segment[] {
       );
     } else if (shape.long && chapter === 1) {
       add(chapter, [title, `${paragraph(60)} ${'moonlight'.repeat(30)} ${paragraph(20)}`], {
-        heading: true,
+        headings: 1,
       });
       add(chapter, [paragraph(40), paragraph(2)], { continued: true });
     } else {
       const body = Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1));
-      add(chapter, [title, ...body], { heading: true });
+      const section =
+        shape.sections && chapter % shape.sections === 0
+          ? [`제${chapter / shape.sections + 1}부 긴 겨울`]
+          : [];
+      add(chapter, [...section, title, ...body], { headings: section.length + 1 });
     }
     at += shape.gap ?? 0;
   }
-  return shape.window ? joinChapters(segments, shape.window) : segments;
+  return shape.windows ? inWindows(segments) : segments;
 }
 
-/** 장마다 나눈 조각을 `count`개씩 이어 고정 창으로 만든다. */
-function joinChapters(chapters: Segment[], count: number): Segment[] {
+/** 조각 하나의 상한(글자 수). Rust의 `MAX_CHARS`(crates/moon-text/src/segment.rs)와 같다. */
+const MAX_CHARS = 43_000;
+
+/** 장마다 나눈 글을 이어 상한을 넘지 않는 고정 창으로 다시 나눈다. */
+function inWindows(chapters: Segment[]): Segment[] {
   const windows: Segment[] = [];
-  for (let i = 0; i < chapters.length; i += count) {
-    const joined = chapters.slice(i, i + count);
-    windows.push({
-      ...joined[0],
-      end: joined.at(-1)!.end,
-      paragraphs: joined.flatMap(({ paragraphs }) => paragraphs),
-    });
+  let chars = Infinity;
+  for (const paragraph of chapters.flatMap(({ paragraphs }) => paragraphs)) {
+    const length = paragraph.t.length + BLANK;
+    const { b } = paragraph;
+    if (chars + length > MAX_CHARS) {
+      windows.push({ start: b, end: b, chapter: null, paragraphs: [] });
+      chars = 0;
+    }
+    const last = windows.at(-1)!;
+    last.paragraphs.push(paragraph);
+    last.end = b + bytes(paragraph.t) + BLANK;
+    chars += length;
   }
   return windows;
 }
@@ -415,8 +449,9 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 고른 인코딩과 줄 잇기는 위치처럼 책을 확인한 뒤에 책에 쓴다. 바꾸면 읽던 바이트에서 다시 보이고, 북마크의
  *   글도 새 글이 된다. 색인이 끝날 때까지 목차는 다시 `pending`이고, 하던 검색은 취소된다.
  *
- * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
- * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
+ * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다(고정 창으로 나눈
+ * 책은 `fresh`로 시작하는 것이고, 색인이 끝나도 그대로다). 검색은 두 조각으로 나뉜 문단을 이어서 보지 않고,
+ * 자모가 나뉜 글은 검색어만 합친다.
  */
 export class MockReader {
   /** 책마다 저장된 위치(바이트). */

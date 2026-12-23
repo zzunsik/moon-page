@@ -1,45 +1,60 @@
 // 처음 연 책은 조각 하나에 장이 여럿이라 제목이 쪽 중간에 온다. 그 제목이 두 쪽으로 갈라지지 않는지 본다(#128).
 import type { Page } from '@playwright/test';
+import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { openBook, plain, press, spot, visible } from './reading';
 import { expect, test } from './screens';
 
-/** 지금 조각의 제목 수와, 글자가 두 단 이상에 놓인 제목의 수. */
+/**
+ * 지금 조각의 제목 수, 글자가 두 단 이상에 놓인 제목의 수, 바로 아래 본문과 다른 단에 놓인 제목의 수.
+ * 바로 아래가 제목이면 그 아래가 본문일 때 함께 본다(부 제목과 장 제목).
+ */
 const headings = (page: Page) =>
   page.locator('.clip:not(.hidden) h2').evaluateAll((all) => {
-    const range = document.createRange();
-    const split = all.filter((heading) => {
-      range.selectNodeContents(heading);
-      const rects = [...range.getClientRects()].filter(({ width }) => width > 0);
-      // 한 단에서는 줄이 아래로만 간다. 위로 올라가면 다음 단이다.
-      return rects.some(({ bottom }, i) => i > 0 && bottom <= rects[i - 1].top);
+    const linesOf = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return [...range.getClientRects()].filter(({ width }) => width > 0);
+    };
+    // 한 단에서는 줄이 아래로만 간다. 위로 올라가면 다음 단이다.
+    const breaks = (lines: DOMRect[]) =>
+      lines.some(({ bottom }, i) => i > 0 && bottom <= lines[i - 1].top);
+    const split = all.filter((heading) => breaks(linesOf(heading)));
+    const apart = all.filter((heading) => {
+      const next = heading.nextElementSibling;
+      const body = next?.matches('h2') ? next.nextElementSibling : next;
+      if (!next || !body?.matches('p')) return false;
+      return breaks([linesOf(heading).at(-1)!, linesOf(next)[0], linesOf(body)[0]]);
     });
-    return { all: all.length, split: split.length };
+    return { all: all.length, split: split.length, apart: apart.length };
   });
 
-for (const [shape, count] of [
-  ['fresh', 5],
-  ['fresh_short', 200],
-  ['fresh_many', 474],
-] as const) {
+const sizes = [
+  [960, 720],
+  [1084, 811],
+  [1284, 861],
+  [1484, 961],
+  // 쪽 끝에 제목의 어느 줄이 걸릴지는 높이에 달려 있다.
+  ...[600, 640, 680, 760, 800, 840, 880, 920, 960, 1000].map((height) => [960, height]),
+];
+
+for (const shape of ['fresh', 'fresh_short', 'fresh_many', 'fresh_contents', 'fresh_sections']) {
   for (const columns of ['1', '2'] as const) {
-    test(`처음 연 책의 제목이 갈라지지 않는다: ${shape}, ${columns}단`, async ({ page }) => {
+    test(`처음 연 책의 제목이 갈라지거나 본문과 떨어지지 않는다: ${shape}, ${columns}단`, async ({
+      page,
+    }) => {
+      const all = mockBook(shape).segments[0].paragraphs.filter(({ heading }) => heading).length;
       const seen: Record<string, unknown> = {};
       const expected: Record<string, unknown> = {};
       await openBook(page, `${shape}&indexing`, { 'reader.columns': columns });
-      for (const [width, height] of [
-        [960, 720],
-        [1084, 811],
-        [1284, 861],
-        [1484, 961],
-      ]) {
+      for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         // 창에 맞춰 다시 배치한 뒤에 센다.
         await expect
           .poll(() => page.locator('.view').evaluate((view) => view.clientHeight))
           .toBe(height - 72 - 76);
         seen[`${width}×${height}`] = await headings(page);
-        expected[`${width}×${height}`] = { all: count, split: 0 };
+        expected[`${width}×${height}`] = { all, split: 0, apart: 0 };
       }
       expect(seen).toEqual(expected);
     });
@@ -86,15 +101,23 @@ const firstLine = (page: Page) =>
     return null;
   });
 
-for (const [name, width, settings] of [
+const views: [string, number, Partial<Settings>][] = [
   ['1단', 960, { 'reader.columns': '1' }],
   ['2단', 1700, { 'reader.columns': '2' }],
   ['스크롤', 960, { 'reader.mode': 'scroll' }],
-] satisfies [string, number, Partial<Settings>][]) {
-  test(`제목이 쪽 중간에 오는 책도 닫았다가 열면 보던 쪽이 나온다: ${name}`, async ({ page }) => {
+];
+
+for (const [shape, [name, width, settings]] of [
+  'fresh',
+  'fresh_contents',
+  'fresh_sections',
+].flatMap((shape) => views.map((view) => [shape, view] as const))) {
+  test(`제목이 쪽 중간에 오는 책도 닫았다가 열면 보던 쪽이 나온다: ${shape}, ${name}`, async ({
+    page,
+  }) => {
     test.slow();
     await page.setViewportSize({ width, height: 720 });
-    await openBook(page, 'fresh&indexing&library=6&open=3&at=0', settings);
+    await openBook(page, `${shape}&indexing&library=6&open=3&at=0`, settings);
     const scrolling = settings['reader.mode'] === 'scroll';
     /** 보던 자리. 스크롤 모드에서는 맨 위의 온전한 줄이다. 그 줄이 다시 맨 위에 온다. */
     const seen = async () =>
