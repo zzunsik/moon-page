@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
+// 이보다 좁은 창에서는 서랍이 본문을 덮어, 결과를 고르면 닫힌다(#31).
+test.use({ viewport: { width: 1200, height: 720 } });
+
 const field = (page: Page) => page.getByRole('textbox', { name: '찾을 말' });
 const line = (page: Page, number: number) =>
   page.locator(`aside li[aria-posinset="${number}"] button`);
@@ -138,7 +141,7 @@ for (const number of [1, 32, 9990, 10000]) {
       ['100%', 400],
       ['100%', 720],
     ] as const) {
-      await page.setViewportSize({ width: 960, height });
+      await page.setViewportSize({ width: 1200, height });
       await textSize(page, size);
       expect(await out(page), `${size} ${height}`).toBeLessThanOrEqual(1);
     }
@@ -166,7 +169,7 @@ test('F3과 Shift+F3으로 옮기는 동안 고른 줄이 보이고, 그 뒤에 
   await textSize(page, '200%');
   expect(await out(page)).toBeLessThanOrEqual(1);
   await textSize(page, '100%');
-  await page.setViewportSize({ width: 960, height: 400 });
+  await page.setViewportSize({ width: 1200, height: 400 });
   await settle(page);
   expect(await out(page)).toBeLessThanOrEqual(1);
 });
@@ -241,7 +244,7 @@ for (const [name, move] of Object.entries(moves)) {
     const number = await move(page);
 
     for (const height of [560, 720]) {
-      await page.setViewportSize({ width: 960, height });
+      await page.setViewportSize({ width: 1200, height });
       await settle(page);
       await expect(line(page, number), `${height}`).toBeInViewport({ ratio: 0.9 });
     }
@@ -281,9 +284,9 @@ test('창이 잠깐 아주 작아졌다 돌아와도 독자가 보던 자리는 
   await moves['화살표'](page);
   const before = await top(page);
 
-  await page.setViewportSize({ width: 960, height: 1 });
+  await page.setViewportSize({ width: 1200, height: 1 });
   await settle(page);
-  await page.setViewportSize({ width: 960, height: 720 });
+  await page.setViewportSize({ width: 1200, height: 720 });
   await settle(page);
 
   expect(await top(page)).toBe(before);
@@ -406,6 +409,7 @@ for (const scale of [1.25, 1.5]) {
       scaledTest(
         `다시 열거나 크기를 바꾼 뒤 고른 결과가 보인다: ${number}번째`,
         async ({ page }) => {
+          await resizeWindow(page, 1200, 720);
           await find(page, 'full');
           await pick(page, number);
           for (const again of [switchTabs, closeAndOpen]) {
@@ -414,11 +418,11 @@ for (const scale of [1.25, 1.5]) {
           }
           for (const [width, height, size] of [
             [1900, 1100, '100%'],
-            [960, 720, '100%'],
+            [1200, 720, '100%'],
             [1900, 1400, '200%'],
-            [960, 720, '100%'],
-            [960, 600, '150%'],
-            [960, 720, '100%'],
+            [1200, 720, '100%'],
+            [1200, 600, '150%'],
+            [1200, 720, '100%'],
           ] as const) {
             await resizeWindow(page, width, height);
             await textSize(page, size);

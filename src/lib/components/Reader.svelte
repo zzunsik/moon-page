@@ -26,9 +26,13 @@
   import { activeTheme } from '../state/theme.svelte';
   import { view } from '../state/view.svelte';
   import { text } from '../strings/ko';
+  import BookSection from './BookSection.svelte';
   import CandidateDialog from './CandidateDialog.svelte';
+  import type { EncodingPreview } from '../ipc/types/EncodingPreview';
   import type { SeekTo } from '../ipc/types/SeekTo';
   import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
+  import EncodingBand from './EncodingBand.svelte';
+  import EncodingDialog from './EncodingDialog.svelte';
   import Icon from './Icon.svelte';
   import NextFileCard from './NextFileCard.svelte';
   import PageView from './PageView.svelte';
@@ -105,7 +109,7 @@
           top: () => content?.top() ?? null,
           segments: () => content?.shownSegments() ?? [],
         },
-        flush: () => content?.flush(),
+        flush: () => content?.leave(),
       }),
   );
   onDestroy(() => book.close());
@@ -344,11 +348,47 @@
 
   /** 막대가 숨어 있어도 켜지고 꺼진 것이 보이게 막대를 부른다. */
   async function toggleBookmark() {
-    if (!book.ready || covered) return;
+    if (!book.ready || covered || book.changing) return;
     openBar();
     notice = '';
     const done = await book.bookmarks.toggle();
     if (done) notice = text(`bookmark.${done}`);
+  }
+
+  /** 인코딩을 고르는 중이면 그 후보. */
+  let previews = $state.raw<readonly EncodingPreview[] | null>(null);
+  let previewing = false;
+
+  async function askEncoding() {
+    if (previewing || previews) return;
+    previewing = true;
+    try {
+      previews = await book.previews();
+    } catch (reason) {
+      book.failed(reason, () => void askEncoding());
+    } finally {
+      previewing = false;
+    }
+  }
+
+  async function pickEncoding(encoding: string | null) {
+    previews = null;
+    if (encoding === null) return;
+    notice = '';
+    const same = encoding === book.encoding;
+    if ((await book.setEncoding(encoding)) && !same) notice = text('encoding.changed');
+    await leaveBand();
+  }
+
+  /** 배너가 사라져 초점을 잃었으면 본문의 키가 되게 한다. */
+  async function leaveBand() {
+    await tick();
+    if (document.activeElement === document.body) focusBody();
+  }
+
+  function keepEncoding() {
+    book.keepEncoding();
+    void leaveBand();
   }
 
   async function goBack() {
@@ -472,11 +512,11 @@
       return;
     }
     const direction = turnKey(event);
-    // 카드의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
+    // 카드와 배너의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
     const leaving =
       direction === 'prev' &&
       target instanceof Element &&
-      target.closest('[data-next-file]') !== null;
+      target.closest('[data-next-file], [data-suspect]') !== null;
     if (!direction || !content) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
@@ -501,6 +541,13 @@
 
 <svelte:window {onkeydown} {onpointermove} />
 <svelte:document onpointerleave={() => (pointerY = null)} />
+
+<!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
+<div class="suspect" data-theme={activeTheme.base} role="status" data-suspect inert={covered}>
+  {#if book.suspect}
+    <EncodingBand onchange={() => void askEncoding()} onkeep={keepEncoding} />
+  {/if}
+</div>
 
 <!-- 초점 순서가 막대, 패널, 본문이다(docs/DESIGN.md 11.1절). 막대와 덮는 패널은 본문 위에 겹쳐 뜬다. -->
 <div class="reader" bind:this={frame} bind:clientWidth={width} bind:clientHeight={height}>
@@ -616,7 +663,19 @@
       style:top="{barHeight}px"
       in:fly={slide('x', panelWidths.settings, 160)}
     >
-      <SettingsSheet covering={covered} onclose={() => (panel = null)} />
+      {#snippet bookSection()}
+        <BookSection
+          encoding={book.encoding}
+          unwrap={book.unwrap}
+          onencoding={() => void askEncoding()}
+          onunwrap={(unwrap) => book.setUnwrap(unwrap)}
+        />
+      {/snippet}
+      <SettingsSheet
+        covering={covered}
+        book={book.ready ? bookSection : undefined}
+        onclose={() => (panel = null)}
+      />
     </div>
   {/if}
   <!-- 막대를 닫으면 초점이 돌아오는 곳이다. -->
@@ -720,6 +779,13 @@
     oncancel={view.showLibrary}
   />
 {/if}
+{#if previews}
+  <EncodingDialog
+    {previews}
+    current={book.encoding}
+    onclose={(encoding) => void pickEncoding(encoding)}
+  />
+{/if}
 
 <style>
   /* 본문은 창 안에 들어맞아야 한다. 알림 띠가 뜨면 그만큼 줄어든다. */
@@ -732,6 +798,10 @@
     overflow: hidden;
     min-height: 0;
     flex: 1;
+  }
+
+  .suspect {
+    color: var(--fg);
   }
 
   .bar {

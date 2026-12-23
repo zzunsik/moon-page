@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reader-encoding-preview"
+description = "Enables the reader_encoding_preview command without any pre-configured scope."
+commands.allow = ["reader_encoding_preview"]
+
+[[permission]]
+identifier = "deny-reader-encoding-preview"
+description = "Denies the reader_encoding_preview command without any pre-configured scope."
+commands.deny = ["reader_encoding_preview"]

@@ -16,10 +16,12 @@ use crate::file_name;
 use crate::redact::Redacted;
 
 mod bookmarks;
+mod overrides;
 mod shelf;
 mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
+pub(crate) use overrides::Overrides;
 pub(crate) use shelf::ShelfRow;
 pub(crate) use works::WorkRow;
 
@@ -154,6 +156,7 @@ pub(crate) struct Seat {
     pub book: BookId,
     pub title: Redacted<String>,
     pub position: Position,
+    pub overrides: Overrides,
     /// 캐시 키가 확인된 파일이면 그 파일 ID. `None`이면 전체 해시로 확인해야 한다.
     pub verified: Option<Vec<u8>>,
     pub before: Before,
@@ -308,7 +311,12 @@ impl Store {
         let tx = self.conn.transaction()?;
         let settled = settle(&tx, opening, pick)?;
         if let Settled::Seat(seat) = &settled
-            && (&seat.position, &seat.verified) != (&previewed.position, &previewed.verified)
+            && (&seat.position, &seat.verified, seat.overrides)
+                != (
+                    &previewed.position,
+                    &previewed.verified,
+                    previewed.overrides,
+                )
         {
             return Ok(None);
         }
@@ -329,9 +337,23 @@ impl Store {
     }
 
     /// 표 2. 전체 해시로 책을 확인하고 합치거나 파일 ID를 적는다.
-    pub(crate) fn identify(&mut self, hashed: &Hashed<'_>) -> Result<Identified, StoreError> {
+    ///
+    /// `chosen`은 세션에서 고르고 아직 쓰지 않은 것이다. 파일의 주인으로 밝혀진 책에 쓴다.
+    pub(crate) fn identify(
+        &mut self,
+        hashed: &Hashed<'_>,
+        chosen: Overrides,
+    ) -> Result<Identified, StoreError> {
         let tx = self.conn.transaction()?;
         let identified = identify(&tx, hashed)?;
+        let owner = match &identified {
+            Identified::Merged { into, .. } => Some(*into),
+            Identified::Same | Identified::NewEdition => Some(hashed.book),
+            Identified::Gone => None,
+        };
+        if let Some(owner) = owner {
+            overrides::write(&tx, owner, chosen)?;
+        }
         tx.commit()?;
         Ok(identified)
     }
@@ -499,6 +521,7 @@ fn seat(
         book,
         title: row.title,
         position,
+        overrides: overrides::read(tx, book)?,
         verified: row.file_id.filter(|_| book == opened && unchanged),
         before,
         deleted_opened,

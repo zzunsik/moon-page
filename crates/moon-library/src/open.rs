@@ -5,6 +5,7 @@
 //! 갈래는 `docs/architecture.md` 5.2절 표 1·2다.
 
 mod bookmark;
+mod format;
 mod position;
 mod resume;
 mod search;
@@ -33,16 +34,14 @@ use crate::jobs::{Cancel, JobGroup, JobRunner};
 use crate::redact::Redacted;
 use crate::store::{
     Before, BookFile, BookId, Cache, Candidate, Hashed, Identified, IndexKey, LeftWork, Opening,
-    PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
+    Overrides, PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
 };
 
+pub use format::EncodingPreview;
 pub use resume::position_at;
 pub use search::{MAX_HITS, SearchEvent, SearchId};
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
 pub use works::{HiddenWork, NextFile, Volume, WorkItem};
-
-/// 하드 랩을 푼다. 끄는 설정은 #38이 더한다.
-const UNWRAP: bool = true;
 
 /// 여는 사이에 다른 열기가 책이나 위치를 바꾸면 다시 찾는다. 그 횟수의 상한이다.
 const MAX_TRIES: usize = 3;
@@ -90,6 +89,8 @@ pub enum OpenError<E> {
     /// 장 색인이 끝나야 할 수 있다.
     #[error("장 색인이 끝나지 않았다")]
     IndexPending,
+    #[error("고를 수 없는 인코딩이다")]
+    NoSuchEncoding,
     #[error("받을 수 없는 검색어다")]
     Query(QueryError),
     #[error("빈 파일이다")]
@@ -125,6 +126,10 @@ pub struct Ready {
     pub book: BookId,
     pub title: Redacted<String>,
     pub encoding: &'static Encoding,
+    /// 하드 랩을 푸는지.
+    pub unwrap: bool,
+    /// 인코딩을 고르지 않았고 글자가 깨져 보일 것 같다.
+    pub suspect: bool,
     /// 처음 보일 조각과 그 안의 자리.
     pub segment: Segment,
     pub place: Place,
@@ -221,7 +226,8 @@ struct Left {
     file: PathId,
     stamp: Stamp,
     aux: Digest,
-    position: Position,
+    position: Option<Position>,
+    chosen: Overrides,
 }
 
 enum Slot<E> {
@@ -236,6 +242,16 @@ struct Session<E> {
     stamp: Stamp,
     aux: Digest,
     format: Format,
+    /// 감지한 인코딩.
+    detected: &'static Encoding,
+    /// 책마다 고른 것. `format`에 이미 들어 있다.
+    overrides: Overrides,
+    /// 고르고 아직 쓰지 않은 것. 책을 확인하면 쓴다.
+    chosen: Overrides,
+    /// 읽는 자리의 원본 바이트. 읽는 방법을 바꿔 글자 가운데가 되어도 그대로 둔다.
+    byte: u64,
+    /// 확인한 파일 ID.
+    file_id: Option<Vec<u8>>,
     toc: Option<Arc<Toc>>,
     /// 열기 전의 세션의 책. 확인이 끝났거나 세션의 책이 바뀌었으면 `None`이다.
     before: Option<Before>,
@@ -273,6 +289,8 @@ struct Source {
     aux: Digest,
     start: Position,
     missing: Vec<PathId>,
+    /// 감지한 인코딩으로 읽으면 깨져 보일 것 같다.
+    suspect: bool,
     /// 다시 연 것이고 파일이 그대로면 앞 세션이 읽던 곳.
     left: Option<Left>,
 }
@@ -291,6 +309,7 @@ struct Task {
     path: PathBuf,
     stamp: Stamp,
     format: Format,
+    unwrap: bool,
     aux: Digest,
     /// 이미 확인한 파일 ID. 있으면 해시하지 않고 색인만 만든다.
     verified: Option<Vec<u8>>,
@@ -336,7 +355,11 @@ impl<E> Sessions<E> {
 }
 
 impl<E> Session<E> {
-    fn remember(&mut self, segment: Segment) {
+    /// `format`으로 읽은 조각을 기억한다. 그사이 읽는 방법을 바꿨으면 화면이 버리는 조각이다.
+    fn remember(&mut self, segment: Segment, format: Format) {
+        if format != self.format {
+            return;
+        }
         if self.sent.len() == position::REMEMBERED {
             self.sent.pop_front();
         }
@@ -472,13 +495,14 @@ impl<D: Databases> Reader<D> {
             return;
         };
         if !closed.confirmed {
-            if let Some(position) = closed.unsaved {
+            if closed.unsaved.is_some() || closed.chosen != Overrides::default() {
                 let left = Left {
                     book: closed.book,
                     file: closed.file,
                     stamp: closed.stamp,
                     aux: closed.aux,
-                    position,
+                    position: closed.unsaved,
+                    chosen: closed.chosen,
                 };
                 sessions.left = Some((session, left));
             }
@@ -519,14 +543,15 @@ impl<D: Databases> Reader<D> {
         from: u64,
         direction: Direction,
     ) -> Result<Option<Segment>, OpenError<D::Error>> {
-        let segment = self.read(session, |segments, _| {
-            Ok(match direction {
+        let (segment, format) = self.read(session, |segments, source| {
+            let segment = match direction {
                 Direction::Next => segments.next(from)?,
                 Direction::Prev => segments.prev(from)?,
-            })
+            };
+            Ok((segment, source.format))
         })?;
         if let Some(segment) = &segment {
-            self.reading(session, |session| session.remember(segment.clone()))?;
+            self.reading(session, |session| session.remember(segment.clone(), format))?;
         }
         Ok(segment)
     }
@@ -541,8 +566,9 @@ impl<D: Databases> Reader<D> {
         session: SessionId,
         to: Target,
     ) -> Result<(Segment, Place), OpenError<D::Error>> {
-        let (segment, byte) = self.read(session, |segments, source| {
-            let start = source.format.start;
+        let (segment, byte, format) = self.read(session, |segments, source| {
+            let format = source.format;
+            let start = format.start;
             let byte = match to {
                 Target::Chapter(chapter) => {
                     let toc = source.toc.as_deref().ok_or(OpenError::IndexPending)?;
@@ -555,17 +581,17 @@ impl<D: Databases> Reader<D> {
                     let end = u64::try_from(source.stamp.size).unwrap_or(start);
                     if let Some(last) = segments.prev(end)? {
                         let byte = last.range.end;
-                        return Ok((last, byte));
+                        return Ok((last, byte, format));
                     }
                     start
                 }
             };
-            Ok((segments.at(byte)?, byte))
+            Ok((segments.at(byte)?, byte, format))
         })?;
         // 빈 줄뿐인 자리면 옆 조각이 온다.
         let inside = byte.clamp(segment.range.start, segment.range.end);
         let place = segment.place_of(inside).unwrap_or(resume::FIRST);
-        self.reading(session, |session| session.remember(segment.clone()))?;
+        self.reading(session, |session| session.remember(segment.clone(), format))?;
         Ok((segment, place))
     }
 
@@ -667,13 +693,24 @@ impl<D: Databases> Reader<D> {
                 other => return Ok(other.into()),
             };
             let left = source.left.as_ref().filter(|left| left.book == seat.book);
+            let chosen = left.map(|left| left.chosen).unwrap_or_default();
+            let overrides = chosen.or(seat.overrides);
+            let unwrap = overrides.unwrap.unwrap_or(true);
+            let format = source.format_with(file, overrides)?;
             let toc = seat
                 .verified
                 .as_deref()
-                .and_then(|file_id| self.cached_toc(file_id, source.format));
-            let position = left.map_or(&seat.position, |left| &left.position);
-            let (segment, place) = resume::resume(file, source.format, toc.as_ref(), position)?;
-            let unsaved = left.map(|left| left.position.clone());
+                .and_then(|file_id| self.cached_toc(file_id, format, unwrap));
+            let unsaved = left.and_then(|left| left.position.clone());
+            let position = unsaved.as_ref().unwrap_or(&seat.position);
+            let (segment, place) = resume::resume(file, format, toc.as_ref(), position)?;
+            let byte = segment.byte_at(place).unwrap_or(segment.range.start);
+            // 저장한 바이트가 이 글자의 가운데면 저장한 것을 지킨다.
+            let kept = if segment.place_of(position.byte) == Some(place) {
+                position.byte
+            } else {
+                byte
+            };
 
             let toc_kind = toc.as_ref().map(|toc| toc.kind);
             let toc = toc.map(Arc::new);
@@ -685,10 +722,20 @@ impl<D: Databases> Reader<D> {
                 Ok(Some(match settled {
                     Settled::Seat(seat) => {
                         let first = segment.clone();
+                        let confirmed = seat.verified.is_some();
+                        if confirmed {
+                            store.save_overrides(seat.book, chosen)?;
+                        }
                         let session = self.register(source, &seat, first, toc, group, events);
                         if let Some(Slot::Reading(session)) =
                             self.sessions().slots.get_mut(&session)
                         {
+                            session.format = format;
+                            session.overrides = overrides;
+                            if !confirmed {
+                                session.chosen = chosen;
+                            }
+                            session.byte = kept;
                             session.unsaved = unsaved;
                         }
                         Ok((session, seat))
@@ -709,15 +756,17 @@ impl<D: Databases> Reader<D> {
             }
             match toc_kind {
                 Some(kind) => events(Event::IndexReady(kind)),
-                None => self.spawn_index(session, source, seat.verified, events),
+                None => self.spawn_index(session, events),
             }
             return Ok(Started::Ready(Box::new(Ready {
-                byte: segment.byte_at(place).unwrap_or(segment.range.start),
+                byte,
                 size: u64::try_from(source.stamp.size).unwrap_or(0),
                 session,
                 book: seat.book,
                 title: seat.title,
-                encoding: source.format.encoding,
+                encoding: format.encoding,
+                unwrap,
+                suspect: source.suspect && overrides.encoding.is_none(),
                 segment,
                 place,
             })));
@@ -750,6 +799,11 @@ impl<D: Databases> Reader<D> {
             stamp: source.stamp,
             aux: source.aux,
             format: source.format,
+            detected: source.format.encoding,
+            overrides: Overrides::default(),
+            chosen: Overrides::default(),
+            byte: first.range.start,
+            file_id: seat.verified.clone(),
             toc,
             before: Some(before),
             confirmed: seat.verified.is_some(),
@@ -765,35 +819,30 @@ impl<D: Databases> Reader<D> {
         session
     }
 
-    /// 색인과 전체 해시를 뒤 작업으로 맡긴다.
-    fn spawn_index(
-        self: &Arc<Self>,
-        session: SessionId,
-        source: &Source,
-        verified: Option<Vec<u8>>,
-        events: &Events<D::Error>,
-    ) {
-        let task = Task {
-            session,
-            file: source.file,
-            path: source.path.clone(),
-            stamp: source.stamp,
-            format: source.format,
-            aux: source.aux,
-            verified,
-        };
+    /// 색인을 뒤 작업으로 맡긴다. 책을 확인하지 않았으면 전체 해시도 함께 구한다.
+    fn spawn_index(self: &Arc<Self>, session: SessionId, events: &Events<D::Error>) {
         let reader = Arc::clone(self);
         let events = Arc::clone(events);
-        if let Some(Slot::Reading(session)) = self.sessions().slots.get(&session) {
-            session
+        if let Some(Slot::Reading(reading)) = self.sessions().slots.get(&session) {
+            let task = Task {
+                session,
+                file: reading.file,
+                path: reading.path.clone(),
+                stamp: reading.stamp,
+                format: reading.format,
+                unwrap: reading.unwrap(),
+                aux: reading.aux,
+                verified: reading.file_id.clone(),
+            };
+            reading
                 .jobs
                 .spawn(move |cancel| reader.run(&task, cancel, &events));
         }
     }
 
     /// 저장해 둔 장 색인. 읽지 못하면 다시 만들면 된다.
-    fn cached_toc(&self, file_id: &[u8], format: Format) -> Option<Toc> {
-        let read = |cache: &mut Cache| cache.index(index_key(file_id, format));
+    fn cached_toc(&self, file_id: &[u8], format: Format, unwrap: bool) -> Option<Toc> {
+        let read = |cache: &mut Cache| cache.index(index_key(file_id, format, unwrap));
         self.dbs.with_cache(read).ok().flatten()
     }
 
@@ -848,22 +897,36 @@ impl<D: Databases> Reader<D> {
 
         let full = hasher.map(|hasher| hasher.finish());
         if let Some(full) = &full {
+            // 고른 것이 확인을 기다렸으면 북마크의 글도 아직 옛 글이다.
+            let changed = self.reading(task.session, |session| {
+                session.chosen != Overrides::default()
+            })?;
             let Some(identified) = self.identify(task, full, cancel)? else {
                 return Ok(());
             };
             // 확인하는 동안 읽은 위치를 이제 쓴다. 쓰지 못하면 다음 위치와 함께 다시 쓴다.
             let _ = self.flush();
+            if changed {
+                self.rewrite_snippets(task.session);
+            }
             self.report(task.session, identified, events);
         }
         let file_id = full.as_ref().map(Digest::as_bytes);
         if let Some(file_id) = file_id.or(task.verified.as_deref()) {
-            let save = |cache: &mut Cache| cache.save_index(index_key(file_id, task.format), &toc);
+            let key = index_key(file_id, task.format, task.unwrap);
+            let save = |cache: &mut Cache| cache.save_index(key, &toc);
             // 저장하지 못해도 이번에는 만든 색인을 쓰고, 다음에 다시 만든다.
             let _ = self.dbs.with_cache(save);
         }
         let kind = toc.kind;
-        if let Some(Slot::Reading(session)) = self.sessions().slots.get_mut(&task.session) {
-            session.toc = Some(Arc::new(toc));
+        match self.sessions().slots.get_mut(&task.session) {
+            // 그사이 읽는 방법을 바꿨으면 새 작업이 새 목차를 만든다.
+            Some(Slot::Reading(session))
+                if !cancel.is_cancelled() && session.format == task.format =>
+            {
+                session.toc = Some(Arc::new(toc));
+            }
+            _ => return Ok(()),
         }
         events(Event::IndexReady(kind));
         Ok(())
@@ -904,22 +967,28 @@ impl<D: Databases> Reader<D> {
                 sessions.before(book, file)
             };
             let unsaved = session.unsaved.clone().filter(|_| book == session.book);
+            let chosen = session.chosen;
             if let Some(before) = &mut before {
                 before.read_to.clone_from(&unsaved);
             }
-            let identified = store.identify(&Hashed {
-                book,
-                file,
-                stamp: task.stamp,
-                full,
-                aux: &task.aux,
-                before: before.as_ref(),
-                missing: &missing,
-            })?;
+            let identified = store.identify(
+                &Hashed {
+                    book,
+                    file,
+                    stamp: task.stamp,
+                    full,
+                    aux: &task.aux,
+                    before: before.as_ref(),
+                    missing: &missing,
+                },
+                chosen,
+            )?;
             if let Some(Slot::Reading(session)) = sessions.slots.get_mut(&task.session) {
                 session.book = book;
                 session.before = None;
                 session.confirmed = true;
+                session.file_id = Some(full.as_bytes().to_vec());
+                session.chosen = Overrides::default();
                 session.unsaved = unsaved;
             }
             if let Identified::Merged { into, deleted, .. } = &identified {
@@ -979,6 +1048,11 @@ impl Source {
         }
     }
 
+    /// 고른 것을 따라 읽는 방법.
+    fn format_with(&self, file: &mut File, overrides: Overrides) -> io::Result<Format> {
+        format::read(file, self.format, overrides)
+    }
+
     /// 알아낸 뒤로 바뀌지 않은 파일을 다시 연다.
     fn reopen<E>(&self) -> Result<File, OpenError<E>> {
         let file = File::open(&self.path)?;
@@ -1014,6 +1088,7 @@ impl Source {
                 anchor: Redacted::new(String::new()),
             }),
             missing,
+            suspect: found.is_suspect(),
             left: None,
         };
         Ok((source, file))
@@ -1065,11 +1140,11 @@ impl<E> Drop for PanicNotice<'_, E> {
     }
 }
 
-fn index_key(file_id: &[u8], format: Format) -> IndexKey<'_> {
+fn index_key(file_id: &[u8], format: Format, unwrap: bool) -> IndexKey<'_> {
     IndexKey {
         file_id,
         encoding: format.encoding.name(),
-        unwrap: UNWRAP,
+        unwrap,
     }
 }
 
