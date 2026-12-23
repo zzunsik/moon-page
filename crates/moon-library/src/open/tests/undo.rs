@@ -224,3 +224,45 @@ fn left_work_of_a_choice_is_told_once_the_file_is_known() {
         assert_eq!((left.work, left.book, left.kept_in), (work, moon, kept_in));
     }
 }
+
+/// "새 책"을 고르고 해시 전에 닫은 뒤 다시 연다. 이 파일로 생긴 기록이라 다시 묻지 않는다.
+#[test]
+fn new_book_closed_before_the_hash_leaves_no_empty_card() {
+    for (case, stale_stamp) in [("1-7", false), ("2-4", true)] {
+        let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+        let opened = if case == "1-7" {
+            // 읽던 책의 자리에 `달`과 내용이 같은 파일이 왔다.
+            world.save_position(fresh, 3);
+            world.run(&format!(
+                "UPDATE book SET file_id = x'00', aux_hash = x'00' WHERE id = {}",
+                fresh.0
+            ));
+            world.write("새것.txt", &story("달", "하나"));
+            fresh
+        } else {
+            fresh
+        };
+        if stale_stamp {
+            // 넣은 뒤 처음 열기 전에 파일이 바뀌었다.
+            world.write("새것.txt", &story("달", "하나"));
+        }
+        let held = world.hold_jobs();
+        let (session, _, _events) = world.open_choosing(opened);
+        let first = world.choose(session, Pick::New);
+        assert!(![moon, star].contains(&first.book), "{case}");
+        world.reader.close(first.session);
+
+        let (again, events) = world.open(first.book);
+        assert_eq!(again.book, first.book, "{case}");
+        drop(held);
+
+        assert!(
+            matches!(events.identity(), Identity::Merged { book, .. } if book == moon),
+            "{case}"
+        );
+        let books = world.books();
+        assert_eq!(books[0], "달: 달1/달 @5 [달.txt= 새것.txt*=]", "{case}");
+        let empty = books.iter().filter(|book| book.contains("[]")).count();
+        assert_eq!(empty, usize::from(case == "1-7"), "{case}: {books:?}");
+    }
+}

@@ -577,7 +577,7 @@ fn case_1_4_unknown_content_becomes_a_new_book() {
     assert_eq!(shown(&ready), 0);
     assert_eq!(
         world.books(),
-        ["고친 제목: 달1/달 @5 []", "달: -/별 @0 [달.txt*?]"]
+        ["고친 제목: 달1/달 @5 []", "달: -/별 @0 [달.txt*=]"]
     );
 }
 
@@ -609,7 +609,7 @@ fn cases_1_5_to_1_7_follow_the_choice() {
             vec![
                 "달: 달1/달 @5 []",
                 "사본: 달2/달 @9 [사본.txt*=]",
-                "달: -/달 @0 [달.txt*?]",
+                "달: -/달 @0 [달.txt*=]",
             ],
         ),
     ] {

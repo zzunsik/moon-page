@@ -487,7 +487,13 @@ pub(super) fn settle(
         }
     };
     let chosen = pick.is_some() || book != opened;
-    seat(tx, opening, book, has_record, unchanged, chosen)
+    let settled = seat(tx, opening, book, has_record, unchanged, chosen)?;
+    if target.is_none() {
+        // 이 책의 기록은 이 파일에서 시작한다. 캐시 키를 적어 두면 전체 해시가 끝나기 전에 닫아도
+        // 다음에 묻지 않고 자기 파일로 연다. 물었다가 자신을 고르면 파일을 잃고 빈 카드로 남는다(F-2).
+        write_stamp(tx, opening.file, opening.stamp)?;
+    }
+    Ok(settled)
 }
 
 /// 정해진 S로 경로를 옮기고 S를 읽을 수 있게 만든다.
@@ -606,7 +612,7 @@ pub(super) fn identify(tx: &Connection, hashed: &Hashed<'_>) -> Result<Identifie
     };
     // 다른 세션이 주 경로로 만든 경로를 위에서 뺐을 수 있다.
     promote_if_needed(tx, book, hashed.missing)?;
-    write_stamp(tx, hashed)?;
+    write_stamp(tx, hashed.file, hashed.stamp)?;
     Ok(identified)
 }
 
@@ -676,7 +682,7 @@ fn return_file(
 /// 합친 뒤의 Y를 지금 읽는 책으로 만든다.
 fn become_current(tx: &Connection, hashed: &Hashed<'_>, book: BookId) -> Result<(), StoreError> {
     make_primary(tx, book, hashed.file)?;
-    write_stamp(tx, hashed)?;
+    write_stamp(tx, hashed.file, hashed.stamp)?;
     tx.execute(
         &format!("UPDATE book SET last_opened_at = {NOW}, removed_at = NULL WHERE id = ?1"),
         [book.0],
@@ -864,10 +870,10 @@ fn clear_other_stamps(tx: &Connection, book: BookId, file: PathId) -> Result<(),
     Ok(())
 }
 
-fn write_stamp(tx: &Connection, hashed: &Hashed<'_>) -> Result<(), StoreError> {
+fn write_stamp(tx: &Connection, file: PathId, stamp: Stamp) -> Result<(), StoreError> {
     tx.execute(
         "UPDATE book_path SET size = ?2, mtime_ns = ?3 WHERE id = ?1",
-        [hashed.file.0, hashed.stamp.size, hashed.stamp.mtime_ns],
+        [file.0, stamp.size, stamp.mtime_ns],
     )?;
     Ok(())
 }
