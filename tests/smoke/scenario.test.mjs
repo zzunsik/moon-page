@@ -218,6 +218,21 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
     assert.equal(powershell(`${native}; $native::IsIconic($window)`), 'False');
   });
 
+  test('본문에서 찾아 강조한다', async () => {
+    const { driver } = app;
+    await driver.actions().keyDown(Key.CONTROL).sendKeys('f').keyUp(Key.CONTROL).perform();
+    const field = await find(driver, By.css('aside input'));
+    await field.sendKeys('등대를', Key.ENTER);
+    await waitForText(driver, text('search.done', { count: 1 }));
+    await driver.actions().sendKeys(Key.F3).perform();
+    const found = () =>
+      driver.executeScript(
+        `return [...(CSS.highlights.get('found') ?? [])].map((range) => range.toString());`,
+      );
+    await driver.wait(async () => (await found()).length > 0, 15_000, '강조하지 않았다');
+    assert.deepEqual(await found(), ['등대를']);
+  });
+
   test('다른 프로그램이 잠근 파일은 풀고 나서 다시 시도하면 열린다', async () => {
     const path = join(novels, '잠긴 책.txt');
     const holder = spawn(

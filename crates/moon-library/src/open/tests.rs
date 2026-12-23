@@ -3,6 +3,7 @@
 mod bookmark;
 mod overlap;
 mod position;
+mod search;
 mod shelf;
 mod works;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { belongsToControl, moveKey, shortcut, turnKey } from './keys';
+import { belongsToControl, moveKey, resultKey, rowKey, shortcut, turnKey } from './keys';
 
 const press = (key: string, modifiers: KeyboardEventInit = {}) =>
   new KeyboardEvent('keydown', { key, ...modifiers });
@@ -82,5 +82,27 @@ describe('쪽보다 멀리 옮기는 키', () => {
     document.body.innerHTML = '<button></button><main></main>';
     expect(belongsToControl(document.querySelector('button'), 'Enter')).toBe(true);
     expect(belongsToControl(document.querySelector('main'), 'Enter')).toBe(false);
+  });
+});
+
+describe('검색과 목록의 키', () => {
+  it('F3은 다음, Shift+F3은 이전 결과다', () => {
+    expect(shortcut(press('ㄹ', { ctrlKey: true, code: 'KeyF' }))).toBe('search');
+    expect(resultKey(press('F3'))).toBe('next');
+    expect(resultKey(press('F3', { shiftKey: true }))).toBe('prev');
+    expect(resultKey(press('F3', { ctrlKey: true }))).toBeNull();
+    expect(resultKey(press('f'))).toBeNull();
+  });
+
+  it('목록의 처음과 끝을 넘지 않는다', () => {
+    const at = (key: string, row: number) => rowKey(press(key), row, 30);
+    expect(
+      ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].map((k) => at(k, 15)),
+    ).toEqual([14, 16, 5, 25, 0, 29]);
+    expect([at('ArrowUp', 0), at('PageUp', 3), at('ArrowDown', 29), at('PageDown', 25)]).toEqual([
+      0, 0, 29, 29,
+    ]);
+    expect(at('Enter', 3)).toBeNull();
+    expect(rowKey(press('ArrowDown', { shiftKey: true }), 3, 30)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SearchEvent } from '../types/SearchEvent';
 import { mockBook, MockReader } from './reader';
 
 describe('MockReader.places', () => {
@@ -27,5 +28,30 @@ describe('MockReader.places', () => {
     expect(() => reader.places(session, start, [next.end])).toThrow(
       expect.objectContaining({ code: 'invalid_input' }),
     );
+  });
+});
+
+describe('MockReader.search', () => {
+  it('나중에 누른 검색이 먼저 와도 남고, 늦게 온 것은 취소로 끝난다', async () => {
+    const reader = new MockReader('short');
+    const { session } = reader.open(1);
+    const events: Record<number, SearchEvent[]> = { 1: [], 2: [], 3: [] };
+    const search = (order: number, query: string) =>
+      reader.search(
+        session,
+        query,
+        order,
+        (event) => events[order].push(event),
+        async () => {},
+      );
+    search(2, '붉은 실');
+    search(1, '밤');
+    expect(() => search(3, ' ')).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(events[1]).toEqual([{ type: 'cancelled' }]);
+    expect(events[2].at(-1)).toMatchObject({ type: 'done', truncated: false });
+    search(3, '밤');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(events[3].at(-1)).toMatchObject({ type: 'done' });
   });
 });

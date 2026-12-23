@@ -7,6 +7,7 @@
 mod bookmark;
 mod position;
 mod resume;
+mod search;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ use moon_text::chapter::{Toc, TocKind};
 use moon_text::encoding::{DetectError, Detection, detect, read_head};
 use moon_text::ident::{Digest, FileHasher, aux_hash};
 use moon_text::scan::Format;
+use moon_text::search::QueryError;
 use moon_text::segment::{Place, Segment, Segments};
 
 use crate::index::{Progress, build_index};
@@ -35,6 +37,7 @@ use crate::store::{
 };
 
 pub use resume::position_at;
+pub use search::{MAX_HITS, SearchEvent, SearchId};
 pub use shelf::{ContinueCard, LibraryItem, LibraryView};
 pub use works::{HiddenWork, NextFile, Volume, WorkItem};
 
@@ -87,6 +90,8 @@ pub enum OpenError<E> {
     /// 장 색인이 끝나야 할 수 있다.
     #[error("장 색인이 끝나지 않았다")]
     IndexPending,
+    #[error("받을 수 없는 검색어다")]
+    Query(QueryError),
     #[error("빈 파일이다")]
     EmptyFile,
     #[error("텍스트 파일이 아니다")]
@@ -199,6 +204,7 @@ pub struct Reader<D: Databases> {
 
 struct Sessions<E> {
     last_id: u64,
+    last_search: u64,
     slots: HashMap<SessionId, Slot<E>>,
     /// 합치면서 지운 책 → 남은 책. 화면이 아직 옛 번호를 들고 있을 수 있다.
     replaced: HashMap<BookId, BookId>,
@@ -242,6 +248,10 @@ struct Session<E> {
     events: Events<E>,
     /// 버리면 뒤 작업이 취소된다.
     jobs: JobGroup,
+    /// 마지막으로 시작한 검색. 버리면 취소된다.
+    search: Option<(SearchId, JobGroup)>,
+    /// 받은 검색 가운데 가장 나중에 누른 것의 순번.
+    search_order: u64,
 }
 
 /// [`Reader::start`]의 결과.
@@ -341,6 +351,7 @@ impl<D: Databases> Reader<D> {
             dbs,
             sessions: Mutex::new(Sessions {
                 last_id: 0,
+                last_search: 0,
                 slots: HashMap::new(),
                 replaced: HashMap::new(),
                 write_scheduled: false,
@@ -746,6 +757,8 @@ impl<D: Databases> Reader<D> {
             sent: VecDeque::from([first]),
             events: Arc::clone(events),
             jobs,
+            search: None,
+            search_order: 0,
         }));
         let session = sessions.next_id();
         sessions.slots.insert(session, slot);
