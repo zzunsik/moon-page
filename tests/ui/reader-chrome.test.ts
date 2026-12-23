@@ -4,6 +4,9 @@ import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { expect, test } from './screens';
 
+// 서랍과 시트가 본문을 덮지 않고 비키는 창이다(docs/DESIGN.md 6.1절).
+test.use({ viewport: { width: 1280, height: 720 } });
+
 async function openBook(page: Page, query: string, settings: Partial<Settings> = {}) {
   const saved = encodeURIComponent(JSON.stringify(settings));
   await page.goto(`/app.html?book=${query}&settings=${saved}`);
@@ -214,6 +217,8 @@ test.describe('도구 막대 숨기기', () => {
     await openBook(page, 'short');
     await page.keyboard.press('Enter');
     await expect(button(page, '서재')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(button(page, '전체 화면')).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await expect(button(page, '설정')).toBeFocused();
     await page.keyboard.press('Enter');

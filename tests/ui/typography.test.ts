@@ -470,6 +470,7 @@ test('시트의 컨트롤마다 그 설정 하나를 저장한다', async ({ pag
     [{ 'typo.size': 18 }, () => page.getByRole('button', { name: '글자 작게' }).click()],
     [{ 'typo.line_height': 2.4 }, () => slider('줄 간격').press('End')],
     [{ 'reader.mode': 'scroll' }, () => page.getByRole('radio', { name: '스크롤' }).check()],
+    [{ 'reader.columns': '1' }, () => page.getByRole('radio', { name: '1단' }).check()],
     [{ 'typo.max_line': 39 }, () => slider('최대 줄 길이').press('ArrowRight')],
     [{ 'typo.margin': 'narrow' }, () => slider('여백').press('Home')],
     [{ 'typo.paragraph_spacing': 0.25 }, () => slider('문단 간격').press('ArrowRight')],
@@ -477,6 +478,10 @@ test('시트의 컨트롤마다 그 설정 하나를 저장한다', async ({ pag
     [
       { 'typo.indent': false },
       () => page.getByRole('switch', { name: '첫 줄 들여쓰기' }).press('Space'),
+    ],
+    [
+      { 'reader.turn_animation': true },
+      () => page.getByRole('switch', { name: '넘김 애니메이션' }).press('Space'),
     ],
   ];
   for (const [patch, act] of controls) {
@@ -492,6 +497,8 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
     'typo.align': 'left',
     'typo.indent': false,
     'reader.mode': 'scroll',
+    'reader.columns': '2',
+    'reader.turn_animation': true,
   });
   await page.getByRole('button', { name: '기본값으로 되돌리기' }).click();
   await expect(page.getByRole('radio', { name: '마루 부리' })).toBeChecked();
@@ -505,9 +512,12 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
   await expect(page.getByRole('slider', { name: '문단 간격' })).toHaveValue('0');
   await expect(page.getByRole('radio', { name: '양쪽' })).toBeChecked();
   await expect(page.getByRole('switch', { name: '첫 줄 들여쓰기' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '자동' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '스크롤' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: '넘김 애니메이션' })).toBeChecked();
   const patch = (await saved(page)) as Record<string, unknown>;
-  expect(Object.keys(patch).every((key) => key.startsWith('typo.'))).toBe(true);
+  const others = Object.keys(patch).filter((key) => !key.startsWith('typo.'));
+  expect(others).toEqual(['reader.columns']);
   expect(new Set(Object.values(patch))).toEqual(new Set([null]));
 });
 
@@ -522,7 +532,7 @@ test('글자가 200%여도 분할 단추의 이름이 한 줄이다', async ({ p
       return range.getClientRects().length;
     }),
   );
-  expect(lines).toEqual([1, 1, 1, 1]);
+  expect(lines).toEqual(Array(7).fill(1));
 });
 
 for (const mode of ['page', 'scroll'] as const) {

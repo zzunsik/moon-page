@@ -192,3 +192,8 @@ export function fontRemove(font: number): Promise<void> {
 export function fontBytes(font: number): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('font_bytes', { font });
 }
+
+/** 전체 화면을 켜거나 끈다. 끄면 앞의 크기와 최대화 상태로 돌아간다. */
+export function windowSetFullscreen(on: boolean): Promise<void> {
+  return invoke('window_set_fullscreen', { on });
+}

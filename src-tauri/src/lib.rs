@@ -52,6 +52,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .on_page_load(commands::window::on_page_load)
         .on_window_event(files::on_window_event)
         .on_window_event(closing::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -82,7 +83,8 @@ pub fn run() {
             commands::font::font_import,
             commands::font::font_list,
             commands::font::font_remove,
-            commands::font::font_bytes
+            commands::font::font_bytes,
+            commands::window::window_set_fullscreen
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

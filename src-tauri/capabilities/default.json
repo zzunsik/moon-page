@@ -31,6 +31,7 @@
     "allow-font-import",
     "allow-font-list",
     "allow-font-remove",
-    "allow-font-bytes"
+    "allow-font-bytes",
+    "allow-window-set-fullscreen"
   ]
 }

@@ -1,0 +1,335 @@
+// 휠과 클릭으로 넘기기, 넘김 애니메이션(#31).
+import type { Page } from '@playwright/test';
+import { lastSaved, openBook, press, shows, spot, visible } from './reading';
+import { expect, test } from './screens';
+
+const settled = (page: Page) => page.waitForTimeout(450);
+
+/** 책의 첫 쪽에서 몇 쪽 넘어왔는지. 조각을 넘지 않는 만큼만 센다. */
+const pageNumber = (page: Page) =>
+  page.locator('.clip:not(.hidden) article').evaluate((article: HTMLElement) => {
+    const { width } = article.getBoundingClientRect();
+    const x = new DOMMatrix(getComputedStyle(article).transform).e;
+    // -0이 나오지 않게 0을 더한다.
+    return Math.round(-x / (width + parseFloat(getComputedStyle(article).columnGap))) + 0;
+  });
+
+/** 터치패드처럼 잘게 나뉜 휠을 한 프레임에 하나씩 보낸다. */
+const swipe = (page: Page, deltas: number[]) =>
+  page.evaluate(async (deltas) => {
+    const target = document.querySelector('main')!;
+    for (const deltaY of deltas) {
+      // 웹뷰는 터치패드의 wheelDelta를 움직인 거리의 -3배로 준다.
+      const wheel = { deltaY, wheelDeltaY: -3 * deltaY, bubbles: true, cancelable: true };
+      target.dispatchEvent(new WheelEvent('wheel', wheel));
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+  }, deltas);
+
+/** 손을 뗀 뒤 천천히 잦아드는 관성. 손가락이 흔들려 고르지 않다. */
+const inertia = (peak: number, length: number) =>
+  Array.from({ length }, (_, i) =>
+    Math.max(1, Math.round(peak * 0.93 ** i * (i % 3 === 1 ? 0.8 : 1))),
+  );
+
+test.describe('휠', () => {
+  test.beforeEach(async ({ page }) => {
+    await openBook(page, 'short');
+    await page.mouse.move(480, 400);
+  });
+
+  test('한 칸마다 한 쪽씩 넘기고 되돌아온다', async ({ page }) => {
+    const start = await visible(page);
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => pageNumber(page)).toBe(1);
+    await page.mouse.wheel(0, -120);
+    await expect.poll(() => visible(page)).toEqual(start);
+  });
+
+  test('빠르게 여러 칸을 굴리면 굴린 만큼 넘긴다', async ({ page }) => {
+    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 120);
+    await expect.poll(() => pageNumber(page)).toBe(3);
+    await settled(page);
+    expect(await pageNumber(page)).toBe(3);
+    const at = (await lastSaved(page))!;
+    expect(await shows(page, at)).toBe(true);
+  });
+});
+
+for (const [name, deltas, turned] of [
+  ['세게 밀어 길게 이어지는 관성', [4, 18, 47, 96, 120, ...inertia(110, 70)], 1],
+  ['천천히 끌기', Array(60).fill(4), 1],
+  ['첫 값이 마우스 한 칸과 같은 관성', [40, ...inertia(90, 60)], 1],
+  ['살짝 스치기', [2, 5, 6, 4, 2, 1], 0],
+  ['끝에서 손가락이 조금 되돌아온 것', [10, 40, 60, 30, 10, -2, -3, -1, ...inertia(30, 30)], 1],
+] as [string, number[], number][]) {
+  test(`터치패드로 한 번 밀면 많아야 한 쪽 넘긴다: ${name}`, async ({ page }) => {
+    await openBook(page, 'short');
+    await swipe(page, deltas);
+    await settled(page);
+    expect(await pageNumber(page)).toBe(turned);
+  });
+}
+
+test('터치패드로 쉬었다 다시 밀면 또 넘기고, 반대로 밀면 되돌아온다', async ({ page }) => {
+  await openBook(page, 'short');
+  for (const expected of [1, 2, 3]) {
+    await swipe(page, [10, 30, 50, ...inertia(40, 20)]);
+    expect(await pageNumber(page)).toBe(expected);
+    await page.waitForTimeout(250);
+  }
+  await swipe(page, [-10, -30, -50, -20]);
+  expect(await pageNumber(page)).toBe(2);
+});
+
+test('Ctrl+휠과 옆으로 미는 휠로는 넘기지 않는다', async ({ page }) => {
+  await openBook(page, 'short');
+  await page.mouse.move(480, 400);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, 120);
+  await page.keyboard.up('Control');
+  await page.mouse.wheel(120, 0);
+  await settled(page);
+  expect(await pageNumber(page)).toBe(0);
+});
+
+test('스크롤 모드의 휠은 넘김이 아니라 굴린 만큼 스크롤한다', async ({ page }) => {
+  await openBook(page, 'short', { 'reader.mode': 'scroll' });
+  await page.mouse.move(480, 400);
+  await page.mouse.wheel(0, 120);
+  await settled(page);
+  expect(await page.locator('.scroller').evaluate(({ scrollTop }) => scrollTop)).toBe(120);
+});
+
+test('열린 패널 위의 휠은 본문을 넘기지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 720 });
+  await openBook(page, 'serial');
+  await page.keyboard.press('Control+t');
+  await page.mouse.move(150, 400);
+  const before = await spot(page);
+  await page.mouse.wheel(0, 360);
+  await settled(page);
+  expect(await spot(page)).toBe(before);
+});
+
+test.describe('클릭', () => {
+  // 본문 칸은 960px라 왼쪽 320px과 오른쪽 320px이 넘기는 곳이다.
+  test.beforeEach(({ page }) => openBook(page, 'short'));
+
+  test('오른쪽 1/3은 다음 쪽, 왼쪽 1/3은 이전 쪽이고 가운데는 그대로다', async ({ page }) => {
+    const click = async (x: number, expected: number) => {
+      await page.mouse.click(x, 400);
+      await settled(page);
+      expect(await pageNumber(page), `${x}px`).toBe(expected);
+    };
+    await click(645, 1);
+    await click(950, 2);
+    await click(480, 2);
+    await click(325, 2);
+    await click(635, 2);
+    await click(315, 1);
+    await click(10, 0);
+    const at = (await lastSaved(page))!;
+    expect(await shows(page, at)).toBe(true);
+  });
+
+  test('두 번 클릭은 낱말을 고르고 넘기지 않는다', async ({ page }) => {
+    await page.mouse.dblclick(700, 300, { delay: 30 });
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+    expect(await page.evaluate(() => String(getSelection()).trim())).not.toBe('');
+  });
+
+  test('글을 끌어 고르거나, 고른 글을 푸는 클릭으로는 넘기지 않는다', async ({ page }) => {
+    await page.mouse.move(700, 300);
+    await page.mouse.down();
+    await page.mouse.move(800, 340, { steps: 4 });
+    await page.mouse.up();
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+    expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(false);
+
+    await page.mouse.click(720, 500);
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+    expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(true);
+    await page.mouse.click(720, 500);
+    await expect.poll(() => pageNumber(page)).toBe(1);
+  });
+
+  test('글자가 없는 곳에서 끌어도 넘기지 않는다', async ({ page }) => {
+    await page.mouse.move(940, 700);
+    await page.mouse.down();
+    await page.mouse.move(900, 690, { steps: 4 });
+    await page.mouse.up();
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+  });
+
+  test('오른쪽·가운데 단추와 조합 키를 누른 클릭으로는 넘기지 않는다', async ({ page }) => {
+    await page.mouse.click(700, 400, { button: 'middle' });
+    await page.keyboard.down('Shift');
+    await page.mouse.click(700, 400);
+    await page.keyboard.up('Shift');
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await page.mouse.click(700, 400, { button: 'right' });
+    await expect(page.getByRole('toolbar')).toBeVisible();
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+  });
+
+  test('막대나 패널이 열려 있으면 넘기지 않고, 닫으면 넘긴다', async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 720 });
+    await page.keyboard.press('Enter');
+    await page.mouse.click(1200, 400);
+    await settled(page);
+    expect(await pageNumber(page), '막대').toBe(0);
+    await page.keyboard.press('Control+t');
+    await page.mouse.click(1200, 400);
+    await settled(page);
+    expect(await pageNumber(page), '목차').toBe(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await page.mouse.click(1200, 400);
+    await expect.poll(() => pageNumber(page)).toBe(1);
+  });
+
+  test('누른 직후에 막대를 부르면 넘기지 않는다', async ({ page }) => {
+    await page.mouse.click(700, 400);
+    await page.keyboard.press('Enter');
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+  });
+
+  test('쉬지 않고 이어서 클릭해도 누를 때마다 넘긴다', async ({ page }) => {
+    // 윈도우는 0.5초 안에 다시 누르면 두 번 클릭으로 센다. 넘어간 뒤에 누른 것은 새 클릭이다.
+    for (let count = 1; count <= 3; count += 1) {
+      await page.mouse.move(700, 400);
+      await page.mouse.down({ clickCount: count });
+      await page.mouse.up({ clickCount: count });
+      await expect.poll(() => pageNumber(page)).toBe(count);
+    }
+    expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(true);
+  });
+
+  test('자리를 옮겨 빠르게 누르면 둘 다 넘긴다', async ({ page }) => {
+    await page.mouse.click(700, 300);
+    await page.mouse.click(900, 500);
+    await expect.poll(() => pageNumber(page)).toBe(2);
+  });
+
+  test('토스트와 안내의 단추를 눌러도 쪽은 그대로다', async ({ page }) => {
+    await openBook(page, 'short&guide');
+    await page.getByRole('button', { name: '알겠습니다' }).click();
+    await settled(page);
+    expect(await pageNumber(page)).toBe(0);
+  });
+
+  test('스크롤 모드에서는 넘기지 않는다', async ({ page }) => {
+    await openBook(page, 'short', { 'reader.mode': 'scroll' });
+    await page.mouse.click(700, 400);
+    await settled(page);
+    expect(await page.locator('.scroller').evaluate(({ scrollTop }) => scrollTop)).toBe(0);
+  });
+
+  test('누르고 바로 서재로 나가도 오류가 없다', async ({ page }) => {
+    await page.mouse.click(700, 400);
+    await page.keyboard.press('Control+w');
+    await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+    await settled(page);
+  });
+});
+
+test.describe('넘김 애니메이션', () => {
+  /** 넘긴 직후에 움직이는 것의 길이(ms)와 옮기는 거리(px). */
+  const turnAndLook = (page: Page, key: string) =>
+    page.evaluate(async (key) => {
+      const init = { key, bubbles: true, cancelable: true };
+      document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+      await new Promise((resolve) => setTimeout(resolve));
+      return document.getAnimations().map(({ effect }) => {
+        const [from, to] = (effect as KeyframeEffect)
+          .getKeyframes()
+          .map(({ transform }) => new DOMMatrix(transform as string).e);
+        return { duration: effect!.getTiming().duration as number, moved: to - from };
+      });
+    }, key);
+
+  test('기본은 끔이다', async ({ page }) => {
+    await openBook(page, 'short');
+    expect(await turnAndLook(page, 'PageDown')).toEqual([]);
+    expect(await pageNumber(page)).toBe(1);
+  });
+
+  test('켜면 150ms 안에 한 쪽 너비만큼 밀고, 조각을 넘을 때는 두 쪽이 함께 움직인다', async ({
+    page,
+  }) => {
+    await openBook(page, 'tiny', { 'reader.turn_animation': true });
+    await expect(page.locator('.clip')).toHaveCount(2);
+    const { width } = (await page.locator('.view').boundingBox())!;
+    const next = await turnAndLook(page, 'PageDown');
+    expect(next.map(({ moved }) => moved)).toEqual([-width - 48, -width - 48]);
+    for (const { duration } of next) {
+      expect(duration).toBeGreaterThan(0);
+      expect(duration).toBeLessThanOrEqual(150);
+    }
+    expect((await visibleAfter(page)).slice(0, 3)).toBe('제2화');
+    const back = await turnAndLook(page, 'PageUp');
+    expect(back.map(({ moved }) => moved)).toEqual([width + 48, width + 48]);
+    expect((await visibleAfter(page)).slice(0, 3)).toBe('제1화');
+
+    await openBook(page, 'short', { 'reader.turn_animation': true });
+    expect((await turnAndLook(page, 'PageDown')).map(({ moved }) => moved)).toEqual([-width - 48]);
+  });
+
+  /** 움직임이 끝난 뒤에 보이는 글. */
+  async function visibleAfter(page: Page) {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    return (await visible(page)).text;
+  }
+
+  test('움직이는 중에 이어서 넘겨도 끈 때와 같은 쪽에 가고 같은 곳을 저장한다', async ({
+    page,
+  }) => {
+    const run = async (animated: boolean) => {
+      await openBook(page, 'short', { 'reader.turn_animation': animated });
+      await press(page, 'PageDown');
+      for (const key of ['PageDown', 'PageDown', 'PageUp', 'PageDown', 'PageDown', 'PageDown']) {
+        await page.keyboard.press(key);
+      }
+      const text = await visibleAfter(page);
+      return { text, spot: await spot(page), saved: await lastSaved(page) };
+    };
+    expect(await run(true)).toEqual(await run(false));
+  });
+
+  test('움직임을 줄이면 켜 두었어도 바로 넘기고, 막대와 패널도 바로 나온다', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openBook(page, 'short', { 'reader.turn_animation': true });
+    expect(await turnAndLook(page, 'PageDown')).toEqual([]);
+    expect(await pageNumber(page)).toBe(1);
+    const moving = () =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .filter(({ effect }) => Number(effect!.getComputedTiming().duration) > 0),
+      );
+    for (const key of ['Enter', 'Control+,', 'Control+t', 'Escape', 'Escape']) {
+      await page.keyboard.press(key);
+      expect(await moving(), key).toEqual([]);
+    }
+  });
+
+  test('설정 시트에서 켜고 끈다', async ({ page }) => {
+    await openBook(page, 'short');
+    await page.keyboard.press('Control+,');
+    const toggle = page.getByRole('switch', { name: '넘김 애니메이션' });
+    await expect(toggle).not.toBeChecked();
+    await toggle.press('Space');
+    await expect
+      .poll(() => page.locator('html').getAttribute('data-saved'))
+      .toBe('{"reader.turn_animation":true}');
+    await expect(toggle).toBeChecked();
+  });
+});

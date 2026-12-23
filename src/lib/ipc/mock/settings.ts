@@ -8,6 +8,7 @@ import type { Settings } from '../types/Settings';
 export const mockSettings: Settings = {
   'reader.mode': 'page',
   'reader.columns': 'auto',
+  'reader.turn_animation': false,
   'typo.font': 'maru_buri',
   'typo.size': 19,
   'typo.line_height': 1.85,
@@ -37,6 +38,8 @@ const oneOf =
 /** Rust가 받는 값(crates/moon-library/src/store/settings.rs). 여기 없는 키는 확인하지 않는다. */
 const accepts: Partial<Record<keyof Settings, (value: unknown) => boolean>> = {
   'reader.mode': oneOf('page', 'scroll'),
+  'reader.columns': oneOf('auto', '1', '2'),
+  'reader.turn_animation': oneOf(true, false),
   'typo.size': whole(14, 32),
   'typo.line_height': between(1.4, 2.4),
   'typo.paragraph_spacing': between(0, 1.5),

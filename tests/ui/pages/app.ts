@@ -73,7 +73,8 @@ import { themeFromUrl } from './theme-param';
 // &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
 // &library_add_folder=<코드>  폴더를 고르다가 처음 한 번 그 오류로 끝난다
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
-// 업데이트와 파일 열기에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
+// 업데이트, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -373,6 +374,10 @@ mockIPC(async (cmd, args) => {
       record(cmd, args);
       reader.close((args as { session: number }).session);
       recordRead('close');
+      return null;
+    case 'window_set_fullscreen':
+      record(cmd, (args as { on: boolean }).on);
+      failOnce(cmd);
       return null;
     case 'app_close_ready':
       recordRead('close_ready');

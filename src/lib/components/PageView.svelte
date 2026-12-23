@@ -7,12 +7,12 @@
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
-    PAGE_GAP,
     pageAt,
     pageCount,
     turn as turnPage,
     type Direction,
     type Size,
+    type Spread,
   } from '../reader/layout';
   import { firstPlace, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
@@ -22,16 +22,19 @@
     /** `end`면 `start`가 화면 끝에 오게 편다. */
     landing: 'start' | 'end';
     box: Size;
+    spread: Spread;
     /** 줄 하나의 높이(px). */
     line: number;
     /** 바뀌면 글을 다시 배치한 것이다. */
     typo: unknown;
+    /** 넘길 때 미는 시간(ms). 0이면 바로 바꾼다. */
+    slide: number;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     onmove: (at: SegmentAt) => void;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, line, typo, load, onmove, onerror }: Props = $props();
+  let { start, landing, box, spread, line, typo, slide, load, onmove, onerror }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -49,21 +52,25 @@
 
   const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
 
+  /** 한 쪽 넘길 때 옮기는 너비. */
+  const step = $derived(box.width + spread.gap);
+
   const articleOf = ({ start }: Segment) =>
     view.querySelector<HTMLElement>(`[data-seg="${start}"]`)!;
-  const pagesOf = (article: HTMLElement) => pageCount(article.scrollWidth, box.width);
+  const pagesOf = (article: HTMLElement) => pageCount(article.scrollWidth, box.width, spread);
 
   /** `anchor`가 있는 쪽을 편다. */
   function settle() {
+    stopSliding();
     const article = articleOf(current);
     const rect = rectAt(article, anchor);
     if (!rect) return;
     const x = rect.left - article.getBoundingClientRect().left;
-    page = Math.min(pageAt(x, box.width), pagesOf(article) - 1);
+    page = Math.min(pageAt(x, box.width, spread), pagesOf(article) - 1);
   }
 
   $effect(() => {
-    void [box.width, box.height, typo];
+    void [box.width, box.height, spread, typo];
     untrack(settle);
   });
 
@@ -98,8 +105,30 @@
   });
   onDestroy(() => (alive = false));
 
+  /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
+  function stopSliding() {
+    for (const animation of view.getAnimations({ subtree: true })) animation.cancel();
+  }
+
+  /** 앞서 보던 쪽을 밀어내고 지금 쪽을 밀어 넣는다. 조각을 넘었으면 두 조각이 함께 움직인다. */
+  function slideFrom(before: Segment, beforePage: number, direction: Direction) {
+    const move = direction === 'next' ? -step : step;
+    const push = (segment: Segment, from: number) =>
+      articleOf(segment).animate(
+        // 앞서 보던 조각은 이미 숨겼으므로 움직이는 동안만 보인다.
+        [from, from + move].map((x) => ({
+          transform: `translateX(${x}px)`,
+          visibility: 'visible',
+        })),
+        { duration: slide, easing: 'ease-out' },
+      );
+    push(current, -page * step - move);
+    if (before !== current) push(before, -beforePage * step);
+  }
+
   export async function turn(direction: Direction): Promise<void> {
     turns += 1;
+    const [before, beforePage] = [current, page];
     const mine = turns;
     const to = turnPage(page, pagesOf(articleOf(current)), direction);
     if (to !== null) {
@@ -124,10 +153,14 @@
       prefetch();
     }
     await tick();
-    if (alive) report();
+    if (!alive) return;
+    report();
+    if (slide > 0 && mine === turns) slideFrom(before, beforePage, direction);
   }
 
   function report() {
+    // 움직이는 중에는 글자의 자리를 잴 수 없다.
+    stopSliding();
     const article = articleOf(current);
     const found = firstPlace(view.getBoundingClientRect(), () => article, line / 2);
     if (!found) return;
@@ -146,7 +179,7 @@
     const article = articleOf(current);
     const rect = rectAt(article, { para: index, ch });
     if (!rect) return false;
-    return pageAt(rect.left - article.getBoundingClientRect().left, box.width) === page;
+    return pageAt(rect.left - article.getBoundingClientRect().left, box.width, spread) === page;
   }
 </script>
 
@@ -163,9 +196,9 @@
     <div class="clip" class:hidden={segment !== current}>
       <article
         data-seg={segment.start}
-        style:column-width="{box.width}px"
-        style:column-gap="{PAGE_GAP}px"
-        style:transform="translateX({segment === current ? -page * (box.width + PAGE_GAP) : 0}px)"
+        style:column-count={spread.columns}
+        style:column-gap="{spread.gap}px"
+        style:transform="translateX({segment === current ? -page * step : 0}px)"
       >
         <Article {segment} />
       </article>

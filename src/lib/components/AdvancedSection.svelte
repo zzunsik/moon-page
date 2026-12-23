@@ -1,6 +1,7 @@
-<!-- 설정 시트의 고급 설정 구역(docs/DESIGN.md 7.3절). 단은 2단 보기를 만드는 #31이 더한다. -->
+<!-- 설정 시트의 고급 설정 구역(docs/DESIGN.md 7.3절). -->
 <script lang="ts">
   import type { Align } from '../ipc/types/Align';
+  import type { Columns } from '../ipc/types/Columns';
   import type { Margin } from '../ipc/types/Margin';
   import type { ReaderMode } from '../ipc/types/ReaderMode';
   import type { Settings } from '../ipc/types/Settings';
@@ -16,6 +17,10 @@
   const modes = (['page', 'scroll'] satisfies ReaderMode[]).map((value) => ({
     value,
     label: text(`typo.mode.${value}`),
+  }));
+  const columns = (['auto', '1', '2'] satisfies Columns[]).map((value) => ({
+    value,
+    label: text(`typo.columns.${value}`),
   }));
   const aligns = (['left', 'justify'] satisfies Align[]).map((value) => ({
     value,
@@ -34,6 +39,17 @@
     options={modes}
     bind:value={() => current['reader.mode'], (mode) => void settings.save({ 'reader.mode': mode })}
   />
+  <div>
+    <Segments
+      label={text('typo.columns')}
+      options={columns}
+      bind:value={
+        () => current['reader.columns'],
+        (columns) => void settings.save({ 'reader.columns': columns })
+      }
+    />
+    <p>{text('typo.columns.note')}</p>
+  </div>
   <Slider
     label={text('typo.max_line')}
     bind:value={() => maxLine, (value) => settings.preview({ 'typo.max_line': value })}
@@ -76,4 +92,19 @@
       () => current['typo.indent'], (indent) => void settings.save({ 'typo.indent': indent })
     }
   />
+  <Switch
+    label={text('reader.turn_animation')}
+    bind:checked={
+      () => current['reader.turn_animation'],
+      (animated) => void settings.save({ 'reader.turn_animation': animated })
+    }
+  />
 </SettingsSection>
+
+<style>
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--ui-sm);
+  }
+</style>

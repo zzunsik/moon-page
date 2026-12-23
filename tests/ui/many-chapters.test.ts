@@ -5,6 +5,8 @@ import { expect, test } from './screens';
 
 // 추적이 동작마다 화면을 떠내면 보이지 않아 그리지 않은 줄까지 모두 배치한다. 앱은 60ms에 여는 목차가 4초 걸린다.
 test.use({ trace: { mode: 'retain-on-failure', snapshots: false } });
+// 서랍이 본문을 덮지 않는 창이다.
+test.use({ viewport: { width: 1280, height: 720 } });
 
 async function openBook(page: Page, query: string) {
   await page.goto(`/app.html?book=${query}`);
