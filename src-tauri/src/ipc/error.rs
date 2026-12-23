@@ -159,7 +159,48 @@ pub enum UiErrorCode {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+
+    use moon_library::store::StoreError;
+
     use super::{AppError, ErrorCode};
+
+    #[test]
+    fn store_errors_reach_the_webview_as_their_own_codes() {
+        let migration = || Box::new(rusqlite_migration::Error::Hook("시험".to_owned()));
+        let sqlite = || Box::new(rusqlite::Error::QueryReturnedNoRows);
+        for (error, code) in [
+            (StoreError::Newer, "db_newer"),
+            (StoreError::Corrupt, "db_corrupt"),
+            (
+                StoreError::MigrationFailed(migration()),
+                "db_migration_failed",
+            ),
+            (
+                StoreError::RestoreFailed {
+                    migration: migration(),
+                    restore: sqlite(),
+                },
+                "db_restore_failed",
+            ),
+            (StoreError::InvalidSetting, "invalid_input"),
+            (StoreError::NoSuchBook, "invalid_input"),
+            (StoreError::NoSuchWork, "invalid_input"),
+            (StoreError::InvalidVolumes, "invalid_input"),
+            (StoreError::EmptyTitle, "invalid_input"),
+            (StoreError::InputTooLong, "input_too_long"),
+            (StoreError::FileInLibrary, "file_in_library"),
+            (StoreError::Sqlite(sqlite()), "internal"),
+            (
+                StoreError::Io(io::ErrorKind::PermissionDenied.into()),
+                "internal",
+            ),
+        ] {
+            let json = serde_json::to_value(AppError::from(&error)).unwrap();
+            let expected = serde_json::json!({ "code": code, "retry": false });
+            assert_eq!(json, expected, "{error:?}");
+        }
+    }
 
     #[test]
     fn error_is_only_a_code_and_a_retry_flag() {

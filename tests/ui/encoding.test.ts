@@ -355,6 +355,33 @@ test('파일을 확인하기 전에 고르면 확인한 뒤에 그 책에 저장
   );
 });
 
+test('새 판에서도 확인하기 전에 고른 인코딩으로 북마크의 글이 바뀐다', async ({ page }) => {
+  await openBook(page, 'short&detected=GBK&unconfirmed&marks=1500');
+  await page.keyboard.press('Control+Shift+B');
+  await pick(page, '유니코드(UTF-8)');
+  await expectAt(page, 0);
+  const { segment, para, ch } = mockBook('short').place(1500);
+  const written = mockBook('short').snippet({ seg: segment.start, para, ch }).slice(0, 20);
+  const row = page.locator('aside .go');
+  await expect(row).not.toContainText(written);
+  const event = { type: 'identity', kind: 'new_edition', book: 1, saved_byte: null };
+  await send(page, 'book-event', event);
+  await expect(row).toContainText(written);
+});
+
+test('북마크의 글을 고치는 동안에도 읽고, 다 고치면 목록이 새 글이 된다', async ({ page }) => {
+  await openBook(page, 'short&detected=GBK&marks=1500&rewrite_ms=600');
+  await page.keyboard.press('Control+Shift+B');
+  await pick(page, '유니코드(UTF-8)');
+  await expectAt(page, 0);
+  await expect(body(page)).toContainText(mockBook('short').segments[0].paragraphs[1].t);
+  const { segment, para, ch } = mockBook('short').place(1500);
+  const written = mockBook('short').snippet({ seg: segment.start, para, ch }).slice(0, 20);
+  const row = page.locator('aside .go');
+  await expect(row).not.toContainText(written, { timeout: 100 });
+  await expect(row).toContainText(written);
+});
+
 test('누르고 있는 Enter가 대화 상자를 열고 바로 고르거나, 닫고 다시 열지 않는다', async ({
   page,
 }) => {

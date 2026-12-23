@@ -400,6 +400,8 @@ export class MockReader {
   /** 책마다 고른 것. */
   readonly overrides = new Map<number, Reading>();
   #lastBookmark = 0;
+  /** 읽는 방법을 바꾸고 북마크의 글을 아직 고치지 않은 책. */
+  readonly #stale = new Set<number>();
   readonly #shape: string;
   /** 바르게 읽은 책. */
   readonly #book: ReturnType<typeof mockBook>;
@@ -724,6 +726,23 @@ export class MockReader {
     this.#write(session);
   }
 
+  /** 뒤에서 하던 북마크의 글 고치기를 끝낸다. 바뀐 글이 있으면 참이고, 그때 Rust는 `bookmarks_changed`를 보낸다. */
+  rewriteBookmarks(): boolean {
+    let changed = false;
+    for (const book of this.#stale) {
+      const text = this.#text(this.#readingOf(this.overrides.get(book) ?? {}));
+      const marks = this.listBookmarks(book).map((mark) => {
+        const { segment, para, ch } = text.place(mark.byte);
+        const snippet = text.snippet({ seg: segment.start, para, ch });
+        changed ||= snippet !== mark.snippet;
+        return { ...mark, snippet };
+      });
+      this.bookmarks.set(book, marks);
+    }
+    this.#stale.clear();
+    return changed;
+  }
+
   #mergeBookmarks(from: number, into: number): void {
     const chosen = this.#options.candidates?.some(({ book }) => book === from);
     if (chosen || from === into) return;
@@ -754,12 +773,7 @@ export class MockReader {
     if (Object.keys(session.chosen).length === 0) return;
     this.overrides.set(session.book, { ...this.overrides.get(session.book), ...session.chosen });
     session.chosen = {};
-    const text = this.#text(session.reading);
-    const marks = this.listBookmarks(session.book).map((mark) => {
-      const { segment, para, ch } = text.place(mark.byte);
-      return { ...mark, snippet: text.snippet({ seg: segment.start, para, ch }) };
-    });
-    this.bookmarks.set(session.book, marks);
+    this.#stale.add(session.book);
   }
 
   #add(session: Session): number {

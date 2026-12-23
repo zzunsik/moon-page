@@ -67,6 +67,7 @@ import { themeFromUrl } from './theme-param';
 // &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
 // &detected=<이름>     인코딩을 이것으로 틀리게 감지했다. 책은 UTF-8이다
 // &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
+// &rewrite_ms=<밀리초>  바꾼 뒤 북마크의 글을 늦게 고친다
 // &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
 // &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
@@ -171,6 +172,12 @@ const sendBookEvent = (event: BookEvent) => {
   reader.apply(event);
   recordShelf();
   bookEvents?.onmessage(event);
+  if (event.type === 'identity') void rewriteBookmarks();
+};
+/** 북마크의 글은 답한 뒤에 고치고 알린다. */
+const rewriteBookmarks = async () => {
+  await wait('rewrite_ms');
+  if (reader.rewriteBookmarks()) bookEvents?.onmessage({ type: 'bookmarks_changed' });
 };
 /** 책을 연 응답보다 먼저 온다. */
 const sendEarly = () => {
@@ -514,6 +521,7 @@ mockIPC(async (cmd, args) => {
           ? reader.setEncoding(session, encoding)
           : reader.setUnwrap(session, unwrap);
       recordShelf();
+      void rewriteBookmarks();
       const toc = reader.toc(session);
       if (toc.type === 'pending' && !params.has('indexing')) {
         const done = () => sendBookEvent({ type: 'index_ready', toc_kind: 'chapters' });

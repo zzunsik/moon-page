@@ -185,8 +185,6 @@ export class OpenBook {
   #keeping: Promise<unknown> | null = null;
   /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
   #missed: SegmentAt | null = null;
-  /** 글을 바꾼 적이 있다. 책을 확인한 뒤에 북마크의 글도 바뀐다. */
-  #changed = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
   #tocs = 0;
   /**
@@ -431,7 +429,6 @@ export class OpenBook {
       this.#changing = null;
       apply();
       if (this.#closed) return false;
-      this.#changed = true;
       this.at = at;
       this.landing = 'start';
       this.toc = 'pending';
@@ -580,9 +577,10 @@ export class OpenBook {
         } else if (event.kind === 'merged') {
           void this.bookmarks.load();
           if (event.saved_byte !== null) void this.#offer(event.saved_byte);
-        } else if (this.#changed) {
-          void this.bookmarks.load();
         }
+        return;
+      case 'bookmarks_changed':
+        void this.bookmarks.load();
         return;
       case 'left_work':
         toasts.show({
