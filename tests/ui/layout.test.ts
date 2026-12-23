@@ -16,9 +16,19 @@ const places = (page: Page) =>
       }),
   );
 
+/** 미끄러져 들어오는 막대와 서랍이 제자리에 설 때까지 기다린다. 끝없이 도는 것은 기다리지 않는다. */
+const settled = (page: Page) =>
+  page.evaluate(async () => {
+    const moving = document
+      .getAnimations()
+      .filter((each) => each.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.allSettled(moving.map((each) => each.finished));
+  });
+
 for (const screen of screens) {
   test(`처음 배치와 다시 배치한 자리가 같다: ${screen.name}`, async ({ page }) => {
     await openScreen(page, screen, { theme: 'light' });
+    await settled(page);
     const first = await places(page);
     expect(first.length).toBeGreaterThan(5);
     await layOutAgain(page);
