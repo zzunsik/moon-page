@@ -1,10 +1,13 @@
 // 장이 수천 개인 책의 목차(#32).
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
+import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
 // 추적이 동작마다 화면을 떠내면 보이지 않아 그리지 않은 줄까지 모두 배치한다. 앱은 60ms에 여는 목차가 4초 걸린다.
-test.use({ trace: { mode: 'retain-on-failure', snapshots: false } });
+const trace = { mode: 'retain-on-failure', snapshots: false } as const;
+test.use({ trace });
+scaledTest.use({ trace });
 
 async function openBook(page: Page, query: string) {
   await page.goto(`/app.html?book=${query}`);
@@ -323,7 +326,16 @@ test('스크롤 막대를 끈 뒤에는 글자 크기가 바뀌어도 되돌리�
   const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
   try {
     const page = await browser.newPage({ baseURL, viewport: { width: 960, height: 720 } });
+    // macOS의 막대는 내용 위에 겹쳐 너비가 0이다. 어느 OS에서나 끌 수 있게 너비를 정한다.
+    await page.addInitScript(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        '::-webkit-scrollbar { width: 15px } ::-webkit-scrollbar-thumb { background: gray }',
+      );
+      document.adoptedStyleSheets = [sheet];
+    });
     await openContents(page, 'serial', 21);
+    await settle(page);
     const bar = await page.locator('aside .content').evaluate((element) => {
       const { right, top } = element.getBoundingClientRect();
       const { scrollTop, scrollHeight, clientHeight, offsetWidth, clientWidth } =
@@ -331,7 +343,7 @@ test('스크롤 막대를 끈 뒤에는 글자 크기가 바뀌어도 되돌리�
       const middle = (clientHeight * (scrollTop + clientHeight / 2)) / scrollHeight;
       return { width: offsetWidth - clientWidth, right, top, middle };
     });
-    expect(bar.width).toBeGreaterThan(0);
+    expect(bar.width).toBe(15);
 
     const x = bar.right - bar.width / 2;
     await page.mouse.move(x, bar.top + bar.middle);
@@ -386,4 +398,76 @@ test('목록이 짧아져 스크롤이 끝에서 당겨져도 독자가 옮긴 �
   }
 
   await expect.poll(() => offCenter(page)).toBeLessThanOrEqual(1);
+});
+
+/** 글자와 창의 크기를 바꾸고, 프레임을 기다리지 않고 바로 다시 배치한다. */
+async function change(page: Page, size: string, height: number) {
+  await page.setViewportSize({ width: 960, height });
+  await page.evaluate((size) => {
+    document.documentElement.style.fontSize = size;
+    return document.querySelector('aside .content')!.scrollTop;
+  }, size);
+  await settle(page);
+}
+
+test('장이 5,000개여도 글자와 창의 크기를 잇달아 바꾼 뒤 읽는 장이 가운데에 남는다', async ({
+  page,
+}) => {
+  await openContents(page, 'many', 3211);
+
+  for (const [size, height] of [
+    ['200%', 480],
+    ['90%', 1000],
+    ['100%', 300],
+    ['100%', 720],
+  ] as const) {
+    await change(page, size, height);
+    await expect.poll(() => offCenter(page), `${size} ${height}`).toBeLessThanOrEqual(1);
+  }
+});
+
+for (const { scale, chapter, window, size } of [
+  { scale: 1.25, chapter: 5000, window: [1900, 1100], size: '100%' },
+  { scale: 1.25, chapter: 5000, window: [1900, 1400], size: '100%' },
+  { scale: 1.25, chapter: 4990, window: [1900, 1400], size: '100%' },
+  { scale: 1.5, chapter: 5000, window: [1900, 1100], size: '100%' },
+  { scale: 1.5, chapter: 3211, window: [960, 720], size: '200%' },
+  { scale: 1.5, chapter: 4900, window: [960, 720], size: '150%' },
+]) {
+  scaledTest.describe(`화면 배율 ${scale * 100}%`, () => {
+    scaledTest.use({ scale });
+
+    scaledTest(
+      `목록이 짧아져도 읽는 장이 보인다: 제${chapter}화, ${window.join('×')}, ${size}`,
+      async ({ page }) => {
+        await openContents(page, 'many', chapter, size);
+        await resizeWindow(page, window[0], window[1]);
+        await settle(page);
+
+        await page.evaluate(() => (document.documentElement.style.fontSize = '100%'));
+        await resizeWindow(page, 960, 720);
+        await settle(page);
+
+        await expect(row(page, /읽는 중$/)).toBeInViewport({ ratio: 0.9 });
+      },
+    );
+  });
+}
+
+test('임시: 스크롤 보정을 켜 둔 채 크기를 잇달아 바꿈', async ({ page }) => {
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('aside .content { overflow-anchor: auto !important }');
+    document.adoptedStyleSheets = [sheet];
+  });
+  await openContents(page, 'many', 3211);
+  for (const [size, height] of [
+    ['200%', 480],
+    ['90%', 1000],
+    ['100%', 300],
+    ['100%', 720],
+  ] as const) {
+    await change(page, size, height);
+    await expect.poll(() => offCenter(page), `${size} ${height}`).toBeLessThanOrEqual(1);
+  }
 });

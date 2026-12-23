@@ -601,3 +601,76 @@ test.describe('마우스로 쓴 뒤의 초점', () => {
     await expect(button(page, '목차')).toBeFocused();
   });
 });
+
+test.describe('북마크 목록을 연 채 크기가 바뀜', () => {
+  const { segments } = mockBook('many');
+  const bytes = segments.slice(0, 1000).map(({ start }) => start);
+  const held = (page: Page) => drawer(page).locator('.go[tabindex="0"]');
+
+  /** 북마크 1,000개 가운데 701번째를 읽는 자리로 두고 연다. */
+  async function openMany(page: Page) {
+    await openBook(page, `many&marks=${bytes.join()}&at=${bytes[700]}`);
+    await page.keyboard.press('Control+Shift+b');
+    await expect(rows(page).nth(700)).toBeFocused();
+  }
+
+  async function change(page: Page, size: string, height: number) {
+    await page.setViewportSize({ width: 960, height });
+    await page.evaluate(async (size) => {
+      document.documentElement.style.fontSize = size;
+      for (let i = 0; i < 6; i++) await new Promise((done) => requestAnimationFrame(done));
+    }, size);
+  }
+
+  /** 읽는 자리의 북마크가 목록의 가운데에서 벗어난 px. */
+  const off = (page: Page) =>
+    held(page).evaluate((element) => {
+      const row = element.getBoundingClientRect();
+      const box = element.closest('.content')!.getBoundingClientRect();
+      return Math.round(Math.abs(row.top + row.height / 2 - box.top - box.height / 2));
+    });
+
+  const sizes = [
+    ['200%', 600],
+    ['90%', 1000],
+    ['100%', 720],
+  ] as const;
+
+  test('읽는 자리의 북마크가 가운데에 남고 서랍이 창 안에 있다', async ({ page }) => {
+    await openMany(page);
+    for (const [size, height] of sizes) {
+      await change(page, size, height);
+      await expect.poll(() => off(page), `${size} ${height}`).toBeLessThanOrEqual(1);
+      await expect(rows(page).nth(700)).toBeFocused();
+      const bottom = await drawer(page).evaluate((e) => e.getBoundingClientRect().bottom);
+      expect(Math.round(bottom)).toBe(height);
+    }
+  });
+
+  test('목차 탭과 오간 뒤에도 읽는 자리의 것이 가운데에 남는다', async ({ page }) => {
+    await openMany(page);
+    await page.keyboard.press('Control+t');
+    await expect(drawer(page).locator('[aria-current="true"]')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Control+Shift+b');
+    await expect(rows(page).nth(700)).toBeInViewport({ ratio: 1 });
+    for (const [size, height] of sizes) {
+      await change(page, size, height);
+      await expect.poll(() => off(page), `${size} ${height}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('목록을 내리거나 다른 줄로 옮긴 뒤에는 되돌리지 않는다', async ({ page }) => {
+    await openMany(page);
+    await page.mouse.move(180, 400);
+    await page.mouse.wheel(0, -100_000);
+    await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
+    await change(page, '120%', 720);
+    await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
+
+    await openMany(page);
+    await page.keyboard.press('Home');
+    await expect(rows(page).first()).toBeFocused();
+    await change(page, '120%', 720);
+    await expect(rows(page).first()).toBeInViewport({ ratio: 1 });
+  });
+});

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -541,6 +542,44 @@ test('글자가 커진 바로 그때 Tab을 눌러도 다음 컨트롤이 바닥
   expect(tried.length).toBeGreaterThan(0);
   expect(covered).toEqual([]);
 });
+
+for (const scale of [1.25, 1.5]) {
+  scaledTest.describe(`화면 배율 ${scale * 100}%`, () => {
+    scaledTest.use({ scale });
+
+    scaledTest('패널이 창 바닥에서 끝나고 초점이 바닥 줄에 가리지 않는다', async ({ page }) => {
+      await page.goto('/app.html?pairs');
+      await button(page, '설정').click();
+      await page.getByRole('switch', { name: 'OS 따르기' }).focus();
+
+      const wrong = [];
+      // 배율을 곱하면 창의 높이가 정수로 떨어지지 않는 것까지 차례로 줄인다.
+      for (let height = 720; height > 640; height -= 7) {
+        await resizeWindow(page, 960, height);
+        const place = await page.evaluate(async () => {
+          for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+          scrollTo(0, 100);
+          const scrolled = scrollY;
+          scrollTo(0, 0);
+          const focused = document.activeElement!;
+          const footer = document.querySelector('aside footer')!.getBoundingClientRect();
+          const { bottom } = (focused.closest('label') ?? focused).getBoundingClientRect();
+          // innerHeight는 정수라, 소수까지 알려 주는 visualViewport와 견준다.
+          const below =
+            document.querySelector('aside')!.getBoundingClientRect().bottom -
+            visualViewport!.height;
+          return { scrolled, below, covered: bottom - footer.top };
+        });
+        // 물리 픽셀 하나에 못 미치는 차이는 그려지지 않는다.
+        const pixel = 1 / scale;
+        if (place.scrolled > 0 || Math.abs(place.below) >= pixel || place.covered > 0) {
+          wrong.push({ height, ...place });
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  });
+}
 
 test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 남는다', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
