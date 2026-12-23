@@ -223,7 +223,10 @@ async function backToLibrary(driver) {
   await waitForMark(driver, 'library_shown');
 }
 
-/** 앱과 WebView2 프로세스의 메모리(MB). private이 요구사항의 근거 측정(docs/tech-stack.md 3절)과 같다. */
+/**
+ * 앱과 WebView2 프로세스의 메모리(MB). private이 요구사항의 근거 측정(docs/tech-stack.md 3절)과 같다.
+ * peak_private은 프로세스가 뜬 뒤로 private이 가장 컸던 값이다. 재는 사이에 끝난 장 색인의 몫도 남는다.
+ */
 function memory() {
   const read = powershell(`
     $all = Get-CimInstance Win32_Process
@@ -236,6 +239,7 @@ function memory() {
       [ordered]@{
         count = $found.Count
         private = [math]::Round(($found | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB, 1)
+        peak_private = [math]::Round(($found | Measure-Object PeakPagedMemorySize64 -Sum).Sum / 1MB, 1)
         working = [math]::Round(($found | Measure-Object WorkingSet64 -Sum).Sum / 1MB, 1)
         peak_working = [math]::Round(($found | Measure-Object PeakWorkingSet64 -Sum).Sum / 1MB, 1)
       }
@@ -394,13 +398,18 @@ export function report({ conditions, books, alone, starts, opens, reading }) {
       describe('쪽 넘김, 장 안', turns.inside),
       describe('쪽 넘김, 장 경계', turns.across),
       ...describeFrames('', frames),
-      '메모리(MB)         Rust private / working / peak | 렌더러 private / working | 모두 private / working',
+      '메모리(MB)         Rust private / 최대 private / working / 최대 working | 렌더러 private / working | 모두 private / working',
     );
     for (const [when, { rust, renderer, all }] of Object.entries(memory)) {
       lines.push(
-        `  ${when}: ${rust.private} / ${rust.working} / ${rust.peak_working} | ${renderer.private} / ${renderer.working} | ${all.private} / ${all.working}`,
+        `  ${when}: ${rust.private} / ${rust.peak_private} / ${rust.working} / ${rust.peak_working} | ${renderer.private} / ${renderer.working} | ${all.private} / ${all.working}`,
       );
     }
+    const { before, ...later } = memory;
+    const peak = Math.max(...Object.values(later).map(({ rust }) => rust.peak_private));
+    lines.push(
+      `Rust 메모리가 가장 늘었을 때(NF-PERF-08, 색인하는 동안 포함): +${(peak - before.rust.private).toFixed(1)}MB`,
+    );
   }
   return lines;
 }
@@ -418,6 +427,8 @@ async function main(args) {
   if (mode === '--prepare') {
     prepare();
     await startAlone(); // WebView2가 처음 뜰 때 프로필을 만드는 시간을 재지 않는다
+    // msedgedriver를 받아 둔다. 재부팅한 뒤에 받다가 실패하면 재부팅부터 다시 해야 한다.
+    await closeApp(await launch());
     restore();
     console.log('준비했습니다. 재부팅 직후 값은 재부팅한 뒤 npm run perf:app -- --cold로 잽니다.');
     return 0;
