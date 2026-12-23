@@ -7,6 +7,15 @@
  */
 const END_ERROR = 2;
 
+/** 스크롤이 우리가 맞춘 자리 `placed`에서 벗어났는지. 독자가 무엇으로 옮겼는지는 보지 않는다. */
+export function scrolledAway(scroller: HTMLElement, placed: number): boolean {
+  const { scrollTop, scrollHeight, clientHeight } = scroller;
+  if (Math.abs(scrollTop - placed) <= 1) return false;
+  // 목록이 짧아지면 브라우저가 스크롤을 끝으로 당긴다. 독자가 옮긴 것이 아니다.
+  const pulled = scrollTop < placed && scrollHeight - clientHeight - scrollTop <= END_ERROR;
+  return !pulled;
+}
+
 /**
  * 서랍의 목록을 열 때 `rowNow()`의 줄을 가운데에 두고 초점을 준다. 글자나 창의 크기가 바뀌면 줄의 높이도
  * 바뀌므로, 독자가 자리를 옮기기 전까지는 다시 가운데에 맞춘다. 돌려준 함수를 부르면 그만둔다.
@@ -40,11 +49,7 @@ export function holdRow(
   const left = () => {
     const focused = document.activeElement;
     if (focused !== row && list.contains(focused)) return true;
-    const { scrollTop, scrollHeight, clientHeight } = scroller;
-    if (Math.abs(scrollTop - placed) <= 1) return false;
-    // 목록이 짧아지면 브라우저가 스크롤을 끝으로 당긴다. 독자가 옮긴 것이 아니다.
-    const pulled = scrollTop < placed && scrollHeight - clientHeight - scrollTop <= END_ERROR;
-    return !pulled;
+    return scrolledAway(scroller, placed);
   };
 
   scroller.style.overflowAnchor = 'none';
