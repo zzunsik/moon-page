@@ -118,23 +118,23 @@ for (const { name, open } of allContrastCases) {
   });
 }
 
-/** 지금 대비 테마의 시스템 색. */
-const systemColors = (page: Page) =>
+/** 지금 대비 테마에서 고른 것을 칠하는 색. */
+const highlightColor = (page: Page) =>
   page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'));
-    probe.style.cssText = 'background: Canvas; color: Highlight';
-    const { backgroundColor, color } = getComputedStyle(probe);
+    probe.style.color = 'Highlight';
+    const { color } = getComputedStyle(probe);
     probe.remove();
-    return { canvas: backgroundColor, highlight: color };
+    return color;
   });
 
 for (const { name, open } of allContrastCases.filter(({ screen }) => screen === 'reader-toc')) {
   test(`고른 탭과 켜진 막대 단추가 색 하나로만 구별되지 않는다: ${name}`, async ({ page }) => {
     await open(page);
-    const { canvas, highlight } = await systemColors(page);
+    const highlight = await highlightColor(page);
     const tab = (title: string) => page.getByRole('tab', { name: title });
     await expect(tab('목차')).toHaveCSS('border-bottom-color', highlight);
-    await expect(tab('검색')).toHaveCSS('border-bottom-color', canvas);
+    await expect(tab('검색')).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
 
     const bar = page.getByRole('toolbar', { includeHidden: true });
     const button = (title: string) =>

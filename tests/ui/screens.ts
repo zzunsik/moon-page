@@ -295,19 +295,20 @@ export const allContrastCases = screens.flatMap((screen) =>
     },
   })),
 );
-const contrastCases = allContrastCases.filter(({ screen }) => contrastScreens.includes(screen));
+export const contrastCases = allContrastCases.filter(({ screen }) =>
+  contrastScreens.includes(screen),
+);
 
-export const cases = [
-  ...screens.flatMap((screen) =>
-    themes.flatMap((theme) =>
-      textScales.map((scale) => ({
-        name: `${screen.name}-${theme}-${scale}`,
-        open: (page: Page) => openScreen(page, screen, { theme, scale }),
-      })),
-    ),
+export const themeCases = screens.flatMap((screen) =>
+  themes.flatMap((theme) =>
+    textScales.map((scale) => ({
+      name: `${screen.name}-${theme}-${scale}`,
+      open: (page: Page) => openScreen(page, screen, { theme, scale }),
+    })),
   ),
-  ...contrastCases,
-];
+);
+
+export const cases = [...themeCases, ...contrastCases];
 
 export async function openScreen(
   page: Page,
