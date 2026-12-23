@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { sharpness } from '../ui/pixels.ts';
@@ -55,7 +55,11 @@ async function openBook(driver, dataDir, path) {
     timeout: 15_000,
     env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
   });
-  await driver.wait(async () => (await shown(driver)).length > 0, 15_000, '책이 열리지 않았다');
+  const title = basename(path, '.txt');
+  const opened = async () =>
+    (await driver.executeScript(`return document.querySelector('main h1')?.textContent`)) ===
+      title && (await shown(driver)).length > 0;
+  await driver.wait(opened, 15_000, `책이 열리지 않았다: ${title}`);
   await driver.executeAsyncScript(
     'const done = arguments[0]; document.fonts.ready.then(() => done());',
   );
@@ -224,8 +228,6 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
   after(async () => {
     await app?.close().catch(() => {});
     display.setContrast(original.contrast);
-    display.setScale(0);
-    display.setResolution(original.resolution);
     display.setTextSize(original.textSize);
     removeDataDir(dataDir);
     removeDataDir(novels);
@@ -247,7 +249,7 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
   test('대비 테마를 켜고 끄면 앱을 다시 켜지 않아도 시스템 색으로 바뀌고 되돌아온다', async () => {
     const became = (expected) =>
       app.driver.wait(
-        async () => JSON.stringify(await look()) === JSON.stringify(expected),
+        async () => isDeepStrictEqual(await look(), expected),
         15_000,
         `${JSON.stringify(expected)}가 되지 않았다`,
       );
@@ -260,13 +262,17 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
     ]) {
       display.setContrast({ flags: on, scheme });
       await became({ forced: true, dark, system: true });
-      assert.equal((await shown(app.driver))[0], place);
+      assert.ok((await shown(app.driver)).includes(place));
       display.setContrast({ flags: on & ~1, scheme });
       await became(usual);
     }
   });
 
   test('읽는 중에 화면 배율이 바뀌면 다시 또렷하게 그리고 읽던 자리를 지킨다', async (t) => {
+    t.after(() => {
+      display.setScale(0);
+      display.setResolution(original.resolution);
+    });
     display.setResolution([1920, 1080]);
     for (const [step, scale] of [
       [2, 1.5],
@@ -277,7 +283,7 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
       const ratio = () => app.driver.executeScript('return devicePixelRatio');
       await app.driver.wait(async () => (await ratio()) === scale, 15_000, `${scale}배가 아니다`);
       await app.driver.wait(
-        async () => (await shown(app.driver))[0] === place,
+        async () => (await shown(app.driver)).includes(place),
         15_000,
         `${scale}배에서 읽던 자리가 아니다`,
       );

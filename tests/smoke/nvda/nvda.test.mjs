@@ -1,0 +1,134 @@
+// NVDA가 실제 앱에서 읽는 말(NF-A11Y-08, NF-A11Y-13, #46). NVDA를 켜고 끄므로 CI에서만 돈다.
+// NVDA와 Guidepup은 이 폴더의 package.json으로만 받는다. 준비하는 명령은 ci.yml의 smoke job에 있다.
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { promisify } from 'node:util';
+import { By, until } from 'selenium-webdriver';
+import { text } from '../../../src/lib/strings/ko.ts';
+import { powershell } from '../connections.mjs';
+import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
+
+const ci = Boolean(process.env.CI) && process.platform === 'win32';
+
+// 지어낸 책.
+const paragraphs = Array.from(
+  { length: 40 },
+  (_, i) => `${i + 1}번째 등불이 켜졌다. 노인은 말없이 찻잔을 내려놓았다. 바람이 창틀을 두드렸다.`,
+);
+const chapters = ['제1화 켜진 등불', '제2화 닫힌 창', '제3화 빈 찻잔'];
+
+/** 앱의 창을 맨 앞으로 가져온다. NVDA는 앞에 있는 창을 읽는다. */
+const bringToFront = () =>
+  powershell(`
+    $native = Add-Type -PassThru -Name Front -Namespace Moon -MemberDefinition '
+      [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+      [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
+    $window = (Get-Process moon-page).MainWindowHandle
+    [void]$native::SetForegroundWindow($window)
+    $native::GetForegroundWindow() -eq $window`);
+
+describe('NVDA가 읽는 말', { skip: !ci }, () => {
+  let nvda;
+  let app;
+  let dataDir;
+  let novels;
+  before(async () => {
+    ({ nvda } = await import('@guidepup/guidepup'));
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    const book = join(novels, '정류장.txt');
+    writeFileSync(book, chapters.map((name) => [name, ...paragraphs].join('\n\n')).join('\n\n\n'));
+
+    app = await launchApp(dataDir);
+    await click('update.ask.no');
+    await promisify(execFile)(application, [book], {
+      timeout: 15_000,
+      env: { ...process.env, MOON_PAGE_DATA_DIR: dataDir },
+    });
+    await click('reader.guide.close');
+    await nvda.start();
+    assert.equal(bringToFront(), 'True');
+  });
+  after(async () => {
+    await nvda?.stop();
+    await app?.close();
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  async function click(key) {
+    const locator = By.xpath(`//button[normalize-space()='${text(key)}']`);
+    const button = await app.driver.wait(until.elementLocated(locator), 15_000, `없다: ${key}`);
+    await button.click();
+  }
+
+  /** `action`을 하는 동안 NVDA가 말한 것. NVDA가 숫자 뒤에 넣는 빈칸은 뺀다. */
+  async function spoken(t, action) {
+    await nvda.clearSpokenPhraseLog();
+    await action();
+    const phrases = await nvda.spokenPhraseLog();
+    t.diagnostic(phrases.join(' | '));
+    return phrases.map((phrase) => phrase.replace(/\s/g, ''));
+  }
+  /** 키를 누르고 이어지는 말까지 모두 듣는다. */
+  const press = (key) => nvda.press(key, { capture: true });
+
+  /** `parts`가 이 차례로 들어 있는지 본다. */
+  function hears(phrases, ...parts) {
+    const all = phrases.join('|');
+    let from = 0;
+    for (const part of parts) {
+      const at = all.indexOf(part.replace(/\s/g, ''), from);
+      assert.notEqual(at, -1, `"${part}"을 읽지 않았다: ${all}`);
+      from = at + 1;
+    }
+  }
+
+  test('본문을 제목부터 문단 하나씩 읽는다', async (t) => {
+    const phrases = await spoken(t, async () => {
+      for (let i = 0; i < 8; i++) await nvda.next();
+    });
+    const from = phrases.findIndex((phrase) => phrase.includes('heading,level2'));
+    const [number, title] = chapters[0].split(' ');
+    assert.deepEqual(
+      phrases.slice(from, from + 5),
+      [`heading, level 2, ${number}`, `heading, level 2, ${title}`, ...paragraphs.slice(0, 3)].map(
+        (phrase) => phrase.replace(/\s/g, ''),
+      ),
+    );
+  });
+
+  test('목차를 열면 서랍의 이름과 지금 장을 읽는다', async (t) => {
+    const phrases = await spoken(t, () => press('Control+t'));
+    hears(phrases, '정류장, dialog', chapters[0]);
+  });
+
+  test('검색칸의 이름과 찾은 수를 읽는다', async (t) => {
+    hears(await spoken(t, () => press('Control+f')), text('search.query'), 'edit');
+    // Guidepup은 한글을 누르지 못한다.
+    await app.driver.actions().sendKeys('찻잔').perform();
+    const count = chapters.length * paragraphs.length + 1;
+    hears(await spoken(t, () => press('Enter')), text('search.done', { count }));
+  });
+
+  test('설정의 묶음과 컨트롤의 값을 읽는다', async (t) => {
+    hears(await spoken(t, () => press('Control+,')), '보기 설정, dialog');
+    const phrases = await spoken(t, async () => {
+      for (let i = 0; i < 6; i++) await press('Tab');
+    });
+    hears(phrases, '글꼴, region', '글자 크기, grouping', '줄 간격, slider, 1.85', '테마, region');
+  });
+
+  test('서재의 책을 제목과 진행률로 읽는다', async (t) => {
+    await press('Escape');
+    await press('Control+w');
+    const phrases = await spoken(t, async () => {
+      for (let i = 0; i < 6; i++) await press('Tab');
+    });
+    hears(phrases, '모든 책, list', '정류장', 'button');
+  });
+});

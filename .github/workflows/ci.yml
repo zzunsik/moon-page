@@ -352,6 +352,14 @@ jobs:
           netsh int ipv4 set dynamicport tcp start=49152 num=16383
           netsh int ipv6 set dynamicport tcp start=49152 num=16383
 
+      # NVDA를 모는 도구다. 이 job만 쓰므로 따로 받는다. 설치 스크립트가 받는 녹화 도구는 쓰지 않는다.
+      - name: NVDA
+        working-directory: tests/smoke/nvda
+        run: |
+          npm ci --ignore-scripts
+          npx guidepup setup --ci
+          npx guidepup install nvda
+
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci 2>&1 | tee "$RUNNER_TEMP/smoke-test.log"
 
