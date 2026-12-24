@@ -202,9 +202,9 @@ test('결과로 옮긴 바로 뒤에 굴린 휠은 그 쪽에서부터 넘긴다
   await expect.poll(() => highlighted(page)).toEqual(once('붉은 실'));
   const found = await spot(page);
   await page.mouse.move(800, 400);
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -100);
   await expect.poll(() => spot(page)).not.toBe(found);
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 100);
   await expect.poll(() => spot(page)).toBe(found);
   expect(await highlighted(page)).toEqual(once('붉은 실'));
 });
