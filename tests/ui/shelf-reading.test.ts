@@ -99,3 +99,26 @@ test('읽던 책을 빼면 앞서 읽던 책이 카드에 오고, 다른 책을 
   await expect(card(page, '겨울 바다의 편지')).toBeVisible();
   await expect(button(page, '이어 읽기')).toBeFocused();
 });
+
+for (const [how, query] of [
+  ['여는 중', 'open_ms=400'],
+  ['고른 책을 여는 중', 'choose&choose_ms=400'],
+] as const) {
+  test(`책이 다 열리기 전에 나가도 서재가 새 목록을 보인다: ${how}`, async ({ page }) => {
+    await page.goto(`/app.html?library=6&shape=short&${query}`);
+    await button(page, '별을 세는 밤 새 책').click();
+    if (how === '고른 책을 여는 중') {
+      await page.getByRole('radio', { name: /새 책/ }).check();
+      await button(page, '이어 읽기').click();
+    }
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Control+w');
+    // 기다리지 않고 서재를 먼저 보인다.
+    await expect(card(page, '달빛 정류장')).toBeVisible();
+    await expect(button(page, '별을 세는 밤 새 책')).toBeFocused();
+
+    // 책이 열려 가장 최근에 읽은 책이 된다. 초점은 잃지 않는다.
+    await expect(card(page, '별을 세는 밤')).toBeVisible();
+    await expect(page.locator(':focus')).toHaveAccessibleName(/^(이어 읽기|별을 세는 밤 .*)$/);
+  });
+}

@@ -137,20 +137,35 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::DragDrop(event) = event else {
         return;
     };
-    let app = window.app_handle();
-    let over = match event {
-        DragDropEvent::Enter { paths, .. } => !paths.is_empty(),
-        DragDropEvent::Drop { paths, .. } => {
-            open(app, paths.clone());
-            false
-        }
-        DragDropEvent::Leave => false,
-        _ => return,
+    let Some(Drag { over, dropped }) = drag(event) else {
+        return;
     };
+    let app = window.app_handle();
+    open(app, dropped);
     if let Some(webview) = app.state::<FileRequests>().webview() {
         // 웹뷰가 닫혔으면 받을 곳이 없다.
         let _ = webview.send(AppEvent::FileDrag { over });
     }
+}
+
+/// 끌어다 놓기 하나에 할 일.
+#[derive(Debug, PartialEq)]
+struct Drag {
+    /// 놓을 곳을 보일지.
+    over: bool,
+    /// 놓아서 열 파일.
+    dropped: Vec<PathBuf>,
+}
+
+/// 끄는 중에 움직인 것처럼 달라지는 것이 없으면 `None`이다.
+fn drag(event: &DragDropEvent) -> Option<Drag> {
+    let (over, dropped) = match event {
+        DragDropEvent::Enter { paths, .. } => (!paths.is_empty(), Vec::new()),
+        DragDropEvent::Drop { paths, .. } => (false, paths.clone()),
+        DragDropEvent::Leave => (false, Vec::new()),
+        _ => return None,
+    };
+    Some(Drag { over, dropped })
 }
 
 #[cfg(test)]
@@ -162,10 +177,12 @@ mod tests {
 
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
+    use tauri::{DragDropEvent, PhysicalPosition};
 
-    use super::{FileRequests, add, from_args, lock};
+    use super::{Drag, FileRequests, add, drag, from_args, lock};
     use crate::ipc::AppEvent;
     use crate::library::Library;
+    use crate::logging;
 
     fn channel() -> (Channel<AppEvent>, mpsc::Receiver<Value>) {
         let (sender, received) = mpsc::channel();
@@ -266,6 +283,73 @@ mod tests {
             to_value(add(&library, &[moon])).unwrap(),
             json!({ "type": "open_failed", "error": { "code": "internal", "retry": false } })
         );
+    }
+
+    /// 전역 로거를 쓴다. nextest는 시험마다 프로세스를 나눈다.
+    #[test]
+    fn adding_files_leaves_no_private_values_in_the_log() {
+        let logs = tempfile::tempdir().unwrap();
+        logging::init(logs.path()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().file_name().unwrap().to_str().unwrap();
+        let library = Arc::new(Library::new(&dir.path().join("data")));
+        let paths = ["MARKER-ONE.txt", "MARKER-TWO.txt", "MARKER-EMPTY.txt"].map(|name| {
+            let path = dir.path().join(name);
+            fs::write(&path, name.strip_suffix("-EMPTY.txt").map_or(name, |_| "")).unwrap();
+            path
+        });
+        let missing = dir.path().join("MARKER-MISSING.txt");
+
+        add(&library, &paths[..1]);
+        add(&library, &paths);
+        add(&library, &paths[2..]);
+        add(&library, &[missing]);
+        library.close();
+        add(&library, &paths);
+
+        let log = fs::read_to_string(logs.path().join("moon-page.log")).unwrap();
+        for private in ["MARKER", folder, ".txt"] {
+            assert!(!log.contains(private), "로그에 {private}가 남았다:\n{log}");
+        }
+        for kept in [
+            "파일 1개를 넣었다",
+            "파일 3개를 넣었다",
+            "파일 1개를 넣지 못했다: EmptyFile",
+            "파일 1개를 넣지 못했다: FileNotFound",
+            "파일 3개를 넣지 못했다: Internal",
+        ] {
+            assert!(log.contains(kept), "로그에 {kept:?}가 없다:\n{log}");
+        }
+    }
+
+    #[test]
+    fn dropped_files_are_opened_and_the_target_shows_only_while_dragging_files() {
+        let position = PhysicalPosition::new(0.0, 0.0);
+        let paths = vec![PathBuf::from("달.txt"), PathBuf::from("별.txt")];
+        let enter = |paths: &[PathBuf]| DragDropEvent::Enter {
+            paths: paths.to_vec(),
+            position,
+        };
+        let target = |over| {
+            Some(Drag {
+                over,
+                dropped: Vec::new(),
+            })
+        };
+
+        assert_eq!(drag(&enter(&paths)), target(true));
+        assert_eq!(drag(&enter(&[])), target(false), "글을 끄는 중이다");
+        assert_eq!(drag(&DragDropEvent::Over { position }), None);
+        assert_eq!(drag(&DragDropEvent::Leave), target(false));
+        let dropped = DragDropEvent::Drop {
+            paths: paths.clone(),
+            position,
+        };
+        let expected = Drag {
+            over: false,
+            dropped: paths,
+        };
+        assert_eq!(drag(&dropped), Some(expected));
     }
 
     #[test]

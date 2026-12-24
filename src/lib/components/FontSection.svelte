@@ -1,10 +1,8 @@
 <!-- 설정 시트의 글꼴 구역(docs/DESIGN.md 7.3절, 8장). -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { isShown, type ShownCode } from '../errors';
   import type { Font } from '../ipc/types/Font';
   import type { Settings } from '../ipc/types/Settings';
-  import { alerts } from '../state/alerts.svelte';
   import { fonts } from '../state/fonts.svelte';
   import { settings } from '../state/settings.svelte';
   import { text } from '../strings/ko';
@@ -14,11 +12,13 @@
   let { current }: { current: Settings } = $props();
 
   const id = $props.id();
-  let importing = $state(false);
-  /** 고른 파일을 거절한 까닭. */
-  let refused = $state<ShownCode | null>(null);
+  const { importing, refused } = $derived(fonts);
 
-  onMount(() => void fonts.refresh());
+  onMount(() => {
+    void fonts.refresh();
+    // 까닭을 보고 시트를 닫았으면 다시 보이지 않는다.
+    return () => (fonts.refused = null);
+  });
 
   interface Row {
     font: Font;
@@ -48,18 +48,6 @@
   ]);
 
   const key = (font: Font) => (typeof font === 'object' ? font.user : font);
-
-  async function pickFile() {
-    if (importing) return;
-    importing = true;
-    refused = null;
-    const error = await fonts.import();
-    importing = false;
-    if (!error || !isShown(error)) return;
-    // 파일 탓이 아닌 것은 여기서 고칠 수 없다.
-    if (error.code === 'font_invalid' || error.code === 'font_too_large') refused = error.code;
-    else alerts.show(error);
-  }
 </script>
 
 <SettingsSection title={text('settings.font')}>
@@ -81,7 +69,7 @@
     type="button"
     aria-disabled={importing}
     aria-describedby={refused ? `${id}-refused` : undefined}
-    onclick={pickFile}
+    onclick={() => void fonts.import()}
   >
     <Icon name="plus" />{text('font.import')}
   </button>

@@ -185,4 +185,78 @@ test.describe('설정 시트의 업데이트 확인', () => {
     await button(page, '확인하지 않기').focus();
     await expect(button(page, '확인하지 않기')).toBeFocused();
   });
+
+  test('시트가 덮는 동안에도 띠의 알림 영역은 접근성 트리에 남는다', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    /** 접근성 트리에서 본 역할. 빠졌으면 `null`이다. Playwright의 getByRole은 inert를 보지 않는다. */
+    const roleOf = async (selector: string) => {
+      const { root } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { nodes } = await cdp.send('Accessibility.getPartialAXTree', {
+        nodeId,
+        fetchRelatives: false,
+      });
+      return nodes[0].ignored ? null : (nodes[0].role!.value as string);
+    };
+    await page.setViewportSize({ width: 800, height: 600 });
+    await open(page, 'ask_update');
+    expect(await roleOf('.bands')).toBe('status');
+    expect(await roleOf('.bands button')).toBe('button');
+
+    await openSheet(page);
+    await expect(toggle(page)).toBeVisible();
+    // 영역까지 빠지면 시트를 닫을 때 새로 생긴 것이라, 덮인 동안 뜬 띠를 읽지 않는다.
+    expect(await roleOf('.bands')).toBe('status');
+    expect(await roleOf('.bands button')).toBeNull();
+  });
+
+  for (const [result, query] of [
+    ['새 버전', ''],
+    ['실패', '&update_check=network_unavailable'],
+  ] as const) {
+    test(`확인이 끝나기 전에 끄면 결과를 알리지 않는다: ${result}`, async ({ page }) => {
+      await open(page, `ask_update&update_ms=400${query}`);
+      await openSheet(page);
+      await toggle(page).click();
+      await expect.poll(() => calls(page)).toContainEqual(['app_update_check_now']);
+      await toggle(page).click();
+      await expect(toggle(page)).not.toBeChecked();
+      await page.waitForTimeout(700);
+      await expect(page.locator('.band')).toHaveCount(0);
+    });
+  }
+
+  for (const [when, query] of [
+    ['답한 뒤', `settings=${JSON.stringify({ 'update.enabled': false })}`],
+    ['질문이 떠 있을 때', 'ask_update'],
+  ] as const) {
+    test(`저장이 늦어도 누른 값이 보이고 옛 값으로 돌아가지 않는다: ${when}`, async ({ page }) => {
+      await open(page, `${query}&settings_ms=200`);
+      await openSheet(page);
+      const seen = await toggle(page).evaluate(async (input: HTMLInputElement) => {
+        const frames: boolean[][] = [];
+        for (let i = 0; i < 5; i += 1) {
+          input.click();
+          const shown: boolean[] = [];
+          for (const start = performance.now(); performance.now() - start < 110;) {
+            await new Promise(requestAnimationFrame);
+            shown.push(input.checked);
+          }
+          frames.push([...new Set(shown)]);
+        }
+        return frames;
+      });
+      expect(seen).toEqual([[true], [false], [true], [false], [true]]);
+      await expect
+        .poll(async () =>
+          ((await calls(page)) as [string][]).filter(([name]) => name === 'settings_set'),
+        )
+        .toEqual([true, false, true, false, true].map(saved));
+      await expect(toggle(page)).toBeChecked();
+      // 질문의 답은 마지막에 고른 것이라, 확인은 많아야 한 번이다.
+      await page.waitForTimeout(100);
+      const checks = (await calls(page)).filter((call) => (call as string[]).length === 1);
+      expect(checks).toHaveLength(query === 'ask_update' ? 1 : 0);
+    });
+  }
 });

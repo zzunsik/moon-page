@@ -86,7 +86,7 @@ const shapes = {
     long: false,
     windows: true,
     title: (chapter) =>
-      `제${chapter + 1}화 막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 나눈 이야기`,
+      `제${chapter + 1}화 막차를 놓친 사람이 비 내리는 정류장에서 새벽까지 나눈 이야기`,
   },
   /** `fresh`와 같지만 앞의 목차가 한 쪽을 넘는다. */
   fresh_contents: { chapters: 30, paragraphs: 3, long: false, windows: true, contents: true },

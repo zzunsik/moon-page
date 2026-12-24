@@ -190,6 +190,30 @@ test('초점이 있는 칸을 멀리 지나가도 초점이 남고 Tab은 그 �
   await expect(second).toBeInViewport({ ratio: 1 });
 });
 
+test('초점이 있는 줄을 멀리 지나가도 줄 끝에서 Tab, 줄 처음에서 Shift+Tab이 옆 줄로 간다', async ({
+  page,
+}) => {
+  await open(page);
+  const columns = await page.evaluate(
+    () =>
+      getComputedStyle(document.querySelector('main ul')!).gridTemplateColumns.split(' ').length,
+  );
+  const title = (index: number) => `지어낸 이야기 ${994 - index}`;
+  const lastOfRow = button(page, `${title(2 * columns - 1)} 책 정보`);
+  const firstOfNext = button(page, `${title(2 * columns)} 새 책`);
+
+  await lastOfRow.focus();
+  await jump(page, 30_000);
+  await page.keyboard.press('Tab');
+  await expect(firstOfNext).toBeFocused();
+  await expect(firstOfNext).toBeInViewport({ ratio: 1 });
+
+  await jump(page, 30_000);
+  await page.keyboard.press('Shift+Tab');
+  await expect(lastOfRow).toBeFocused();
+  await expect(lastOfRow).toBeInViewport({ ratio: 1 });
+});
+
 test('한참 내린 곳에서도 이어 읽기 카드 다음은 첫 책이고, 마지막 책에서 거꾸로 간다', async ({
   page,
 }) => {

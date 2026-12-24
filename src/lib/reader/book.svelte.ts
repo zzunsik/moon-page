@@ -59,6 +59,8 @@ export interface Contents {
 let previous: Promise<void> = Promise.resolve();
 /** 앞의 책에서 읽은 것이 저장소에 다 들어간 때. 읽지 못하고 닫은 책은 기다리지 않는다. */
 let written: Promise<void> = Promise.resolve();
+/** 다 열리기 전에 닫은 책이 그 뒤에 열렸는지. 열렸으면 서재의 차례와 읽은 때가 바뀐다. */
+let openedLate: Promise<boolean> = Promise.resolve(false);
 /** 지금 열린 책의 위치를 보내는 것. */
 let currentSaver: PositionSaver | null = null;
 
@@ -72,6 +74,13 @@ export async function lastBookWritten(): Promise<void> {
   // 화면을 바꾸면 새 화면이 먼저 만들어진다. 앞의 책이 닫기를 시작한 뒤에 본다.
   await Promise.resolve();
   await written;
+}
+
+/** 닫은 책이 닫은 뒤에 열렸으면 참이다. 한 번만 알린다. */
+export async function lastBookOpenedLate(): Promise<boolean> {
+  const late = openedLate;
+  openedLate = Promise.resolve(false);
+  return late;
 }
 
 /** 열린 책과 닫는 중인 책의 위치, 북마크, 고른 인코딩을 Rust에 다 보낼 때까지 기다린다. */
@@ -89,6 +98,17 @@ interface Change {
   send: () => Promise<SegmentAt>;
   apply: () => void;
   retry: () => void;
+}
+
+function isSamePlace(a: SegmentAt, b: SegmentAt | null): boolean {
+  return a.segment.start === b?.segment.start && a.para === b.para && a.ch === b.ch;
+}
+
+/** 그 자리의 원본 바이트. 문단의 처음은 정확하고, 문단 안에서는 글자 수의 비율로 어림한다. */
+function byteNear({ segment, para, ch }: SegmentAt): number {
+  const { b, t } = segment.paragraphs[para];
+  const end = segment.paragraphs[para + 1]?.b ?? segment.end;
+  return b + Math.floor(((end - b) * ch) / Math.max(1, t.length));
 }
 
 /** 읽기 화면에 열린 책. 화면 하나에 한 번만 쓴다. */
@@ -173,6 +193,8 @@ export class OpenBook {
   /** 지금 읽는 책. 다른 책을 골랐거나 합쳤으면 열라고 한 책이 아니다. */
   #book: number;
   #session: number | null = null;
+  /** Rust가 책을 열어 서재에 적었는지. 화면에 보이기 전에 닫았을 수 있다. */
+  #opened = false;
   #closed = false;
   #askedNext = false;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
@@ -195,8 +217,10 @@ export class OpenBook {
   #changing: Promise<unknown> | null = null;
   /** 지금 인코딩을 적는 중이면 끝날 때. 뒤에 고른 것을 덮지 않게 기다린다. */
   #keeping: Promise<unknown> | null = null;
-  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
+  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했거나 그동안 책을 떠나면 저장한다. */
   #missed: SegmentAt | null = null;
+  /** 책이나 앱을 닫으려고 고른 것을 다 보내기를 기다린다. */
+  #leaving = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
   #tocs = 0;
   /**
@@ -235,6 +259,7 @@ export class OpenBook {
         this.#options.resume,
       );
       this.#session = result.session;
+      this.#opened = result.type === 'ready';
       if (this.#closed) return;
       if (result.type === 'ready') this.#start(result);
       else this.#ask(result.candidates, result.candidates[0]?.book ?? null);
@@ -254,6 +279,7 @@ export class OpenBook {
       const ready = await readerChoose(this.#session!, pick);
       // 고르면 세션이 새로 생기고 앞의 번호는 없어진다.
       this.#session = ready.session;
+      this.#opened = true;
       if (!this.#closed) this.#start(ready);
     } catch (reason) {
       // 파일이 바뀌었으면 후보도 다시 찾아야 한다. 나머지는 세션이 그대로라 다시 고를 수 있다.
@@ -455,6 +481,12 @@ export class OpenBook {
       const at = await sent;
       this.#changing = null;
       apply();
+      if (this.#leaving && this.#missed) {
+        // 닫는 쪽이 이 저장까지 기다린다.
+        this.#changing = this.#saveMissed(this.#missed);
+        await this.#changing;
+        this.#changing = null;
+      }
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
@@ -476,8 +508,21 @@ export class OpenBook {
     }
   }
 
-  /** 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
+  /** 옛 글에서 넘긴 자리를 새 글에서 찾아 저장한다. 찾지 못하면 바꾸기 전에 저장한 자리가 남는다. */
+  async #saveMissed(at: SegmentAt): Promise<void> {
+    if (isSamePlace(at, this.at)) return;
+    try {
+      const { segment, para, ch } = await readerSeek(this.#session!, { byte: byteNear(at) });
+      this.#saver.save({ seg: segment.start, para, ch });
+      await this.#saver.finish();
+    } catch {
+      // 떠나는 중이라 알릴 화면이 없다.
+    }
+  }
+
+  /** 책이나 앱을 닫기 전에, 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
   async changesSent(): Promise<void> {
+    this.#leaving = true;
     // 이어서 고른 것은 앞의 것이 끝나면 바로 시작한다.
     while (this.#changing) await this.#changing;
     await this.#keeping;
@@ -553,6 +598,7 @@ export class OpenBook {
       await readerClose(this.#session).catch(() => {});
     });
     if (this.ready) written = previous;
+    else openedLate = previous.then(() => this.#opened);
   }
 
   #start(ready: ReadyBook): void {
