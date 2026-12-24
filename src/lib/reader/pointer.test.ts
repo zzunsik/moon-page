@@ -46,6 +46,14 @@ describe('휠', () => {
     expect(turns([{ y: 120 }, { y: 31 }, { y: 80 }])).toEqual(['next']);
   });
 
+  it('칸으로 끊어지지 않는 휠이 섞이면 쉬기 전까지 칸으로 세지 않는다', () => {
+    // 고해상도 휠은 잘게 나뉘어 오다가 합쳐져 한 칸과 같은 값으로 오기도 한다.
+    const part = { y: 25, wheelDeltaY: -30 };
+    const merged = { y: 100, wheelDeltaY: -120 };
+    expect(turns([part, merged, part, merged])).toEqual(['next']);
+    expect(turns([part, merged, { ...merged, after: 151 }])).toEqual(['next', 'next']);
+  });
+
   it('터치패드는 쉬기 전까지 한 쪽만 넘긴다', () => {
     const long = Array.from({ length: 200 }, () => ({ y: 25 }));
     expect(turns(long)).toEqual(['next']);
@@ -136,6 +144,12 @@ describe('화면 배율과 휠 설정', () => {
         1.2,
       ),
     ).toEqual([]);
+  });
+
+  it('휠 설정이 4줄이어도 굴린 칸만큼 넘긴다', () => {
+    // 마우스의 한 칸과 터치패드의 차이가 가장 작은 줄 수다.
+    const notch = { y: 400 / 3, wheelDeltaY: -120 };
+    expect(turns([notch, notch, notch])).toEqual(next(3));
   });
 
   it('배율이 250%여도 첫 휠에 합쳐져 온 칸을 모두 센다', () => {
