@@ -20,6 +20,7 @@
   const MIN_ROW = 32;
 
   let list: HTMLOListElement;
+  let hold: ReturnType<typeof holdRow>;
   /** 화살표로 옮긴 줄. 옮기지 않았으면 읽는 장이다. */
   let moved = $state<number | null>(null);
   const stop = $derived(Math.min(moved ?? current ?? 0, items.length - 1));
@@ -37,7 +38,8 @@
     for (let i = Math.max(0, stop - near); i <= stop + near && i < items.length; i++) {
       (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
     }
-    return holdRow(list, () => rowAt(stop));
+    hold = holdRow(list, () => rowAt(stop));
+    return hold.release;
   });
 
   /**
@@ -46,16 +48,7 @@
    * 탭이나 본문에서 목록으로 들어올 때도 줄을 지나므로 창에서 듣는다.
    */
   function beforeTab({ key }: KeyboardEvent) {
-    if (key !== 'Tab' || whole) return;
-    const scroller = list.closest<HTMLElement>('.content')!;
-    const { top } = scroller.getBoundingClientRect();
-    const seen = [...list.children].find((row) => row.getBoundingClientRect().bottom > top);
-    const before = seen?.getBoundingClientRect().top ?? 0;
-    flushSync(() => (whole = true));
-    // 스크롤 보정이 꺼져 있으면 holdRow가 읽는 장을 다시 가운데에 둔다.
-    if (!seen || scroller.style.overflowAnchor === 'none') return;
-    // 위의 줄이 추정 높이에서 실제 높이로 바뀐 만큼 옮긴다. 브라우저의 보정은 이때 빠지기도 한다.
-    scroller.scrollTop += seen.getBoundingClientRect().top - before;
+    if (key === 'Tab' && !whole) hold.keepView(() => flushSync(() => (whole = true)));
   }
 
   function onkeydown(event: KeyboardEvent) {
