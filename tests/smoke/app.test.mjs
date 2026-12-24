@@ -8,13 +8,15 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
@@ -27,6 +29,7 @@ import {
   launchApp,
   makeDataDir,
   removeDataDir,
+  removeWebviewDir,
   runningProcesses,
   waitForFreePorts,
   waitForNoApp,
@@ -95,6 +98,63 @@ describe('앱과 드라이버를 띄우고 닫는 도구', () => {
     }
     assert.equal(await waitForFreePorts(300), undefined);
   });
+
+  test(
+    'WebView2 데이터는 켤 때마다 새 폴더에 두고 닫으면 그 폴더만 지운다',
+    { skip: process.platform !== 'win32' },
+    async () => {
+      const parent = process.env.RUNNER_TEMP || tmpdir();
+      const dataDir = makeDataDir();
+      const neighbor = mkdtempSync(join(parent, 'moon-page-webview-'));
+      const used = [];
+      try {
+        for (let i = 0; i < 2; i++) {
+          const app = await launchApp(dataDir);
+          try {
+            used.push(app.webviewDir);
+            assert.deepEqual(readdirSync(app.webviewDir), ['EBWebView'], 'WebView2가 쓰지 않았다');
+          } finally {
+            await app.close();
+          }
+        }
+        assert.deepEqual(used.map(dirname), [parent, parent]);
+        assert.notEqual(used[0], used[1]);
+        assert.deepEqual(used.filter(existsSync), [], '닫은 뒤에도 남았다');
+        assert.ok(existsSync(neighbor), '만들지 않은 폴더를 지웠다');
+      } finally {
+        removeDataDir(neighbor);
+        removeDataDir(dataDir);
+      }
+    },
+  );
+
+  test(
+    '다른 프로세스가 쥔 WebView2 데이터 폴더는 지우지 못해도 알리기만 한다',
+    { skip: process.platform !== 'win32' },
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'moon-page-webview-'));
+      // Windows는 어떤 프로세스의 작업 폴더인 폴더를 지우지 못한다.
+      const holder = spawn(
+        process.execPath,
+        ['-e', `console.log('held'); setInterval(() => {}, 1_000);`],
+        { cwd: dir },
+      );
+      const released = once(holder, 'exit');
+      const told = t.mock.method(console, 'error', () => {});
+      try {
+        await once(holder.stdout, 'data');
+        assert.doesNotThrow(() => removeWebviewDir(dir));
+        assert.ok(existsSync(dir), '쥐고 있는데 지워졌다');
+        assert.equal(told.mock.callCount(), 1);
+        assert.match(told.mock.calls[0].arguments[0], /WebView2 데이터 폴더를 지우지 못했습니다/);
+      } finally {
+        holder.kill();
+        await released;
+      }
+      removeWebviewDir(dir);
+      assert.ok(!existsSync(dir), '놓았는데 지우지 못했다');
+    },
+  );
 });
 
 describe('지난 실행이 비정상 종료된 실제 앱', () => {
