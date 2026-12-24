@@ -384,11 +384,12 @@ function runStep(job, env, before = '') {
 // bash나 jq가 없는 PC에서도 건너뛰지만, CI의 Linux(web job)에서는 건너뛰지 않고 실패한다.
 const onWindows = process.platform === 'win32';
 const hasShell = !onWindows && spawnSync('bash', ['-c', 'jq --version']).status === 0;
+// describe에 주면 묶음 하나로 세어, 건너뛴 시험의 수가 단계 요약에 0으로 나온다.
 const skip =
   (onWindows && 'Linux에서만 도는 단계입니다. CI의 web job이 시험합니다.') ||
   (!hasShell && !process.env.CI && 'bash나 jq가 없습니다. CI의 web job이 시험합니다.');
 
-describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', { skip }, () => {
+describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', () => {
   /** 모두 성공한 실행의 job과 결론. changes로 일부를 바꾼다. undefined면 그 job이 없던 실행이다. */
   const finished = (changes = {}) => ({
     ...{ 'build-plan': 'success', rust: 'success', web: 'success' },
@@ -435,35 +436,43 @@ describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', { s
     return build === 'true' ? '새로 돌림' : JSON.parse(reused);
   }
 
-  test('모두 성공한 실행이 있으면 그 결과를 다시 쓴다', () => {
+  test('모두 성공한 실행이 있으면 그 결과를 다시 쓴다', { skip }, () => {
     assert.deepEqual(plan(finished()), success);
   });
 
-  test('묶음 하나가 실패했으면 실패로 다시 쓴다', () => {
+  test('묶음 하나가 실패했으면 실패로 다시 쓴다', { skip }, () => {
     assert.deepEqual(plan(finished({ 'ui (2)': 'failure' })), { ...success, ui: 'failure' });
   });
 
-  test('묶음 하나라도 취소되거나 건너뛰었으면 나머지가 성공이어도 다시 쓰지 않는다', () => {
-    for (const conclusion of ['cancelled', 'skipped', 'timed_out', null]) {
-      assert.equal(plan(finished({ 'ui (2)': conclusion })), '새로 돌림', `ui (2): ${conclusion}`);
-    }
-    const both = finished({ 'ui (1)': 'failure', 'ui (2)': 'cancelled' });
-    assert.equal(plan(both), '새로 돌림', '하나는 실패, 하나는 취소');
-  });
+  test(
+    '묶음 하나라도 취소되거나 건너뛰었으면 나머지가 성공이어도 다시 쓰지 않는다',
+    { skip },
+    () => {
+      for (const conclusion of ['cancelled', 'skipped', 'timed_out', null]) {
+        assert.equal(
+          plan(finished({ 'ui (2)': conclusion })),
+          '새로 돌림',
+          `ui (2): ${conclusion}`,
+        );
+      }
+      const both = finished({ 'ui (1)': 'failure', 'ui (2)': 'cancelled' });
+      assert.equal(plan(both), '새로 돌림', '하나는 실패, 하나는 취소');
+    },
+  );
 
-  test('빠진 job이 있으면 다시 쓰지 않는다', () => {
+  test('빠진 job이 있으면 다시 쓰지 않는다', { skip }, () => {
     assert.equal(plan(finished({ 'ui-shots': undefined })), '새로 돌림');
     assert.equal(plan(finished({ rust: 'cancelled' })), '새로 돌림');
     assert.equal(plan(), '새로 돌림');
   });
 
-  test('새 실행이 취소됐으면 그 앞의 끝난 실행을 본다', () => {
+  test('새 실행이 취소됐으면 그 앞의 끝난 실행을 본다', { skip }, () => {
     const cancelled = finished({ 'ui (3)': 'cancelled' });
     assert.deepEqual(plan(cancelled, finished({ web: 'failure' })), { ...success, web: 'failure' });
   });
 });
 
-describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', { skip }, () => {
+describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', () => {
   const needs = /needs:\s*\[([^\]]*)\]/.exec(all['ci-passed'])[1].split(', ');
   const reusable = needs.filter((job) => /outputs\.run-build == 'true'/.test(all[job]));
 
@@ -479,12 +488,12 @@ describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', {
     return status === 0;
   }
 
-  test('모두 성공하면 통과한다. smoke-issue는 할 일이 없으면 건너뛴다', () => {
+  test('모두 성공하면 통과한다. smoke-issue는 할 일이 없으면 건너뛴다', { skip }, () => {
     assert.equal(passes({}), true);
     assert.equal(passes({ 'smoke-issue': 'skipped' }), true);
   });
 
-  test('어느 job이든 실패, 취소, 건너뜀이면 실패한다', () => {
+  test('어느 job이든 실패, 취소, 건너뜀이면 실패한다', { skip }, () => {
     for (const job of needs) {
       for (const result of ['failure', 'cancelled', 'skipped']) {
         if (job === 'smoke-issue' && result === 'skipped') continue;
@@ -493,7 +502,7 @@ describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', {
     }
   });
 
-  test('다시 쓰기로 해 건너뛴 job은 이전 결과를 따른다', () => {
+  test('다시 쓰기로 해 건너뛴 job은 이전 결과를 따른다', { skip }, () => {
     const skipped = Object.fromEntries(reusable.map((job) => [job, 'skipped']));
     const reused = Object.fromEntries(reusable.map((job) => [job, 'success']));
     assert.equal(passes(skipped, { runBuild: 'false', reused }), true);
