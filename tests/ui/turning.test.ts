@@ -479,6 +479,52 @@ test.describe('넘김 애니메이션', () => {
     expect((await turnAndLook(page, 'PageDown')).map(({ moved }) => moved)).toEqual([-width - 48]);
   });
 
+  test('조각을 넘을 때 미는 동안 앞 쪽의 글도 보인다', async ({ page }) => {
+    await openBook(page, 'tiny', { 'reader.turn_animation': true });
+    await expect(page.locator('.clip')).toHaveCount(2);
+    /** 화면에 그려진 문단. 숨긴 글은 `elementsFromPoint`에 나오지 않는다. */
+    const drawn = () =>
+      page.locator('.view').evaluate((view) => {
+        const { left, top, width, height } = view.getBoundingClientRect();
+        const found = new Set<string>();
+        for (let x = 5; x < width; x += 20) {
+          for (let y = 5; y < height; y += 10) {
+            for (const element of document.elementsFromPoint(left + x, top + y)) {
+              const paragraph = element.closest<HTMLElement>('[data-p]');
+              const segment = element.closest<HTMLElement>('[data-seg]');
+              if (paragraph) found.add(`${segment!.dataset.seg}:${paragraph.dataset.p}`);
+            }
+          }
+        }
+        return [...found].sort();
+      });
+    for (const key of ['PageDown', 'PageUp']) {
+      const before = await drawn();
+      expect(before.length).toBeGreaterThan(0);
+      // 두 쪽이 함께 보이는 데서 멈춘다.
+      await page.evaluate(async (key) => {
+        const init = { key, bubbles: true, cancelable: true };
+        document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+        while (document.getAnimations().length === 0) await new Promise((done) => setTimeout(done));
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getTiming().duration) / 4;
+        }
+      }, key);
+      const during = await drawn();
+      await page.evaluate(() => document.getAnimations().forEach((each) => each.play()));
+      await visibleAfter(page);
+      const after = await drawn();
+      expect(
+        after.filter((each) => before.includes(each)),
+        key,
+      ).toEqual([]);
+      const from = (shown: string[]) => during.filter((each) => shown.includes(each)).length;
+      expect(from(before), `${key}: 앞 쪽`).toBeGreaterThan(0);
+      expect(from(after), `${key}: 넘긴 쪽`).toBeGreaterThan(0);
+    }
+  });
+
   /** 움직임이 끝난 뒤에 보이는 글. */
   async function visibleAfter(page: Page) {
     await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);

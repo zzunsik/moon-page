@@ -11,6 +11,7 @@ import { isDeepStrictEqual, promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { sharpness } from '../ui/pixels.ts';
+import { cleanUp } from './clean-up.mjs';
 import * as display from './display.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from './launch.mjs';
 import { addManyBooks, drawnBooks, scrollToBook } from './many-books.mjs';
@@ -106,11 +107,13 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     novels = makeDataDir();
     app = await start(dataDir, writeBook(novels, '정류장'));
   });
-  after(async () => {
-    await app?.close();
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => app?.close(),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
 
   /** `ready`가 참인 요소가 나올 때까지 읽는다. 그 화면의 모든 컨트롤에 이름이 있어야 한다. */
   async function screen(ready) {
@@ -287,13 +290,15 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
     }
     [place] = await shown(app.driver);
   });
-  after(async () => {
-    await app?.close().catch(() => {});
-    display.setContrast(original.contrast);
-    display.setTextSize(original.textSize);
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => app?.close(),
+      () => original && display.setContrast(original.contrast),
+      () => original && display.setTextSize(original.textSize),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
 
   const look = () =>
     app.driver.executeScript(`

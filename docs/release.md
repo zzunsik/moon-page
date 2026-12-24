@@ -12,11 +12,11 @@
 
 만들기: `npm run build:installer`. Windows에서 돌리고 `cargo-about`이 필요하다. 결과는 `target/release/bundle/nsis/`에 생긴다.
 
-`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 앱을 켜 둔 채 다시 설치하고 지우는 것도 본다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
+`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 앱을 켜 둔 채 다시 설치하고 지우는 것도 본다. 버전이 다른 설치 위에 설치하는 것과 데이터 삭제의 확인 창은 설치 화면을 직접 눌러 본다(`dialog.ps1`). 설치 화면은 레지스트리의 `DisplayVersion`만 견주므로, 이 값을 낮춰 앞 버전이 설치된 것처럼 꾸민다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
 
 - 설치 화면과 지우는 화면의 문구
-- 버전이 다른 설치본 위에 설치하기. 앞 버전을 제거할지 묻는 화면에서 "제거하지 않기"를 골랐을 때와 "설치하기 전에 제거하기"를 골랐을 때 모두 책 기록이 남는지. CI에는 같은 버전의 설치 파일만 있다
-- 지울 때 데이터 삭제를 골랐을 때의 확인 창("아니요"면 데이터가 남는지)
+- 실제로 다른 버전이 쓴 데이터를 새 버전이 이어받는지. CI에는 같은 버전의 설치 파일만 있다
+- 앱이 실행 중일 때 묻는 창의 글과 단추. 글은 `'OK'를 누르면`이고 단추의 글자는 Windows의 언어를 따른다
 - 탐색기의 "연결 프로그램" 목록에 보이는 이름과 아이콘
 - 내려받은 파일을 실행할 때의 SmartScreen 경고
 
@@ -72,7 +72,7 @@
 
 옮겨 온 코드는 하나를 더 본다. 크레이트의 README와 소스에서 "port of", "adaptation", "based on", "fork of"를 찾고, 원본도 다른 곳에서 가져온 것인지 그 파일의 머리말과 이력까지 따라간다. 저장소의 라이선스와 파일의 라이선스가 다를 수 있다. [#125](https://github.com/zzunsik/moon-page/issues/125)에서 본 것은 이렇다.
 
-- `muda`의 `dark_menu_bar.rs`는 PPSSPP(GPL 2.0 이상)의 `UAHMenuBar.cpp`를 옮겼다고 적었다. 그 파일은 adzm의 win32-custom-menubar-aero-theme(MIT)를 고친 것이고, 함께 있는 `UAHMenuBar.h`에 MIT 머리말이 있다. PPSSPP가 고친 것 가운데 0.22.2에 남은 것은 `rc.top -= 1` 한 줄이다. `.cpp`에는 라이선스 표시가 없다. 앱은 메뉴를 쓰지 않지만 Tauri의 기능으로 뺄 수 없어 `moon-page.exe`에 들어간다. `muda`를 올리면 이 파일이 다른 곳에서 더 가져왔는지 본다.
+- `muda`의 `dark_menu_bar.rs`는 PPSSPP(GPL 2.0 이상)의 `UAHMenuBar.cpp`를 옮겼다고 적었다. 그 파일은 adzm의 win32-custom-menubar-aero-theme(MIT)를 고친 것이고, 함께 있는 `UAHMenuBar.h`에 MIT 머리말이 있다. PPSSPP가 고친 것 가운데 0.22.2에 같은 모양으로 남은 것은 `rc.top -= 1` 한 줄이다. `.cpp`에는 라이선스 표시가 없다. 앱은 메뉴를 쓰지 않지만 Tauri의 기능으로 뺄 수 없어 `moon-page.exe`에 들어간다. `muda`를 올리면 이 파일이 다른 곳에서 더 가져왔는지 본다.
 - `simdutf8`의 원본 simdjson과 `hashbrown`의 원본 Abseil은 Apache-2.0이고, 두 저장소에 `NOTICE`가 없다. 전문이 고지에 있어 따로 넣지 않았다.
 - `dom_query`는 nipper(MIT 또는 Apache-2.0)에서 갈라졌다. 빌드할 때만 돌아 앱에 들어가지 않는다.
 
@@ -87,6 +87,8 @@
 | `NSISdl.dll` | zlib | `nsis-nsisdl.txt` |
 | 설치 화면(Modern UI 2) | zlib과 비슷함. 배포할 때 표시를 지우지 말라고 함 | `nsis-mui2.txt` |
 | `nsis_tauri_utils.dll` | MIT 또는 Apache-2.0 | `nsis-tauri-utils.txt`, 함께 묶인 nsis-plugin은 `nsis-plugin.txt` |
+
+`nsis-mui2.txt`는 원본의 인코딩만 UTF-8로 바꿨다. 글은 고치지 않았다.
 
 CPL-1.0은 실행 파일로 배포할 때 소스를 받는 방법을 알리라고 한다. 그래서 고지에 NSIS를 고치지 않고 쓴다는 말과 그 버전의 커밋 주소를 적는다.
 

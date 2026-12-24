@@ -454,6 +454,14 @@ describe('TypeScript', () => {
     assert.equal(r.code, 0, r.out);
   });
 
+  test('이름이 문자열이 아닌 테스트는 위에 줄을 더해도 통과하고, 지우거나 바꾸면 위반', () => {
+    const named = 'test(JSON.stringify(body), () => {\n  expect(check(body)).toBe(1);\n});\n';
+    const check = (head) => run({ 'src/a.test.ts': named }, { 'src/a.test.ts': head }).code;
+    assert.equal(check(`import { check } from './check';\n\n${named}`), 0);
+    assert.equal(check(replaced(named, 'toBe(1)', 'toBe(0)')), 1);
+    assert.equal(check("import { check } from './check';\n"), 1);
+  });
+
   test('테스트 파일이 아닌 TS의 expect 삭제는 보지 않는다', () => {
     const r = run({ 'src/x.ts': 'expect(1);\n' }, { 'src/x.ts': '\n' });
     assert.equal(r.code, 0, r.out);

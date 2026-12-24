@@ -19,6 +19,7 @@ import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { inWindow } from './app-window.mjs';
 import { powershell, recordConnections, split } from './connections.mjs';
 import {
   application,
@@ -106,11 +107,8 @@ describe('책을 열어 읽고 닫았다가 다시 여는 실제 앱', { skip: !
     writeFileSync(novel, `제1화 등대\n\n${lines.join('\n\n')}\n`);
     utimesSync(novel, 1_600_000_000, 1_600_000_000);
     original = fingerprint(novels);
-    if (ci) {
-      // 앞의 시험이 남긴 WebView2 데이터가 있으면 처음 켤 때 하는 연결이 빠질 수 있다.
-      removeDataDir(join(process.env.LOCALAPPDATA, 'io.github.zzunsik.moonpage', 'EBWebView'));
-      connections = recordConnections();
-    }
+    // WebView2의 데이터 폴더는 launchApp이 켤 때마다 새로 만든다. 그래서 처음 켤 때 하는 연결도 기록에 남는다.
+    if (ci) connections = recordConnections();
     started = Date.now();
     app = await launchApp(dataDir);
   });
@@ -205,17 +203,12 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
   });
 
   test('최소화한 창은 파일을 열면 돌아온다', async () => {
-    const native = `$native = Add-Type -Name Native -Namespace Moon -PassThru -MemberDefinition '
-        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
-        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);'
-      $window = (Get-Process moon-page).MainWindowHandle`;
-    const minimized = powershell(`${native}
-      $null = $native::ShowWindow($window, 6)
-      $native::IsIconic($window)`);
-    assert.equal(minimized, 'True');
+    const isMinimized = () => inWindow('$native::IsIconic($window)');
+    inWindow('$null = $native::ShowWindow($window, 6)');
+    assert.equal(isMinimized(), 'True');
     await openFile(dataDir, join(novels, '첫 책.txt'));
     await waitForText(app.driver, '바람이 등대를 지나갔다.');
-    assert.equal(powershell(`${native}; $native::IsIconic($window)`), 'False');
+    assert.equal(isMinimized(), 'False');
   });
 
   test('본문에서 찾아 강조한다', async () => {
@@ -259,6 +252,31 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
     }
     await (await find(app.driver, button('action.retry'))).click();
     await waitForText(app.driver, '배가 항구로 들어왔다.');
+  });
+
+  // 처음 연 책은 장 색인이 끝나기 전이라 조각 하나에 장이 여럿이고, 제목이 쪽 중간에 온다(#128).
+  test('장이 많은 책을 처음 열어도 제목이 두 쪽으로 갈라지지 않는다', async () => {
+    const path = join(novels, '장이 많은 책.txt');
+    const chapter = (i) =>
+      `제${i}화 ${i}번째 등대\n\n바람이 불었다.\n\n등불이 ${i}번 흔들렸다.\n\n다시 조용해졌다.\n\n`;
+    writeFileSync(path, Array.from({ length: 200 }, (_, i) => chapter(i + 1)).join(''));
+    await openFile(dataDir, path);
+    await waitForText(app.driver, '등불이 1번 흔들렸다.');
+    const { all, split } = await app.driver.executeAsyncScript(`
+      const done = arguments[0];
+      document.fonts.ready.then(() => {
+        const all = [...document.querySelectorAll('.clip:not(.hidden) h2')];
+        const split = all.filter((heading) => {
+          const range = document.createRange();
+          range.selectNodeContents(heading);
+          const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
+          // 한 쪽에서는 줄이 아래로만 간다. 위로 올라가면 다음 쪽이다.
+          return lines.some(({ bottom }, i) => i > 0 && bottom <= lines[i - 1].top);
+        });
+        done({ all: all.length, split: split.map(({ textContent }) => textContent) });
+      });`);
+    assert.ok(all > 100, `한 조각에 제목이 ${all}개뿐이라 볼 것이 없다`);
+    assert.deepEqual(split, []);
   });
 
   // 책을 연 채로 멈춰, 웹뷰가 읽던 위치를 보내지 못한다.

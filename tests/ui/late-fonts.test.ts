@@ -343,3 +343,44 @@ test('본문 글꼴을 쓸 수 없어도 대체 글꼴로 읽던 자리가 열�
   expect((await visible(page)).text.length).toBeGreaterThan(50);
   expect(await saved(page)).toEqual({ byte: 9_000, saves: 0 });
 });
+
+test('더한 글꼴의 loadingdone이 늦어도 브라우저가 옮긴 스크롤을 읽은 위치로 저장하지 않는다', async ({
+  page,
+}) => {
+  // 바쁜 컴퓨터에서는 글이 다시 놓이고 몇 번 그린 뒤에 loadingdone이 오기도 한다(#76).
+  await page.addInitScript(() => {
+    const add = document.fonts.addEventListener.bind(document.fonts);
+    document.fonts.addEventListener = (type: string, listener: unknown, options?: unknown) => {
+      const call = listener as (event: Event) => void;
+      const late = (event: Event) => {
+        let frames = 3;
+        const next = () => (frames-- > 0 ? requestAnimationFrame(next) : call(event));
+        next();
+      };
+      add(type, type === 'loadingdone' ? late : call, options as AddEventListenerOptions);
+    };
+  });
+  await openWithFonts(page, 300_000, { 'reader.mode': 'scroll' }, 'full');
+  const { text } = await visible(page);
+  const before = await saved(page);
+  await page.evaluate(async () => {
+    const done = new Promise((resolve) =>
+      document.fonts.addEventListener('loadingdone', resolve, { once: true }),
+    );
+    const [sheet] = document.styleSheets;
+    sheet.insertRule(
+      `@font-face {
+        font-family: 'MaruBuri';
+        src: url('/fonts/maruburi/MaruBuri-Regular.otf?added');
+        size-adjust: 130%;
+      }`,
+      sheet.cssRules.length,
+    );
+    await done;
+  });
+  await settled(page);
+  const now = (await visible(page)).text;
+  expect(now, '글이 다시 놓였다').not.toBe(text);
+  expect(now).toContain(text.slice(0, 8));
+  expect(await saved(page)).toEqual(before);
+});
