@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Forms;
 
 public static class WindowColors {
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
@@ -45,25 +46,40 @@ public static class WindowColors {
     return window;
   }
 
-  public static string Watch(string file, int length) {
+  // 앱 뒤에 까는 창의 색. 앱의 창이 보인다고 한 뒤에도 화면에 그려지기까지 몇 프레임이 걸리고, 그동안 뒤가 보인다.
+  const string Behind = "[\\"#ff00ff\\",100]";
+
+  public static string Watch(string file, int length, bool killWebview) {
     SetProcessDPIAware();
     timeBeginPeriod(1);
+    Form behind = new Form {
+      BackColor = System.Drawing.Color.Fuchsia, FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
+      StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds
+    };
+    behind.Show();
+    Application.DoEvents();
     Stopwatch clock = Stopwatch.StartNew();
     // 디버그 빌드의 콘솔 창이 앱을 가리지 않게 한다.
     Process app = Process.Start(new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true });
-    try { return Watch(app, clock, length); }
+    try { return Watch(app, clock, length, killWebview); }
     // 앱이 남으면 이 프로세스의 출력을 쥐고 있어 부른 쪽이 끝나지 않는다.
     finally { if (!app.HasExited) app.Kill(); }
   }
 
-  static string Watch(Process app, Stopwatch clock, int length) {
+  static string Watch(Process app, Stopwatch clock, int length, bool killWebview) {
     IntPtr window = IntPtr.Zero;
     while (window == IntPtr.Zero || !IsWindowVisible(window)) {
-      if (clock.ElapsedMilliseconds > 15000 || app.HasExited) throw new Exception("창이 보이지 않았다");
+      // WebView2가 데이터 폴더를 처음 만들 때 러너의 디스크가 느리면 15초를 넘기도 한다(#145).
+      if (clock.ElapsedMilliseconds > 60000 || app.HasExited) throw new Exception("창이 보이지 않았다");
       Thread.Sleep(1);
       window = Find(app.Id);
     }
     long shown = clock.ElapsedMilliseconds;
+    if (killWebview) {
+      foreach (Process each in Process.GetProcessesByName("msedgewebview2")) {
+        try { each.Kill(); } catch (Exception) { } // 앞의 것과 함께 끝났다
+      }
+    }
 
     Rect client;
     Point at = new Point();
@@ -77,11 +93,10 @@ public static class WindowColors {
     StringBuilder changes = new StringBuilder();
     string last = "";
     int frames = 0;
-    long now;
+    long now, drawn = -1;
     while ((now = clock.ElapsedMilliseconds - shown) < length) {
       if (!BitBlt(memory, 0, 0, width, height, screen, at.X, at.Y, 0x00CC0020)) throw new Exception("화면을 읽지 못했다");
       GdiFlush();
-      frames++;
       Dictionary<int, int> counts = new Dictionary<int, int>();
       int total = 0;
       for (int y = 3; y < height; y += 6) {
@@ -96,36 +111,44 @@ public static class WindowColors {
       // 창의 1%보다 넓은 색을 넓은 것부터 적는다.
       string colors = String.Join(",", counts.Where(e => e.Value * 100 > total).OrderByDescending(e => e.Value)
         .Select(e => String.Format("[\\"#{0:x6}\\",{1}]", e.Key, e.Value * 100 / total)));
+      if (drawn < 0) {
+        if (colors == Behind) continue;
+        drawn = now;
+      }
+      frames++;
       if (colors != last) {
         changes.Append(changes.Length > 0 ? "," : "").Append(String.Format("{{\\"at\\":{0},\\"colors\\":[{1}]}}", now, colors));
         last = colors;
       }
       Thread.Sleep(1);
     }
+    if (drawn < 0) throw new Exception("창이 그려지지 않았다");
     bool visible = IsWindowVisible(window);
     Rect page;
     GetWindowRect(FindWindowEx(window, IntPtr.Zero, "WRY_WEBVIEW", null), out page);
     bool inPlace = page.L == at.X && page.T == at.Y && page.R - page.L == width && page.B - page.T == height;
     PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
     if (!app.WaitForExit(15000)) throw new Exception("앱이 닫히지 않았다");
-    return String.Format("{{\\"shown\\":{0},\\"visible\\":{1},\\"inPlace\\":{2},\\"frames\\":{3},\\"changes\\":[{4}]}}",
-      shown, visible ? "true" : "false", inPlace ? "true" : "false", frames, changes);
+    return String.Format("{{\\"shown\\":{0},\\"drawn\\":{1},\\"visible\\":{2},\\"inPlace\\":{3},\\"frames\\":{4},\\"changes\\":[{5}]}}",
+      shown, drawn, visible ? "true" : "false", inPlace ? "true" : "false", frames, changes);
   }
 }`;
 
 /**
  * 앱을 켜고 창이 보인 뒤 `length`ms 동안 색을 재고 닫는다.
  *
- * `shown`은 프로세스를 만든 뒤 창이 보이기까지의 시간(ms), `frames`는 잰 횟수, `inPlace`는 다 쟀을 때 웹뷰가 창을
- * 꽉 채웠는지다. `changes`에는 색이 바뀐 때마다 창이 보인 뒤의 시각(ms)과 색(`[색, 넓이 %]`, 넓은 것부터)이 있다.
- * 창의 1%보다 좁은 색은 빠진다.
+ * `shown`은 프로세스를 만든 뒤 창이 보인다고 하기까지의 시간(ms), `drawn`은 그 뒤 창이 화면에 그려지기까지의
+ * 시간(ms)이다. `frames`는 그려진 뒤에 잰 횟수, `inPlace`는 다 쟀을 때 웹뷰가 창을 꽉 채웠는지다. `changes`에는 색이
+ * 바뀐 때마다 창이 보인 뒤의 시각(ms)과 색(`[색, 넓이 %]`, 넓은 것부터)이 있다. 창의 1%보다 좁은 색은 빠진다.
+ *
+ * `killWebview`면 창이 보이자마자 이 PC의 WebView2 프로세스를 모두 끝낸다. 다른 앱의 것도 끝나므로 CI에서만 쓴다.
  */
-export const watchColors = (application, dataDir, length) =>
+export const watchColors = (application, dataDir, length, { killWebview = false } = {}) =>
   JSON.parse(
     powershell(
       `$ErrorActionPreference = 'Stop'
-      Add-Type -TypeDefinition $env:MOON_PAGE_WATCHER
-      [WindowColors]::Watch($env:MOON_PAGE_APP, ${length})`,
+      Add-Type -TypeDefinition $env:MOON_PAGE_WATCHER -ReferencedAssemblies System.Windows.Forms, System.Drawing
+      [WindowColors]::Watch($env:MOON_PAGE_APP, ${length}, $${killWebview})`,
       { MOON_PAGE_WATCHER: watcher, MOON_PAGE_APP: application, MOON_PAGE_DATA_DIR: dataDir },
     ),
   );

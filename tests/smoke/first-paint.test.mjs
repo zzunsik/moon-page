@@ -36,7 +36,8 @@ const write = ({ key, name, type }, value) =>
     `$ErrorActionPreference = 'Stop'
     if (-not (Test-Path $env:KEY)) { New-Item -Path $env:KEY -Force | Out-Null }
     if ($env:VALUE) { New-ItemProperty -Path $env:KEY -Name $env:NAME -Value $env:VALUE -PropertyType $env:TYPE -Force | Out-Null }
-    else { Remove-ItemProperty -Path $env:KEY -Name $env:NAME -ErrorAction SilentlyContinue }`,
+    else { Remove-ItemProperty -Path $env:KEY -Name $env:NAME -ErrorAction SilentlyContinue }
+    exit 0 # 없는 값을 지우면 실패로 끝난다`,
     { KEY: key, NAME: name, TYPE: type, VALUE: String(value) },
   );
 
@@ -61,8 +62,8 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     removeDataDir(dataDir);
   });
 
-  /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 `length`ms 동안 창의 색을 잰다. */
-  const start = async (os, settings, length = 1_500) => {
+  /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 창의 색을 잰다. */
+  const start = async (os, settings, { length = 1_500, killWebview } = {}) => {
     write(lightApps, os === 'light' ? 1 : 0);
     const db = new DatabaseSync(join(dataDir, 'library.db'));
     try {
@@ -72,7 +73,7 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     } finally {
       db.close();
     }
-    const watched = watchColors(application, dataDir, length);
+    const watched = watchColors(application, dataDir, length, { killWebview });
     await waitForNoApp();
     return watched;
   };
@@ -113,24 +114,26 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     });
   }
 
-  for (const [name, argument] of [
-    ['화면의 스크립트가 돌지 않아도', '--blink-settings=scriptEnabled=false'],
-    ['웹뷰가 화면을 불러오지 못해도', '--wait-for-debugger-children=renderer'],
-  ]) {
-    test(`${name} 창은 고른 바탕색으로 뜨고 닫힌다`, async () => {
-      write(webviewArguments, `${originalArguments} ${argument}`);
-      try {
-        // 화면이 알리지 않아도 2초 뒤에는 웹뷰가 제자리로 온다.
-        const watched = await start('dark', fixed('sepia'), 2_500);
-        assert.equal(watched.visible, true);
-        assert.equal(watched.inPlace, true);
-        staysOn(watched, sepia);
-        assert.equal(watched.changes.length, 1, '화면이 그려져 실패를 흉내 내지 못했다');
-      } finally {
-        write(webviewArguments, originalArguments);
-      }
-    });
-  }
+  test('화면의 스크립트가 돌지 않아도 창은 고른 바탕색으로 뜨고 닫힌다', async () => {
+    write(webviewArguments, `${originalArguments} --blink-settings=scriptEnabled=false`);
+    try {
+      // 화면이 알리지 않아도 2초 뒤에는 웹뷰가 제자리로 온다.
+      const watched = await start('dark', fixed('sepia'), { length: 2_500 });
+      assert.equal(watched.visible, true);
+      staysOn(watched, sepia);
+      assert.equal(watched.changes.length, 1, '화면이 그려져 실패를 흉내 내지 못했다');
+      assert.equal(watched.inPlace, true);
+    } finally {
+      write(webviewArguments, originalArguments);
+    }
+  });
+
+  test('화면을 그리기 전에 웹뷰가 죽어도 창은 고른 바탕색으로 남고 닫힌다', async () => {
+    const watched = await start('dark', fixed('sepia'), { length: 2_500, killWebview: true });
+    assert.equal(watched.visible, true);
+    staysOn(watched, sepia);
+    assert.equal(watched.changes.length, 1, '화면이 그려져 실패를 흉내 내지 못했다');
+  });
 
   test('저장소를 열지 못하면 Windows의 밝기를 따른 바탕색으로 뜬다', async () => {
     const broken = makeDataDir();
