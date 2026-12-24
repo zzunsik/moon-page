@@ -1,6 +1,6 @@
 {
   "name": "moon-page",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.1",
   "private": true,
   "description": "Desktop novel viewer built with Tauri and Rust",
   "license": "MIT",
