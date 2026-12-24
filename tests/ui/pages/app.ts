@@ -101,6 +101,7 @@ import { themeFromUrl } from './theme-param';
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// &pick_waits         시험이 창에 pick-go 이벤트를 보낼 때까지 파일 열기 대화상자가 떠 있다
 // ?folder={…}          폴더 추가에서 고른 폴더(MockFolder의 JSON). 적지 않으면 빈 폴더다
 // &folder_waits=<번째>  그 번째 진행 알림부터, 시험이 창에 folder-go를 보내거나 취소할 때까지 멈춘다
 // &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
@@ -336,6 +337,9 @@ mockIPC(async (cmd, args) => {
     }
     case 'library_pick_files':
       record(cmd);
+      if (params.has('pick_waits')) {
+        await new Promise((resolve) => addEventListener('pick-go', resolve, { once: true }));
+      }
       failOnce('pick');
       return null;
     case 'library_add_folder':
