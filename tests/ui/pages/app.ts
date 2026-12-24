@@ -220,6 +220,9 @@ addEventListener('fail-open', (event) => {
 });
 
 let books = manyBooks(Number(params.get('library')));
+/** 시작할 때 온 알림. Rust는 책을 서재에 넣은 뒤에 알리므로 목록에는 처음부터 있다. */
+const startEvent = JSON.parse(params.get('event') ?? 'null') as AppEvent | null;
+if (startEvent?.type === 'files_added') books = manyBooks(books.length + startEvent.added);
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 let works: MockWork[] = [];
 if (params.has('works')) {
@@ -309,24 +312,23 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_subscribe': {
       const { events } = args as { events: Channel<AppEvent> };
-      const send = (event: AppEvent) => {
-        // 넣은 책은 서재 목록에도 들어 있다.
-        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
-        events.onmessage(event);
-      };
       // Rust가 채널로 보내는 것처럼 부른 쪽의 일이 끝난 뒤에 온다.
       const later = new MessageChannel();
       later.port1.onmessage = () => {
         later.port1.close();
-        if (params.has('recovered')) send({ type: 'recovered_from_crash' });
-        if (params.has('ask_update')) send({ type: 'ask_update_check' });
+        if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
+        if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
         const version = params.get('update');
-        if (version) send({ type: 'update_available', version });
-        const event = params.get('event');
-        if (event) send(JSON.parse(event) as AppEvent);
+        if (version) events.onmessage({ type: 'update_available', version });
+        if (startEvent) events.onmessage(startEvent);
       };
       later.port2.postMessage(null);
-      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
+      addEventListener('app-event', (sent) => {
+        const event = (sent as CustomEvent<AppEvent>).detail;
+        // 넣은 책은 서재 목록에도 들어 있다.
+        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
+        events.onmessage(event);
+      });
       return null;
     }
     case 'library_pick_files':
