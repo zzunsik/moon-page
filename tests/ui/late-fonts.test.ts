@@ -637,6 +637,7 @@ test('페이지 모드에서 글꼴이 왔다는 알림이 늦어도 움직이�
   expect(await saved(page)).toEqual({ byte: 11_500, saves: 0 });
 });
 
+type Press = { key: string; code?: string; ctrlKey?: boolean } | 'close';
 const actions = {
   '책 닫기': { key: 'w', code: 'KeyW', ctrlKey: true },
   '모드 바꾸기': { key: 'm', code: 'KeyM', ctrlKey: true },
@@ -650,7 +651,7 @@ const actions = {
   '다른 화면의 검색 결과': { key: 'F3' },
   북마크: { key: 'b', code: 'KeyB', ctrlKey: true },
   '창 닫기': 'close',
-} satisfies Record<string, KeyboardEventInit | 'close'>;
+} satisfies Record<string, Press>;
 type Action = keyof typeof actions;
 
 /** 본문 글꼴이 온 것을 본 그 자리에서 키를 누르거나 창을 닫는다. 이미 와 있으면 바로 한다. */
@@ -674,7 +675,7 @@ const pressOnArrival = (page: Page, action: Action) =>
         };
         port2.postMessage(null);
       }),
-    actions[action] as KeyboardEventInit | 'close',
+    actions[action] as Press,
   );
 
 /** 책에서 찾고 서랍을 닫는다. 결과는 아직 고르지 않는다. */
