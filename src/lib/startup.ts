@@ -60,7 +60,7 @@ export function listenAppEvents(): void {
         updates.asking = true;
         break;
       case 'update_available':
-        updates.available = event.version;
+        updates.found(event.version);
         break;
       case 'open_requested':
         view.openBook(event.book);

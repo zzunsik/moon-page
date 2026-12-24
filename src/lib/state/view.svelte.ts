@@ -1,3 +1,5 @@
+import { alerts } from './alerts.svelte';
+
 /** 창에 보일 화면. 창에는 한 번에 화면 하나만 있다. */
 export type View = { name: 'library' } | { name: 'reader'; bookId: number; resume: number | null };
 
@@ -37,6 +39,7 @@ class CurrentView {
 
   /** 읽고 있는 책이어도 파일부터 다시 연다. `resume`은 보던 자리를 이을 앞의 세션이다. */
   reopen = (bookId: number, resume: number | null = null): void => {
+    alerts.closeDialogs();
     this.#change({ name: 'reader', bookId, resume });
   };
 

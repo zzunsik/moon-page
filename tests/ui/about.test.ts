@@ -31,6 +31,20 @@ async function openNotices(page: Page, query: Record<string, string> = {}) {
 
 const scrolled = (page: Page) => region(page).evaluate((element) => element.scrollTop);
 
+/**
+ * 키로 스크롤하고 움직임이 끝나기를 기다린다. 움직임이 끝나는 순간에 온 다음 키는 Chromium이 버려,
+ * 바쁜 컴퓨터에서는 끝까지 가지 않는다(#76).
+ */
+async function scrollBy(page: Page, key: string) {
+  await region(page).evaluate((element) => {
+    delete element.dataset.ended;
+    const ended = () => (element.dataset.ended = 'true');
+    element.addEventListener('scrollend', ended, { once: true });
+  });
+  await page.keyboard.press(key);
+  await expect(region(page)).toHaveAttribute('data-ended', 'true');
+}
+
 test.describe('앱 정보', () => {
   test('버전을 보이고, 고지가 없는 빌드에서는 없다고 알린다', async ({ page }) => {
     await openAbout(page);
@@ -129,15 +143,15 @@ test.describe('라이선스 고지', () => {
     await openNotices(page);
     await expect(region(page)).toBeFocused();
     await expect(region(page)).toContainText('등대 묶음 1 ');
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => scrolled(page)).toBeGreaterThan(100);
-    await page.keyboard.press('End');
+    await scrollBy(page, 'PageDown');
+    expect(await scrolled(page)).toBeGreaterThan(100);
+    await scrollBy(page, 'End');
     await expect
       .poll(() =>
         region(page).evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight)),
       )
       .toBe(0);
-    await page.keyboard.press('Home');
+    await scrollBy(page, 'Home');
     await expect.poll(() => scrolled(page)).toBe(0);
 
     await page.keyboard.press('Tab');

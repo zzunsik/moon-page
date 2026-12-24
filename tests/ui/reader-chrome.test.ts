@@ -687,3 +687,54 @@ test('움직임을 줄이면 막대와 서랍이 바로 나온다', async ({ pag
   await openBook(page, 'short');
   expect(await running(), '줄이지 않으면 움직인다').toBeGreaterThan(0);
 });
+
+test.describe('패널이 본문을 덮은 작은 창', () => {
+  test.use({ viewport: { width: 800, height: 600 } });
+
+  for (const [panel, open] of [
+    ['서랍', 'Control+t'],
+    ['설정 시트', 'Control+,'],
+  ]) {
+    test(`${panel}: 덮고 있는 동안에는 이동 키가 본문을 옮기지 않는다`, async ({ page }) => {
+      const saves = () =>
+        page.evaluate(
+          () =>
+            (JSON.parse(document.documentElement.dataset.reads ?? '[]') as [string, unknown][])
+              .filter(([name]) => name === 'save')
+              .at(-1)?.[1],
+        );
+      await page.goto('/app.html?book=short&at=9000');
+      await expect(page.locator('[data-seg]').first()).toBeAttached();
+      await page.evaluate(() => document.fonts.ready);
+      // 뒤로 갈 곳을 만들고 가운데 장에서 본다.
+      await page.keyboard.press('Control+t');
+      await page.locator('aside').getByRole('button', { name: '2번째 정류장' }).click();
+      await expect(page.locator('aside')).toHaveCount(0);
+      await page.keyboard.press('PageDown');
+      await page.waitForTimeout(100);
+      const before = await saves();
+      expect(before).toBeDefined();
+
+      await page.keyboard.press(open);
+      await expect(page.locator('aside')).toBeVisible();
+      for (const key of [
+        'Control+End',
+        'Control+Home',
+        'Control+PageDown',
+        'Control+PageUp',
+        'Alt+ArrowLeft',
+        'PageDown',
+        'PageUp',
+      ]) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(80);
+        expect(await saves(), key).toEqual(before);
+      }
+      // 닫으면 다시 듣는다.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('aside')).toHaveCount(0);
+      await page.keyboard.press('Control+End');
+      await expect.poll(saves).not.toEqual(before);
+    });
+  }
+});

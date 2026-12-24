@@ -326,6 +326,45 @@ test.describe('사용자 글꼴', () => {
     expect(await saved(page)).toBeNull();
   });
 
+  test('쓰던 글꼴을 다시 불러왔는데 거절되면 목록에서 빠지고 기본 글꼴이 골라진다', async ({
+    page,
+  }) => {
+    await openSheet(page, { 'typo.font': { user: 1 } }, { fonts: '1', font_garbage: '' });
+    await expect(unusable(page)).toBeVisible();
+    await importButton(page).click();
+
+    await expect(page.getByText('이 글꼴 파일은 쓸 수 없습니다.')).toBeVisible();
+    await expect(font(page, '프리텐다드 굵게')).toHaveCount(0);
+    await expect(font(page, '마루 부리')).toBeChecked();
+    // 고른 글꼴이 이제 없으니 그 글꼴의 알림도 없다.
+    await expect(unusable(page)).toHaveCount(0);
+  });
+
+  test('결과가 오기 전에 시트를 닫아도 다시 열면 거절한 까닭이 보이고, 본 뒤에는 지운다', async ({
+    page,
+  }) => {
+    await openSheet(page, {}, { font_garbage: '', font_ms: '300' });
+    const reason = page.getByText('이 글꼴 파일은 쓸 수 없습니다.');
+    const opener = page.getByRole('button', { name: '설정', exact: true });
+    await importButton(page).click();
+    await page.keyboard.press('Escape');
+    await expect(importButton(page)).toHaveCount(0);
+    // 아직 불러오는 중이면 다시 열어도 또 고를 수 없다.
+    await opener.click();
+    await expect(importButton(page)).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).toHaveAttribute('data-calls', /font_remove/);
+
+    await opener.click();
+    await expect(reason).toBeVisible();
+    await expect(importButton(page)).toHaveAttribute('aria-disabled', 'false');
+    await page.keyboard.press('Escape');
+    await expect(reason).toHaveCount(0);
+    await opener.click();
+    await expect(importButton(page)).toBeVisible();
+    await expect(reason).toHaveCount(0);
+  });
+
   for (const [how, more] of [
     ['복사본이 없어졌으면', { font_bytes: 'font_invalid' }],
     ['웹뷰가 받지 않으면', { font_garbage: '' }],

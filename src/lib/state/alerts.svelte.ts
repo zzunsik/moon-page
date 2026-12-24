@@ -95,6 +95,11 @@ class Alerts {
     this.bands = this.bands.filter((each) => each !== alert);
   }
 
+  /** 새 책을 열 때 부른다. 떠 있던 오류 창이 책을 가리지 않고, 뒤에 난 같은 오류도 새로 알린다. */
+  closeDialogs(): void {
+    this.dialogs = [];
+  }
+
   #add(place: 'dialogs' | 'bands', alert: Alert): boolean {
     // 대화 상자의 close 이벤트는 닫힌 뒤에 늦게 온다. 그 사이의 알림은 떠 있는 것으로 세지 않는다.
     const open = this[place].filter((each) => !each.isClosed?.());
