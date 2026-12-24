@@ -164,12 +164,15 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     const pieces = () =>
       app.driver.executeScript(`return document.querySelectorAll('main article').length`);
     await app.driver.wait(async () => (await pieces()) === 3, 15_000, '앞뒤 장이 준비되지 않았다');
-    // 장마다 같은 문단이 있다. 트리는 화면보다 늦게 바뀌기도 한다.
-    const expected = [chapters[1], ...paragraphs('정류장')];
+    // 장마다 같은 문단이 있다. 지금 장의 이름은 화면 아래 줄에도 있어 제목만 센다. 트리는 화면보다 늦게 바뀌기도 한다.
+    const texts = paragraphs('정류장');
+    const expected = [chapters[1], ...texts];
     let read;
     const same = () => {
-      const names = readElements().map(({ name }) => name.replace(/\s+/g, ' '));
-      read = names.filter((name) => chapters.includes(name) || expected.includes(name));
+      read = readElements()
+        .map(({ role, name }) => ({ role, name: name.replace(/\s+/g, ' ') }))
+        .filter(({ role, name }) => (role === 'heading' ? chapters : texts).includes(name))
+        .map(({ name }) => name);
       return isDeepStrictEqual(read, expected);
     };
     await app.driver.wait(same, 20_000).catch(() => {});
