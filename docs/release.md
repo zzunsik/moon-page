@@ -24,7 +24,7 @@
 
 설치 화면의 글은 Tauri의 것을 쓰고, 앱이 켜져 있을 때 묻는 글(`appRunningOkKill`)만 고쳤다([#181](https://github.com/zzunsik/moon-page/issues/181)). 설치와 지우기가 같은 글을 쓴다. 단추의 글자는 Windows의 언어를 따르므로 글에서 단추의 이름을 부르지 않는다.
 
-Tauri에는 글 하나만 바꾸는 설정이 없다. `tauri.conf.json`의 `customLanguageFiles`는 언어 파일을 통째로 바꾸므로 원본을 `src-tauri/windows/Korean.nsh`에 옮겨 두었다. Tauri CLI를 올려 원본에 글이 더해지거나 바뀌면 `npm run test:scripts`가 실패한다. 그러면 새 태그의 `crates/tauri-bundler/src/bundle/windows/nsis/languages/Korean.nsh`를 다시 옮기고 `appRunningOkKill`만 고친 뒤, 파일 머리의 출처를 새 커밋으로 바꾼다.
+Tauri에는 글 하나만 바꾸는 설정이 없다. `tauri.conf.json`의 `customLanguageFiles`는 언어 파일을 통째로 바꾸므로 원본을 `src-tauri/windows/Korean.nsh`에 옮겨 두었다. Tauri CLI를 올려 원본에 글이 더해지거나 `appRunningOkKill` 말고 다른 글이 바뀌면 `scripts/installer-text.test.mjs`가 실패한다. `appRunningOkKill`의 원본이 바뀐 것은 이 시험이 잡지 않는다. CLI의 버전이 바뀌면 `scripts/build-release.test.mjs`의 버전 확인이 실패하므로 그때 사람이 원본을 본다. 달라졌으면 새 태그의 `crates/tauri-bundler/src/bundle/windows/nsis/languages/Korean.nsh`를 다시 옮기고 `appRunningOkKill`만 고친 뒤, 파일 머리의 출처를 새 커밋으로 바꾼다.
 
 ## 라이선스 고지
 
