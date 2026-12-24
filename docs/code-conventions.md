@@ -44,7 +44,8 @@
 - `{@html}`을 쓰지 않는다(`eslint.config.js`의 `svelte/no-at-html-tags`).
 - 화면 문구는 `src/lib/strings/ko.ts`에만 두고 `text('키')`로 쓴다. 키 이름 규칙은 그 파일 머리에 있다. `.svelte`에 한글을 직접 쓰면 `src/lib/strings/ko.test.ts`가 실패한다(주석은 괜찮다).
 - 색·글자 크기·간격·모서리는 `src/lib/theme/tokens.css`의 변수를 쓴다. 색 값은 DESIGN.md 3.1절 표와 같아야 한다(`src/lib/theme/tokens.test.ts`).
-- 어둡게 색은 `tokens.css`의 두 곳(`[data-theme='dark']`, 스크립트가 돌기 전 첫 그림용 미디어 쿼리)에 있다. 함께 고친다. 어긋나면 `tokens.test.ts`가 실패한다.
+- 테마의 바탕색(`--bg`), 고친 적 없는 사용자 색, 테마를 고르는 규칙은 Rust에도 있다(`src-tauri/src/backdrop.rs`). 고치면 `tests/fixtures/backdrops.json`까지 함께 고친다. 한쪽만 고치면 `backdrop.rs`나 `src/lib/theme/backdrop.test.ts`의 시험이 실패한다.
+- `<html data-theme>`이 없는 동안에는 바탕이 비어 있다(`tokens.css`). `main.ts`는 `applySavedTheme`(`src/lib/startup.ts`)으로 테마를 정한 뒤에 화면을 붙인다.
 - 테마는 `setTheme`으로 바꾼다. `<html data-theme>`을 다른 곳에서 고치지 않는다(`src/lib/theme/theme.ts`). 지금 보이는 테마는 `activeTheme`에서 읽는다(`src/lib/state/theme.svelte.ts`). 본문이 아닌 패널과 대화 상자에는 `data-theme={activeTheme.base}`를 붙여 사용자 색에서도 읽히게 한다(`src/App.svelte`).
 - 설정은 `settings.current`에서 읽고 `settings.save`로 바꾼다. 실패를 알리고 되돌리는 일은 `save`가 한다(`src/lib/state/settings.svelte.ts`).
 - 글꼴 파일은 원 배포처의 것을 고치지 않고 쓴다(`src/lib/theme/fonts.css`, `fonts.test.ts`).
