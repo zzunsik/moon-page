@@ -139,8 +139,8 @@ public static class WindowColors {
     bool inPlace = page.L == at.X && page.T == at.Y && page.R - page.L == width && page.B - page.T == height;
     PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
     if (!app.WaitForExit(15000)) throw new Exception("앱이 닫히지 않았다");
-    return String.Format("{{\\"shown\\":{0},\\"drawn\\":{1},\\"visible\\":{2},\\"inPlace\\":{3},\\"frames\\":{4},\\"changes\\":[{5}]}}",
-      shown, drawn, visible ? "true" : "false", inPlace ? "true" : "false", frames, changes);
+    return String.Format("{{\\"shown\\":{0},\\"drawn\\":{1},\\"visible\\":{2},\\"inPlace\\":{3},\\"width\\":{4},\\"frames\\":{5},\\"changes\\":[{6}]}}",
+      shown, drawn, visible ? "true" : "false", inPlace ? "true" : "false", width, frames, changes);
   }
 }`;
 
@@ -148,8 +148,9 @@ public static class WindowColors {
  * 앱을 켜고 창이 보인 뒤 `length`ms 동안 색을 재고 닫는다.
  *
  * `shown`은 프로세스를 만든 뒤 창이 보인다고 하기까지의 시간(ms), `drawn`은 그 뒤 창이 화면에 그려지기까지의
- * 시간(ms)이다. `frames`는 그려진 뒤에 잰 횟수, `inPlace`는 다 쟀을 때 웹뷰가 창을 꽉 채웠는지다. `changes`에는 색이
- * 바뀐 때마다 창이 보인 뒤의 시각(ms)과 색(`[색, 넓이 %]`, 넓은 것부터)이 있다. 창의 1%보다 좁은 색은 빠진다.
+ * 시간(ms)이다. `frames`는 그려진 뒤에 잰 횟수, `width`는 테두리를 뺀 창의 너비(px), `inPlace`는 다 쟀을 때 웹뷰가
+ * 창을 꽉 채웠는지다. `changes`에는 색이 바뀐 때마다 창이 보인 뒤의 시각(ms)과 색(`[색, 넓이 %]`, 넓은 것부터)이
+ * 있다. 창의 1%보다 좁은 색은 빠진다.
  *
  * `killWebview`면 창이 보이자마자 이 PC의 WebView2 프로세스를 모두 끝낸다. 다른 앱의 것도 끝나므로 CI에서만 쓴다.
  * `key`를 주면 재는 시간의 절반이 지났을 때 그 가상 키를 한 번 누른다.

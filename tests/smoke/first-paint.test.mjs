@@ -62,12 +62,12 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     removeDataDir(dataDir);
   });
 
-  /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 창의 색을 잰다. */
+  /** 앱이 꺼진 동안 테마와 창 상태를 저장하고, 앱을 켜서 창의 색을 잰다. */
   const start = async (os, settings, { length = 1_500, ...how } = {}) => {
     write(lightApps, os === 'light' ? 1 : 0);
     const db = new DatabaseSync(join(dataDir, 'library.db'));
     try {
-      db.exec(`DELETE FROM setting WHERE key LIKE 'theme.%'`);
+      db.exec(`DELETE FROM setting WHERE key LIKE 'theme.%' OR key = 'window.state'`);
       const insert = db.prepare('INSERT INTO setting (key, value) VALUES (?, ?)');
       for (const [key, value] of Object.entries(settings)) insert.run(key, JSON.stringify(value));
     } finally {
@@ -113,6 +113,15 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
       assert.equal(watched.inPlace, true);
     });
   }
+
+  test('최대화한 창으로 켜도 고른 바탕색만 나온다', async () => {
+    const maximized = { x: 40, y: 30, width: 820, height: 620, maximized: true };
+    const watched = await start('dark', { ...fixed('light'), 'window.state': maximized });
+    assert.ok(watched.width > 820, `최대화하지 않았다: ${watched.width}`);
+    staysOn(watched, light);
+    assert.ok(watched.changes.length > 1, '서재가 그려지지 않았다');
+    assert.equal(watched.inPlace, true);
+  });
 
   test('마우스로 누르지 않아도 키보드를 쓸 수 있다: F1을 누르면 단축키 목록이 뜬다', async () => {
     const { changes } = await start('light', fixed('light'), { length: 3_000, key: 0x70 });
