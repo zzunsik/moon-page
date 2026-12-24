@@ -95,8 +95,8 @@
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`, `first-paint.test.mjs`).
-- 앱을 켜는 동안의 색은 `window-colors.mjs`의 `watchColors`로 잰다. 드라이버 없이 앱을 켜고, 창이 보이는 순간부터 화면을 몇 ms마다 읽어 창의 1%보다 넓은 색을 적는다. 다른 창이 앱을 가리면 그 색이 나온다(#135).
-- 화면 코드나 웹뷰의 실패는 WebView2의 정책에 Chromium 인자를 넣어 흉내 낸다(`first-paint.test.mjs`).
+- 앱을 켜는 동안의 색은 `window-colors.mjs`의 `watchColors`로 잰다. 드라이버 없이 앱을 켜고, 창이 보이는 순간부터 화면을 20ms쯤마다 읽어 창의 1%보다 넓은 색을 적는다. 창이 보인다고 한 뒤에도 50ms쯤은 뒤에 있던 것이 보이므로, 뒤에 정한 색의 창을 깔아 가른다(#135).
+- 화면 코드의 실패는 WebView2의 정책에 스크립트를 끄는 Chromium 인자를 넣어, 웹뷰의 실패는 WebView2의 프로세스를 끝내 흉내 낸다(`first-paint.test.mjs`). 다른 앱의 WebView2도 끝나므로 CI에서만 돈다.
 
 ## 성능
 
