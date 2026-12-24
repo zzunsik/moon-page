@@ -55,7 +55,8 @@
     break-after: avoid;
     /*
       줄 사이에서 쪽이 나뉘지 않게 한다. break-inside: avoid로 하면 제목이 이어질 때 Chromium이
-      break-after와 함께 저버려, 제목이 갈라지거나 본문과 떨어진다(#128). 한 쪽보다 긴 제목은 나뉜다.
+      break-after와 함께 저버려, 제목이 갈라지거나 본문과 떨어진다(#128). 제목 둘과 본문 첫 줄이
+      한 쪽에 들어가지 않으면 갈라지거나 떨어진다.
     */
     orphans: 99;
     widows: 99;

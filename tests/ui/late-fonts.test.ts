@@ -1,5 +1,6 @@
 // 앱에 넣은 글꼴이 본문보다 늦게 와도 글꼴이 먼저 온 때와 같은 자리에 있는지 본다(#150).
 import type { Page } from '@playwright/test';
+import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { change, lastSaved, visible } from './reading';
 import { expect, test } from './screens';
@@ -13,7 +14,9 @@ const stand = {
   '좁은 글꼴': 'size-adjust: 60%;',
   '맑은 고딕': 'size-adjust: 103%; ascent-override: 106%; descent-override: 23%;',
 };
-type Stand = keyof typeof stand;
+/** 본문 글꼴보다 훨씬 큰 글꼴. 본문 글꼴이 오면 글이 줄어든다. */
+const large = { '큰 글꼴': 'size-adjust: 300%;' };
+type Stand = keyof typeof stand | keyof typeof large;
 const BODY = /MaruBuri-Regular/;
 
 const settled = (page: Page) => page.waitForTimeout(450);
@@ -73,7 +76,7 @@ async function openWithoutFonts(
     const face = `@font-face {
       font-family: 'Noto Serif KR';
       src: url('/fonts/maruburi/MaruBuri-Regular.otf?instead');
-      ${stand[instead]}
+      ${{ ...stand, ...large }[instead]}
     }`;
     await route.fulfill({ response, body: `${await response.text()}\n${face}` });
   });
@@ -214,6 +217,50 @@ for (const instead of Object.keys(stand) as Stand[]) {
     await settled(page);
     expect((await visible(page)).text).toBe(text);
     expect((await saved(page)).byte).toBe(9_000);
+  });
+}
+
+test('글꼴이 와서 글이 줄어들면 독자가 움직이지 않아도 이어질 글을 더 받는다', async ({ page }) => {
+  // 조각의 끝에 가깝다. 큰 글꼴로는 여러 화면이 남아 다음 조각을 받지 않는다.
+  const at = mockBook('short').segments[0].end - 3000;
+  const arrive = await openWithoutFonts(page, '큰 글꼴', at, { 'reader.mode': 'scroll' });
+  const segments = page.locator('[data-seg]');
+  const before = await segments.count();
+  await bodyThenRest(page, arrive);
+  const { below, height } = await page.locator('.scroller').evaluate((box) => ({
+    below: box.scrollHeight - box.scrollTop - box.clientHeight,
+    height: box.clientHeight,
+  }));
+  expect(await segments.count()).toBeGreaterThan(before);
+  expect(below).toBeGreaterThan(height);
+  expect((await saved(page)).saves).toBe(0);
+});
+
+for (const mode of ['page', 'scroll'] as const) {
+  test(`화면을 만든 뒤 더한 글꼴이 와도 보던 글이 화면에 남는다: ${mode}`, async ({ page }) => {
+    await openWithFonts(page, 300_000, { 'reader.mode': mode }, 'full');
+    const { text } = await visible(page);
+    const before = await saved(page);
+    await page.evaluate(async () => {
+      const done = new Promise((resolve) =>
+        document.fonts.addEventListener('loadingdone', resolve, { once: true }),
+      );
+      const [sheet] = document.styleSheets;
+      sheet.insertRule(
+        `@font-face {
+          font-family: 'MaruBuri';
+          src: url('/fonts/maruburi/MaruBuri-Regular.otf?added');
+          size-adjust: 130%;
+        }`,
+        sheet.cssRules.length,
+      );
+      await done;
+    });
+    await settled(page);
+    const now = (await visible(page)).text;
+    expect(now, '글이 다시 놓였다').not.toBe(text);
+    expect(now).toContain(text.slice(0, 8));
+    expect(await saved(page)).toEqual(before);
   });
 }
 
