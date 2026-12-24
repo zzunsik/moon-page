@@ -37,12 +37,14 @@ for (const os of ['light', 'dark']) {
     }
     db.close();
     for (const code of ['before', 'after', 'after', 'before']) {
-      const { shown, frames, changes } = watchColors(apps[code], dataDir, 1000);
+      const { shown, inPlace, frames, changes } = watchColors(apps[code], dataDir, 1000);
       await waitForNoApp();
       shownAt[code].push(shown);
       settledAt[code].push(shown + changes.at(-1).at);
       const line = changes.map(({ at, colors }) => `${at}ms ${colors[0]?.join(':')}`).join(' | ');
-      console.log(`${code} os=${os} ${name} shown=${shown} frames=${frames} | ${line}`);
+      console.log(
+        `${code} os=${os} ${name} shown=${shown} inPlace=${inPlace} frames=${frames} | ${line}`,
+      );
     }
     removeDataDir(dataDir);
   }

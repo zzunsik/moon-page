@@ -15,7 +15,7 @@ jobs:
       matrix:
         profile: [debug, release]
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -31,15 +31,28 @@ jobs:
       - run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
-      - name: 고친 앱
-        run: |
-          npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
-          mkdir after && cp target/${{ matrix.profile }}/moon-page.exe after/
       - name: 고치기 전의 앱
         run: |
           rm -rf src src-tauri/src && git checkout fdab6e5 -- src src-tauri
           npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
           mkdir before && cp target/${{ matrix.profile }}/moon-page.exe before/
-      - run: |
+          git checkout HEAD -- src src-tauri
+      - name: 고친 앱
+        run: |
+          npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
+          mkdir after && cp target/${{ matrix.profile }}/moon-page.exe after/
+      - name: 켤 때
+        timeout-minutes: 5
+        run: |
           here=$(cygpath -m "$PWD")
           node scripts/measure-135.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"
+      - name: 창 크기를 바꿀 때
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          here=$(cygpath -m "$PWD")
+          node scripts/measure-135-resize.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"
+      - name: 연기 시험
+        if: ${{ !cancelled() && matrix.profile == 'debug' }}
+        timeout-minutes: 5
+        run: node --test tests/smoke/first-paint.test.mjs
