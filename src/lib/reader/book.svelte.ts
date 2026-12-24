@@ -59,6 +59,8 @@ export interface Contents {
 let previous: Promise<void> = Promise.resolve();
 /** 앞의 책에서 읽은 것이 저장소에 다 들어간 때. 읽지 못하고 닫은 책은 기다리지 않는다. */
 let written: Promise<void> = Promise.resolve();
+/** 다 열리기 전에 닫은 책이 그 뒤에 열렸는지. 열렸으면 서재의 차례와 읽은 때가 바뀐다. */
+let openedLate: Promise<boolean> = Promise.resolve(false);
 /** 지금 열린 책의 위치를 보내는 것. */
 let currentSaver: PositionSaver | null = null;
 
@@ -72,6 +74,13 @@ export async function lastBookWritten(): Promise<void> {
   // 화면을 바꾸면 새 화면이 먼저 만들어진다. 앞의 책이 닫기를 시작한 뒤에 본다.
   await Promise.resolve();
   await written;
+}
+
+/** 닫은 책이 닫은 뒤에 열렸으면 참이다. 한 번만 알린다. */
+export async function lastBookOpenedLate(): Promise<boolean> {
+  const late = openedLate;
+  openedLate = Promise.resolve(false);
+  return late;
 }
 
 /** 열린 책과 닫는 중인 책의 위치, 북마크, 고른 인코딩을 Rust에 다 보낼 때까지 기다린다. */
@@ -173,6 +182,8 @@ export class OpenBook {
   /** 지금 읽는 책. 다른 책을 골랐거나 합쳤으면 열라고 한 책이 아니다. */
   #book: number;
   #session: number | null = null;
+  /** Rust가 책을 열어 서재에 적었는지. 화면에 보이기 전에 닫았을 수 있다. */
+  #opened = false;
   #closed = false;
   #askedNext = false;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
@@ -235,6 +246,7 @@ export class OpenBook {
         this.#options.resume,
       );
       this.#session = result.session;
+      this.#opened = result.type === 'ready';
       if (this.#closed) return;
       if (result.type === 'ready') this.#start(result);
       else this.#ask(result.candidates, result.candidates[0]?.book ?? null);
@@ -254,6 +266,7 @@ export class OpenBook {
       const ready = await readerChoose(this.#session!, pick);
       // 고르면 세션이 새로 생기고 앞의 번호는 없어진다.
       this.#session = ready.session;
+      this.#opened = true;
       if (!this.#closed) this.#start(ready);
     } catch (reason) {
       // 파일이 바뀌었으면 후보도 다시 찾아야 한다. 나머지는 세션이 그대로라 다시 고를 수 있다.
@@ -553,6 +566,7 @@ export class OpenBook {
       await readerClose(this.#session).catch(() => {});
     });
     if (this.ready) written = previous;
+    else openedLate = previous.then(() => this.#opened);
   }
 
   #start(ready: ReadyBook): void {

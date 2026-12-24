@@ -5,7 +5,7 @@
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { appInfo } from '../ipc/commands';
   import { markLibrary } from '../perf';
-  import { lastBookWritten } from '../reader/book.svelte';
+  import { lastBookOpenedLate, lastBookWritten } from '../reader/book.svelte';
   import { files } from '../state/files.svelte';
   import { folder } from '../state/folder.svelte';
   import { library } from '../state/library.svelte';
@@ -88,6 +88,12 @@
     await lastBookWritten();
     await library.load(sort);
     markLibrary();
+    await focusBook();
+    // 책이 다 열리기 전에 나왔으면 목록을 먼저 보이고, 열린 뒤에 한 번 더 받는다.
+    if (!(await lastBookOpenedLate()) || view.current.name !== 'library') return;
+    await library.load();
+    // 차례가 바뀌면 초점이 있던 책의 자리가 옮겨져 초점을 잃을 수 있다.
+    focused = false;
     await focusBook();
   }
 

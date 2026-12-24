@@ -77,6 +77,7 @@ import { themeFromUrl } from './theme-param';
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
 // &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
+// &open_ms=<밀리초>    책을 늦게 연다
 // &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
 // &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
@@ -462,6 +463,7 @@ mockIPC(async (cmd, args) => {
         resume?: number | null;
       };
       record(cmd, book);
+      if (params.has('open_ms')) await wait('open_ms');
       failOnce(cmd);
       if (books.some((each) => each.book === book && each.missing)) {
         throw { code: 'file_not_found', retry: false };

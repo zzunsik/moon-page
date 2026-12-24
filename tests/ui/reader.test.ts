@@ -657,6 +657,20 @@ for (const mode of ['page', 'scroll'] as const) {
   });
 }
 
+test('고른 책을 확인하지 못한 채 다시 열면 처음 누른 책이 아니라 고른 책을 연다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?book=short&choose&unconfirmed');
+  await page.getByRole('radio', { name: /개정판/ }).check();
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await send(page, { type: 'position_not_saved' });
+  await page.getByRole('button', { name: '다시 열기' }).click();
+  await expect
+    .poll(async () => (await reads(page)).filter(([name]) => name !== 'save'))
+    .toEqual([['open', 1], ['choose', 8], ['close'], ['open', 8]]);
+});
+
 test('확인하지 못한 책의 내용이 바뀌었으면 저장된 곳에서 다시 연다', async ({ page }) => {
   const { at } = landmark(1, 12);
   await openBook(page, `short&unconfirmed&at=${at}`);
