@@ -1086,7 +1086,7 @@ fn last_update_check_is_replaced_and_survives_reopen() {
     assert_eq!(update_check(&store), UpdateCheck::On { last: Some(2_000) });
 }
 
-// cache.db
+// 창 상태
 
 #[test]
 fn window_state_survives_reopen_and_stays_out_of_the_settings() {
@@ -1163,6 +1163,8 @@ fn broken_window_state_is_refused_and_can_be_saved_over() {
     store.save_window_state(&good).unwrap();
     assert_eq!(store.window_state().unwrap(), Some(good));
 }
+
+// cache.db
 
 fn cache_with_index(dir: &Path) -> Cache {
     let cache = Cache::open(dir, 1).expect("캐시를 열지 못했다");

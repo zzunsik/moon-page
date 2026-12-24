@@ -1,4 +1,4 @@
-<!-- 앱 정보(docs/DESIGN.md 7.3절, APP-05). -->
+<!-- 앱 정보(docs/DESIGN.md 8장, APP-04). -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { appInfo, appOpenExternal } from '../ipc/commands';

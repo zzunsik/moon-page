@@ -261,6 +261,8 @@ describe('실제 앱의 창 상태 기억', { skip: !windows }, () => {
     assert.ok(l >= 0 && t >= 0, `화면 안이 아니다: ${rect}`);
     assert.ok(r - l < first.rect[2] - first.rect[0] && b > t, `크기가 다르다: ${rect}`);
     await close();
+    // 옮겨서 띄운 것은 사용자가 바꾼 것이 아니다. 모니터를 다시 꽂으면 저장한 자리로 돌아가야 한다.
+    assert.deepEqual(JSON.parse(stored()), state);
 
     stored('{"x":');
     const opened = await start();
