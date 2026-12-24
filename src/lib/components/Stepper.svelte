@@ -17,7 +17,7 @@
 
 <!-- 끝 값에서 disabled로 끄면 누르던 단추가 초점을 잃는다. -->
 {#snippet step(name: string, sign: string, to: number)}
-  {@const off = to < min || to > max}
+  {const off = $derived(to < min || to > max)}
   <button
     type="button"
     aria-label={name}

@@ -29,7 +29,7 @@
 
 <!-- maxlength를 두지 않는다. 붙여 넣은 글을 알리지 않고 자르고, 이모지를 두 글자로 센다. -->
 <div>
-  <label for={id} class:hidden={hideLabel}>{label}</label>
+  <label for={id} class={{ hidden: hideLabel }}>{label}</label>
   <input
     bind:this={input}
     bind:value

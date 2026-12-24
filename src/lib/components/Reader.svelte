@@ -743,11 +743,11 @@
       style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
     >
       {#if book.ready && book.at && height > 0}
-        {@const Content = mode === 'page' ? PageView : ScrollView}
+        {const Content = $derived(mode === 'page' ? PageView : ScrollView)}
         <h1>{book.ready.title}</h1>
         {#snippet tail()}
           {#if book.next}
-            {@const { book: next } = book.next}
+            {const { book: next } = $derived(book.next)}
             <NextFileCard
               next={book.next}
               width={box.width}
@@ -758,7 +758,7 @@
         {/snippet}
         {#key book.jumps}
           <!-- 카드 쪽이 나와도 본문은 그 자리에 두어 돌아오면 그대로 보인다. -->
-          <div class="content" class:passed={nextPage} inert={!!nextPage}>
+          <div class={['content', { passed: nextPage }]} inert={!!nextPage}>
             <Content
               bind:this={content}
               start={book.at}

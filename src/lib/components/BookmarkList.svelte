@@ -104,7 +104,7 @@
   }}
 >
   {#each items as bookmark, i (bookmark.id)}
-    {@const chapter = chapterOf(bookmark)}
+    {const chapter = $derived(chapterOf(bookmark))}
     <li>
       <button
         class="go"
