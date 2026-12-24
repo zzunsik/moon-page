@@ -417,7 +417,13 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx guidepup setup --ci
-          npx guidepup install nvda
+          # 받다가 연결이 끊기면 guidepup은 다시 받지 않는다. 받는 것만 세 번까지 해 본다.
+          for attempt in 1 2 3; do
+            npx guidepup install nvda && exit 0
+            echo "NVDA를 받지 못했습니다($attempt번째)."
+            sleep 10
+          done
+          exit 1
 
       - name: 실제 앱 연기 시험
         run: npm run test:smoke:ci 2>&1 | tee "$RUNNER_TEMP/smoke-test.log"
