@@ -56,7 +56,8 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     for (let i = 0; i < 10 && !(await nvda.lastSpokenPhrase()); i++) await nvda.next();
   });
   after(async () => {
-    await nvda?.stop();
+    // NVDA가 뜨지 못했으면 끄는 것도 실패한다. 그래도 앱은 닫아야 시험이 끝난다.
+    await nvda?.stop().catch((error) => console.error(error));
     await app?.close();
     removeDataDir(dataDir);
     removeDataDir(novels);

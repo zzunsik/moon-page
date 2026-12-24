@@ -67,13 +67,18 @@ async function openBook(driver, dataDir, path) {
   );
 }
 
-/** 앱을 처음 띄워 책을 연다. 처음 한 번 묻는 것과 안내는 닫는다. */
+/** 앱을 처음 띄워 책을 연다. 처음 한 번 묻는 것과 안내는 닫는다. 실패하면 앱을 닫는다. */
 async function start(dataDir, book) {
   const app = await launchApp(dataDir);
-  await click(app.driver, 'update.ask.no');
-  await openBook(app.driver, dataDir, book);
-  await click(app.driver, 'reader.guide.close');
-  return app;
+  try {
+    await click(app.driver, 'update.ask.no');
+    await openBook(app.driver, dataDir, book);
+    await click(app.driver, 'reader.guide.close');
+    return app;
+  } catch (error) {
+    await app.close().catch((left) => console.error(left)); // 처음 난 오류를 가리지 않는다
+    throw error;
+  }
 }
 
 const press = (driver, key, control = false) => {
@@ -129,6 +134,10 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
 
   test('본문은 제목과 문단이 하나씩 차례로 읽힌다', async () => {
     const expected = paragraphs('정류장');
+    // 다음 장은 보이지 않는 채로 미리 만들어 둔다.
+    const pieces = () =>
+      app.driver.executeScript(`return document.querySelectorAll('main article').length`);
+    await app.driver.wait(async () => (await pieces()) > 1, 15_000, '다음 장이 준비되지 않았다');
     const { elements } = await screen(({ name }) => name === expected[0]);
     const from = elements.findIndex(({ role }) => role === 'article');
     const read = elements.slice(from + 1, from + 2 + expected.length);
@@ -138,6 +147,12 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
       read.slice(1).map(({ name }) => name),
       expected,
     );
+    assert.equal(
+      elements.filter(({ name }) => expected.includes(name)).length,
+      expected.length,
+      '보이지 않는 장의 문단이 읽힌다',
+    );
+    assert.equal(elements.filter(({ role }) => role === 'article').length, 1);
   });
 
   test('목차는 지금 장에 초점이 있는 목록이다', async () => {
