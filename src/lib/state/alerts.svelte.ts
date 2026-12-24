@@ -10,6 +10,8 @@ export interface Alert {
   action?: string;
   /** 주 단추. `report`는 문제 보고서 복사, `null`은 없음이다. */
   primary: { label: string; run: () => unknown } | 'report' | null;
+  /** 책을 열거나 읽다 난 오류인지. */
+  ofBook?: boolean;
   /** 화면에서 이미 닫혔는지. 띄운 대화 상자가 채운다. 아직 띄우지 않았으면 없다. */
   isClosed?: () => boolean;
 }
@@ -19,6 +21,8 @@ interface ShowOptions {
   on?: Partial<Record<Exclude<ErrorAction, 'report'>, () => unknown>>;
   /** 뒤에서 하던 일의 오류. 화면을 막지 않고 띠로 보인다. */
   background?: boolean;
+  /** 책을 열거나 읽다 난 오류. 다른 책을 열면 아직 보이지 않았어도 치운다. */
+  ofBook?: boolean;
 }
 
 /** 화면에 떠 있는 오류 대화 상자와 띠. */
@@ -32,7 +36,7 @@ class Alerts {
    *
    * 알리지 않는 코드이거나 같은 알림이 이미 떠 있으면 아무것도 하지 않는다.
    */
-  show(reason: unknown, { on = {}, background = false }: ShowOptions = {}): boolean {
+  show(reason: unknown, { on = {}, background = false, ofBook }: ShowOptions = {}): boolean {
     const error = toAppError(reason);
     if (!isShown(error)) return false;
     const action = errorAction(error);
@@ -49,6 +53,7 @@ class Alerts {
       title: text(`error.${error.code}.title`),
       action: text(`error.${error.code}.action`),
       primary,
+      ofBook,
     });
   }
 
@@ -95,9 +100,12 @@ class Alerts {
     this.bands = this.bands.filter((each) => each !== alert);
   }
 
-  /** 새 책을 열 때 부른다. 떠 있던 오류 창이 책을 가리지 않고, 뒤에 난 같은 오류도 새로 알린다. */
-  closeDialogs(): void {
-    this.dialogs = [];
+  /**
+   * 새 책을 열 때 부른다. 떠 있던 오류 창이 책을 가리지 않고, 앞 책의 오류가 뒤늦게 뜨지 않는다. 아직 보이지
+   * 않은 다른 오류는 남겨 이어서 보인다.
+   */
+  clearForBook(): void {
+    this.dialogs = this.dialogs.filter(({ isClosed, ofBook }) => !isClosed && !ofBook);
   }
 
   #add(place: 'dialogs' | 'bands', alert: Alert): boolean {

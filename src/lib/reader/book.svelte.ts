@@ -219,6 +219,8 @@ export class OpenBook {
   #keeping: Promise<unknown> | null = null;
   /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했거나 그동안 책을 떠나면 저장한다. */
   #missed: SegmentAt | null = null;
+  /** 바꾸는 동안 가려고 한 곳. `goes`는 몇 번째로 옮긴 것인지다. 책을 떠나면 `#missed`보다 먼저 쓴다. */
+  #awaited: { goes: number; to: SeekTo } | null = null;
   /** 책이나 앱을 닫으려고 고른 것을 다 보내기를 기다린다. */
   #leaving = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
@@ -288,7 +290,7 @@ export class OpenBook {
       // 나중에 띄운 대화 상자가 위에 온다.
       await tick();
       const retry = () => this.choose(pick);
-      alerts.show(reason, { on: { retry, relocate: () => void files.pick() } });
+      alerts.show(reason, { ofBook: true, on: { retry, relocate: () => void files.pick() } });
     }
   }
 
@@ -376,9 +378,10 @@ export class OpenBook {
     this.#finding = options.found ? mine : null;
     try {
       if (this.#changing) {
-        await this.#changing;
         // 장의 번호는 옛 목차의 것이다.
         if (typeof to === 'object') to = { byte: heading };
+        this.#awaited = { goes: mine, to };
+        await this.#changing;
       }
       const at = await readerSeek(this.#session!, to);
       if (options.far && !this.#closed && mine === this.#goes) {
@@ -481,12 +484,7 @@ export class OpenBook {
       const at = await sent;
       this.#changing = null;
       apply();
-      if (this.#leaving && this.#missed) {
-        // 닫는 쪽이 이 저장까지 기다린다.
-        this.#changing = this.#saveMissed(this.#missed);
-        await this.#changing;
-        this.#changing = null;
-      }
+      if (this.#closed || this.#leaving) await this.#saveMissed(true);
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
@@ -500,24 +498,39 @@ export class OpenBook {
       return true;
     } catch (reason) {
       this.#changing = null;
-      if (this.#missed) this.moved(this.#missed);
+      if (this.#closed || this.#leaving) await this.#saveMissed(false);
+      else if (this.#missed) this.moved(this.#missed);
       this.failed(reason, retry);
       return false;
     } finally {
       this.#missed = null;
+      this.#awaited = null;
     }
   }
 
-  /** 옛 글에서 넘긴 자리를 새 글에서 찾아 저장한다. 찾지 못하면 바꾸기 전에 저장한 자리가 남는다. */
-  async #saveMissed(at: SegmentAt): Promise<void> {
-    if (isSamePlace(at, this.at)) return;
-    try {
-      const { segment, para, ch } = await readerSeek(this.#session!, { byte: byteNear(at) });
-      this.#saver.save({ seg: segment.start, para, ch });
-      await this.#saver.finish();
-    } catch {
-      // 떠나는 중이라 알릴 화면이 없다.
+  /** 바꾸는 동안 옮긴 자리를 떠나기 전에 저장한다. 닫는 쪽이 이 저장까지 기다린다. */
+  async #saveMissed(changed: boolean): Promise<void> {
+    const saving = this.#savePlace(changed).catch(() => {
+      // 떠나는 중이라 알릴 화면이 없다. 바꾸기 전에 저장한 자리가 남는다.
+    });
+    this.#changing = saving;
+    await saving;
+    this.#changing = null;
+  }
+
+  async #savePlace(changed: boolean): Promise<void> {
+    const at = this.#missed;
+    let place: SegmentAt;
+    if (this.#awaited?.goes === this.#goes) {
+      place = await readerSeek(this.#session!, this.#awaited.to);
+    } else if (!at || isSamePlace(at, this.at)) {
+      return;
+    } else {
+      // 바꿨으면 옛 글에서 넘긴 자리를 새 글에서 찾는다.
+      place = changed ? await readerSeek(this.#session!, { byte: byteNear(at) }) : at;
     }
+    this.#saver.save({ seg: place.segment.start, para: place.para, ch: place.ch });
+    await this.#saver.finish();
   }
 
   /** 책이나 앱을 닫기 전에, 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
@@ -576,7 +589,7 @@ export class OpenBook {
   /** 읽는 중에 난 오류를 알린다. */
   failed(reason: unknown, retry: () => void): void {
     if (this.#closed) return;
-    alerts.show(reason, { on: { retry, reopen: this.#reopen } });
+    alerts.show(reason, { ofBook: true, on: { retry, reopen: this.#reopen } });
   }
 
   /** 마지막 위치를 저장하고 닫는다. 화면이 사라질 때 부른다. */
@@ -637,7 +650,7 @@ export class OpenBook {
     const reopen = this.#reopen;
     // 옮긴 파일을 다시 고르면 앞부분이 같은 책을 찾아 읽던 곳에서 열린다.
     const relocate = () => void files.pick();
-    alerts.show(reason, { on: { retry: reopen, reopen, relocate } });
+    alerts.show(reason, { ofBook: true, on: { retry: reopen, reopen, relocate } });
   }
 
   #handle(event: BookEvent): void {
@@ -674,7 +687,10 @@ export class OpenBook {
         return;
       case 'file_changed':
         this.#tocFailed();
-        alerts.show({ code: 'file_changed', retry: false }, { on: { reopen: this.#reopen } });
+        alerts.show(
+          { code: 'file_changed', retry: false },
+          { ofBook: true, on: { reopen: this.#reopen } },
+        );
         return;
       case 'position_not_saved':
         this.#dismissNotSaved = alerts.showPositionNotSaved(this.#reopen);
