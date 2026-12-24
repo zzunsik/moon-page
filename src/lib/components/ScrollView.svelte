@@ -12,7 +12,7 @@
     type Scroll,
     type Size,
   } from '../reader/layout';
-  import { onFontsArrive } from '../reader/late-fonts';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, rectAt } from '../reader/places';
   import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
@@ -187,6 +187,8 @@
   function onscroll() {
     // 화면에서 뺀 뒤에도 올 수 있다.
     if (!alive) return;
+    // 늦게 온 글꼴로 글이 다시 놓이며 브라우저가 옮긴 것이면 자리를 다시 맞춘다. 독자가 움직인 것이 아니다.
+    catchUpFonts();
     if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
     pinned = null;
     void fill();
@@ -244,6 +246,8 @@
 
   /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
   export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
+    // 넘긴 뒤에 맞추면 넘기기 전의 자리로 되돌아간다.
+    catchUpFonts();
     if (direction === 'next' && ended.next && isAtBottom(scroller)) return onpast();
     const step = screenStep(scroller.clientHeight, line);
     const before = scroller.scrollTop;

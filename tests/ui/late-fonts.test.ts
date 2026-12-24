@@ -384,3 +384,255 @@ test('더한 글꼴의 loadingdone이 늦어도 브라우저가 옮긴 스크롤
   expect(now).toContain(text.slice(0, 8));
   expect(await saved(page)).toEqual(before);
 });
+
+/** 글꼴이 와서 글이 다시 놓이고 몇 번 그린 뒤에야 왔다고 알린다. 바쁜 컴퓨터에서 가끔 그렇다(#170). */
+const announceLate = (page: Page) =>
+  page.addInitScript(() => {
+    const late = (then: () => void) => {
+      let frames = 5;
+      const next = () => (frames-- > 0 ? requestAnimationFrame(next) : then());
+      next();
+    };
+    const { get } = Object.getOwnPropertyDescriptor(FontFace.prototype, 'loaded')!;
+    Object.defineProperty(FontFace.prototype, 'loaded', {
+      get(this: FontFace) {
+        const loaded = get!.call(this) as Promise<FontFace>;
+        return loaded.then((face) => new Promise((done) => late(() => done(face))));
+      },
+    });
+    const { fonts } = document;
+    const add = fonts.addEventListener.bind(fonts);
+    const remove = fonts.removeEventListener.bind(fonts);
+    type Listener = (event: Event) => void;
+    const slowed = new Map<Listener, Listener>();
+    fonts.addEventListener = (type: string, listener: unknown, options?: unknown) => {
+      const call = listener as Listener;
+      if (type === 'loadingdone') {
+        // 기다리는 동안 그만 듣기로 했으면 부르지 않는다.
+        slowed.set(call, (event) => late(() => slowed.has(call) && call(event)));
+      }
+      add(type, slowed.get(call) ?? call, options as AddEventListenerOptions);
+    };
+    fonts.removeEventListener = (type: string, listener: unknown) => {
+      const call = listener as Listener;
+      remove(type, slowed.get(call) ?? call);
+      slowed.delete(call);
+    };
+  });
+
+for (const [kind, more] of [
+  ['글자가 깨져 보이는 책', '&detected=GBK'],
+  ['인코딩이 맞는 책', ''],
+] as const) {
+  test(`글꼴이 왔다는 알림이 늦어도 움직이지 않은 자리를 저장하지 않는다: ${kind}`, async ({
+    page,
+  }) => {
+    await announceLate(page);
+    const settings = { 'reader.mode': 'scroll' } as const;
+    const arrive = await openWithoutFonts(page, '좁은 글꼴', 5_000, settings, { more });
+    const { text } = await visible(page);
+    await bodyThenRest(page, arrive);
+    const now = (await visible(page)).text;
+    expect(now, '글이 다시 놓였다').not.toBe(text);
+    expect(now.slice(0, 8)).toBe(text.slice(0, 8));
+    expect(await saved(page)).toEqual({ byte: 5_000, saves: 0 });
+  });
+}
+
+test('스크롤하다 멈춘 뒤에 온 글꼴의 알림이 늦어도 저장한 자리가 그대로다', async ({ page }) => {
+  await announceLate(page);
+  const settings = { 'reader.mode': 'scroll' } as const;
+  const arrive = await openWithoutFonts(page, '좁은 글꼴', 0, settings);
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+  await settled(page);
+  const before = await saved(page);
+  expect(before.byte).toBeGreaterThan(0);
+  await bodyThenRest(page, arrive);
+  expect(await saved(page)).toEqual(before);
+});
+
+test('글꼴이 왔다는 알림보다 먼저 누른 쪽 넘김도 듣는다', async ({ page }) => {
+  await announceLate(page);
+  const settings = { 'reader.mode': 'scroll' } as const;
+  const arrive = await openWithoutFonts(page, '좁은 글꼴', 5_000, settings);
+  // 글꼴이 온 것을 본 그 자리에서 누른다. 그리기나 스크롤 이벤트보다 먼저다.
+  const pressed = page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          const body = [...document.fonts].find(
+            ({ family, weight }) => /MaruBuri/.test(family) && weight === '400',
+          )!;
+          if (body.status !== 'loaded') return port2.postMessage(null);
+          document
+            .querySelector('main')!
+            .dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+          done();
+        };
+        port2.postMessage(null);
+      }),
+  );
+  await arrive(BODY);
+  await pressed;
+  await arrive(/./);
+  await settled(page);
+  const { byte, saves } = await saved(page);
+  expect(byte).toBeGreaterThan(5_000);
+  expect(saves).toBe(1);
+});
+
+test('글꼴 알림이 늦는 책을 여러 번 여닫아도 자리가 밀리지 않는다', async ({ context }) => {
+  // 문단 가운데의 줄이다. 한 번에 몇 줄씩 문단의 첫머리까지 밀렸다.
+  let at = 12_345;
+  const settings = { 'reader.mode': 'scroll' } as const;
+  for (let i = 0; i < 3; i += 1) {
+    const page = await context.newPage();
+    await announceLate(page);
+    const arrive = await openWithoutFonts(page, '좁은 글꼴', at, settings);
+    await bodyThenRest(page, arrive);
+    await page.keyboard.press('Control+w');
+    await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+    at = (await saved(page)).byte;
+    await page.close();
+  }
+  expect(at).toBe(12_345);
+});
+
+type Act =
+  'PageDown' | 'PageUp' | '휠 아래로' | '휠 위로' | '오른쪽 클릭' | '왼쪽 클릭' | '조각 도착';
+
+/** 본문 글꼴이 온 것을 본 그 자리에서 한다. 앱이 글꼴의 알림을 받기 전이다. */
+const actOnArrival = (page: Page, act: Act) =>
+  page.evaluate(
+    (act) =>
+      new Promise<void>((done) => {
+        const main = document.querySelector('main')!;
+        const init = { bubbles: true, cancelable: true };
+        const roll = (notches: number) =>
+          main.dispatchEvent(
+            new WheelEvent('wheel', {
+              ...init,
+              deltaY: 100 * notches,
+              ...{ wheelDeltaY: -120 * notches },
+            }),
+          );
+        const click = (across: number) => {
+          const { left, top, width, height } = main.getBoundingClientRect();
+          const mouse = (type: string, across: number) =>
+            main.querySelector('.text')!.dispatchEvent(
+              new MouseEvent(type, {
+                ...init,
+                detail: 1,
+                clientX: left + width * across,
+                clientY: top + height / 2,
+              }),
+            );
+          mouse('mousedown', across);
+          mouse('click', across);
+          // 다른 자리를 누르면 앱은 두 번 클릭인지 더 기다리지 않고 앞의 클릭으로 넘긴다.
+          mouse('mousedown', 0.5);
+        };
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          const body = [...document.fonts].find(
+            ({ family, weight }) => /MaruBuri/.test(family) && weight === '400',
+          )!;
+          if (body.status !== 'loaded') return port2.postMessage(null);
+          if (act === '휠 아래로') roll(1);
+          else if (act === '휠 위로') roll(-1);
+          else if (act === '오른쪽 클릭') click(0.9);
+          else if (act === '왼쪽 클릭') click(0.1);
+          else if (act === '조각 도착') dispatchEvent(new Event('segment-go'));
+          else main.dispatchEvent(new KeyboardEvent('keydown', { ...init, key: act }));
+          done();
+        };
+        port2.postMessage(null);
+      }),
+    act,
+  );
+
+/** 글꼴이 먼저 온 책을 `at`에서 열고 키로 한 쪽 넘긴 모습. */
+async function turnedWithFonts(
+  page: Page,
+  at: number,
+  key: 'PageDown' | 'PageUp',
+  settings: Partial<Settings> = {},
+  shape: Shape = 'short',
+) {
+  await openWithFonts(page, at, settings, shape);
+  await page.keyboard.press(key);
+  await settled(page);
+  const { text } = await visible(page);
+  const { byte } = await saved(page);
+  expect(Math.sign(byte - at)).toBe(key === 'PageDown' ? 1 : -1);
+  return { text, byte };
+}
+
+for (const [act, key] of [
+  ['PageDown', 'PageDown'],
+  ['PageUp', 'PageUp'],
+  ['휠 아래로', 'PageDown'],
+  ['휠 위로', 'PageUp'],
+  ['오른쪽 클릭', 'PageDown'],
+  ['왼쪽 클릭', 'PageUp'],
+] as const) {
+  test(`페이지 모드에서 글꼴이 왔다는 알림보다 먼저 넘겨도 한 쪽만 넘어간다: ${act}`, async ({
+    page,
+  }) => {
+    const { text, byte } = await turnedWithFonts(page, 11_500, key);
+
+    await announceLate(page);
+    const arrive = await openWithoutFonts(page, '좁은 글꼴', 11_500, {});
+    const acted = actOnArrival(page, act);
+    await arrive(BODY);
+    await acted;
+    await settled(page);
+    await arrive(/./);
+    await settled(page);
+    expect(await saved(page)).toEqual({ byte, saves: 1 });
+    expect((await visible(page)).text).toBe(text);
+  });
+}
+
+test('페이지 모드에서 다음 조각을 기다리는 동안 온 글꼴의 알림이 늦어도 한 쪽만 넘어간다', async ({
+  page,
+}) => {
+  // 좁은 글꼴로는 조각의 마지막 쪽에 있어 다음 조각을 기다린다. 본문 글꼴로는 뒤에 한 쪽이 더 있다.
+  const [first] = mockBook('full').segments;
+  const at = first.end - 800;
+  const settings = { 'typo.size': 21 };
+  const { text, byte } = await turnedWithFonts(page, at, 'PageDown', settings, 'full');
+  expect(byte).toBeLessThan(first.end);
+
+  await announceLate(page);
+  const arrive = await openWithoutFonts(page, '좁은 글꼴', at, settings, {
+    shape: 'full',
+    more: '&hold',
+  });
+  await page.keyboard.press('PageDown');
+  await settled(page);
+  expect(await saved(page), '다음 조각을 기다린다').toEqual({ byte: at, saves: 0 });
+  const acted = actOnArrival(page, '조각 도착');
+  await arrive(BODY);
+  await acted;
+  await settled(page);
+  await arrive(/./);
+  await settled(page);
+  expect(await saved(page)).toEqual({ byte, saves: 1 });
+  expect((await visible(page)).text).toBe(text);
+});
+
+test('페이지 모드에서 글꼴이 왔다는 알림이 늦어도 움직이지 않은 자리가 그대로다', async ({
+  page,
+}) => {
+  await openWithFonts(page, 11_500, {});
+  const { text } = await visible(page);
+
+  await announceLate(page);
+  const arrive = await openWithoutFonts(page, '좁은 글꼴', 11_500, {});
+  expect((await visible(page)).text).not.toBe(text);
+  await bodyThenRest(page, arrive);
+  expect((await visible(page)).text).toBe(text);
+  expect(await saved(page)).toEqual({ byte: 11_500, saves: 0 });
+});

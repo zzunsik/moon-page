@@ -16,7 +16,7 @@
     type TurnOptions,
   } from '../reader/layout';
   import { getFound } from '../reader/found';
-  import { onFontsArrive } from '../reader/late-fonts';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
@@ -177,6 +177,8 @@
     // 움직이는 채로 쪽을 바꾸면, 멈춘 뒤에 글자의 자리를 재도 움직이던 때의 것이 나온다(Chromium).
     stopSliding();
     while (rest > 0) {
+      // 글꼴이 와서 쪽이 달라졌으면 먼저 맞춘다. 앞서 센 쪽 번호로 넘기면 다른 쪽이 나온다(#173).
+      catchUpFonts();
       const seen = { segment: current, page };
       if (turnOne(direction)) {
         before = seen;
