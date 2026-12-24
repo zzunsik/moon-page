@@ -5,7 +5,7 @@ name: CI
 on:
   pull_request:
     # 기본(opened, synchronize, reopened)에 더해 본문·라벨이 바뀌어도 test-guard를 다시 돌린다.
-    # 이때는 같은 커밋의 rust·web·ui·app-build·perf·smoke 결과를 다시 쓰고 건너뛴다(build-plan).
+    # 이때는 같은 커밋의 rust·web·ui·ui-shots·app-build·perf·smoke 결과를 다시 쓰고 건너뛴다(build-plan).
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [develop, main]
@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 빌드·테스트 job(rust, web, ui, app-build, perf, smoke)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이 그대로이므로
-  # 같은 head 커밋에서 여섯 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
+  # 빌드·테스트 job(rust, web, ui, ui-shots, app-build, perf, smoke)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이
+  # 그대로이므로 같은 head 커밋에서 일곱 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
   build-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -51,15 +51,17 @@ jobs:
           [ "$BASE_CHANGED" != "true" ] || build "base 브랜치가 바뀌었습니다"
           runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&status=completed&per_page=50" \
             --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || build "이전 run을 조회하지 못했습니다"
+          # ui처럼 여러 묶음으로 도는 job은 묶음이 모두 끝났을 때만 센다. 취소된 묶음을 빼고 세면 나머지의 성공이
+          # job 전체의 성공이 된다(#144).
           for id in $runs; do
             reused=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
               [.jobs[] | {name: (.name | sub(" [(].*$"; "")), conclusion}
-                | select(.name | IN("rust", "web", "ui", "app-build", "perf", "smoke"))
-                | select(.conclusion == "success" or .conclusion == "failure")]
+                | select(.name | IN("rust", "web", "ui", "ui-shots", "app-build", "perf", "smoke"))]
               | group_by(.name)
-              | map({(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
+              | map(select(all(.conclusion == "success" or .conclusion == "failure"))
+                | {(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
               | add // {}') || continue
-            if [ "$(echo "$reused" | jq 'length')" = 6 ]; then
+            if [ "$(echo "$reused" | jq 'length')" = 7 ]; then
               echo "같은 커밋 $HEAD_SHA 의 결과 $reused 를 다시 씁니다: https://github.com/$REPO/actions/runs/$id"
               { echo "run-build=false"; echo "reused=$(echo "$reused" | jq -c .)"; } >> "$GITHUB_OUTPUT"
               exit 0
@@ -198,8 +200,51 @@ jobs:
           [ "${vitest:-0}" -gt 0 ] || { echo "실행된 vitest 테스트가 없습니다."; exit 1; }
           [ "${scripts:-0}" -gt 0 ] || { echo "실행된 scripts 테스트가 없습니다."; exit 1; }
 
-  # 화면 시험(axe, 키보드, 테마, 글꼴)과 스크린샷 비교. 기준 이미지가 Linux에서 만든 것이라 Linux에서 돈다.
+  # 화면 시험(axe, 키보드, 테마, 글꼴). 오래 걸려 묶음으로 나눠 동시에 돌린다(#144). Playwright가 시험을 차례대로
+  # 같은 수로 나누므로 빠지거나 겹치지 않는다. 묶음을 늘리려면 shard에 다음 번호를 더한다.
+  # 한 묶음이 실패해도 나머지 묶음의 결과를 본다(fail-fast: false).
   ui:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 스크린샷을 찍는 이미지(scripts/ui-shots.mjs의 IMAGE) 안에서 돌린다. 브라우저와 글꼴이 들어 있어 설치하지 않는다.
+    # 러너에 설치하면 apt 서버가 느린 날에 글꼴을 받느라 5분 가까이 걸린다. 글꼴 없이 돌리면 시험 8개가 실패했다(#144).
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      # Chromium은 공유 메모리가 모자라면 죽는다: https://playwright.dev/docs/docker
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 화면 시험
+        run: npm run test:ui -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      # 실패한 시험의 추적(trace)과 보고서
+      - name: 실패한 화면 올리기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: error
+
+  # 스크린샷 비교. scripts/ui-shots.mjs가 Docker로 이미지를 띄우고 그 안의 브라우저로 찍는다.
+  ui-shots:
     needs: build-plan
     if: needs.build-plan.outputs.run-build == 'true'
     runs-on: ubuntu-latest
@@ -217,15 +262,7 @@ jobs:
       - name: 의존성(lockfile 고정)
         run: npm ci
 
-      - name: 시험용 브라우저
-        run: npx playwright install --with-deps --only-shell chromium
-
-      - name: 화면 시험
-        run: npm run test:ui
-
-      # 앞 단계가 실패해도 비교 결과를 함께 본다.
       - name: 스크린샷 비교
-        if: success() || failure()
         run: npm run test:ui:shots
 
       # 실제 이미지(-actual), 차이 이미지(-diff), 기준 이미지(-expected)와 보고서
@@ -478,12 +515,12 @@ jobs:
   # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build-plan, rust, web, ui, app-build, perf, smoke, smoke-issue, test-guard]
+    needs: [build-plan, rust, web, ui, ui-shots, app-build, perf, smoke, smoke-issue, test-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: 모든 CI job 성공 확인
-        # rust·web·ui·app-build·perf·smoke는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
+        # rust·web·ui·ui-shots·app-build·perf·smoke는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN_BUILD: ${{ needs.build-plan.outputs.run-build }}
@@ -495,7 +532,7 @@ jobs:
           for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
             result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
             case "$job" in
-              rust|web|ui|app-build|perf|smoke)
+              rust|web|ui|ui-shots|app-build|perf|smoke)
                 if [ "$result" = skipped ] && [ "$RUN_BUILD" = false ]; then
                   result=$(echo "$reused" | jq -r --arg j "$job" '.[$j] // "missing"')
                   echo "$job: 같은 커밋의 이전 결과 $result"
