@@ -6,8 +6,23 @@
 mod app;
 #[cfg(test)]
 mod command_names;
+mod error;
+mod font;
+mod library;
+mod reader;
+mod search;
+mod settings;
 
-pub use app::AppInfo;
+pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
+pub use error::{AppError, ErrorCode, UiErrorCode};
+pub use font::FontInfo;
+pub use library::{FolderProgress, FolderResult, LibraryView};
+pub use reader::{
+    BookEvent, Bookmark, Direction, EncodingPreview, NextFile, OpenResult, ReadyBook, SeekTo,
+    Segment, SegmentAt, Toc, ViewPos,
+};
+pub use search::SearchEvent;
+pub use settings::Settings;
 
 #[cfg(test)]
 mod tests {

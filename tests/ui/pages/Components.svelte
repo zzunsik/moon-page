@@ -1,11 +1,15 @@
 <!-- 공통 부품을 한 화면에 모은 시험 전용 페이지. 앱에는 들어가지 않는다. 글과 값은 모두 지어냈다. -->
 <script lang="ts">
   import Button from '../../../src/lib/components/Button.svelte';
+  import Segments from '../../../src/lib/components/Segments.svelte';
   import Slider from '../../../src/lib/components/Slider.svelte';
+  import Stepper from '../../../src/lib/components/Stepper.svelte';
   import Switch from '../../../src/lib/components/Switch.svelte';
   import Toolbar from '../../../src/lib/components/Toolbar.svelte';
   import ToolbarButton from '../../../src/lib/components/ToolbarButton.svelte';
 
+  let size = $state(32);
+  let align = $state('justify');
   let lineHeight = $state(1.85);
   let measure = $state(38);
   let followOs = $state(false);
@@ -31,19 +35,19 @@
 {/snippet}
 
 <Toolbar label="도구 막대">
-  <ToolbarButton label="서재" shortcut="Ctrl+W" showLabel>
+  <ToolbarButton label="서재" shortcut="library" showLabel>
     {#snippet icon()}{@render svg('M15 5l-7 7 7 7')}{/snippet}
   </ToolbarButton>
   <span class="title">등대지기의 노트 <span class="muted">· 마지막 버스</span></span>
-  <ToolbarButton label="목차" shortcut="Ctrl+T" open={false}>
+  <ToolbarButton label="목차" shortcut="toc" open={false}>
     {#snippet icon()}{@render svg('M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01')}{/snippet}
   </ToolbarButton>
-  <ToolbarButton label="북마크" shortcut="Ctrl+B">
+  <ToolbarButton label="북마크" shortcut="bookmark">
     {#snippet icon()}{@render svg('M7 4h10v16l-5-3.8L7 20z')}{/snippet}
   </ToolbarButton>
   <ToolbarButton
     label="설정"
-    shortcut="Ctrl+,"
+    shortcut="settings"
     open={settingsOpen}
     onclick={() => (settingsOpen = !settingsOpen)}
   >
@@ -62,6 +66,22 @@
   </section>
 
   <section class="panel" aria-label="보기 설정">
+    <Stepper
+      label="글자 크기"
+      less="글자 작게"
+      more="글자 크게"
+      bind:value={size}
+      min={14}
+      max={32}
+    />
+    <Segments
+      label="정렬"
+      bind:value={align}
+      options={[
+        { value: 'left', label: '왼쪽' },
+        { value: 'justify', label: '양쪽' },
+      ]}
+    />
     <Slider
       label="줄 간격"
       bind:value={lineHeight}

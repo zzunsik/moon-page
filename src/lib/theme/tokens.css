@@ -67,24 +67,11 @@
 }
 
 /*
- * 스크립트가 data-theme을 적기 전의 첫 그림. OS가 어둡게면 처음부터 어둡게 그린다.
- * CSS로는 위 선택자와 미디어 쿼리를 한 규칙에 묶을 수 없어 값을 다시 적는다. tokens.test.ts가 둘이 같은지 본다.
+ * 저장된 테마를 받기 전의 첫 그림. 바탕을 비워 Rust가 창에 미리 칠한 테마의 색(src-tauri/src/backdrop.rs)을 보인다.
+ * color-scheme은 밝게로 둔다. 어둡게면 웹뷰가 칠한 색 대신 자기의 어두운 색을 그린다.
  */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --bg: #1e1b17;
-    --fg: #ddd4c4;
-    --muted: #a69b88;
-    --accent: #d9925f;
-    --accent-fg: #1e1b17;
-    --ui: #27231f;
-    --panel: #2a2621;
-    --hover: #342e28;
-    --line: #3e372f;
-    --scrim: rgba(0, 0, 0, 0.45);
-    --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  }
+:root:not([data-theme]) {
+  --bg: transparent;
 }
 
 [data-theme='sepia'] {
@@ -102,13 +89,16 @@
   --shadow: 0 12px 40px rgba(80, 60, 30, 0.16);
 }
 
-/* Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). */
+/*
+ * Windows 대비 테마에서는 토큰 대신 시스템 색을 쓴다(DESIGN.md 3.6절). 테마를 따로 정한 안쪽 요소도 같다.
+ * 사용자 색은 요소의 style로 들어오므로 --bg, --fg, --muted는 !important여야 이긴다.
+ */
 @media (forced-colors: active) {
-  :root[data-theme],
+  [data-theme],
   :root:not([data-theme]) {
-    --bg: Canvas;
-    --fg: CanvasText;
-    --muted: ButtonText;
+    --bg: Canvas !important;
+    --fg: CanvasText !important;
+    --muted: ButtonText !important;
     --accent: Highlight;
     --accent-fg: HighlightText;
     --ui: Canvas;

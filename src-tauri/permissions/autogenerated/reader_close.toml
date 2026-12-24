@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reader-close"
+description = "Enables the reader_close command without any pre-configured scope."
+commands.allow = ["reader_close"]
+
+[[permission]]
+identifier = "deny-reader-close"
+description = "Denies the reader_close command without any pre-configured scope."
+commands.deny = ["reader_close"]

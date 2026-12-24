@@ -1,14 +1,20 @@
 import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
-import { setTheme } from './lib/theme/theme';
+import { applySavedTheme, listenAppEvents, tellFirstPaint, watchUiErrors } from './lib/startup';
 
 const target = document.getElementById('app');
 if (!target) {
   throw new Error('#app 요소가 없습니다.');
 }
 
-// 고른 테마를 저장하는 기능(#26, #34)이 생기기 전까지는 OS를 따른다.
-setTheme('system');
+watchUiErrors();
+tellFirstPaint();
+// 테마를 모른 채 그리면 다른 테마의 색이 잠깐 보인다.
+await applySavedTheme();
 
-export default mount(App, { target });
+const app = mount(App, { target });
+// 알림의 띠는 App의 알리는 영역이 생긴 뒤에 나와야 화면 읽기 프로그램이 읽는다.
+listenAppEvents();
+
+export default app;

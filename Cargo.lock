@@ -2298,13 +2298,17 @@ dependencies = [
 
 [[package]]
 name = "moon-library"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
+ "blake3",
  "criterion",
+ "encoding_rs",
+ "icu_normalizer",
  "moon-text",
  "rusqlite",
  "rusqlite_migration",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "ttf-parser",
@@ -2312,24 +2316,33 @@ dependencies = [
 
 [[package]]
 name = "moon-page"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
+ "log",
  "moon-library",
+ "moon-text",
  "regex",
+ "rusqlite",
+ "rusqlite_migration",
+ "semver",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
+ "time",
  "ts-rs",
  "ureq",
+ "windows-version",
 ]
 
 [[package]]
 name = "moon-text"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "blake3",
  "chardetng",

@@ -1,0 +1,28 @@
+# 시험에서는 unwrap을 쓴다. 금지는 moon-text와 moon-library의 lib.rs가 켠다(docs/architecture.md 8.1절).
+allow-unwrap-in-tests = true
+
+# 네트워크는 src-tauri/src/update.rs만 쓴다(docs/architecture.md 7.5절). 그 파일만 #[allow]를 단다.
+# scripts/security-check.mjs가 다른 파일의 #[allow]를 잡는다.
+disallowed-types = [
+    { path = "std::net::TcpStream", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "std::net::TcpListener", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "std::net::UdpSocket", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::Agent", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::RequestBuilder", reason = "네트워크는 update.rs에서만 쓴다" },
+]
+disallowed-methods = [
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "이름 풀이도 네트워크를 쓴다" },
+    { path = "ureq::RequestExt::with_default_agent", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::agent", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::config::Config::new_agent", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::connect", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::delete", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::get", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::head", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::options", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::patch", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::post", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::put", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::run", reason = "네트워크는 update.rs에서만 쓴다" },
+    { path = "ureq::trace", reason = "네트워크는 update.rs에서만 쓴다" },
+]

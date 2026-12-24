@@ -2,3 +2,11 @@
 //! 명령을 더하거나 이름을 바꾸면 `ipc/command_names.rs`와 capabilities도 바꾼다.
 
 pub mod app;
+pub mod bookmark;
+pub mod font;
+pub mod library;
+pub mod reader;
+pub mod search;
+pub mod settings;
+pub mod window;
+pub mod work;

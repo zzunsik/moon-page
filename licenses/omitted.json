@@ -1,0 +1,172 @@
+[
+  {
+    "reason": "Apache-2.0을 골랐다. 고르지 않은 BSD-3-Clause의 글이다",
+    "sha256": "93d059f39a8a4ba70f4af6fac24194170b8886bb6992f5d6cdda5ec4752009e7",
+    "files": ["moxcms LICENSE.md", "pxfm LICENSE.md"]
+  },
+  {
+    "reason": "Apache-2.0을 골랐다. 고르지 않은 CC0-1.0의 글이다",
+    "sha256": "05d9f1a0af61535887a399e161c9d14d1f898043b61d05fe4854ed8c6460179c",
+    "files": ["blake3 LICENSE_CC0", "constant_time_eq LICENSE-CC0", "dunce LICENSE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 0BSD의 글이다",
+    "sha256": "4bfb0fc737d3b8fcdce732534130b8a1e7cca25654a5bb1a5bc2dc4d1ad2b598",
+    "files": ["adler2 LICENSE-0BSD"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "43e57b1f30d2746cca14bb3c68de3308051b9289c184db68ca617dee60b53aa9",
+    "files": ["adler2 LICENSE-APACHE", "cargo-platform LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "ea9f3ecaf437ca9033060d7897b8d414fbc6bb58c16ff0ec70f6fb88a9a4f281",
+    "files": ["cookie LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "8b496867ab4da1182d754c6dbd948db3e0f08598d6c685155f4481f9afc98d86",
+    "files": ["deranged LICENSE-Apache"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "a0b9af0d1614b5e8f3004aaf2092bf005b64398ef067ca868d81a8beeb6cb0b5",
+    "files": ["getrandom LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "e725d090e90fdc8930a17fe5e378ff0f3bf2605c293be514840735ed3889721b",
+    "files": ["http LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "0ca7ce2aafa595190132bd19bdac90813c74cf717834f05ea215363d56292e2f",
+    "files": ["jsonptr LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "ad90af82d790fc53e9b247434d2ae5382df1941b6a380c1c16d43bbb7cfce7f1",
+    "files": ["powerfmt LICENSE-Apache"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "2e9b290051b61ffbe1bd041829d10887943974d2b73c931adca738623d85e9ce",
+    "files": ["rustls-pki-types LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "e12a8dd375dbe8fb7c2d6d1139284f596ba600d8e6fd9ef44ae3f3bd118e7296",
+    "files": [
+      "serde_spanned LICENSE-APACHE",
+      "toml LICENSE-APACHE",
+      "toml_datetime LICENSE-APACHE",
+      "toml_parser LICENSE-APACHE",
+      "toml_writer LICENSE-APACHE"
+    ]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "3c2971a948fcb684bfb692b3dc13aee15e9a8bcafc7444e160ba33d93c0c392e",
+    "files": ["typenum LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "76bf7c646adcf573f690d508f32e6fef89c9b2e69ce4f38cf373b500657bfdc4",
+    "files": ["web-time LICENSE-APACHE"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Apache-2.0의 글이다",
+    "sha256": "145806f1918280735937d8be844ea1da8d912251b1a234ce3406e9338e8cf9e0",
+    "files": [
+      "windows license-apache-2.0",
+      "windows-collections license-apache-2.0",
+      "windows-core license-apache-2.0",
+      "windows-future license-apache-2.0",
+      "windows-implement license-apache-2.0",
+      "windows-interface license-apache-2.0",
+      "windows-link license-apache-2.0",
+      "windows-numerics license-apache-2.0",
+      "windows-result license-apache-2.0",
+      "windows-strings license-apache-2.0",
+      "windows-sys license-apache-2.0",
+      "windows-threading license-apache-2.0",
+      "windows-version license-apache-2.0"
+    ]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 ISC의 글이다",
+    "sha256": "a5ce8e4f1a2ff6df3d243ac999d683c23de1cd0d6e1aa17656e63a145ebae25d",
+    "files": ["rustls LICENSE-ISC"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Unlicense의 글이다",
+    "sha256": "2069c208cba553e43cd0b730df8a0c10bf1b1101b96f661e2f1307c73b9722e3",
+    "files": [
+      "aho-corasick UNLICENSE",
+      "byteorder UNLICENSE",
+      "byteorder-lite UNLICENSE",
+      "memchr UNLICENSE",
+      "same-file UNLICENSE",
+      "termcolor UNLICENSE",
+      "walkdir UNLICENSE",
+      "winapi-util UNLICENSE"
+    ]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Zlib의 글이다",
+    "sha256": "7ab00508d3cf6798339908ff677796063e2d9260adeb67d22e0cd66b864a2bbb",
+    "files": ["bytemuck LICENSE-ZLIB"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Zlib의 글이다",
+    "sha256": "f6f0628213d9f694880b50d688cffbae1de740218ff3038df99e0269ddc17051",
+    "files": ["miniz_oxide LICENSE-ZLIB.md"]
+  },
+  {
+    "reason": "MIT를 골랐다. 고르지 않은 Zlib의 글이다",
+    "sha256": "6533009df0e5dd56f0a2d720b4396123453b4e6d212224b755c0f9b3573754bd",
+    "files": ["raw-window-handle LICENSE-ZLIB.md"]
+  },
+  {
+    "reason": "고를 수 있는 라이선스의 이름만 적은 한 줄이다. 고른 MIT의 글은 LICENSE-MIT로 넣었다",
+    "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a",
+    "files": ["typenum LICENSE"]
+  },
+  {
+    "reason": "소스 파일 머리말을 검사하는 틀이다. 저작권 표시가 아니다",
+    "sha256": "6e0324d247b64fc2ce9355a3944d0d5cb3e1fbc894517b8579b458192881d8f2",
+    "files": ["wry .license_template"]
+  },
+  {
+    "reason": "패키지 이름과 출처를 적은 SPDX 정보다. 라이선스의 글은 크레이트에 함께 든 파일로 넣었다",
+    "sha256": "0a315c2e6e53b875414b7b763b07755e5240806ea11b9ba3f5d03f9e4defe928",
+    "files": ["muda LICENSE.spdx"]
+  },
+  {
+    "reason": "패키지 이름과 출처를 적은 SPDX 정보다. 라이선스의 글은 크레이트에 함께 든 파일로 넣었다",
+    "sha256": "f988594dec995aedf5792b2c3dbe08bd78d77bf9812321b5e130f01248e5b085",
+    "files": ["tao LICENSE.spdx"]
+  },
+  {
+    "reason": "패키지 이름과 출처를 적은 SPDX 정보다. 라이선스의 글은 크레이트에 함께 든 파일로 넣었다",
+    "sha256": "6de74ab9589981b4ae19fbefcd29449ef5a3f1e9c0a6b17b99a2629a350002ec",
+    "files": [
+      "tauri-plugin-clipboard-manager LICENSE.spdx",
+      "tauri-plugin-dialog LICENSE.spdx",
+      "tauri-plugin-fs LICENSE.spdx",
+      "tauri-plugin-opener LICENSE.spdx",
+      "tauri-plugin-single-instance LICENSE.spdx"
+    ]
+  },
+  {
+    "reason": "패키지 이름과 출처를 적은 SPDX 정보다. 라이선스의 글은 크레이트에 함께 든 파일로 넣었다",
+    "sha256": "8f3f98a5b65b6dd58e31e06be284d3896bcc9f626d7e511ed6601d81bb2e34bd",
+    "files": ["window-vibrancy LICENSE.spdx"]
+  },
+  {
+    "reason": "패키지 이름과 출처를 적은 SPDX 정보다. 라이선스의 글은 크레이트에 함께 든 파일로 넣었다",
+    "sha256": "1cdc0e317b26f28b969e354b55bf49e48fcff609c437ee80960a6cf535e31fe7",
+    "files": ["wry LICENSE.spdx"]
+  }
+]
