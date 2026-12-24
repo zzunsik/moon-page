@@ -286,6 +286,18 @@ export const screens = [
   },
 ] as const;
 
+/**
+ * 100칸을 넘어 화면 근처의 칸만 그리는 서재(#132). 모양은 library와 같아 스크린샷은 찍지 않고, 글과 초점 표시,
+ * 누르는 대상, 처음 배치를 본다.
+ */
+export const partialLibrary = {
+  name: 'library-partial',
+  path: '/app.html?library=120&varied',
+  ready: '모든 책',
+} as const;
+export const allScreens = [...screens, partialLibrary] as const;
+type Screen = (typeof allScreens)[number];
+
 export const themes = ['light', 'dark', 'sepia'] as const;
 export const textScales = [100, 200] as const;
 
@@ -293,7 +305,7 @@ export const textScales = [100, 200] as const;
  * Windows 대비 테마의 스크린샷과 axe 검사까지 하는 화면(NF-A11Y-09). 컨트롤과 골랐다는 표시가 종류마다
  * 한 번은 나온다. 나머지 화면도 글과 초점이 보이는지는 contrast.test.ts가 본다.
  */
-const contrastScreens: readonly (typeof screens)[number]['name'][] = [
+const contrastScreens: readonly Screen['name'][] = [
   'components',
   'error-dialog',
   'settings',
@@ -312,7 +324,7 @@ const contrastScreens: readonly (typeof screens)[number]['name'][] = [
 ];
 
 /** 밝은 대비 테마와 어두운 대비 테마. 브라우저가 흉내 내는 시스템 색을 쓴다. */
-export const allContrastCases = screens.flatMap((screen) =>
+export const allContrastCases = allScreens.flatMap((screen) =>
   (['light', 'dark'] as const).map((colorScheme) => ({
     screen: screen.name,
     name: `${screen.name}-contrast-${colorScheme}`,
@@ -339,7 +351,7 @@ export const cases = [...themeCases, ...contrastCases];
 
 export async function openScreen(
   page: Page,
-  screen: (typeof screens)[number],
+  screen: Screen,
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
   if ('height' in screen) {

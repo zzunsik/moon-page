@@ -41,6 +41,16 @@ export function manyBooks(count: number): LibraryItem[] {
   return [...mockBooks, ...rest].slice(0, count);
 }
 
+/** 책 `count`권. 읽는 중인 책과 파일이 없는 책이 몰려 있는 곳이 있어 격자의 줄마다 높이가 다르다. */
+export function variedBooks(count: number): LibraryItem[] {
+  return manyBooks(count).map((each, i) => {
+    const kind = Math.floor(i / 11) % 3;
+    if (i < mockBooks.length || kind === 0) return each;
+    const read = { progress: (i % 101) / 100, last_opened_at: at(i % 500, 9, 0) };
+    return { ...each, ...read, missing: kind === 2 && i % 5 === 0 };
+  });
+}
+
 /** `library_list` 명령의 목 응답. */
 export function mockLibrary(
   books: LibraryItem[],

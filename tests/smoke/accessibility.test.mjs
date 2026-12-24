@@ -13,6 +13,7 @@ import { text } from '../../src/lib/strings/ko.ts';
 import { sharpness } from '../ui/pixels.ts';
 import * as display from './display.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from './launch.mjs';
+import { addManyBooks, drawnBooks, scrollToBook } from './many-books.mjs';
 import { readElements } from './uia.mjs';
 
 const windows = process.platform === 'win32';
@@ -215,6 +216,37 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     only('combobox', '정렬');
     only('button', '이어 읽기');
     only('main', '');
+  });
+
+  // 100칸을 넘으면 화면 근처의 칸만 그린다(#132).
+  test('책이 많은 서재는 그리지 않은 책까지 센 전체 수와 몇 번째인지를 읽는다', async (t) => {
+    const count = await addManyBooks(app.driver, dataDir, novels);
+    for (const position of [1, 60, count]) {
+      await scrollToBook(app.driver, position);
+      let read;
+      let drawn;
+      // 트리는 화면보다 늦게 바뀌기도 한다.
+      const same = async () => {
+        const books = await drawnBooks(app.driver);
+        drawn = books.map(({ position, count, title }) => `${position}/${count} ${title}`);
+        const elements = readElements();
+        const cells = elements.flatMap((each, i) =>
+          each.role === 'listitem' ? [{ ...each, name: elements[i + 1].name }] : [],
+        );
+        // 여는 단추의 이름은 제목 뒤에 읽은 상태가 붙는다.
+        read = cells.map(({ position, size, name }, i) => {
+          const title = books[i]?.title;
+          return `${position}/${size} ${title && name.startsWith(title) ? title : name}`;
+        });
+        return isDeepStrictEqual(read, drawn);
+      };
+      await app.driver.wait(same, 20_000).catch(() => {});
+      assert.deepEqual(read, drawn);
+      assert.ok(read.some((each) => each.startsWith(`${position}/${count} `)));
+      assert.ok(read.length < count, `${read.length}칸을 모두 그렸다`);
+      t.diagnostic(`${position}번째 근처: ${read.length}칸을 그렸고 전체는 ${count}권`);
+    }
+    assert.deepEqual(nameless(readElements()), []);
   });
 
   test('이름을 지운 단추는 이름이 없는 것으로 잡힌다', async () => {
