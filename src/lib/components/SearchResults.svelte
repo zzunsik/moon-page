@@ -163,7 +163,7 @@
   <div class="row probe" bind:offsetHeight={row}></div>
   <ol style:height="{hits.length * row}px">
     {#each shown as index (index)}
-      {@const hit = hits[index]}
+      {const hit = $derived(hits[index])}
       <li
         class="row"
         aria-setsize={hits.length}

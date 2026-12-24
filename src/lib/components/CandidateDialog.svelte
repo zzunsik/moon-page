@@ -45,9 +45,9 @@
 </script>
 
 {#snippet row(value: number, title: string, note: string)}
-  <label class:on={picked === value}>
+  <label class={{ on: picked === value }}>
     <input type="radio" name="{id}-book" {value} bind:group={picked} />
-    <span class="cover" class:new={value === NEW}></span>
+    <span class={['cover', { new: value === NEW }]}></span>
     <span class="name">
       <b>{title}</b>
       <small>{note}</small>

@@ -95,7 +95,7 @@
   {tabs}
   footer={tab === 'toc' && typeof toc === 'object' ? footer : undefined}
 >
-  <div {id} role="tabpanel" aria-label={text(names[tab])} class:fill={tab === 'search'}>
+  <div {id} role="tabpanel" aria-label={text(names[tab])} class={{ fill: tab === 'search' }}>
     {#if tab === 'search'}
       <SearchPanel bind:this={searchPanel} {search} {toc} onpick={onfound} />
     {:else if tab === 'bookmarks'}
