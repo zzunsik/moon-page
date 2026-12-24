@@ -118,4 +118,12 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
+
+  /* 대비 테마는 글 뒤에 바탕색 판을 깐다. 글자색과 바탕색을 뒤집으면 글이 판과 같은 색이 된다. */
+  @media (forced-colors: active) {
+    .toast {
+      background: Canvas;
+      color: CanvasText;
+    }
+  }
 </style>

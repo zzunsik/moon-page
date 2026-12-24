@@ -26,7 +26,9 @@ function main() {
     if (built !== 0) return built;
   }
   // 앱과 드라이버의 포트가 하나뿐이라 파일을 차례로 돌린다.
-  const files = ['app', 'scenario', 'window'].map((name) => `tests/smoke/${name}.test.mjs`);
+  const files = ['app', 'scenario', 'window', 'accessibility', 'nvda/nvda'].map(
+    (name) => `tests/smoke/${name}.test.mjs`,
+  );
   return node('--test', '--test-concurrency=1', ...files);
 }
 
