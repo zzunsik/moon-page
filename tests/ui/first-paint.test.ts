@@ -41,6 +41,8 @@ async function openWaiting(page: Page, query: string) {
   await expect(page.locator('h1')).toBeAttached();
   await paint(page);
 }
+/** 첫 화면을 그렸다고 Rust에 알린 때의 테마. 알리지 않았으면 `null`이다. */
+const told = (page: Page) => html(page).getAttribute('data-page-shown');
 const sendSettings = (page: Page) => page.evaluate(() => dispatchEvent(new Event('settings-go')));
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -48,9 +50,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await openWaiting(page, 'theme=sepia');
     expect(await colors(page)).toEqual([painted]);
+    expect(await told(page), '빈 화면을 그린 것은 알리지 않는다').toBeNull();
 
     await sendSettings(page);
     await expect(html(page)).toHaveCSS('background-color', sepia);
+    await expect.poll(() => told(page)).toBe('sepia');
     const shown = await colors(page);
     expect(shown).toContain('241,231,208');
     expect(shown, '글자가 보인다').toContain('59,47,34');
@@ -65,10 +69,12 @@ test('설정이 오지 않으면 0.5초 뒤에 OS를 따라 보이고, 늦게라
   await openWaiting(page, 'theme=sepia');
   await page.clock.runFor(499);
   expect(await colors(page)).toEqual([painted]);
+  expect(await told(page)).toBeNull();
 
   await page.clock.runFor(1);
   await expect(html(page)).toHaveCSS('background-color', dark);
   expect(await colors(page)).not.toContain(painted);
+  await expect.poll(() => told(page)).toBe('dark');
 
   await sendSettings(page);
   await expect(html(page)).toHaveCSS('background-color', sepia);
@@ -80,6 +86,7 @@ test('설정을 읽지 못하면 기다리지 않고 보이고, 초점이 오류
   await sendSettings(page);
   await expect(html(page)).toHaveCSS('background-color', light);
   await expect(page.locator('#app')).toHaveCSS('opacity', '1');
+  await expect.poll(() => told(page)).toBe('light');
   await expect(page.getByRole('button', { name: '데이터 폴더 열기' })).toBeFocused();
 });
 
@@ -87,4 +94,5 @@ test('대비 테마에서는 테마를 알기 전에도 시스템 바탕색이�
   await page.emulateMedia({ forcedColors: 'active', colorScheme: 'light' });
   await openWaiting(page, 'theme=sepia');
   expect(await colors(page)).toEqual(['255,255,255']);
+  expect(await told(page)).toBeNull();
 });

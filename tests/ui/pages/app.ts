@@ -110,6 +110,7 @@ import { themeFromUrl } from './theme-param';
 // &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
 // &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
+// 첫 화면을 그렸다고 알리면(window_show_page) 그때의 테마를 <html data-page-shown>에 적는다
 // 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -583,6 +584,10 @@ mockIPC(async (cmd, args) => {
     case 'window_set_fullscreen':
       record(cmd, (args as { on: boolean }).on);
       failOnce(cmd);
+      return null;
+    case 'window_show_page':
+      // 테마를 정하기 전에 알리면 빈 문자열이다.
+      document.documentElement.dataset.pageShown = document.documentElement.dataset.theme ?? '';
       return null;
     case 'app_close_ready':
       recordRead('close_ready');

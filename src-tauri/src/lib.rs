@@ -62,7 +62,6 @@ pub fn run() {
         .on_window_event(window_state::on_window_event)
         // 창은 만들어졌고 아직 보이지 않는다.
         .setup(|app| {
-            backdrop::hide_webview(app.handle());
             window_state::start(app.handle());
             Ok(())
         })
@@ -111,7 +110,8 @@ pub fn run() {
             commands::font::font_list,
             commands::font::font_remove,
             commands::font::font_bytes,
-            commands::window::window_set_fullscreen
+            commands::window::window_set_fullscreen,
+            commands::window::window_show_page
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

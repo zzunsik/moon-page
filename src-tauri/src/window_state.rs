@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use moon_library::store::{Settings, StoreError, WindowState};
 use tauri::{
-    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, Window, WindowEvent,
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, Webview, WebviewWindow, Window,
+    WindowEvent,
 };
 
 use crate::library::Library;
@@ -189,11 +190,12 @@ fn open(app: &AppHandle, saved: Saved) {
     };
     backdrop::paint(&window, &saved.settings);
     let state = arrange(&window, saved.window);
-    if window.show().is_err() {
+    if backdrop::show_window(&window).is_err() {
         log::error!("창을 보이지 못했다");
     }
-    // 숨긴 채로 만든 창은 초점을 받지 못했다.
+    // 숨긴 채로 만든 창은 초점을 받지 못했다. 웹뷰를 숨긴 동안 창이 받은 초점은 웹뷰로 넘어가지 않았다.
     let _ = window.set_focus();
+    let _ = AsRef::<Webview>::as_ref(&window).set_focus();
     perf::mark("window_shown");
 
     let opened = state.map(|state| observe(&window, state));
