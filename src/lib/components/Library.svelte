@@ -287,7 +287,7 @@
 </header>
 
 <!-- 초점 순서가 머리, 패널, 본문이라 패널이 본문보다 앞에 있다(docs/DESIGN.md 11.1절). -->
-<div class="body" class:covering>
+<div class={['body', { covering }]}>
   {#if covered}<div class="scrim"></div>{/if}
   {#if panel === 'settings'}
     <SettingsSheet {covering} onclose={() => (panel = null)} />
@@ -304,7 +304,7 @@
       />
     {/key}
   {:else if workItem?.work}
-    {@const { work } = workItem}
+    {const work = $derived(workItem.work)}
     {#key work.work}
       <WorkPanel
         item={workItem}

@@ -34,6 +34,7 @@
 ## TypeScript·Svelte
 
 - Svelte 5, `<script lang="ts">`(`src/App.svelte`).
+- `class:` 지시어와 `{@const}`를 쓰지 않는다. Svelte 5.62부터 지원 중단 경고가 나와 `svelte-check`가 실패한다. `class={['칸', { picked }]}`와 `{const x = $derived(…)}`를 쓴다(`BookCard.svelte`, `Article.svelte`).
 - TypeScript는 `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`를 켠다(`tsconfig.json`). 타입만 가져올 때는 `import type`을 쓴다(`verbatimModuleSyntax`).
 - 포맷은 Prettier: 작은따옴표, 한 줄 100자, Svelte 플러그인(`.prettierrc.json`). `docs/`와 `.github/`는 손으로 정리한 문서라 Prettier 검사에서 뺀다(`.prettierignore`).
 - 린트는 ESLint flat config: `@eslint/js` 권장, `typescript-eslint` 권장, `eslint-plugin-svelte` 권장, Prettier와 겹치는 규칙 끔(`eslint.config.js`).

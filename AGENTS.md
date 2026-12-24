@@ -148,6 +148,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 보안 업데이트 PR은 이 묶음에 들어가지 않고 따로 온다.
 - Tauri는 Rust 크레이트와 npm 패키지의 부 버전이 다르면 `tauri build`가 실패한다. 부 버전이 오르는 주에는 cargo PR과 npm PR의 `app-build`가 각각 실패할 수 있다. 이때는 두 쪽을 한 PR에서 함께 올린다.
 - Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
+- TypeScript 7은 `typescript-eslint`가 지원할 때까지 건너뛴다. 까닭과 다시 풀 조건은 `.github/dependabot.yml`에 있다(#165).
 - Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전, NVDA를 모는 도구(`tests/smoke/nvda/package.json`)는 이 설정이 올리지 않는다. 사람이 올린다.
 
 ### Actions
