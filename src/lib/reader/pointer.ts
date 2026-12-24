@@ -28,8 +28,9 @@ function read({ deltaY, deltaMode, wheelDeltaY = 0 }: Wheel, scale: number) {
   const notches = Math.round(rolled / NOTCH);
   // 웹뷰가 소수를 버려 배율에 따라 한 칸이 119로도 온다.
   const whole = Math.abs(rolled - notches * NOTCH) <= 1;
-  // 정밀 터치패드는 두 값이 같다. 마우스는 한 줄이 100/3px이라 줄 수를 어떻게 정해도 같아지지 않는다.
-  const touchpad = !byPage && Math.abs(rolled - Math.abs(deltaY)) <= 1;
+  // 정밀 터치패드는 두 값이 같다. 소수를 한쪽만 버려 1이 조금 넘게 벌어지기도 한다. 마우스의 한 칸은
+  // 줄 수를 어떻게 정해도 두 값이 13 넘게 다르다(한 줄이 100/3px이다).
+  const touchpad = !byPage && Math.abs(rolled - Math.abs(deltaY)) < 2;
   return {
     notches: whole && !touchpad ? notches : 0,
     distance: byPage ? pages * PAGE_NOTCH : deltaY,

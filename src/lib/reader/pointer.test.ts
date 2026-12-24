@@ -74,6 +74,15 @@ describe('휠', () => {
     expect(turns([{ y }, { y }, { y: 120 }, { y: 31 }])).toEqual(['next']);
     expect(turns([{ y: -y }, { y: -y }])).toEqual(['prev']);
   });
+
+  it.each([
+    [121, -120],
+    [240.0000111261999, -239],
+    [360.0000111261999, -359],
+  ])('터치패드의 첫 값이 %f와 %i로 어긋나도 한 쪽이다', (y, wheelDeltaY) => {
+    // 배율에 끝수가 있으면 한쪽만 소수를 버려 1이 조금 넘게 벌어지기도 한다.
+    expect(turns([{ y, wheelDeltaY }, { y: 80 }], 1.2000000476837158)).toEqual(['next']);
+  });
 });
 
 // 값은 CI의 Windows에서 실제 앱이 받은 것이다(#140). tests/smoke/wheel.test.mjs가 다시 잰다.
