@@ -66,6 +66,14 @@ const shapes = {
   serial: { chapters: 40, paragraphs: 6, long: false },
   /** 장이 수천 개다. */
   many: { chapters: 5000, paragraphs: 1, long: false },
+  /** `many`와 같지만 세 장마다 하나는 이름이 길어 여러 줄이 된다. */
+  many_names: {
+    chapters: 5000,
+    paragraphs: 1,
+    long: false,
+    title: (chapter) =>
+      chapter % 3 === 0 ? longTitle(chapter) : `제${chapter + 1}화 ${chapter + 1}번째 정류장`,
+  },
   /** 장을 찾지 못했다. */
   parts: { chapters: 3, paragraphs: 24, long: false, parts: true },
   /** 장 이름이 아주 길다. 둘째는 띄어쓰기도 없다. */

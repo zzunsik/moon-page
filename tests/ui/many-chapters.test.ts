@@ -549,3 +549,90 @@ test('Tab으로 나간 뒤 글자와 창의 크기가 바뀌어도 읽는 장이
     await expect.poll(() => offCenter(page), `${size} ${height}`).toBeLessThanOrEqual(1);
   }
 });
+
+/**
+ * 목록 위에서 휠을 굴리고 곧바로 `key`를 누른다. 스크롤은 키를 처리한 바로 뒤, 다음 프레임 전에 온다.
+ *
+ * 브라우저는 휠을 다른 스레드에서 스크롤하고 다음 프레임에야 페이지에 알린다. 그 사이에 온 키는 옛 자리를
+ * 본다. 실제 휠로는 스크롤과 키 가운데 무엇이 먼저 올지 그때그때 다르다. 그래서 휠 이벤트는 실제로 보내되
+ * 그 스크롤만 막아 두었다가 정한 때에 옮긴다.
+ *
+ * 휠만큼 스크롤했을 때 목록 가운데에 올 줄이 와야 할 자리에서 벗어난 px을 돌려준다.
+ */
+async function wheelThenKey(page: Page, delta: number, key: string) {
+  await page.mouse.move(180, 400);
+  const start = await page.evaluateHandle((delta) => {
+    const list = document.querySelector('aside .content')!;
+    const { top, height } = list.getBoundingClientRect();
+    const target = top + height / 2 + delta;
+    // 읽는 장에서 가까운 줄이라 모두 실제 높이다. 위의 줄이 그려져도 서로의 거리는 그대로다.
+    const seen = [...list.querySelectorAll('li')].find(
+      (row) => row.getBoundingClientRect().bottom > target,
+    )!;
+    const wheeled = new Promise<void>((done) => {
+      const hold = (event: Event) => {
+        event.preventDefault();
+        done();
+      };
+      list.addEventListener('wheel', hold, { passive: false, once: true });
+    });
+    const { scrollTop } = list;
+    let atKey: number | null = null;
+    // 목차가 열린 뒤에 더하므로 앱이 키를 처리한 다음에 불린다.
+    const land = ({ key }: KeyboardEvent) => {
+      if (key !== 'Tab') return;
+      removeEventListener('keydown', land);
+      atKey = list.scrollTop;
+      list.scrollTop += delta;
+    };
+    addEventListener('keydown', land);
+    return {
+      wheeled,
+      seen,
+      expected: seen.getBoundingClientRect().top - delta,
+      scrollTop,
+      landed: () => atKey !== null,
+    };
+  }, delta);
+
+  await page.mouse.wheel(0, delta);
+  await start.evaluate(({ wheeled }) => wheeled);
+  // 스크롤이 먼저 왔다면 보려는 순서가 아니다.
+  expect(
+    await start.evaluate(
+      ({ scrollTop }) => document.querySelector('aside .content')!.scrollTop - scrollTop,
+    ),
+  ).toBe(0);
+  await page.keyboard.press(key);
+  await settle(page);
+
+  expect(await start.evaluate(({ landed }) => landed())).toBe(true);
+  return start.evaluate(({ seen, expected }) => seen.getBoundingClientRect().top - expected);
+}
+
+// 스크롤이 오기 전에 Tab이 줄을 모두 그리면 위의 줄 높이가 바뀐 만큼 목록이 튀거나, 읽는 장으로 되돌아갔다(#175).
+for (const { book, titles } of [
+  { book: 'many', titles: '보통 제목' },
+  { book: 'many_names', titles: '긴 제목이 섞임' },
+]) {
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (const delta of [-1200, 1200]) {
+      test(`목차를 연 뒤 처음 굴린 휠 바로 뒤에 ${key}을 눌러도 보던 줄이 그 자리에 있다: ${titles}, ${delta}`, async ({
+        page,
+      }) => {
+        await openBook(page, `${book}&at=${mockBook(book).toc.items[4699].byte}`);
+        await page.keyboard.press('Control+t');
+        await expect(row(page, /^제4700화.*읽는 중$/)).toBeFocused();
+        await settle(page);
+        expect(await offCenter(page)).toBeLessThanOrEqual(1);
+
+        const off = await wheelThenKey(page, delta, key);
+
+        expect(Math.abs(off)).toBeLessThanOrEqual(1);
+        const tab = drawer(page).getByRole('tab', { name: '목차' });
+        if (key === 'Shift+Tab') await expect(tab).toBeFocused();
+        else expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+      });
+    }
+  }
+}
