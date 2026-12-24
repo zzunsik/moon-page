@@ -134,10 +134,6 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
 
   test('본문은 제목과 문단이 하나씩 차례로 읽힌다', async () => {
     const expected = paragraphs('정류장');
-    // 다음 장은 보이지 않는 채로 미리 만들어 둔다.
-    const pieces = () =>
-      app.driver.executeScript(`return document.querySelectorAll('main article').length`);
-    await app.driver.wait(async () => (await pieces()) > 1, 15_000, '다음 장이 준비되지 않았다');
     const { elements } = await screen(({ name }) => name === expected[0]);
     const from = elements.findIndex(({ role }) => role === 'article');
     const read = elements.slice(from + 1, from + 2 + expected.length);
@@ -147,12 +143,6 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
       read.slice(1).map(({ name }) => name),
       expected,
     );
-    assert.equal(
-      elements.filter(({ name }) => expected.includes(name)).length,
-      expected.length,
-      '보이지 않는 장의 문단이 읽힌다',
-    );
-    assert.equal(elements.filter(({ role }) => role === 'article').length, 1);
   });
 
   test('목차는 지금 장에 초점이 있는 목록이다', async () => {
@@ -165,6 +155,25 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     assert.equal(names('listitem').length, chapters.length);
     const current = only('button', `${chapters[0]} ${text('toc.current')}`);
     assert.equal(current.focused, true);
+  });
+
+  // 처음 연 짧은 책은 한 덩어리로 그린다. 목차로 옮기면 그 장만 그리고 앞뒤 장은 숨긴 채 미리 만든다.
+  test('목차에서 고른 장만 읽히고 보이지 않는 앞뒤 장은 읽히지 않는다', async () => {
+    const chapter = By.xpath(`//button[contains(normalize-space(), '닫힌 창')]`);
+    await (await app.driver.findElement(chapter)).click();
+    const pieces = () =>
+      app.driver.executeScript(`return document.querySelectorAll('main article').length`);
+    await app.driver.wait(async () => (await pieces()) === 3, 15_000, '앞뒤 장이 준비되지 않았다');
+    // 장마다 같은 문단이 있다. 트리는 화면보다 늦게 바뀌기도 한다.
+    const expected = [chapters[1], ...paragraphs('정류장')];
+    let read;
+    const same = () => {
+      const names = readElements().map(({ name }) => name.replace(/\s+/g, ' '));
+      read = names.filter((name) => chapters.includes(name) || expected.includes(name));
+      return isDeepStrictEqual(read, expected);
+    };
+    await app.driver.wait(same, 20_000).catch(() => {});
+    assert.deepEqual(read, expected);
   });
 
   test('검색은 찾은 수를 알리고 결과의 차례를 읽는다', async () => {
