@@ -118,11 +118,11 @@ const visibleParts = (page: Page) =>
       }
     }
 
+    const clear = (color: string) => /^rgba\(.*, 0\)$/.test(color);
     /** 네 변에 투명하지 않은 테두리가 있는지. */
     const bordered = (style: CSSStyleDeclaration) =>
       (['Top', 'Right', 'Bottom', 'Left'] as const).every(
-        (side) =>
-          style[`border${side}Width`] !== '0px' && !/, 0\)$/.test(style[`border${side}Color`]),
+        (side) => style[`border${side}Width`] !== '0px' && !clear(style[`border${side}Color`]),
       );
     const canvas = getComputedStyle(document.documentElement).backgroundColor;
     const seen = new Set<Element>();
@@ -137,7 +137,7 @@ const visibleParts = (page: Page) =>
         (2 * left + right) / 3,
       ];
       if (!box.contains(at(center, middle) ?? null)) return;
-      const filled = !/, 0\)$/.test(style.backgroundColor) && style.backgroundColor !== canvas;
+      const filled = !clear(style.backgroundColor) && style.backgroundColor !== canvas;
       const name = `<${box.outerHTML.slice(1, 90)}`;
       const icon = box.querySelector('svg');
       if (!painted && !filled && !bordered(style)) {
