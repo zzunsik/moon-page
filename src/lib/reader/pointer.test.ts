@@ -118,7 +118,15 @@ describe('화면 배율과 휠 설정', () => {
 
   it('한 칸을 잘게 나눈 휠은 배율 때문에 잘려 와도 칸으로 세지 않는다', () => {
     expect(turns(Array(8).fill({ y: 25, wheelDeltaY: -29 }), 1.2)).toEqual(next(1));
-    expect(turns([{ y: 0.8, wheelDeltaY: 0 }, { y: 0.8, wheelDeltaY: -1 }], 1.2)).toEqual([]);
+    expect(
+      turns(
+        [
+          { y: 0.8, wheelDeltaY: 0 },
+          { y: 0.8, wheelDeltaY: -1 },
+        ],
+        1.2,
+      ),
+    ).toEqual([]);
   });
 
   it('배율이 250%여도 첫 휠에 합쳐져 온 칸을 모두 센다', () => {
