@@ -63,7 +63,7 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
   });
 
   /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 창의 색을 잰다. */
-  const start = async (os, settings, { length = 1_500, killWebview } = {}) => {
+  const start = async (os, settings, { length = 1_500, ...how } = {}) => {
     write(lightApps, os === 'light' ? 1 : 0);
     const db = new DatabaseSync(join(dataDir, 'library.db'));
     try {
@@ -73,7 +73,7 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     } finally {
       db.close();
     }
-    const watched = watchColors(application, dataDir, length, { killWebview });
+    const watched = watchColors(application, dataDir, length, how);
     await waitForNoApp();
     return watched;
   };
@@ -113,6 +113,14 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
       assert.equal(watched.inPlace, true);
     });
   }
+
+  test('마우스로 누르지 않아도 키보드를 쓸 수 있다: F1을 누르면 단축키 목록이 뜬다', async () => {
+    const { changes } = await start('light', fixed('light'), { length: 3_000, key: 0x70 });
+    const seen = JSON.stringify(changes);
+    const last = changes.at(-1);
+    assert.ok(last.at > 1_500, `키를 누른 뒤 달라지지 않았다: ${seen}`);
+    assert.notEqual(last.colors[0][0], light, `목록 뒤의 서재가 어두워지지 않았다: ${seen}`);
+  });
 
   test('화면의 스크립트가 돌지 않아도 창은 고른 바탕색으로 뜨고 닫힌다', async () => {
     write(webviewArguments, `${originalArguments} --blink-settings=scriptEnabled=false`);

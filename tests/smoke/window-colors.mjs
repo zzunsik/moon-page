@@ -27,6 +27,7 @@ public static class WindowColors {
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
   [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
@@ -49,24 +50,25 @@ public static class WindowColors {
   // 앱 뒤에 까는 창의 색. 앱의 창이 보인다고 한 뒤에도 화면에 그려지기까지 몇 프레임이 걸리고, 그동안 뒤가 보인다.
   const string Behind = "[\\"#ff00ff\\",100]";
 
-  public static string Watch(string file, int length, bool killWebview) {
+  public static string Watch(string file, int length, bool killWebview, byte key) {
     SetProcessDPIAware();
     timeBeginPeriod(1);
     Form behind = new Form {
       BackColor = System.Drawing.Color.Fuchsia, FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
-      StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds
+      StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds, TopMost = true
     };
     behind.Show();
+    behind.TopMost = false; // 다른 창들보다는 위에 남고, 앱의 창은 이 위에 뜬다
     Application.DoEvents();
     Stopwatch clock = Stopwatch.StartNew();
     // 디버그 빌드의 콘솔 창이 앱을 가리지 않게 한다.
     Process app = Process.Start(new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true });
-    try { return Watch(app, clock, length, killWebview); }
+    try { return Watch(app, clock, length, killWebview, key); }
     // 앱이 남으면 이 프로세스의 출력을 쥐고 있어 부른 쪽이 끝나지 않는다.
     finally { if (!app.HasExited) app.Kill(); }
   }
 
-  static string Watch(Process app, Stopwatch clock, int length, bool killWebview) {
+  static string Watch(Process app, Stopwatch clock, int length, bool killWebview, byte key) {
     IntPtr window = IntPtr.Zero;
     while (window == IntPtr.Zero || !IsWindowVisible(window)) {
       // WebView2가 데이터 폴더를 처음 만들 때 러너의 디스크가 느리면 15초를 넘기도 한다(#145).
@@ -95,6 +97,11 @@ public static class WindowColors {
     int frames = 0;
     long now, drawn = -1;
     while ((now = clock.ElapsedMilliseconds - shown) < length) {
+      if (key != 0 && now > length / 2) {
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero); // KEYEVENTF_KEYUP
+        key = 0;
+      }
       if (!BitBlt(memory, 0, 0, width, height, screen, at.X, at.Y, 0x00CC0020)) throw new Exception("화면을 읽지 못했다");
       GdiFlush();
       Dictionary<int, int> counts = new Dictionary<int, int>();
@@ -142,13 +149,14 @@ public static class WindowColors {
  * 바뀐 때마다 창이 보인 뒤의 시각(ms)과 색(`[색, 넓이 %]`, 넓은 것부터)이 있다. 창의 1%보다 좁은 색은 빠진다.
  *
  * `killWebview`면 창이 보이자마자 이 PC의 WebView2 프로세스를 모두 끝낸다. 다른 앱의 것도 끝나므로 CI에서만 쓴다.
+ * `key`를 주면 재는 시간의 절반이 지났을 때 그 가상 키를 한 번 누른다.
  */
-export const watchColors = (application, dataDir, length, { killWebview = false } = {}) =>
+export const watchColors = (application, dataDir, length, { killWebview = false, key = 0 } = {}) =>
   JSON.parse(
     powershell(
       `$ErrorActionPreference = 'Stop'
       Add-Type -TypeDefinition $env:MOON_PAGE_WATCHER -ReferencedAssemblies System.Windows.Forms, System.Drawing
-      [WindowColors]::Watch($env:MOON_PAGE_APP, ${length}, $${killWebview})`,
+      [WindowColors]::Watch($env:MOON_PAGE_APP, ${length}, $${killWebview}, ${key})`,
       { MOON_PAGE_WATCHER: watcher, MOON_PAGE_APP: application, MOON_PAGE_DATA_DIR: dataDir },
     ),
   );
