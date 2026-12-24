@@ -168,6 +168,50 @@ test('두 단의 마지막 쪽에 걸친 문단으로 건너뛰면 글이 시작
   expect(jumps).toBeGreaterThan(5);
 });
 
+/**
+ * 시작하는 쪽과 상자의 가운데가 있는 쪽이 다른 문단. 첫 쪽에서 시작하는 것은 건너뛰기 전부터 보이므로 뺀다.
+ * 글꼴에 따라 줄이 달라지므로 어느 문단인지는 화면에서 잰다.
+ */
+const centeredOnLaterPage = (page: Page) =>
+  page.evaluate(() => {
+    const article = document.querySelector<HTMLElement>('.clip:not(.hidden) article')!;
+    const { left } = article.getBoundingClientRect();
+    const step =
+      document.querySelector('.view')!.clientWidth +
+      parseFloat(getComputedStyle(article).columnGap);
+    const pageAt = (x: number) => Math.floor((x - left) / step);
+    return [...article.querySelectorAll<HTMLElement>('[data-p]')]
+      .filter((paragraph) => {
+        const box = paragraph.getBoundingClientRect();
+        const start = pageAt(paragraph.getClientRects()[0].left + 1);
+        return start > 0 && pageAt((box.left + box.right) / 2) > start;
+      })
+      .map((paragraph) => Number(paragraph.dataset.p));
+  });
+
+test('가운데가 뒤 쪽에 있는 문단으로 건너뛰어도 글이 시작하는 쪽이 펴진다', async ({ page }) => {
+  const missed: string[] = [];
+  let jumps = 0;
+  // 좁은 두 단에 큰 글자라 문단 하나가 세 단에 걸친다. 글꼴이 달라도 걸리는 문단이 있게 높이를 바꿔 본다.
+  for (const height of [720, 660, 600, 540]) {
+    await page.setViewportSize({ width: 801, height });
+    await openBook(page, 'short', {
+      'reader.columns': '2',
+      'typo.size': 32,
+      'typo.margin': 'wide',
+    });
+    const article = page.locator('.clip:not(.hidden) article');
+    await expect(article).toHaveCSS('font-size', '32px');
+    await expect(article).toHaveCSS('column-count', '2');
+    for (const para of await centeredOnLaterPage(page)) {
+      jumps += 1;
+      if (!(await jumpShowsStart(page, para))) missed.push(`높이 ${height}, ${para}번째 문단`);
+    }
+  }
+  expect(missed).toEqual([]);
+  expect(jumps).toBeGreaterThan(0);
+});
+
 test('장의 끝에 빈 칸이 읽히거나 골라지지 않는다', async ({ page }) => {
   await openBook(page, 'short');
   await page.keyboard.press('End');
