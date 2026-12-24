@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, layOutAgain, openScreen, screens, test } from './screens';
+import { expect, layOutAgain, openScreen, screens, settled, test } from './screens';
 
 // 스크린샷은 화면을 다시 배치한 뒤에 찍어, 처음 배치만 틀린 것을 보지 못한다(docs/testing.md).
 // 처음 배치와 다시 배치한 것의 자리가 같은지 여기서 본다. 색은 자리와 상관없어 테마는 하나만 본다.
@@ -15,15 +15,6 @@ const places = (page: Page) =>
         return `${element.tagName.toLowerCase()} ${at.join(' ')}`;
       }),
   );
-
-/** 미끄러져 들어오는 막대와 서랍이 제자리에 설 때까지 기다린다. 끝없이 도는 것은 기다리지 않는다. */
-const settled = (page: Page) =>
-  page.evaluate(async () => {
-    const moving = document
-      .getAnimations()
-      .filter((each) => each.effect?.getComputedTiming().endTime !== Infinity);
-    await Promise.allSettled(moving.map((each) => each.finished));
-  });
 
 /** 지금의 스크롤 자리를 적어 두고, 그 자리로 되돌리는 함수를 준다. */
 const holdScroll = async (page: Page) => {

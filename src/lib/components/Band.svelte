@@ -36,9 +36,10 @@
     color: var(--accent);
   }
 
+  /* 글이 이보다 좁아질 창에서는 단추가 다음 줄로 내려간다(NF-A11Y-11). */
   .message {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 10rem;
   }
 
   .message > :global(p) {
