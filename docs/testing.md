@@ -55,7 +55,7 @@
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - 포트는 4173이다. 여러 워크트리에서 함께 돌릴 때는 `UI_TEST_PORT=4273 npm run test:ui`처럼 서로 다른 포트를 준다. `test:ui:shots`도 같다(`scripts/ui-port.mjs`).
 - 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 사용자 글꼴은 `?fonts=<개수>`로 넣는다. CSP가 `fetch`를 막아 글꼴 파일은 스크립트에 넣어 둔다(`tests/ui/pages/app.ts`). 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
-- 서재는 100칸을 넘으면 화면 근처의 칸만 그린다(#132). 그런 시험에서는 DOM의 칸 수로 책을 세지 않고 칸의 `aria-setsize`나 머리의 권수를 본다. 줄마다 높이가 다른 서재는 `?library=1000&varied`로 연다(`tests/ui/library-grid.test.ts`).
+- 서재는 100칸을 넘으면 화면 근처의 칸만 그린다(#132). 그런 시험에서는 DOM의 칸 수로 책을 세지 않고 칸의 `aria-setsize`나 머리의 권수를 본다. 줄마다 높이가 다른 서재는 `?library=1000&varied`로 연다(`tests/ui/library-grid.test.ts`). `screens.ts`의 화면은 모두 6권이라 이 모습이 나오지 않는다. 대비 테마, 큰 글자, 누르는 대상, 처음 배치의 시험은 `partialLibrary`(120권)도 함께 연다. 스크린샷은 찍지 않는다. 연기 시험에서는 `tests/smoke/many-books.mjs`로 책을 넣는다.
 - 글꼴이 늦게 오는 경우는 `tests/ui/late-fonts.test.ts`의 `openWithoutFonts`로 본다. 글꼴 요청을 붙잡았다가 하나씩 놓는다. 그동안 쓰는 글꼴도 정해 두어 OS에 깔린 글꼴과 상관없이 같게 배치된다.
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.

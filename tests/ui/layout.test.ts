@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, layOutAgain, openScreen, screens, settled, test } from './screens';
+import { allScreens, expect, layOutAgain, openScreen, screens, settled, test } from './screens';
 
 // 스크린샷은 화면을 다시 배치한 뒤에 찍어, 처음 배치만 틀린 것을 보지 못한다(docs/testing.md).
 // 처음 배치와 다시 배치한 것의 자리가 같은지 여기서 본다. 색은 자리와 상관없어 테마는 하나만 본다.
@@ -27,7 +27,7 @@ const holdScroll = async (page: Page) => {
   return () => page.evaluate((run) => run(), restore);
 };
 
-for (const screen of screens) {
+for (const screen of allScreens) {
   test(`처음 배치와 다시 배치한 자리가 같다: ${screen.name}`, async ({ page }) => {
     await openScreen(page, screen, { theme: 'light' });
     await settled(page);
