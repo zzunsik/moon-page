@@ -11,6 +11,7 @@ import { By, until } from 'selenium-webdriver';
 import { text } from '../../../src/lib/strings/ko.ts';
 import { powershell } from '../connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
+import { addManyBooks, drawnBooks, scrollToBook } from '../many-books.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -134,5 +135,23 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
       for (let i = 0; i < 6; i++) await press('Tab');
     });
     hears(phrases, '모든 책, list', '정류장', '퍼센트', 'button');
+  });
+
+  // 100칸을 넘으면 화면 근처의 칸만 그린다(#132). Tab으로 가는 동안 새 줄을 그리고 지난 줄을 지운다.
+  test('책이 많은 서재의 가운데에서도 다음 책을 차례로 읽는다', async (t) => {
+    const count = await addManyBooks(app.driver, dataDir, novels);
+    await scrollToBook(app.driver, 50);
+    await app.driver.executeScript(
+      `document.querySelector('main li[aria-posinset="50"] .open').focus()`,
+    );
+    const drawn = await drawnBooks(app.driver);
+    assert.ok(drawn.length < count, `${drawn.length}칸을 모두 그렸다`);
+    const next = drawn.filter(({ position }) => position > 50 && position <= 60);
+    assert.equal(next.length, 10);
+    const phrases = await spoken(t, async () => {
+      // 칸마다 여는 단추와 정보 단추에서 멈춘다.
+      for (let i = 0; i < 20; i++) await press('Tab');
+    });
+    hears(phrases, ...next.map(({ title }) => title));
   });
 });
