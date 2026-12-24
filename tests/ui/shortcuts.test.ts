@@ -327,13 +327,15 @@ test.describe('단축키 목록', () => {
     await expect.poll(() => spot(page)).not.toBe(start);
   });
 
-  for (const [where, address] of [
-    ['서재', '/app.html?book=short&library=3'],
-    ['다른 책', '/app.html?book=short'],
-  ]) {
+  for (const where of ['서재', '다른 책']) {
     test(`떠 있는 동안 새 책이 열리면 닫히고 그 책을 읽는다: ${where}`, async ({ page }) => {
-      await page.goto(address);
-      await expect(page.locator('main')).toBeVisible();
+      // 앱이 켜지며 여는 책이 다 열린 뒤에 누른다. 먼저 누르면 그 책이 목록을 닫는다.
+      await page.goto('/app.html?book=short&library=3');
+      await expect(page.locator('[data-seg]').first()).toBeAttached();
+      if (where === '서재') {
+        await page.keyboard.press('Control+w');
+        await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+      }
       await page.keyboard.press('F1');
       await expect(list(page)).toBeVisible();
       await page.evaluate(() => {
