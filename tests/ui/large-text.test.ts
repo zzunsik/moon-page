@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ko } from '../../src/lib/strings/ko';
-import { expect, openScreen, screens, settled, test } from './screens';
+import { allScreens, expect, openScreen, screens, settled, test } from './screens';
 
 // UI 글자를 200%로 키워도 잘리거나 겹치지 않는다(NF-A11Y-11). 두 가지로 본다.
 // - 글자만 200%: 루트 글자 크기를 키운다.
@@ -117,7 +117,7 @@ const sizes = {
   '텍스트 크기 200%, 최소 창': { width: 400, height: 300 },
 };
 for (const [name, size] of Object.entries(sizes)) {
-  for (const screen of screens) {
+  for (const screen of allScreens) {
     test(`글이 잘리거나 가리지 않는다: ${screen.name}, ${name}`, async ({ page }) => {
       await openScreen(page, screen, { theme: 'light', scale: size ? 100 : 200 });
       if (size) await page.setViewportSize(size);
