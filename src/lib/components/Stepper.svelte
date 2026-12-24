@@ -85,6 +85,13 @@
     opacity: 1;
   }
 
+  /* 대비 테마가 위의 색을 보통 글자색으로 바꾼다. */
+  @media (forced-colors: active) {
+    button[aria-disabled='true']:focus-visible {
+      color: GrayText;
+    }
+  }
+
   output {
     display: grid;
     min-width: 44px;
