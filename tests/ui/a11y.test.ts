@@ -29,7 +29,16 @@ for (const scale of [100, 200]) {
     page,
   }) => {
     await openScreen(page, partialLibrary, { theme: 'light', scale });
-    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight / 2));
+    await page.evaluate(async () => {
+      // 글자를 키우면 서재가 칸의 높이를 다시 재므로 몇 프레임 뒤에 문서가 길어진다. 다 바뀐 뒤에 가운데를 센다(#76).
+      const page = document.documentElement;
+      for (let height = 0, same = 0; same < 5;) {
+        await new Promise((done) => requestAnimationFrame(done));
+        same = page.scrollHeight === height ? same + 1 : 0;
+        height = page.scrollHeight;
+      }
+      scrollTo(0, page.scrollHeight / 2);
+    });
     await expect(page.locator('main li[aria-posinset="60"]')).toBeInViewport();
     expect(await page.locator('main li').count()).toBeLessThan(120);
 
