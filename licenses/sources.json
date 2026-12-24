@@ -184,5 +184,11 @@
     "license": "nsis-plugin 0.1.2",
     "file": "nsis-plugin.txt",
     "source": "https://github.com/idleberg/nsis-plugin/blob/34f57a6ae5a4bc454e2e4bbe837cab8272879e6c/LICENSE-MIT"
+  },
+  {
+    "installer": "2.13.1",
+    "license": "Tauri 설치 화면",
+    "file": "tauri-installer.txt",
+    "source": "https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-MIT"
   }
 ]
