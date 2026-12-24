@@ -61,6 +61,7 @@
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
 - Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 쪽을 넘기는 마우스 휠은 `page.mouse.wheel(0, 100)`으로 굴린다. Windows 기본 설정(3줄)의 한 칸과 같은 값이다. DevTools는 거리와 상관없이 `wheelDeltaY`를 120으로 보내므로 120을 넘기면 두 값이 같은 정밀 터치패드가 된다. 합쳐진 칸, 터치패드, "한 화면씩" 설정은 `WheelEvent`를 만들어 보낸다(`tests/ui/turning.test.ts`, #140).
 - 대비 테마는 `screens.ts`의 모든 화면을 밝은 것과 어두운 것(`<화면>-contrast-light`, `-dark`)으로 열어 글과 초점 표시가 보이는지 본다(`contrast.test.ts`). 스크린샷과 axe는 `contrastScreens`에 적은 화면만 돈다. 대비 테마를 켠 뒤에 창의 크기를 바꾸면 Chromium이 흉내 내던 색이 풀린다. `fullPage`로 찍을 때도 그래서 보이는 창만 찍는다.
 - 초점 표시나 그림의 또렷함처럼 CSS 값으로 알 수 없는 것은 찍은 그림의 픽셀로 잰다(`tests/ui/pixels.ts`). 대비 테마는 색을 그릴 때 바꾸므로 `getComputedStyle`로는 부족하다.
 - 글자 200%는 두 가지로 본다. 루트 글자만 키우는 것(`openScreen`의 글자 크기)과 창을 절반으로 줄이는 것이다. Windows의 "텍스트 크기"는 뒤의 것과 같다(`large-text.test.ts`).
@@ -89,7 +90,7 @@
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - `launchApp`이 돌려준 앱은 그 뒤의 준비가 실패해도 닫는다. 드라이버는 스스로 끝나지 않아, 닫지 않으면 job이 시간 제한까지 멈추고 실패한 까닭도 로그에 남지 않는다. 접근성과 NVDA 시험의 이 경로는 `scripts/smoke-cleanup.test.mjs`가 앱 없이 돌려 본다(`test:scripts`).
-- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 앱을 켤 때 창에 나오는 바탕색은 `first-paint.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
+- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 마우스 휠은 `wheel.test.mjs`, 앱을 켤 때 창에 나오는 바탕색은 `first-paint.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
@@ -116,6 +117,7 @@
   - 한국어 입력기는 러너에 들어 있다. 입력 언어를 바꾸고 `ctfmon`을 띄운 뒤, 초점이 있는 창의 자판을 바꿔야 한글이 조합된다(`ime.test.mjs`).
 - 내용이 같은 파일은 앱이 같은 책으로 합친다. 책을 여럿 여는 시험은 책마다 글을 다르게 쓴다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`, `first-paint.test.mjs`).
+- 휠은 `SendInput`으로 굴린다. 휠 설정과 "텍스트 크기"를 바꾸므로 이것도 `CI`가 있을 때만 돌고 끝나면 되돌린다. 배율은 "텍스트 크기"로 만든다. 1% 단위로 정할 수 있고, WebView2가 화면 배율에 곱해 `devicePixelRatio`로 준다. 휠의 값은 화면 배율을 바꿨을 때와 같았다(#140). 받은 값은 시험 결과에 적는다(`wheel.test.mjs`).
 - 앱을 켜는 동안의 색은 `window-colors.mjs`의 `watchColors`로 잰다. 드라이버 없이 앱을 켜고, 창이 보이는 순간부터 화면을 20ms쯤마다 읽어 창의 1%보다 넓은 색을 적는다. 창이 보인다고 한 뒤에도 50ms쯤은 뒤에 있던 것이 보이므로, 뒤에 정한 색의 창을 깔아 가른다(#135).
 - 화면 코드의 실패는 WebView2의 정책에 스크립트를 끄는 Chromium 인자를 넣어, 웹뷰의 실패는 WebView2의 프로세스를 끝내 흉내 낸다(`first-paint.test.mjs`). 다른 앱의 WebView2도 끝나므로 CI에서만 돈다.
 

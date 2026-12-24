@@ -662,21 +662,21 @@ test('휠로 마지막 쪽을 넘기면 카드가 나오고, 위로 돌리면 �
   await openVolume(page, 7);
   const before = await last(page);
   await page.mouse.move(480, 400);
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 100);
   await expect(card(page)).toBeVisible();
   await expect(body(page)).toBeHidden();
 
   // 여러 칸을 굴려도 다음 파일로 넘어가지는 않는다.
-  for (let i = 0; i < 4; i += 1) await page.mouse.wheel(0, 120);
+  for (let i = 0; i < 4; i += 1) await page.mouse.wheel(0, 100);
   await page.waitForTimeout(300);
   await expect(card(page)).toBeVisible();
   expect(await opens(page)).toEqual([7]);
 
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -100);
   await goneBack(page);
   expect(await last(page)).toBe(before);
   // 돌아온 뒤에는 다시 책 안에서 넘긴다.
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -100);
   await expect.poll(() => last(page)).toBeLessThan(before);
 });
 
