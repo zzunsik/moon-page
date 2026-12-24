@@ -11,6 +11,13 @@ import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  namedButtons,
+  pinnedStrings,
+  saysAppCloses,
+  saysHowToStop,
+  shownText,
+} from './app-running.mjs';
 
 if (process.platform !== 'win32' || !process.env.CI) {
   throw new Error('이 PC에 설치하고 앱 데이터를 바꾸는 시험이라 CI의 Windows에서만 돌립니다.');
@@ -87,18 +94,27 @@ function install() {
  * `text`가 든 설치 화면을 기다려 읽고, `press`가 있으면 누른다. `#1`이면 컨트롤의 번호, 아니면 이름이다. 누르기
  * 전의 컨트롤을 돌려준다.
  */
-function dialog(text, press = '', { enter = false, timeout = 20 } = {}) {
+const dialog = (text, press, options) => readDialog(text, press, options).controls;
+
+/** `dialog`와 같고 창의 제목과 프로세스도 돌려준다. `question`이면 확인과 취소로 묻는 창만 본다. */
+function readDialog(
+  text,
+  press = '',
+  { enter = false, close = false, question = false, timeout = 20 } = {},
+) {
   const script = fileURLToPath(new URL('dialog.ps1', import.meta.url));
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script];
   args.push('-Text', text, '-Timeout', String(timeout));
   if (press) args.push('-Press', press);
   if (enter) args.push('-Enter');
+  if (close) args.push('-Close');
+  if (question) args.push('-Question');
   const { status, stdout, stderr } = spawnSync('powershell', args, {
     encoding: 'utf8',
     timeout: (timeout + 30) * 1000,
   });
   assert.equal(status, 0, stderr || '설치 화면을 읽지 못했다');
-  return JSON.parse(stdout).controls;
+  return JSON.parse(stdout);
 }
 
 const state = (controls, name) => controls.find((each) => each.name === name)?.state;
@@ -338,4 +354,69 @@ test('데이터 삭제를 고르고 확인 창에서 "예"를 누르면 데이�
   await uninstallWithData(YES);
   await waitFor('데이터 폴더가 남았다', () => !existsSync(dataDir));
   assert.ok(existsSync(first), '원본 파일을 지웠다');
+});
+
+/** 앱을 켜 둔 채 `open`으로 묻는 창까지 가서 글을 보고, 창을 닫으면 앱을 두고 그만두는지 본다. */
+async function checkQuestion(t, open, stopped) {
+  if (!existsSync(app)) install();
+  if (!appIsRunning()) await openWithRegisteredCommand(first);
+  let owner;
+  try {
+    open();
+    const asked = readDialog('Moon Page', '', { question: true });
+    owner = asked.process;
+    const labels = asked.controls.filter(({ kind }) => kind === 'Button').map(({ name }) => name);
+    const text = asked.controls
+      .filter(({ kind }) => kind !== 'Button')
+      .map(({ name }) => name)
+      .join('\n')
+      .trim();
+    t.diagnostic(JSON.stringify({ text, labels }));
+    assert.ok(appIsRunning(), '묻기 전에 앱을 닫았다');
+    await t.test('글이 단추 이름을 부르지 않는다', () => {
+      assert.equal(labels.filter(Boolean).length, 2, '단추의 글자를 읽지 못했다');
+      assert.deepEqual(namedButtons(text, labels), [], text);
+    });
+    await t.test('앱이 닫힌다고 알린다', () => assert.equal(saysAppCloses(text), true, text));
+    await t.test('그만두는 방법을 알린다', () => assert.equal(saysHowToStop(text), true, text));
+    await t.test('창을 닫으면 앱을 두고 그만둔다', () => {
+      readDialog('Moon Page', '', { question: true, close: true });
+      dialog(stopped);
+      assert.ok(appIsRunning(), '그만뒀는데 앱을 닫았다');
+      assert.ok(existsSync(app), '그만뒀는데 앱을 지웠다');
+      assert.equal(registry(uninstallKey, 'DisplayVersion'), version);
+    });
+  } finally {
+    if (owner) spawnSync('taskkill', ['/F', '/IM', `${owner}.exe`]);
+  }
+}
+
+test('앱을 켜 둔 채 설치하면 단추를 부르지 않는 글로 묻는다', async (t) => {
+  const { strings } = pinnedStrings('Korean');
+  const shown = (name) => shownText(strings[name], { PRODUCTNAME: 'Moon Page', VERSION: version });
+  await checkQuestion(
+    t,
+    () => {
+      start(setup);
+      dialog('Moon Page', '#1');
+      // 같은 버전이 깔려 있을 때의 화면. 언어 파일을 바꿔도 Tauri의 글 그대로다.
+      const names = dialog(shown('addOrReinstall'), '#1').map(({ name }) => name);
+      for (const name of ['alreadyInstalled', 'alreadyInstalledLong', 'uninstallApp']) {
+        assert.ok(names.includes(shown(name)), `${name}이 다르다: ${names.join(' | ')}`);
+      }
+      dialog('설치할 폴더', '#1');
+    },
+    '설치가 취소되었습니다',
+  );
+});
+
+test('앱을 켜 둔 채 지우면 단추를 부르지 않는 글로 묻는다', async (t) => {
+  await checkQuestion(
+    t,
+    () => {
+      start(join(installDir, 'uninstall.exe'));
+      dialog(deleteData, '#1');
+    },
+    '제거가 취소되었습니다',
+  );
 });
