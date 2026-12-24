@@ -204,6 +204,28 @@ for (const mode of ['page', 'scroll']) {
   });
 }
 
+for (const key of ['Enter', 'Control+w']) {
+  for (const ms of [20, 300]) {
+    test(`카드에서 북마크를 넣고 지운 뒤 저장하기 전에 떠나도 남지 않는다: ${key}, ${ms}ms`, async ({
+      page,
+    }) => {
+      await openVolume(page, 7, `&mark_ms=${ms}`);
+      await page.keyboard.press('PageDown');
+      await expect(button(page, '이어 읽기')).toBeFocused();
+      await page.keyboard.press('Control+b');
+      await page.keyboard.press('Control+b');
+      await page.keyboard.press(key);
+      await expect
+        .poll(async () => (await page.locator('html').getAttribute('data-reads')) ?? '')
+        .toContain('"close"');
+      const shelf = JSON.parse((await page.locator('html').getAttribute('data-shelf'))!) as {
+        bookmarks: Record<number, number[]>;
+      };
+      expect(shelf.bookmarks[7]).toEqual([]);
+    });
+  }
+}
+
 test('카드가 나온 채로 북마크를 고르면 카드가 닫히고 그 자리로 간다', async ({ page }) => {
   await openVolume(page, 7, '', 0);
   await page.keyboard.press('Control+b');

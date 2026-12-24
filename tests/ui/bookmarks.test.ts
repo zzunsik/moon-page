@@ -397,6 +397,39 @@ test.describe('한 번 누르면 하나만 지운다', () => {
     expect(await saved(page)).toEqual(bytes.slice(1));
   });
 
+  for (const [name, down, up] of [
+    ['마우스', (page: Page) => page.mouse.down(), (page: Page) => page.mouse.up()],
+    [
+      'Space',
+      (page: Page) => page.keyboard.down('Space'),
+      (page: Page) => page.keyboard.up('Space'),
+    ],
+  ] as const) {
+    test(`줄이 바뀐 지 얼마 안 돼 누르기 시작했으면 늦게 떼어도 듣지 않는다: ${name}`, async ({
+      page,
+    }) => {
+      const at = await openList(page);
+      await page.mouse.move(...at);
+      const press = async (held: number) => {
+        await down(page);
+        await page.clock.runFor(held);
+        await up(page);
+      };
+      await press(0);
+      await expect(rows(page)).toHaveCount(4);
+      await page.clock.runFor(300);
+      await press(400);
+      // 지웠다면 목록이 바뀔 때까지 기다린다.
+      await page.clock.runFor(100);
+      expect(await saved(page)).toEqual(bytes.slice(1));
+
+      await rest(page);
+      await press(400);
+      await expect(rows(page)).toHaveCount(3);
+      expect(await saved(page)).toEqual(bytes.slice(2));
+    });
+  }
+
   test('두 번 누르는 시간을 길게 정한 PC에서도 두 번 누르기는 하나만 지운다', async ({ page }) => {
     const [x, y] = await openList(page);
     await page.mouse.click(x, y);

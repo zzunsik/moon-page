@@ -186,6 +186,30 @@ test.describe('설정 시트의 업데이트 확인', () => {
     await expect(button(page, '확인하지 않기')).toBeFocused();
   });
 
+  test('시트가 덮는 동안에도 띠의 알림 영역은 접근성 트리에 남는다', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    /** 접근성 트리에서 본 역할. 빠졌으면 `null`이다. Playwright의 getByRole은 inert를 보지 않는다. */
+    const roleOf = async (selector: string) => {
+      const { root } = await cdp.send('DOM.getDocument');
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { nodes } = await cdp.send('Accessibility.getPartialAXTree', {
+        nodeId,
+        fetchRelatives: false,
+      });
+      return nodes[0].ignored ? null : (nodes[0].role!.value as string);
+    };
+    await page.setViewportSize({ width: 800, height: 600 });
+    await open(page, 'ask_update');
+    expect(await roleOf('.bands')).toBe('status');
+    expect(await roleOf('.bands button')).toBe('button');
+
+    await openSheet(page);
+    await expect(toggle(page)).toBeVisible();
+    // 영역까지 빠지면 시트를 닫을 때 새로 생긴 것이라, 덮인 동안 뜬 띠를 읽지 않는다.
+    expect(await roleOf('.bands')).toBe('status');
+    expect(await roleOf('.bands button')).toBeNull();
+  });
+
   for (const [result, query] of [
     ['새 버전', ''],
     ['실패', '&update_check=network_unavailable'],
