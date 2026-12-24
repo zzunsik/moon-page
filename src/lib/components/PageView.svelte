@@ -240,6 +240,42 @@
     return found && { segment: current, ...found.place };
   }
 
+  /**
+   * 편 쪽이 `at`일 때 스크롤해 두는 거리. 앞 쪽의 글도 스크롤로 닿게 한다. 글을 그만큼 오른쪽에 두어 보이는
+   * 것은 그대로다. 브라우저는 스크롤을 화면의 픽셀에 맞추므로, 화면 배율이 몇 %든 나누어떨어지게 올린다.
+   */
+  const roomFor = (at: number) => Math.ceil((at * step) / 100) * 100;
+
+  const scrolledTo = (room: number) => (clip: HTMLElement) => {
+    clip.scrollLeft = room;
+  };
+
+  /**
+   * 화면 읽기 프로그램이 읽는 글을 보이려고 스크롤했다. 스크롤은 되돌리고 그 글이 있는 쪽을 편다. 읽는
+   * 곳은 이렇게만 알 수 있다. 키, 초점, 선택은 앱에 오지 않는다(#151).
+   */
+  function onscroll({ currentTarget }: Event) {
+    const clip = currentTarget as HTMLElement;
+    // 화면에서 뺀 뒤에도 올 수 있다.
+    if (!alive || !clip.contains(articleOf(current))) return;
+    const moved = clip.scrollLeft - roomFor(page);
+    if (Math.abs(moved) <= 1) return;
+    const last = pagesOf(articleOf(current)) - 1;
+    // 끝까지 스크롤했으면 읽는 글이 가운데에 오지 못했을 수 있다.
+    const atEnd = moved > 0 && clip.scrollLeft + clip.clientWidth >= clip.scrollWidth - 1;
+    // 읽는 글의 가운데가 화면 가운데에 온다. 두 쪽에 걸친 글이면 두 쪽의 사이라, 글이 시작하는 앞 쪽으로 친다.
+    const middle = page * step + moved + box.width / 2;
+    const to = atEnd ? last : Math.min(Math.max(0, Math.floor(middle / step)), last);
+    clip.scrollLeft = roomFor(page);
+    if (to === page) return;
+    // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
+    turns += 1;
+    rest = 0;
+    stopSliding();
+    page = to;
+    report();
+  }
+
   /** 지금 화면에 걸친 조각. */
   export function shownSegments(): Segment[] {
     return [current];
@@ -284,7 +320,15 @@
 
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
-    <div class="clip" class:hidden={segment !== current} class:leaving={segment === leaving}>
+    {@const at = segment === current ? page : 0}
+    <div
+      class="clip"
+      class:hidden={segment !== current}
+      class:leaving={segment === leaving}
+      style:--room="{roomFor(at)}px"
+      {onscroll}
+      {@attach scrolledTo(roomFor(at))}
+    >
       <article
         data-seg={segment.start}
         style:column-count={spread.columns}
@@ -311,6 +355,16 @@
     inset: 0;
   }
 
+  /* 마지막 쪽이 덜 차도 편 쪽만큼 스크롤할 수 있게 한다. */
+  .clip::after {
+    position: absolute;
+    top: 0;
+    left: var(--room);
+    width: 100%;
+    height: 1px;
+    content: '';
+  }
+
   /*
     글에도 직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로
     두기도 한다.
@@ -321,6 +375,8 @@
   }
 
   article {
+    position: relative;
+    left: var(--room);
     visibility: visible;
     height: 100%;
     column-fill: auto;
