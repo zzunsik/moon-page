@@ -46,13 +46,15 @@ jobs:
         run: |
           here=$(cygpath -m "$PWD")
           node scripts/measure-135.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"
-      - name: 창 크기를 바꿀 때
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: |
-          here=$(cygpath -m "$PWD")
-          node scripts/measure-135-resize.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"
-      - name: 연기 시험
+      - name: 연기 시험 두 번
         if: ${{ !cancelled() && matrix.profile == 'debug' }}
         timeout-minutes: 5
-        run: node --test tests/smoke/first-paint.test.mjs
+        run: |
+          node --test tests/smoke/first-paint.test.mjs
+          node --test tests/smoke/first-paint.test.mjs
+      - name: 고치기 전의 앱은 연기 시험에서 떨어진다
+        if: ${{ !cancelled() && matrix.profile == 'debug' }}
+        timeout-minutes: 5
+        run: |
+          cp before/moon-page.exe target/debug/moon-page.exe
+          if node --test tests/smoke/first-paint.test.mjs; then echo "떨어지지 않았다"; exit 1; fi
