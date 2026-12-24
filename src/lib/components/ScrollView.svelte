@@ -1,6 +1,6 @@
 <!-- 스크롤 모드(docs/architecture.md 4.3절). 조각을 세로로 잇고, 화면에서 먼 것은 뺀다. -->
 <script lang="ts">
-  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -12,6 +12,7 @@
     type Scroll,
     type Size,
   } from '../reader/layout';
+  import { onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, rectAt } from '../reader/places';
   import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
@@ -117,8 +118,10 @@
   function fontsLoaded() {
     flush();
     pin();
+    void fill();
   }
 
+  onMount(() => onFontsArrive(fontsLoaded));
   onDestroy(() => {
     alive = false;
     clearTimeout(still);
@@ -265,14 +268,6 @@
     return rect.bottom > top && rect.top < bottom;
   }
 </script>
-
-<svelte:document
-  {@attach () => {
-    // 글꼴이 늦게 오면 줄이 달라진다.
-    document.fonts.addEventListener('loadingdone', fontsLoaded);
-    return () => document.fonts.removeEventListener('loadingdone', fontsLoaded);
-  }}
-/>
 
 <!-- 키보드로도 스크롤하게 초점을 받는다(WCAG 2.1.1). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

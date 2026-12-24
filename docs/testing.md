@@ -55,6 +55,7 @@
 - 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
 - 포트는 4173이다. 여러 워크트리에서 함께 돌릴 때는 `UI_TEST_PORT=4273 npm run test:ui`처럼 서로 다른 포트를 준다. `test:ui:shots`도 같다(`scripts/ui-port.mjs`).
 - 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 사용자 글꼴은 `?fonts=<개수>`로 넣는다. CSP가 `fetch`를 막아 글꼴 파일은 스크립트에 넣어 둔다(`tests/ui/pages/app.ts`). 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
+- 글꼴이 늦게 오는 경우는 `tests/ui/late-fonts.test.ts`의 `openWithoutFonts`로 본다. 글꼴 요청을 붙잡았다가 하나씩 놓는다. 그동안 쓰는 글꼴도 정해 두어 OS에 깔린 글꼴과 상관없이 같게 배치된다.
 - `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
 - 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
@@ -86,6 +87,7 @@
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
+- WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
 - 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
 - 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
