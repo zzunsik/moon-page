@@ -70,6 +70,7 @@
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 - CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
 - CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 브라우저와 OS 글꼴이 이미지에 들어 있다. 글꼴을 더 깔지 않은 Linux 러너에서 돌렸을 때는 책이나 장의 끝으로 가는 시험(`next-file.test.ts` 등) 8개가 실패했다(#144).
+- 긴 목록이 느려지지 않았는지는 시간이 아니라 다시 배치한 횟수로 본다. DevTools의 `LayoutCount`는 `Performance.enable`을 부른 뒤부터 센다(`many-chapters.test.ts`의 `layoutsDuring`, #175).
 - 키로 스크롤한 뒤 또 키를 누르려면 `scrollend`를 기다린다. 앞 키의 스크롤이 끝나는 순간에 온 키는 Chromium이 버린다(`about.test.ts`의 `scrollBy`, #76).
 
 ### 스크린샷이 늘 같게 그려지는 조건
