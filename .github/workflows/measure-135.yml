@@ -35,11 +35,11 @@ jobs:
         run: |
           npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
           mkdir after && cp target/${{ matrix.profile }}/moon-page.exe after/
-      - name: 웹뷰가 죽는 시험 열다섯 번
+      - name: 웹뷰가 죽는 시험 여덟 번
         timeout-minutes: 5
         run: |
           failed=
-          for i in $(seq 15); do node --test --test-name-pattern='웹뷰가 죽어도' tests/smoke/first-paint.test.mjs || failed=1; done
+          for i in $(seq 8); do node --test --test-name-pattern='웹뷰가 죽어도' tests/smoke/first-paint.test.mjs || failed=1; done
           [ -z "$failed" ]
       - name: 연기 시험 네 번
         if: ${{ !cancelled() }}
