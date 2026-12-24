@@ -636,3 +636,107 @@ test('페이지 모드에서 글꼴이 왔다는 알림이 늦어도 움직이�
   expect((await visible(page)).text).toBe(text);
   expect(await saved(page)).toEqual({ byte: 11_500, saves: 0 });
 });
+
+const actions = {
+  '책 닫기': { key: 'w', code: 'KeyW', ctrlKey: true },
+  '모드 바꾸기': { key: 'm', code: 'KeyM', ctrlKey: true },
+  '마지막 장에서 다음 장': { key: 'PageDown', ctrlKey: true },
+  '앞 장': { key: 'PageUp', ctrlKey: true },
+  '장의 처음': { key: 'Home' },
+  '장의 끝': { key: 'End' },
+  '책의 처음': { key: 'Home', ctrlKey: true },
+  '책의 끝': { key: 'End', ctrlKey: true },
+  '화면에 있는 검색 결과': { key: 'F3' },
+  '다른 화면의 검색 결과': { key: 'F3' },
+  북마크: { key: 'b', code: 'KeyB', ctrlKey: true },
+  '창 닫기': 'close',
+} satisfies Record<string, KeyboardEventInit | 'close'>;
+type Action = keyof typeof actions;
+
+/** 본문 글꼴이 온 것을 본 그 자리에서 키를 누르거나 창을 닫는다. 이미 와 있으면 바로 한다. */
+const pressOnArrival = (page: Page, action: Action) =>
+  page.evaluate(
+    (action) =>
+      new Promise<void>((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          const body = [...document.fonts].find(
+            ({ family, weight }) => /MaruBuri/.test(family) && weight === '400',
+          )!;
+          if (body.status !== 'loaded') return port2.postMessage(null);
+          if (action === 'close') {
+            dispatchEvent(new CustomEvent('app-event', { detail: { type: 'close_requested' } }));
+          } else {
+            const init = { ...action, bubbles: true, cancelable: true };
+            document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+          }
+          done();
+        };
+        port2.postMessage(null);
+      }),
+    actions[action] as KeyboardEventInit | 'close',
+  );
+
+/** 책에서 찾고 서랍을 닫는다. 결과는 아직 고르지 않는다. */
+async function searchFor(page: Page, words: string) {
+  await page.keyboard.press('Control+f');
+  await page.getByRole('textbox', { name: '찾을 말' }).fill(words);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('aside li button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('aside')).toHaveCount(0);
+  await settled(page);
+}
+
+/** 저장한 자리와 횟수, 북마크, 화면의 글. 책을 닫았으면 글은 `null`이다. */
+async function outcome(page: Page) {
+  const bookmarks = await page.evaluate(() => {
+    const { shelf } = document.documentElement.dataset;
+    return (JSON.parse(shelf!) as { bookmarks: Record<number, number[]> }).bookmarks[7] ?? [];
+  });
+  const reading = (await page.locator('.view, .scroller').count()) > 0;
+  return { ...(await saved(page)), bookmarks, text: reading ? (await visible(page)).text : null };
+}
+
+for (const [mode, at, near] of [
+  ['page', 11_500, '136번째 밤'],
+  ['scroll', 9_000, '104번째 밤'],
+] as const) {
+  for (const action of Object.keys(actions) as Action[]) {
+    test(`글꼴이 왔다는 알림보다 먼저 한 동작의 결과가 글꼴이 먼저 온 때와 같다: ${mode}, ${action}`, async ({
+      page,
+    }) => {
+      const settings = { 'reader.mode': mode };
+      const searches = action.endsWith('검색 결과');
+      const prepare = async () => {
+        if (searches) await searchFor(page, action.startsWith('화면에') ? near : '52번째 밤');
+        expect(await saved(page)).toEqual({ byte: at, saves: 0 });
+      };
+      const finish = async () => {
+        await settled(page);
+        // 옮기지 않았으면 돌아갈 곳도 없다.
+        if (searches) await page.keyboard.press('Alt+ArrowLeft');
+        await settled(page);
+        return outcome(page);
+      };
+
+      await openWithFonts(page, at, settings);
+      await prepare();
+      await pressOnArrival(page, action);
+      const expected = await finish();
+      const stays = ['책 닫기', '모드 바꾸기', '화면에 있는 검색 결과', '창 닫기'];
+      if (stays.includes(action)) expect(expected).toMatchObject({ byte: at, saves: 0 });
+      if (action === '북마크') expect(expected.bookmarks).toHaveLength(1);
+
+      await announceLate(page);
+      const arrive = await openWithoutFonts(page, '좁은 글꼴', at, settings);
+      await prepare();
+      const pressed = pressOnArrival(page, action);
+      await arrive(BODY);
+      await pressed;
+      await settled(page);
+      await arrive(/./);
+      expect(await finish()).toEqual(expected);
+    });
+  }
+}
