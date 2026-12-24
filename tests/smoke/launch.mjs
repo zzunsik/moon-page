@@ -102,9 +102,31 @@ export function removeDataDir(dir) {
 }
 
 /**
- * 실제 앱을 띄우고 WebDriver와 닫는 함수를 돌려준다.
+ * WebView2의 데이터 폴더를 만든다. 정해 주지 않으면 msedgedriver가 C:에 만드는데, GitHub 러너의 C:는 이따금 느려져
+ * 첫 화면이 15초를 넘기기도 한다. `RUNNER_TEMP`는 다른 드라이브에 있다(#145).
+ */
+function makeWebviewDir() {
+  return mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'moon-page-webview-'));
+}
+
+/**
+ * WebView2의 데이터 폴더를 지운다. 앱이 끝난 뒤에도 WebView2의 프로세스가 잠시 파일을 쥐고 있을 수 있다. 끝내
+ * 지우지 못한 것은 앱의 잘못이 아니므로 시험을 실패시키지 않고 알리기만 한다.
+ */
+export function removeWebviewDir(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    console.error(`WebView2 데이터 폴더를 지우지 못했습니다(${error.code}): ${dir}`);
+  }
+}
+
+/**
+ * 실제 앱을 띄우고 WebDriver와 닫는 함수, WebView2의 데이터 폴더를 돌려준다.
  *
  * 앱은 이 PC의 실제 데이터 폴더 대신 `dataDir`을 쓴다. 넘기지 않으면 새로 만들고 닫을 때 지운다.
+ * WebView2의 데이터 폴더는 켤 때마다 새로 만들고 닫을 때 지운다. `dataDir`로 다시 켰을 때 이어지는 것은 앱이
+ * 저장한 것뿐이다.
  * `portTimeout`은 드라이버의 포트가 비기를 기다리는 시간(ms)이다. `app`은 띄울 실행 파일이다. 성능
  * 측정(scripts/perf-app.mjs)은 연기 시험의 디버그 빌드 대신 계측 빌드를 띄운다.
  */
@@ -113,19 +135,24 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
   await waitForFreePorts(portTimeout);
   const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const args = windows ? ['--native-driver', edgeDriverPath()] : [];
+  const webviewDir = makeWebviewDir();
   const tauriDriver = spawn('tauri-driver', args, {
     stdio: 'inherit',
     env: { ...process.env, MOON_PAGE_DATA_DIR },
   });
   const exited = once(tauriDriver, 'exit');
   const stop = async () => {
-    tauriDriver.kill();
-    await exited;
-    // msedgedriver와 앱은 tauri-driver가 끝난 뒤에 따로 끝난다. 남아 있으면 포트를 쥐고 있어 다음 드라이버가 뜨지 못한다.
-    if (!(await waitFor(() => runningProcesses().length === 0))) {
-      throw new Error(`닫은 뒤에도 프로세스가 남았습니다: ${runningProcesses().join(', ')}`);
+    try {
+      tauriDriver.kill();
+      await exited;
+      // msedgedriver와 앱은 tauri-driver가 끝난 뒤에 따로 끝난다. 남아 있으면 포트를 쥐고 있어 다음 드라이버가 뜨지 못한다.
+      if (!(await waitFor(() => runningProcesses().length === 0))) {
+        throw new Error(`닫은 뒤에도 프로세스가 남았습니다: ${runningProcesses().join(', ')}`);
+      }
+      if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
+    } finally {
+      removeWebviewDir(webviewDir);
     }
-    if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
   };
 
   try {
@@ -133,7 +160,8 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
     await waitForDriver(`${server}status`, exited);
     const capabilities = new Capabilities({
       browserName: 'wry',
-      'tauri:options': { application: app },
+      // Linux의 tauri-driver는 webviewOptions를 무시한다.
+      'tauri:options': { application: app, webviewOptions: { userDataFolder: webviewDir } },
     });
     const driver = await new Builder()
       .usingServer(server)
@@ -144,6 +172,7 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
       });
     return {
       driver,
+      webviewDir,
       close: async () => {
         await driver.quit().finally(stop);
       },

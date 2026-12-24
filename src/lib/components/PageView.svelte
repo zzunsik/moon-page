@@ -3,7 +3,7 @@
   보이는 것만 바꾼다.
 -->
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -16,6 +16,7 @@
     type TurnOptions,
   } from '../reader/layout';
   import { getFound } from '../reader/found';
+  import { onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
@@ -117,6 +118,8 @@
     if (untrack(() => landing) === 'end')
       untrack(() => void tick().then(() => alive && report(false)));
   });
+  // 글꼴이 늦게 오면 쪽이 달라진다.
+  onMount(() => onFontsArrive(settle));
   onDestroy(() => (alive = false));
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
@@ -278,14 +281,6 @@
     if (picked) untrack(() => shows(picked.at) && (anchor = placeOf(picked.at)!));
   });
 </script>
-
-<svelte:document
-  {@attach () => {
-    // 글꼴이 늦게 오면 쪽이 달라진다.
-    document.fonts.addEventListener('loadingdone', settle);
-    return () => document.fonts.removeEventListener('loadingdone', settle);
-  }}
-/>
 
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
