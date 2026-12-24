@@ -353,7 +353,8 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
-  await expect(cover).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');
+  // 두께는 물리 픽셀로 떨어지게 내린다. PC의 배율이 125%이면 1.6px이다. devicePixelRatio는 시험 설정대로 1이다.
+  await expect(cover).toHaveCSS('outline', /^(2|1\.\d+)px solid rgb\(154, 74, 46\)$/);
   await expect(cover).toHaveCSS('outline-offset', '6px');
   await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 책 정보')).toBeFocused();
@@ -410,7 +411,12 @@ const placeOfPanel = (page: Page) =>
   page.evaluate(() => {
     const { top, bottom } = document.querySelector('aside')!.getBoundingClientRect();
     // 창 위에 붙으면 -0이 되기도 한다.
-    return { top: Math.round(top) + 0, bottom: Math.round(bottom), scrollY };
+    return {
+      top: Math.round(top) + 0,
+      bottom: Math.round(bottom),
+      // 배율에 따라 물리 픽셀에 맞추느라 소수가 된다.
+      scrollY: Math.round(scrollY),
+    };
   });
 
 for (const [width, height] of [
