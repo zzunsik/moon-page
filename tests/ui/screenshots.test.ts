@@ -1,13 +1,23 @@
-import { cases, expect, layOutAgain, test } from './screens';
+import { cases, contrastCases, expect, layOutAgain, test, themeCases } from './screens';
 
 // 같은 이미지 안에서만 찍으므로 여유를 두지 않는다. 여유를 두면 옅은 색 변화를 놓친다.
 const exact = { fullPage: true, threshold: 0, maxDiffPixels: 0 };
 
-for (const { name, open } of cases) {
+for (const { name, open } of themeCases) {
   test(`기준 이미지와 같다: ${name}`, async ({ page }) => {
     await open(page);
     await layOutAgain(page);
     await expect(page).toHaveScreenshot(`${name}.png`, exact);
+  });
+}
+
+// 창의 크기가 바뀌면 Chromium이 흉내 내던 대비 테마의 색이 풀린다. fullPage도 안에서 크기를 바꾸므로
+// 보이는 창만 찍는다.
+for (const { name, open } of contrastCases) {
+  test(`대비 테마의 기준 이미지와 같다: ${name}`, async ({ page }) => {
+    await open(page);
+    await layOutAgain(page);
+    await expect(page).toHaveScreenshot(`${name}.png`, { ...exact, fullPage: false });
   });
 }
 

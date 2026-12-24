@@ -61,6 +61,9 @@
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
 - Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 대비 테마는 `screens.ts`의 모든 화면을 밝은 것과 어두운 것(`<화면>-contrast-light`, `-dark`)으로 열어 글과 초점 표시가 보이는지 본다(`contrast.test.ts`). 스크린샷과 axe는 `contrastScreens`에 적은 화면만 돈다. 대비 테마를 켠 뒤에 창의 크기를 바꾸면 Chromium이 흉내 내던 색이 풀린다. `fullPage`로 찍을 때도 그래서 보이는 창만 찍는다.
+- 초점 표시나 그림의 또렷함처럼 CSS 값으로 알 수 없는 것은 찍은 그림의 픽셀로 잰다(`tests/ui/pixels.ts`). 대비 테마는 색을 그릴 때 바꾸므로 `getComputedStyle`로는 부족하다.
+- 글자 200%는 두 가지로 본다. 루트 글자만 키우는 것(`openScreen`의 글자 크기)과 창을 절반으로 줄이는 것이다. Windows의 "텍스트 크기"는 뒤의 것과 같다(`large-text.test.ts`).
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 - CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
@@ -85,7 +88,8 @@
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
-- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 앱을 켤 때 창에 나오는 바탕색은 `first-paint.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
+- `launchApp`이 돌려준 앱은 그 뒤의 준비가 실패해도 닫는다. 드라이버는 스스로 끝나지 않아, 닫지 않으면 job이 시간 제한까지 멈추고 실패한 까닭도 로그에 남지 않는다. 접근성과 NVDA 시험의 이 경로는 `scripts/smoke-cleanup.test.mjs`가 앱 없이 돌려 본다(`test:scripts`).
+- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 앱을 켤 때 창에 나오는 바탕색은 `first-paint.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
@@ -98,6 +102,15 @@
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
+- 화면 읽기 프로그램이 받는 이름과 역할은 `uia.mjs`의 `readElements`로 읽는다. UI Automation 트리를 읽는 순서대로 늘어놓은 것이다. 제목의 단계는 여기에 나오지 않아 NVDA 시험이 본다.
+- NVDA 시험은 `CI`가 있을 때만 돈다. NVDA를 켜고 끄며 키보드 초점을 가져간다.
+  - NVDA와 Guidepup은 `tests/smoke/nvda/package.json`으로 따로 받는다. 저장소의 `npm ci`는 받지 않는다. 준비하는 명령은 `ci.yml`의 `smoke` job에 있다.
+  - 이 `package.json`의 `overrides`는 Guidepup이 쓰는 `plist`를 취약점(GHSA-rwwr-mcmf-whxp)이 고쳐진 5.0.1로 올린다. Guidepup이 스스로 올리면 지운다.
+  - Dependabot은 이 폴더를 보지 않는다. 사람이 올린다.
+  - Guidepup은 한글을 누르지 못한다. 한글은 WebDriver로 넣는다.
+  - NVDA는 "제1화"를 "제 1화"처럼 띄어 말한다. 빈칸을 빼고 견준다.
+- 대비 테마, 화면 배율, 텍스트 크기를 바꾸는 시험도 `CI`가 있을 때만 돈다(`display.mjs`). 끝나면 되돌린다. CI의 화면은 1920×1080까지만 커져서 배율은 175%까지만 본다.
+- 내용이 같은 파일은 앱이 같은 책으로 합친다. 책을 여럿 여는 시험은 책마다 글을 다르게 쓴다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`, `first-paint.test.mjs`).
 - 앱을 켜는 동안의 색은 `window-colors.mjs`의 `watchColors`로 잰다. 드라이버 없이 앱을 켜고, 창이 보이는 순간부터 화면을 20ms쯤마다 읽어 창의 1%보다 넓은 색을 적는다. 창이 보인다고 한 뒤에도 50ms쯤은 뒤에 있던 것이 보이므로, 뒤에 정한 색의 창을 깔아 가른다(#135).
 - 화면 코드의 실패는 WebView2의 정책에 스크립트를 끄는 Chromium 인자를 넣어, 웹뷰의 실패는 WebView2의 프로세스를 끝내 흉내 낸다(`first-paint.test.mjs`). 다른 앱의 WebView2도 끝나므로 CI에서만 돈다.
