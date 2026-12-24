@@ -9,6 +9,7 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { readTextSize, setTextSize } from './display.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from './launch.mjs';
@@ -118,18 +119,23 @@ describe('Windows의 마우스 휠로 쪽 넘기기', { skip: !ci }, () => {
     const lines = Array.from({ length: 300 }, (_, i) => `${i + 1}번째 등불이 켜졌다.`);
     writeFileSync(novel, `${lines.join('\n\n')}\n`);
   });
-  after(() => {
-    setLines(original.lines);
-    setTextSize(original.textSize);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => original && setLines(original.lines),
+      () => original && setTextSize(original.textSize),
+      () => novels && removeDataDir(novels),
+    ),
+  );
   beforeEach(() => {
     dataDir = makeDataDir();
   });
   afterEach(async () => {
-    await app?.close();
+    const closing = app;
     app = undefined;
-    removeDataDir(dataDir);
+    await cleanUp(
+      () => closing?.close(),
+      () => removeDataDir(dataDir),
+    );
   });
 
   /** 앱을 띄워 책을 열고, 쪽마다 첫 문단의 번호를 키로 넘기며 적는다. */

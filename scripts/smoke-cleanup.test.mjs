@@ -33,6 +33,24 @@ for (const [file, failure, apps, message] of [
   });
 }
 
+for (const file of ['nvda/nvda', 'wheel']) {
+  test(`${file}: 앱을 닫다가 실패해도 폴더를 모두 지우고 까닭을 남긴다`, () => {
+    const path = fileURLToPath(new URL(`../tests/smoke/${file}.test.mjs`, import.meta.url));
+    const env = { ...process.env, FAKE_FAILURE: 'button,close' };
+    delete env.NODE_TEST_CONTEXT;
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', fake.href, path], {
+      env,
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    const count = (part) => stdout.split(`[흉내] ${part}`).length - 1;
+    assert.ok(count('폴더를 만듦') > 0, stdout);
+    assert.equal(count('폴더를 지움'), count('폴더를 만듦'), `지우지 않은 폴더가 있다:\n${stdout}`);
+    assert.equal(status, 1, stdout);
+    assert.ok(`${stdout}${stderr}`.includes('닫은 뒤에도 프로세스가 남았다'), stderr);
+  });
+}
+
 // Windows에서는 띄우기 전에 msedgedriver를 내려받으므로 다른 OS에서만 돌린다.
 for (const [name, webviewParent, reason] of [
   ['드라이버를 실행하지 못하면', '.', 'tauri-driver를 실행하지 못했습니다'],
