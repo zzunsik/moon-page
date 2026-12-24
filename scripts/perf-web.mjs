@@ -9,6 +9,10 @@ import { build, preview } from 'vite';
 import { describe, describeFrames, scrollDown, turnPages } from './perf-stats.mjs';
 
 const configFile = 'tests/ui/vite.config.ts';
+/** 앱 창의 기본 크기(src-tauri/tauri.conf.json). */
+const usual = { width: 960, height: 720 };
+/** 서랍이 본문을 덮지 않고 비키는 창. 덮인 동안에는 이동 키를 듣지 않아 쪽이 넘어가지 않는다(#76). */
+const beside = { width: 1200, height: 720 };
 
 /** @param {import('@playwright/test').Page} page */
 async function noteSearches(page) {
@@ -37,16 +41,18 @@ const server = await preview({ configFile, logLevel: 'warn' });
 const browser = await chromium.launch({ channel: process.env.PERF_CHANNEL });
 try {
   const site = server.resolvedUrls?.local[0];
-  const context = await browser.newContext({ viewport: { width: 960, height: 720 } });
+  const context = await browser.newContext();
   console.log(`Chromium ${browser.version()}, 960×720, 헤드리스`);
 
   /**
    * `searching`이면 서랍을 열어 둔 채 끝나는 대로 다시 찾는다. 결과 50개가 10ms마다 온다.
    * @param {'page' | 'scroll'} mode
-   * @param {boolean} [searching]
+   * @param {boolean} searching
+   * @param {{ width: number, height: number }} size
    */
-  const open = async (mode, searching = false) => {
+  const open = async (mode, searching, size) => {
     const page = await context.newPage();
+    await page.setViewportSize(size);
     const settings = encodeURIComponent(JSON.stringify({ 'reader.mode': mode }));
     await page.goto(`${site}app.html?book=full&search_ms=10&settings=${settings}`);
     await page.locator('[data-seg]').first().waitFor({ state: 'attached' });
@@ -70,11 +76,10 @@ try {
     return page;
   };
 
-  for (const searching of [false, true]) {
-    const when = searching ? '검색 중 ' : '';
-    await turn(await open('page', searching), when);
-    await scroll(await open('scroll', searching), when);
-  }
+  await turn(await open('page', false, usual), '');
+  await scroll(await open('scroll', false, usual), '');
+  await turn(await open('page', true, beside), `검색 중(너비 ${beside.width}) `);
+  await scroll(await open('scroll', true, usual), '검색 중 ');
 } finally {
   await browser.close();
   await server.close();
