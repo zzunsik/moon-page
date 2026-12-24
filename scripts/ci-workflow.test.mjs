@@ -3,10 +3,14 @@
 // - 모든 job이 ci-passed의 needs에 있다
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
 // - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
+// - 화면 시험의 묶음이 하나라도 성공하지 않으면 ci-passed가 통과하지 않는다(#144)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { IMAGE } from './ui-shots.mjs';
 
@@ -99,8 +103,25 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', ...CI_ONLY]);
   });
 
-  test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
-    assert.deepEqual(npmRuns('ui'), ['test:ui', 'test:ui:shots']);
+  test('test:scripts는 Linux와 Windows에서 모두 돌고, 돈 시험이 0개면 실패한다', () => {
+    const jobsOn = (os) =>
+      Object.keys(all).filter(
+        (job) =>
+          all[job].includes(`\n    runs-on: ${os}\n`) && npmRuns(job).includes('test:scripts'),
+      );
+    assert.deepEqual(jobsOn('ubuntu-latest'), ['web']);
+    assert.deepEqual(jobsOn('windows-latest'), ['perf']);
+    for (const job of ['web', 'perf']) {
+      const guard = runCommands(all[job]).filter((c) =>
+        c.startsWith('[ "${scripts:-0}" -gt 0 ] ||'),
+      );
+      assert.equal(guard.length, 1, `${job}이 scripts 테스트가 0개인지 보지 않습니다`);
+    }
+  });
+
+  test('ui job은 화면 시험을, ui-shots job은 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
+    assert.deepEqual(npmRuns('ui'), ['test:ui']);
+    assert.deepEqual(npmRuns('ui-shots'), ['test:ui:shots']);
     assert.deepEqual(npmRuns('smoke'), ['test:smoke:ci']);
     assert.equal(scripts['test:smoke:ci'], `${scripts['test:smoke']} --no-build`);
   });
@@ -157,7 +178,7 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
       assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
       return [m[1], m[2]];
     });
-    const actualCi = ['rust', 'web', 'ui', 'smoke'].flatMap((job) =>
+    const actualCi = ['rust', 'web', 'ui', 'ui-shots', 'smoke'].flatMap((job) =>
       npmRuns(job)
         .filter((n) => !CI_ONLY.includes(n))
         .map((n) => [job, n]),
@@ -307,6 +328,185 @@ describe('tee가 앞 명령의 실패를 가리지 않는다', () => {
     assert.deepEqual(hiddenByTee(job('      - run: echo a; npm test | tee log')), [
       'echo a; npm test | tee log',
     ]);
+  });
+});
+
+describe('화면 시험을 나눠 돌린다(#144)', () => {
+  test('묶음 번호가 1부터 빠짐없이 이어지고, 묶음 하나가 실패해도 나머지가 끝까지 돈다', () => {
+    const [, strategy] = /^ {4}strategy:\n((?: {6}.*\n)+)/m.exec(all.ui);
+    const [, list] =
+      /^ {6}fail-fast: false\n {6}matrix:\n {8}shard: \[([\d, ]+)\]\n$/.exec(strategy) ?? [];
+    assert.ok(list, `matrix에는 shard만 둔다. job-total이 묶음 수와 같아야 한다:\n${strategy}`);
+    const shards = list.split(', ').map(Number);
+    assert.deepEqual(
+      shards,
+      shards.map((_, i) => i + 1),
+    );
+    const command = 'npm run test:ui -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}';
+    assert.ok(runCommands(all.ui).includes(command));
+  });
+
+  test('스크린샷을 찍는 이미지 안에서 돌고, 브라우저나 글꼴을 따로 받지 않는다', () => {
+    const image = /^ {4}container:\n {6}image: (.*)$/m.exec(all.ui)?.[1];
+    assert.equal(image, IMAGE, 'ci.yml의 ui와 scripts/ui-shots.mjs의 이미지가 다릅니다');
+    for (const job of ['ui', 'ui-shots']) {
+      assert.doesNotMatch(runCommands(all[job]).join('\n'), /playwright install|apt/);
+    }
+  });
+
+  test('실패한 화면을 올리는 아티팩트의 이름이 묶음마다 다르다', () => {
+    const artifact = (job) => /^ {10}name: (.*)$/m.exec(all[job].split('upload-artifact@')[1])[1];
+    assert.equal(artifact('ui'), 'ui-results-${{ matrix.shard }}');
+    assert.equal(artifact('ui-shots'), 'ui-results');
+  });
+});
+
+/**
+ * ci.yml의 판정 단계를 GitHub처럼 `bash -e`로 돌린다. 입력은 env로 받고 결과는 GITHUB_OUTPUT에 쓴다.
+ * @param {string} before 앞에 둘 셸 코드(gh 흉내)
+ */
+function runStep(job, env, before = '') {
+  const folder = mkdtempSync(join(tmpdir(), 'moon-page-ci-'));
+  try {
+    const output = join(folder, 'output');
+    writeFileSync(output, '');
+    const { status, stdout, stderr } = spawnSync(
+      'bash',
+      ['-e', '-c', [before, ...runCommands(all[job])].join('\n')],
+      { env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8' },
+    );
+    return { status, log: stdout + stderr, output: readFileSync(output, 'utf8') };
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+// 두 단계는 CI의 Linux에서만 돌므로 Windows에서는 시험하지 않는다(CI의 perf job 포함).
+// bash나 jq가 없는 PC에서도 건너뛰지만, CI의 Linux(web job)에서는 건너뛰지 않고 실패한다.
+const onWindows = process.platform === 'win32';
+const hasShell = !onWindows && spawnSync('bash', ['-c', 'jq --version']).status === 0;
+const skip =
+  (onWindows && 'Linux에서만 도는 단계입니다. CI의 web job이 시험합니다.') ||
+  (!hasShell && !process.env.CI && 'bash나 jq가 없습니다. CI의 web job이 시험합니다.');
+
+describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', { skip }, () => {
+  /** 모두 성공한 실행의 job과 결론. changes로 일부를 바꾼다. undefined면 그 job이 없던 실행이다. */
+  const finished = (changes = {}) => ({
+    ...{ 'build-plan': 'success', rust: 'success', web: 'success' },
+    ...{ 'ui (1)': 'success', 'ui (2)': 'success', 'ui (3)': 'success', 'ui-shots': 'success' },
+    ...{ 'app-build (windows-latest)': 'success', perf: 'success', smoke: 'success' },
+    ...{ 'smoke-issue': 'skipped', 'test-guard': 'success', 'ci-passed': 'success' },
+    ...changes,
+  });
+  const success = Object.fromEntries(
+    ['rust', 'web', 'ui', 'ui-shots', 'app-build', 'perf', 'smoke'].map((job) => [job, 'success']),
+  );
+
+  /** PR 본문을 고쳤을 때 앞선 실행들(새것부터)을 보고 정한 것. */
+  function plan(...runs) {
+    const jobs = runs.map((run) => ({
+      jobs: Object.entries(run)
+        .filter(([, conclusion]) => conclusion !== undefined)
+        .map(([name, conclusion]) => ({ name, conclusion })),
+    }));
+    // gh api <주소> --jq <식>만 흉내 낸다. 실행 번호는 runs의 순서다.
+    const gh = `gh() {
+      case "$2" in
+        */workflows/ci.yml/runs\\?*) echo "$RUNS" ;;
+        *) id="\${2#*/actions/runs/}"; echo "$JOBS" | jq ".[\${id%%/*}]" ;;
+      esac | jq -rc "$4"
+    }`;
+    const { status, log, output } = runStep(
+      'build-plan',
+      {
+        ...{ EVENT: 'pull_request', ACTION: 'edited', BASE_CHANGED: 'false' },
+        ...{ REPO: 'o/r', HEAD_SHA: 'abc', RUN_ID: '99' },
+        RUNS: JSON.stringify({ workflow_runs: runs.map((_, id) => ({ id })) }),
+        JOBS: JSON.stringify(jobs),
+      },
+      gh,
+    );
+    assert.equal(status, 0, log);
+    const { 'run-build': build, reused } = Object.fromEntries(
+      output
+        .trim()
+        .split('\n')
+        .map((line) => /^([^=]+)=(.*)$/.exec(line).slice(1)),
+    );
+    return build === 'true' ? '새로 돌림' : JSON.parse(reused);
+  }
+
+  test('모두 성공한 실행이 있으면 그 결과를 다시 쓴다', () => {
+    assert.deepEqual(plan(finished()), success);
+  });
+
+  test('묶음 하나가 실패했으면 실패로 다시 쓴다', () => {
+    assert.deepEqual(plan(finished({ 'ui (2)': 'failure' })), { ...success, ui: 'failure' });
+  });
+
+  test('묶음 하나라도 취소되거나 건너뛰었으면 나머지가 성공이어도 다시 쓰지 않는다', () => {
+    for (const conclusion of ['cancelled', 'skipped', 'timed_out', null]) {
+      assert.equal(plan(finished({ 'ui (2)': conclusion })), '새로 돌림', `ui (2): ${conclusion}`);
+    }
+    const both = finished({ 'ui (1)': 'failure', 'ui (2)': 'cancelled' });
+    assert.equal(plan(both), '새로 돌림', '하나는 실패, 하나는 취소');
+  });
+
+  test('빠진 job이 있으면 다시 쓰지 않는다', () => {
+    assert.equal(plan(finished({ 'ui-shots': undefined })), '새로 돌림');
+    assert.equal(plan(finished({ rust: 'cancelled' })), '새로 돌림');
+    assert.equal(plan(), '새로 돌림');
+  });
+
+  test('새 실행이 취소됐으면 그 앞의 끝난 실행을 본다', () => {
+    const cancelled = finished({ 'ui (3)': 'cancelled' });
+    assert.deepEqual(plan(cancelled, finished({ web: 'failure' })), { ...success, web: 'failure' });
+  });
+});
+
+describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', { skip }, () => {
+  const needs = /needs:\s*\[([^\]]*)\]/.exec(all['ci-passed'])[1].split(', ');
+  const reusable = needs.filter((job) => /outputs\.run-build == 'true'/.test(all[job]));
+
+  /** 모두 성공했을 때의 결과에서 changes만 바꿔 판정한다. */
+  function passes(changes, { runBuild = 'true', reused = '' } = {}) {
+    const results = needs.map((job) => [job, { result: changes[job] ?? 'success' }]);
+    const { status, log } = runStep('ci-passed', {
+      NEEDS: JSON.stringify(Object.fromEntries(results)),
+      RUN_BUILD: runBuild,
+      REUSED: reused && JSON.stringify(reused),
+    });
+    assert.ok(status === 0 || log.includes('성공하지 않은 job이 있습니다.'), log);
+    return status === 0;
+  }
+
+  test('모두 성공하면 통과한다. smoke-issue는 할 일이 없으면 건너뛴다', () => {
+    assert.equal(passes({}), true);
+    assert.equal(passes({ 'smoke-issue': 'skipped' }), true);
+  });
+
+  test('어느 job이든 실패, 취소, 건너뜀이면 실패한다', () => {
+    for (const job of needs) {
+      for (const result of ['failure', 'cancelled', 'skipped']) {
+        if (job === 'smoke-issue' && result === 'skipped') continue;
+        assert.equal(passes({ [job]: result }), false, `${job}: ${result}`);
+      }
+    }
+  });
+
+  test('다시 쓰기로 해 건너뛴 job은 이전 결과를 따른다', () => {
+    const skipped = Object.fromEntries(reusable.map((job) => [job, 'skipped']));
+    const reused = Object.fromEntries(reusable.map((job) => [job, 'success']));
+    assert.equal(passes(skipped, { runBuild: 'false', reused }), true);
+    for (const job of reusable) {
+      const failed = { ...reused, [job]: 'failure' };
+      assert.equal(passes(skipped, { runBuild: 'false', reused: failed }), false, `${job} 실패`);
+      const missing = { ...reused, [job]: undefined };
+      assert.equal(passes(skipped, { runBuild: 'false', reused: missing }), false, `${job} 없음`);
+    }
+    // 다시 쓰기로 했어도 이번에 취소된 job은 이전 결과로 덮지 않는다.
+    assert.equal(passes({ ...skipped, ui: 'cancelled' }, { runBuild: 'false', reused }), false);
+    // 새로 돌리기로 했으면 건너뛴 job을 이전 결과로 덮지 않는다.
+    assert.equal(passes({ ui: 'skipped' }, { runBuild: 'true', reused }), false);
   });
 });
 

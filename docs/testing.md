@@ -65,6 +65,8 @@
 - 글자 200%는 두 가지로 본다. 루트 글자만 키우는 것(`openScreen`의 글자 크기)과 창을 절반으로 줄이는 것이다. Windows의 "텍스트 크기"는 뒤의 것과 같다(`large-text.test.ts`).
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
+- CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
+- CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 브라우저와 OS 글꼴이 이미지에 들어 있다. 글꼴을 더 깔지 않은 Linux 러너에서 돌렸을 때는 책이나 장의 끝으로 가는 시험(`next-file.test.ts` 등) 8개가 실패했다(#144).
 
 ### 스크린샷이 늘 같게 그려지는 조건
 
@@ -87,6 +89,7 @@
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
 - 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
+- WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
 - 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
 - 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
@@ -123,11 +126,14 @@
 ## scripts(node --test)
 
 - `node:test`와 `node:assert/strict`를 쓴다. 외부 의존성이 없다.
+- CI는 이 시험을 Linux(`web` job)와 Windows(`perf` job)에서 모두 돌린다.
+- 다른 프로그램을 부르는 스크립트는 `PATH` 앞에 가짜를 두고 시험한다. Windows의 `spawnSync('이름')`은 셸 스크립트를 건너뛰고 진짜 프로그램을 부르므로 `node` 실행 파일을 `이름.exe`로 복사해 쓴다(`scripts/security-check.test.mjs`의 `bin`). 시험하려고 스크립트에 부를 프로그램을 바꾸는 설정을 만들지 않는다.
+- `ci.yml`의 `build-plan`과 `ci-passed`가 내리는 판정은 그 단계의 셸 코드를 bash와 jq로 그대로 돌려 시험한다(`scripts/ci-workflow.test.mjs`). Linux에서만 도는 단계라 Windows에서는 건너뛴다. bash나 jq가 없는 PC에서도 건너뛰지만 CI의 Linux에서는 실패한다.
 - git을 다루는 스크립트는 임시 폴더에 git 저장소를 만들어 커밋을 쌓고 판정한다. 테스트가 끝나면 지운다(`scripts/test-guard.test.mjs`, `scripts/identifier-scan.test.mjs`).
 - 식별 정보 스캔 시험의 금지어는 지어낸 값만 쓰고, 목록 파일은 임시 폴더에 만들어 `MOON_PAGE_DENYLIST`로 넘긴다.
 - pre-push 훅은 임시 저장소의 `core.hooksPath`를 저장소의 `.githooks`로 맞추고 임시 bare 원격으로 실제 `git push`를 해서, 막힌 push가 원격에 아무것도 남기지 않는지 본다(`scripts/identifier-scan.test.mjs`). 공개 저장소로 금지어 커밋을 push해 시험하지 않는다.
 
 ## CI에서 테스트 수 확인
 
-- CI는 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest, vitest, scripts 테스트 중 하나라도 0개면 실패한다(`.github/workflows/ci.yml`의 "테스트 수").
+- CI는 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest, vitest, scripts 테스트 중 하나라도 0개면 실패한다(`.github/workflows/ci.yml`의 "테스트 수"). scripts 테스트는 Linux와 Windows에서 따로 센다.
 - 테스트를 지우거나 약하게 바꾸면 `test-guard`가 잡는다(AGENTS.md "test-guard").
