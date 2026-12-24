@@ -226,7 +226,8 @@ export class OpenBook {
   #landed: ViewPos | null = null;
   /**
    * 장 색인이 끝나기 전에 끝으로 왔으면 그때 받은 조각. 색인이 끝나면 장에서 나눠 쪽의 경계가 달라진다. 이
-   * 조각에서 센 마지막 쪽의 첫 글자로 다시 열면 그 앞 쪽이 나올 수 있다(#183).
+   * 조각에서 센 마지막 쪽의 첫 글자로 다시 열면 그 앞 쪽이 나올 수 있다. 장의 끝이면 장 뒤의 빈 줄을 지나
+   * 다음 장의 제목까지 왔을 수도 있다(#183).
    */
   #earlyEnd: Segment | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
@@ -436,16 +437,24 @@ export class OpenBook {
     }
   }
 
-  /** 색인 전에 끝으로 와서 그대로 있으면, 장에서 나눈 조각으로 같은 끝을 다시 편다. */
+  /**
+   * 색인 전에 끝으로 와서 그대로 있으면, 장에서 나눈 조각으로 같은 끝을 다시 편다. 스크롤 모드에서 책의 끝은
+   * 조각을 어떻게 나눠도 같은 글이라 그대로 둔다.
+   */
   async #refitEnd(): Promise<void> {
     const early = this.#earlyEnd;
     const end = this.#arrived;
-    if (!early || end === null || !this.#options.paged()) return;
+    if (!early || end === null) return;
+    const ofBook = end === this.ready!.size;
+    if (ofBook && !this.#options.paged()) return;
     try {
-      const at = await readerSeek(this.#session!, end === this.ready!.size ? 'end' : { byte: end });
-      // 기다리는 동안 독자가 움직였으면 그 자리를 지킨다. 강조한 검색 결과도 화면에서 밀어내지 않는다.
-      if (this.#closed || this.#changing || this.#heading !== null || this.found) return;
-      if (early !== this.#earlyEnd || this.#arrived === null || !this.#options.paged()) return;
+      const at = await readerSeek(this.#session!, ofBook ? 'end' : { byte: end });
+      if (this.#closed || this.#changing || this.#heading !== null) return;
+      // 강조한 검색 결과를 화면에서 밀어내지 않는다.
+      if (this.found) return;
+      // 기다리는 동안 독자가 움직였으면 그 자리를 지킨다. 스크롤은 멈춘 뒤에 알리므로 먼저 알리게 한다.
+      this.#options.flush();
+      if (early !== this.#earlyEnd || this.#arrived === null) return;
       this.#earlyEnd = null;
       if (isLaidOutSame(at.segment, early)) return;
       this.#landed = this.#place(at);
