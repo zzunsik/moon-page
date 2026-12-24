@@ -50,7 +50,7 @@ public static class WindowColors {
 
   // 앱 뒤에 까는 창의 색. 앱의 창이 보인다고 한 뒤에도 화면에 그려지기까지 몇 프레임이 걸리고, 그동안 뒤가 보인다.
   const string Behind = "[\\"#ff00ff\\",100]";
-  // 그려지기를 기다리는 상한(ms). CI에서는 길어야 143ms였다. 러너가 멎다시피 해도 기다리되 시험이 멈추지는 않게 한다(#163).
+  // 그려지기를 기다리는 상한(ms). CI에서는 길어야 182ms였다. 러너가 멎다시피 해도 기다리되 시험이 멈추지는 않게 한다(#163).
   const int DrawLimit = 15000;
 
   public static string Watch(string file, int length, bool killWebview, byte key) {
