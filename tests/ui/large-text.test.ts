@@ -146,6 +146,57 @@ test('다음 파일 카드의 단추가 가장 작은 창에서도 보인다', a
   await expect(next).toBeInViewport({ ratio: 1 });
 });
 
+// 꺾인 글은 잘리지도 가리지도 않아 위의 시험이 잡지 못한다(#131).
+const headers = {
+  '책이 있는 서재': 'library',
+  '비정상 종료 띠가 있는 서재': 'library-400',
+  '여러 권 고르는 중': 'work-pick',
+} as const;
+for (const [name, screenName] of Object.entries(headers)) {
+  for (const width of [400, 480]) {
+    test(`서재 머리의 단추가 꺾이거나 겹치지 않는다: ${name}, 폭 ${width}`, async ({ page }) => {
+      const screen = screens.find(({ name }) => name === screenName)!;
+      await openScreen(page, screen, { theme: 'light' });
+      await page.setViewportSize({ width, height: width * 0.75 });
+      await settled(page);
+      for (const button of ['파일 열기', '폴더 추가', '설정']) {
+        await expect(page.getByRole('button', { name: button, exact: true })).toBeVisible();
+      }
+      await expect(page.getByLabel('정렬', { exact: true })).toBeVisible();
+
+      const { folded, overlaps, overflow } = await page.evaluate(() => {
+        const controls = [
+          ...document.querySelectorAll(
+            'header :is(h1, .count, label, select, button), .bands button, [role="group"] button',
+          ),
+        ];
+        const label = (element: Element) => element.textContent.trim() || element.ariaLabel;
+        const folded = controls.filter((element) => {
+          if (element.matches('select')) return false;
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
+          return lines.some(({ top }) => top >= lines[0].bottom);
+        });
+        const overlaps = controls.flatMap((element, i) => {
+          const a = element.getBoundingClientRect();
+          return controls.slice(i + 1).flatMap((other) => {
+            const b = other.getBoundingClientRect();
+            const apart =
+              a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+            return apart ? [] : `${label(element)} × ${label(other)}`;
+          });
+        });
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return { folded: folded.map(label), overlaps, overflow: scrollWidth - clientWidth };
+      });
+      expect(folded, '두 줄로 꺾인 글').toEqual([]);
+      expect(overlaps, '겹친 것').toEqual([]);
+      expect(overflow, '창 너비를 넘은 px').toBe(0);
+    });
+  }
+}
+
 // 잘리거나 가린 글을 정말 잡는지 본다.
 const breaks = {
   '단추의 글이 칸보다 길면': [

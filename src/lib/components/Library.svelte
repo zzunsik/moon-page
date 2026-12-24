@@ -269,16 +269,20 @@
   <div class="tools">
     {#if items.length > 0 && sort}
       <Select label={text('library.sort')} bind:value={() => sort, setSort} options={sorts} />
-      <Button onclick={files.pick}>{text('files.open')}</Button>
-      <Button onclick={folder.add}>{text('folder.add')}</Button>
     {/if}
-    <ToolbarButton
-      label={text('settings.open')}
-      open={panel === 'settings'}
-      onclick={() => (panel = panel === 'settings' ? null : 'settings')}
-    >
-      {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
-    </ToolbarButton>
+    <div class="buttons">
+      {#if items.length > 0 && sort}
+        <Button onclick={files.pick}>{text('files.open')}</Button>
+        <Button onclick={folder.add}>{text('folder.add')}</Button>
+      {/if}
+      <ToolbarButton
+        label={text('settings.open')}
+        open={panel === 'settings'}
+        onclick={() => (panel = panel === 'settings' ? null : 'settings')}
+      >
+        {#snippet icon()}<Icon name="settings" size={20} />{/snippet}
+      </ToolbarButton>
+    </div>
   </div>
 </header>
 
@@ -422,11 +426,22 @@
 
   /* 가운데로 맞추면 소수 픽셀에 놓여 고르기 상자의 글자가 1px 어긋나 그려지기도 한다. */
   .tools {
-    display: flex;
-    align-items: center;
     align-self: flex-end;
-    gap: var(--space-12);
     margin-left: auto;
+  }
+
+  /* 자리가 모자라면 글자를 꺾지 않고 단추 묶음을 다음 줄로 내린다(NF-A11Y-11, #131). */
+  .tools,
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8) var(--space-12);
+  }
+
+  .buttons {
+    white-space: nowrap;
   }
 
   .tools :global(label) {
