@@ -60,14 +60,41 @@ test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', asy
   ]);
 });
 
-test('책 1,000권을 그린다', async ({ page }) => {
-  await page.goto('/app.html?library=1000');
-
+test('책 1,000권에 Tab으로 모두 닿는다', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/app.html?library=1000&settings={"library.sort":"added"}');
   await expect(page.getByText('1,000권')).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveCount(1000);
-  const last = page.getByRole('listitem').last();
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport();
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  // 초점이 있는 칸의 번호와 제목, 그 단추가 창 안에 다 보이는지를 다음 Tab을 누를 때 적는다.
+  await page.evaluate(() => {
+    const log: [number, string, boolean][] = [];
+    Object.assign(globalThis, { focusLog: log });
+    addEventListener('keydown', () => {
+      const element = document.activeElement!;
+      if (!element.matches('li .open')) return;
+      const { top, bottom } = element.getBoundingClientRect();
+      const at = Number(element.closest('li')!.getAttribute('aria-posinset'));
+      const title = element.querySelector('.title:not(.cover *)')!.textContent;
+      log.push([at, title, Math.round(top) >= 0 && Math.round(bottom) <= innerHeight]);
+    });
+  });
+  const log = () =>
+    page.evaluate(() => (globalThis as unknown as { focusLog: unknown[] }).focusLog);
+
+  // 책마다 여는 단추와 정보 단추가 있고, 파일이 없는 책은 "다시 찾기"도 있다.
+  // 누르고 있는 것처럼 보낸다. 한 번씩 떼면 두 배로 걸린다.
+  for (let i = 0; i < 2001; i++) await page.keyboard.down('Tab');
+  await page.keyboard.up('Tab');
+
+  await expect.poll(async () => (await log()).length).toBe(1000);
+  const shelf = ['겨울 바다의 편지', '유리 정원', '별을 세는 밤'];
+  const last = ['달빛 정류장', '바람이 머무는 언덕'];
+  const titles = [
+    ...Array.from({ length: 994 }, (_, i) => `지어낸 이야기 ${994 - i}`),
+    ...[...shelf, '아주 오래된 등대와 그 등대를 지키던 사람들의 긴 이야기', ...last],
+  ];
+  expect(await log()).toEqual(titles.map((title, i) => [i + 1, title, true]));
+  await expect(button(page, '바람이 머무는 언덕 책 정보')).toBeFocused();
 });
 
 test('서재를 열고 Enter를 누르면 마지막으로 읽은 책을 이어 읽는다', async ({ page }) => {

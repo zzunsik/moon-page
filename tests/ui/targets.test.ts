@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, openScreen, screens, settled, test } from './screens';
+import { allScreens, expect, openScreen, screens, settled, test } from './screens';
 
 // 누르는 대상은 24×24 CSS px 이상이다(NF-A11Y-10). axe의 target-size는 작아도 옆과 떨어져 있으면
 // 통과시키므로 여기서 크기를 잰다. 크기는 테마와 상관없어 하나만 본다.
@@ -43,7 +43,7 @@ const checkTargets = (page: Page) =>
     return { count: targets.length, problems };
   }, MIN);
 
-for (const screen of screens) {
+for (const screen of allScreens) {
   test(`누르는 대상이 24px 이상이다: ${screen.name}`, async ({ page }) => {
     await openScreen(page, screen, { theme: 'light' });
     await settled(page);
