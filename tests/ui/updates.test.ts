@@ -259,4 +259,17 @@ test.describe('설정 시트의 업데이트 확인', () => {
       expect(checks).toHaveLength(query === 'ask_update' ? 1 : 0);
     });
   }
+
+  test('저장이 끝나기 전에 시트를 닫았다 열어도 누른 값이 보인다', async ({ page }) => {
+    await open(page, 'ask_update&settings_ms=1500');
+    await openSheet(page);
+    await toggle(page).click();
+    await page.keyboard.press('Escape');
+    await expect(toggle(page)).toHaveCount(0);
+    await openSheet(page);
+    await expect(toggle(page)).toBeChecked({ timeout: 500 });
+    expect(await calls(page), '아직 저장하는 중이다').toEqual([saved(true)]);
+    await expect.poll(() => calls(page)).toContainEqual(['app_update_check_now']);
+    await expect(toggle(page)).toBeChecked();
+  });
 });
