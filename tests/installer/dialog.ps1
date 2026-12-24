@@ -2,13 +2,15 @@
 #   -Text   이 정규식에 맞는 글이 든 대화 상자를 기다린다
 #   -Press  누를 것. "#1"이면 컨트롤 번호, 아니면 이름이다(& 기호는 빼고 견준다)
 #   -Enter  누르는 대신 창에 Enter 키를 보낸다. 마지막 화면의 "마침"은 UI Automation으로 눌리지 않는다
-#   -Close  누르는 대신 창을 닫는다(제목 표시줄의 X와 같다)
+#   -Close  누르는 대신 창을 닫는다(오른쪽 위의 X와 같다)
+#   -Question  확인과 취소로 묻는 창만 본다. 설치 화면은 안에 대화 상자가 하나 더 있다
 # Windows PowerShell은 BOM이 있어야 이 파일의 한글을 읽는다.
 param(
   [string]$Text = '.',
   [string]$Press,
   [switch]$Enter,
   [switch]$Close,
+  [switch]$Question,
   [int]$Timeout = 20
 )
 $ErrorActionPreference = 'Stop'
@@ -70,8 +72,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr w);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, uint message, IntPtr wParam, IntPtr lParam);
-  public static bool Close(IntPtr w) { return PostMessage(w, 0x0010, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint message, IntPtr a, IntPtr b);
   public static string Class(IntPtr w) { var s = new StringBuilder(256); GetClassName(w, s, 256); return s.ToString(); }
   public static List<IntPtr> Dialogs() {
     var found = new List<IntPtr>();
@@ -100,7 +101,10 @@ while ($true) {
     try {
       $controls = @([Win]::Children($window) | ForEach-Object { [Win]::Read($_) })
       $title = [Win]::Name($window)
+      $inner = @($controls | Where-Object { [Win]::Class($_.handle) -eq '#32770' })
     } catch { continue } # 읽는 사이에 닫힌 창
+    $ids = @($controls | Where-Object { $_.kind -eq 'Button' } | ForEach-Object { $_.id } | Sort-Object) -join ','
+    if ($Question -and ($inner -or $ids -ne '1,2')) { $seen += $title; continue }
     $all = (@($title) + @($controls | ForEach-Object { $_.name })) -join "`n"
     $seen += $all
     if ($all -notmatch $Text) { continue }
@@ -120,7 +124,7 @@ while ($true) {
     if ($target) {
       if ($Enter) { [Windows.Forms.SendKeys]::SendWait('{ENTER}') } else { [Win]::Press($target) }
     }
-    if ($Close -and -not [Win]::Close($window)) { throw "could not close: $title" }
+    if ($Close) { $null = [Win]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } # WM_CLOSE
     ConvertTo-Json -Compress -Depth 4 ([pscustomobject]@{
       title = $title; process = $process
       controls = @($controls | Select-Object id, kind, name, enabled, focused, state)
