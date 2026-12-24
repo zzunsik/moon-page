@@ -99,7 +99,7 @@ const spot = (page: Page) =>
     .evaluate((article: HTMLElement) => `${article.dataset.seg} ${article.style.transform}`);
 
 const first = async (page: Page, length = 12) => (await visible(page)).text.slice(0, length);
-/** 읽는 줄부터 `length`자. 아무 데나 스크롤해 맨 윗줄이 잘릴 수 있을 때 쓴다. */
+/** 읽는 줄부터 `length`자. 시험이 아무 데나 스크롤해 맨 윗줄이 잘렸을 때만 쓴다. 앱이 줄을 맞춘 뒤에는 쓰지 않는다. */
 const firstRead = async (page: Page, length = 12) => (await visible(page)).read.slice(0, length);
 
 for (const shape of ['short', 'long', 'tiny']) {
@@ -144,13 +144,22 @@ for (const shape of ['short', 'long', 'tiny']) {
 
 test('조각을 기다리는 동안 반대로 넘기면 나중에 누른 쪽으로 간다', async ({ page }) => {
   const third = mockBook('tiny').segments[2].start;
-  // 부하가 크면 두 키 사이가 0.3초를 넘기도 한다(#176).
-  await openBook(page, `tiny&slow=1500&at=${third}`);
+  await openBook(page, `tiny&hold&at=${third}`);
   await page.keyboard.press('PageDown');
   await page.keyboard.press('PageUp');
-  await expect.poll(() => first(page, 3)).toBe('제2화');
-  // 한 쪽 더 넘어간다면 조각을 또 받은 뒤다. 조각의 지연보다 오래 기다린다.
-  await page.waitForTimeout(2200);
+  // 두 키를 모두 누른 뒤에 조각을 준다.
+  const arrive = () => page.evaluate(() => dispatchEvent(new Event('segment-go')));
+  await expect
+    .poll(async () => {
+      await arrive();
+      return first(page, 3);
+    })
+    .toBe('제2화');
+  // 조각이 더 와도 더 넘어가지 않는다.
+  for (let i = 0; i < 5; i += 1) {
+    await arrive();
+    await page.waitForTimeout(50);
+  }
   expect(await first(page, 3)).toBe('제2화');
 });
 
@@ -480,7 +489,7 @@ for (const [name, change, changed] of [
     await expect.poll(() => scroller.evaluate(changed)).not.toBe(before);
 
     // 줄이 다르게 나뉘면 그 글자가 줄 가운데에 올 수 있다.
-    expect(await firstRead(page, 80)).toContain(start.slice(0, 6));
+    expect((await visible(page)).text.slice(0, 80)).toContain(start.slice(0, 6));
   });
 }
 
@@ -495,7 +504,8 @@ test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 �
   });
   const start = await firstRead(page);
   await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
-  expect(await firstRead(page)).toBe(start);
+  // 앱이 줄을 맞춘 뒤에는 잘린 줄이 없어야 한다. 여기서 건너뛰면 줄이 어긋나게 놓여도 모른다.
+  expect(await first(page)).toBe(start);
 });
 
 test('창을 닫으면 스크롤하던 곳을 저장한 뒤에 닫아도 된다고 답한다', async ({ page }) => {
