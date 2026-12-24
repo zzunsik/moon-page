@@ -84,11 +84,6 @@
     color: var(--fg);
   }
 
-  /* 글을 기다리는 동안만 코드로 초점을 받는다. Tab으로는 오지 않는다. */
-  dialog:focus-visible {
-    outline: none;
-  }
-
   dialog::backdrop {
     background: var(--scrim);
   }
