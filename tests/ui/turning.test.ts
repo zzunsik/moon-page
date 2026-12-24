@@ -1,7 +1,11 @@
 // 휠과 클릭으로 넘기기, 넘김 애니메이션(#31).
 import type { Page } from '@playwright/test';
 import { lastSaved, openBook, press, shows, spot, visible } from './reading';
+import { scaledTest } from './scaled';
 import { expect, test } from './screens';
+
+// 마우스는 page.mouse.wheel(0, 100)으로 굴린다. 기본 설정(3줄)의 한 칸이다. DevTools는 거리와 상관없이
+// wheelDelta를 120으로 보내므로 120을 넘기면 두 값이 같은 정밀 터치패드가 된다(#140).
 
 const settled = (page: Page) => page.waitForTimeout(450);
 
@@ -19,8 +23,8 @@ const swipe = (page: Page, deltas: number[]) =>
   page.evaluate(async (deltas) => {
     const target = document.querySelector('main')!;
     for (const deltaY of deltas) {
-      // 웹뷰는 터치패드의 wheelDelta를 움직인 거리의 -3배로 준다.
-      const wheel = { deltaY, wheelDeltaY: -3 * deltaY, bubbles: true, cancelable: true };
+      // 정밀 터치패드의 wheelDelta는 움직인 거리와 같다(#140).
+      const wheel = { deltaY, wheelDeltaY: -deltaY, bubbles: true, cancelable: true };
       target.dispatchEvent(new WheelEvent('wheel', wheel));
       await new Promise((resolve) => setTimeout(resolve, 16));
     }
@@ -40,14 +44,14 @@ test.describe('휠', () => {
 
   test('한 칸마다 한 쪽씩 넘기고 되돌아온다', async ({ page }) => {
     const start = await visible(page);
-    await page.mouse.wheel(0, 120);
+    await page.mouse.wheel(0, 100);
     await expect.poll(() => pageNumber(page)).toBe(1);
-    await page.mouse.wheel(0, -120);
+    await page.mouse.wheel(0, -100);
     await expect.poll(() => visible(page)).toEqual(start);
   });
 
   test('빠르게 여러 칸을 굴리면 굴린 만큼 넘긴다', async ({ page }) => {
-    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 120);
+    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 100);
     await expect.poll(() => pageNumber(page)).toBe(3);
     await settled(page);
     expect(await pageNumber(page)).toBe(3);
@@ -100,11 +104,11 @@ test.describe('기다리지 않고 굴린 휠', () => {
             }),
           ),
         );
-      await roll(10, 120);
+      await roll(10, 100);
       await settled(page);
       expect(spots.indexOf(await spot(page))).toBe(10);
       expect(await shows(page, (await lastSaved(page))!)).toBe(true);
-      await roll(7, -120);
+      await roll(7, -100);
       await settled(page);
       expect(spots.indexOf(await spot(page))).toBe(3);
     });
@@ -228,7 +232,9 @@ test.describe('기다리지 않고 굴린 휠', () => {
 for (const [name, deltas, turned] of [
   ['세게 밀어 길게 이어지는 관성', [4, 18, 47, 96, 120, ...inertia(110, 70)], 1],
   ['천천히 끌기', Array(60).fill(4), 1],
-  ['첫 값이 마우스 한 칸과 같은 관성', [40, ...inertia(90, 60)], 1],
+  ['첫 값이 마우스 한 칸과 같은 관성', [120, ...inertia(90, 60)], 1],
+  ['첫 값이 마우스 두 칸과 같은 관성', [240, ...inertia(100, 60)], 1],
+  ['마우스 한 칸과 같은 값이 이어지는 관성', [120, 120, ...inertia(90, 60)], 1],
   ['살짝 스치기', [2, 5, 6, 4, 2, 1], 0],
   ['끝에서 손가락이 조금 되돌아온 것', [10, 40, 60, 30, 10, -2, -3, -1, ...inertia(30, 30)], 1],
 ] as [string, number[], number][]) {
@@ -251,11 +257,32 @@ test('터치패드로 쉬었다 다시 밀면 또 넘기고, 반대로 밀면 �
   expect(await pageNumber(page)).toBe(2);
 });
 
+scaledTest('배율 125%에서 휠을 "한 화면씩"으로 두어도 한 칸에 한 쪽이다', async ({ page }) => {
+  await openBook(page, 'short');
+  const roll = (...notches: number[]) =>
+    page.evaluate((notches) => {
+      for (const count of notches) {
+        // 이 설정에서는 값이 배율로 나뉘어 온다. deltaMode 2는 쪽 단위라는 뜻이다(#140).
+        const wheel = { deltaY: 0.8 * count, wheelDeltaY: -96 * count, deltaMode: 2 };
+        const init = { ...wheel, bubbles: true, cancelable: true };
+        document.querySelector('main')!.dispatchEvent(new WheelEvent('wheel', init));
+      }
+    }, notches);
+  await roll(1);
+  await expect.poll(() => pageNumber(page)).toBe(1);
+  await roll(1, 1);
+  await expect.poll(() => pageNumber(page)).toBe(3);
+  await roll(-2);
+  await expect.poll(() => pageNumber(page)).toBe(1);
+  await settled(page);
+  expect(await pageNumber(page)).toBe(1);
+});
+
 test('Ctrl+휠과 옆으로 미는 휠로는 넘기지 않는다', async ({ page }) => {
   await openBook(page, 'short');
   await page.mouse.move(480, 400);
   await page.keyboard.down('Control');
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 100);
   await page.keyboard.up('Control');
   await page.mouse.wheel(120, 0);
   await settled(page);

@@ -52,7 +52,7 @@ for (const seed of seeds) {
           await page.keyboard.press(back ? 'PageUp' : 'PageDown');
         } else {
           await page.mouse.move(600, 400);
-          await page.mouse.wheel(0, back ? -120 : 120);
+          await page.mouse.wheel(0, back ? -100 : 100);
         }
       }
     }
