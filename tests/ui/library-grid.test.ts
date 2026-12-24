@@ -431,6 +431,136 @@ test('책에 초점을 준 뒤 창을 좁히는 순간 맨 끝으로 가도 마�
   expect(seen.at(-1)).toMatchObject({ at: 1000, title: '바람이 머무는 언덕' });
 });
 
+// 첫 줄이 아닌 곳에 초점을 둔다. 첫 줄의 첫 책을 붙들면 창이 좁아질 때 이 책이 아래로 밀린다.
+test('고른 자리에 초점이 있던 책이 보이면 창을 좁히는 순간 스크롤해도 그 책이 제자리에 있다', async ({
+  page,
+}) => {
+  await listenFirst(page);
+  await open(page, 'varied');
+  await jump(page, 45_000);
+  const { seen } = await look(page);
+  const second = seen.filter(({ top }) => top > seen[0].top + 1);
+  const { title } = second.filter(({ top }) => top < second[0].top + 1).at(-1)!;
+  await button(page, `${title} 책 정보`).focus();
+  await painted(page);
+  const [top, chosen] = [await topOf(page, title), await page.evaluate(() => scrollY)];
+  await jump(page, 30_000);
+  const by = chosen - (await page.evaluate(() => scrollY));
+
+  await scrollWhileResizing(page, { width: 700, height: 720 }, by);
+
+  expect((await look(page)).flaws).toEqual([]);
+  await expect(button(page, `${title} 책 정보`)).toBeFocused();
+  expect(Math.abs((await topOf(page, title)) - top)).toBeLessThanOrEqual(1);
+});
+
+test('고른 자리의 위쪽 끝에 줄 사이만 걸치면 창을 넓히는 순간 스크롤해도 그 아랫줄이 제자리에 있다', async ({
+  page,
+}) => {
+  await listenFirst(page);
+  await open(page, 'varied');
+  await jump(page, 45_000);
+  // 넓힌 뒤의 한 줄은 여덟 칸이다. 그 가운데에서 시작하는 줄이라야 윗줄을 붙들었을 때 이 줄도 위로 사라진다.
+  const next = (await look(page)).seen.find(({ at, top }) => at % 8 === 5 && top > 0)!;
+  await jump(page, (await page.evaluate(() => scrollY)) + next.top - 15);
+  const [{ title, top }] = (await look(page)).seen;
+  expect(title).toBe(next.title);
+  const chosen = await page.evaluate(() => scrollY);
+  await jump(page, 30_000);
+  const by = chosen - (await page.evaluate(() => scrollY));
+
+  await scrollWhileResizing(page, { width: 1600, height: 900 }, by);
+
+  expect((await look(page)).flaws).toEqual([]);
+  expect(await button(page, `${title} 책 정보`).count(), '고른 책을 그렸다').toBe(1);
+  expect(Math.abs((await topOf(page, title)) - top)).toBeLessThanOrEqual(1);
+});
+
+// 같은 칸 안에서 초점을 옮기면 그릴 칸이 그대로라, 격자가 제자리에 둘 칸을 아직 다시 고르지 않았다.
+test('한 책의 단추 사이에서 초점을 옮긴 뒤 창을 넓히는 순간 멀리 스크롤해도 고른 자리의 책이 제자리에 있다', async ({
+  page,
+}) => {
+  await listenFirst(page);
+  await open(page, 'varied');
+  await jump(page, 30_000);
+  await jump(page, 45_000);
+  const [{ title, top }] = (await look(page)).seen;
+  const chosen = await page.evaluate(() => scrollY);
+  await jump(page, 30_000);
+  const by = chosen - (await page.evaluate(() => scrollY));
+  const info = button(page, `${await wholeCell(page)} 책 정보`);
+  await info.focus();
+  await painted(page);
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('li:focus-within .open')).toBeFocused();
+
+  await scrollWhileResizing(page, { width: 1600, height: 900 }, by);
+
+  expect((await look(page)).flaws).toEqual([]);
+  expect(await button(page, `${title} 책 정보`).count(), '고른 책을 그렸다').toBe(1);
+  expect(Math.abs((await topOf(page, title)) - top)).toBeLessThanOrEqual(1);
+});
+
+// 줄마다 높이가 달라야 한다. 새 열로 다시 그린 뒤에 잰 높이만큼 문서가 길어져, 브라우저가 당겨 놓은 곳이 더는 맨 끝이
+// 아니다.
+test('맨 끝에서 창을 넓혀도 보던 책이 보인다', async ({ page }) => {
+  await open(page, 'varied');
+  await jump(page, 1_000_000);
+  const title = await wholeCell(page);
+
+  await page.setViewportSize({ width: 1600, height: 720 });
+  await painted(page);
+
+  const { seen, flaws } = await look(page);
+  expect(flaws).toEqual([]);
+  expect(seen.map((each) => each.title)).toContain(title);
+});
+
+const more = ['app-event', { type: 'files_added', added: 250, existing: 0, failed: 0 }] as const;
+const byTitle = ['change-settings', { 'library.sort': 'title' }] as const;
+for (const [name, from, to, by, [type, detail]] of [
+  ['맨 끝에서 창을 넓히는 순간 책이 더해져도', 960, 1600, 0, more],
+  ['맨 끝에서 창을 좁히는 순간 책이 더해져도', 1600, 960, 0, more],
+  ['맨 끝에서 조금 올리며 창을 넓히는 순간 정렬이 바뀌어도', 960, 1600, -100, byTitle],
+] as const) {
+  test(`${name} 보던 책이 보인다`, async ({ page }) => {
+    // 앱보다 먼저 `resize`를 듣고 그 자리에서 목록을 바꾼다. 다음 프레임을 그리기 전에 둘 다 바뀌어 있어야 한다.
+    await page.addInitScript(() => {
+      const firstCell = () => {
+        const cell = document.querySelector('main li')!;
+        return `${cell.getAttribute('aria-setsize')} ${cell.textContent}`;
+      };
+      addEventListener('resize', () => {
+        const { dataset } = document.documentElement;
+        if (dataset.changeOnResize === undefined) return;
+        const { by, type, detail } = JSON.parse(dataset.changeOnResize);
+        delete dataset.changeOnResize;
+        const before = firstCell();
+        scrollBy(0, by);
+        dispatchEvent(new CustomEvent(type, { detail }));
+        requestAnimationFrame(() => {
+          dataset.changedTogether = `${firstCell() !== before}`;
+        });
+      });
+    });
+    await page.setViewportSize({ width: from, height: 720 });
+    await open(page);
+    await jump(page, 1_000_000);
+    const title = await wholeCell(page);
+    await page.evaluate((change) => {
+      document.documentElement.dataset.changeOnResize = change;
+    }, JSON.stringify({ by, type, detail }));
+
+    await page.setViewportSize({ width: to, height: 720 });
+
+    await expect(page.locator('html')).toHaveAttribute('data-changed-together', 'true');
+    await painted(page);
+    const { seen, flaws } = await look(page);
+    expect(flaws).toEqual([]);
+    expect(seen.map((each) => each.title)).toContain(title);
+  });
+}
+
 test('보던 중에 책이 더해져도 보던 책과 초점이 제자리에 있다', async ({ page }) => {
   await open(page);
   await jump(page, 30_000);
