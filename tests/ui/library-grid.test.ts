@@ -221,8 +221,10 @@ test('책 정보를 연 채 멀리 스크롤한 뒤 닫아도 초점이 연 단�
   const title = await wholeCell(page);
   await button(page, `${title} 책 정보`).click();
   await expect(page.getByRole('heading', { name: '책 정보' })).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 5000));
-  await painted(page);
+  await jump(page, 5000);
+  // 마지막으로 초점이 있던 칸이 연 칸과 달라도 연 칸으로 돌아온다.
+  await button(page, `${await wholeCell(page)} 책 정보`).focus();
+  await jump(page, 60_000);
 
   await page.getByRole('button', { name: '닫기' }).click();
 
@@ -257,6 +259,28 @@ test('창과 글자의 크기를 바꿔도 보던 책이 보이고 칸이 겹치
         label,
       ).toContain(title);
     }
+  }
+});
+
+test('글자 크기를 바꾸면 그리지 않은 칸의 자리도 새 크기에 맞춘다', async ({ page }) => {
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+  await open(page, '', 200);
+  const large = await height();
+  await open(page);
+  const normal = await height();
+  expect(large).toBeGreaterThan(normal * 1.1);
+  await jump(page, 30_000);
+
+  // 어긋난 채로 두면 스크롤 막대가 가리키는 곳이 틀리고, 내릴수록 문서가 길어진다.
+  for (const [size, expected] of [
+    ['200%', large],
+    ['100%', normal],
+  ] as const) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, size);
+    await painted(page);
+    expect(Math.abs((await height()) - expected), size).toBeLessThan(expected * 0.01);
   }
 });
 
