@@ -61,8 +61,8 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     removeDataDir(dataDir);
   });
 
-  /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 창의 색을 잰다. */
-  const start = async (os, settings) => {
+  /** 앱이 꺼진 동안 테마를 저장하고, 앱을 켜서 `length`ms 동안 창의 색을 잰다. */
+  const start = async (os, settings, length = 1_500) => {
     write(lightApps, os === 'light' ? 1 : 0);
     const db = new DatabaseSync(join(dataDir, 'library.db'));
     try {
@@ -72,7 +72,7 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     } finally {
       db.close();
     }
-    const watched = watchColors(application, dataDir, 1_500);
+    const watched = watchColors(application, dataDir, length);
     await waitForNoApp();
     return watched;
   };
@@ -109,6 +109,7 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
       const watched = await start(os, settings);
       staysOn(watched, expected);
       assert.ok(watched.changes.length > 1, '서재가 그려지지 않았다');
+      assert.equal(watched.inPlace, true);
     });
   }
 
@@ -119,8 +120,10 @@ describe('실제 앱을 켤 때의 바탕색', { skip: !ci }, () => {
     test(`${name} 창은 고른 바탕색으로 뜨고 닫힌다`, async () => {
       write(webviewArguments, `${originalArguments} ${argument}`);
       try {
-        const watched = await start('dark', fixed('sepia'));
+        // 화면이 알리지 않아도 2초 뒤에는 웹뷰가 제자리로 온다.
+        const watched = await start('dark', fixed('sepia'), 2_500);
         assert.equal(watched.visible, true);
+        assert.equal(watched.inPlace, true);
         staysOn(watched, sepia);
         assert.equal(watched.changes.length, 1, '화면이 그려져 실패를 흉내 내지 못했다');
       } finally {
