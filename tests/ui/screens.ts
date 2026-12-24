@@ -432,10 +432,18 @@ export async function layOutAgain(page: Page): Promise<void> {
 /** 미끄러져 들어오는 막대와 서랍이 제자리에 설 때까지 기다린다. 끝없이 도는 것은 기다리지 않는다. */
 export const settled = (page: Page) =>
   page.evaluate(async () => {
-    const moving = document
-      .getAnimations()
-      .filter((each) => each.effect?.getComputedTiming().endTime !== Infinity);
-    await Promise.allSettled(moving.map((each) => each.finished));
+    for (;;) {
+      // Svelte는 0ms 애니메이션이 끝난 뒤에 미끄러지는 애니메이션을 만든다. 다음 프레임에 다시 본다(#76).
+      await new Promise((done) => requestAnimationFrame(done));
+      const moving = document
+        .getAnimations()
+        .filter(
+          (each) =>
+            each.playState !== 'finished' && each.effect?.getComputedTiming().endTime !== Infinity,
+        );
+      if (moving.length === 0) return;
+      await Promise.allSettled(moving.map((each) => each.finished));
+    }
   });
 
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */

@@ -17,6 +17,7 @@
   import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
+  import { onFontsArrive } from '../reader/late-fonts';
   import {
     defaultTypo,
     margins,
@@ -245,12 +246,8 @@
     untrack(() => void book.bookmarks.check());
   });
 
-  $effect(() => {
-    // 글꼴이 늦게 오면 쪽이 달라진다.
-    const check = () => void book.bookmarks.check();
-    document.fonts.addEventListener('loadingdone', check);
-    return () => document.fonts.removeEventListener('loadingdone', check);
-  });
+  // 글꼴이 늦게 오면 쪽이 달라진다. 자리를 맞출 때마다 함께 보지 않으면 화면에 없는 북마크를 지운다.
+  $effect(() => onFontsArrive(() => void book.bookmarks.check()));
 
   // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
   $effect(() => {
@@ -404,7 +401,8 @@
   /** 배너가 사라져 초점을 잃었으면 본문의 키가 되게 한다. */
   async function leaveBand() {
     await tick();
-    if (document.activeElement === document.body) focusBody();
+    // 바꾸는 동안 책을 떠났으면 본문이 없다.
+    if (main && document.activeElement === document.body) focusBody();
   }
 
   function keepEncoding() {
@@ -535,6 +533,8 @@
     const plain = !event.ctrlKey && !event.altKey;
     if (move && !(plain && belongsToControl(target, event.key))) {
       event.preventDefault();
+      // 패널에 가린 본문을 모르는 사이에 옮기지 않는다.
+      if (covered) return;
       turns += 1;
       if (move === 'back') void goBack();
       else {
@@ -555,7 +555,7 @@
       direction === 'prev' &&
       target instanceof Element &&
       target.closest('[data-next-file], [data-suspect]') !== null;
-    if (!direction || !content) return;
+    if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
     turns += 1;

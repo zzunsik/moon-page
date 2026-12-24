@@ -58,11 +58,12 @@ import { themeFromUrl } from './theme-param';
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
+// &update_ms=<밀리초>   그 확인이 늦게 끝난다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
-// &marks=<바이트,…>   책 1에 미리 넣어 둔 북마크
+// &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
@@ -77,6 +78,7 @@ import { themeFromUrl } from './theme-param';
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
 // &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
+// &open_ms=<밀리초>    책을 늦게 연다
 // &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
 // &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
@@ -102,6 +104,7 @@ import { themeFromUrl } from './theme-param';
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// &pick_waits         시험이 창에 pick-go 이벤트를 보낼 때까지 파일 열기 대화상자가 떠 있다
 // ?folder={…}          폴더 추가에서 고른 폴더(MockFolder의 JSON). 적지 않으면 빈 폴더다
 // &folder_waits=<번째>  그 번째 진행 알림부터, 시험이 창에 folder-go를 보내거나 취소할 때까지 멈춘다
 // &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
@@ -171,7 +174,9 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   indexing: params.has('indexing'),
   detected: params.get('detected') ?? undefined,
 });
-for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
+for (const byte of params.get('marks')?.split(',') ?? []) {
+  reader.mark(Number(params.get('open') ?? 1), Number(byte));
+}
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
   const shelf = {
@@ -336,6 +341,9 @@ mockIPC(async (cmd, args) => {
     }
     case 'library_pick_files':
       record(cmd);
+      if (params.has('pick_waits')) {
+        await new Promise((resolve) => addEventListener('pick-go', resolve, { once: true }));
+      }
       failOnce('pick');
       return null;
     case 'library_add_folder':
@@ -348,6 +356,7 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_update_check_now':
       record(cmd);
+      await wait('update_ms');
       failOnce('update_check');
       return mockUpdateStatus;
     case 'app_open_external':
@@ -457,6 +466,7 @@ mockIPC(async (cmd, args) => {
         resume?: number | null;
       };
       record(cmd, book);
+      if (params.has('open_ms')) await wait('open_ms');
       failOnce(cmd);
       if (books.some((each) => each.book === book && each.missing)) {
         throw { code: 'file_not_found', retry: false };

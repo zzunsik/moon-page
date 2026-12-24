@@ -111,10 +111,11 @@
     if (!scroller || row === 0) return;
     const was = before;
     before = { row, height };
-    if (picked === null) return;
-    if (hold === 'center' || (hold && row !== was.row)) {
+    // 처음 잰 것이면 지킬 자리가 없다.
+    if (picked === null && was.row === 0) return;
+    if (picked !== null && (hold === 'center' || (hold && row !== was.row))) {
       center(picked);
-    } else if (hold) {
+    } else if (picked !== null && hold) {
       reveal(picked);
     } else {
       // 독자가 보던 줄을 맨 위에 그대로 두고, 보이던 초점 줄은 계속 보이게 한다.
