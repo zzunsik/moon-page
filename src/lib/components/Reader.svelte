@@ -17,7 +17,7 @@
   import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
-  import { onFontsArrive } from '../reader/late-fonts';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import {
     defaultTypo,
     margins,
@@ -100,9 +100,18 @@
   /** 포인터를 움직인 횟수. 바뀌면 막대를 숨길 때까지를 다시 잰다. */
   let pointerMoves = $state(0);
 
+  /**
+   * 왔지만 아직 알리지 않은 글꼴에 자리를 맞춘 본문. 지금 자리를 묻거나 저장할 때는 `content` 대신 이것을 쓴다.
+   * 맞추기 전에 물으면 글이 다시 놓이며 밀려온 다른 글을 읽던 자리로 안다(#177).
+   */
+  function settledContent() {
+    catchUpFonts();
+    return content;
+  }
+
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
-    content?.leave();
+    settledContent()?.leave();
     view.lastBook = book.id;
   });
 
@@ -114,11 +123,11 @@
         reopen: view.reopen,
         leave: view.showLibrary,
         screen: {
-          shows: (at, whole) => content?.shows(at, whole) ?? false,
-          top: () => content?.top() ?? null,
-          segments: () => content?.shownSegments() ?? [],
+          shows: (at, whole) => settledContent()?.shows(at, whole) ?? false,
+          top: () => settledContent()?.top() ?? null,
+          segments: () => settledContent()?.shownSegments() ?? [],
         },
-        flush: () => content?.leave(),
+        flush: () => settledContent()?.leave(),
       }),
   );
   onDestroy(() => book.close());
@@ -575,7 +584,7 @@
   }
 
   function changeMode() {
-    content?.leave();
+    settledContent()?.leave();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
     // 저장을 기다리지 않고 바로 바꾼다.
     settings.preview(change);
