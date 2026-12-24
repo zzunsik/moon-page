@@ -87,6 +87,7 @@
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
+- `launchApp`이 돌려준 앱은 그 뒤의 준비가 실패해도 닫는다. 드라이버는 스스로 끝나지 않아, 닫지 않으면 job이 시간 제한까지 멈추고 실패한 까닭도 로그에 남지 않는다. 접근성과 NVDA 시험의 이 경로는 `scripts/smoke-cleanup.test.mjs`가 앱 없이 돌려 본다(`test:scripts`).
 - 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
