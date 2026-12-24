@@ -533,6 +533,8 @@
     const plain = !event.ctrlKey && !event.altKey;
     if (move && !(plain && belongsToControl(target, event.key))) {
       event.preventDefault();
+      // 패널에 가린 본문을 모르는 사이에 옮기지 않는다.
+      if (covered) return;
       turns += 1;
       if (move === 'back') void goBack();
       else {
@@ -553,7 +555,7 @@
       direction === 'prev' &&
       target instanceof Element &&
       target.closest('[data-next-file], [data-suspect]') !== null;
-    if (!direction || !content) return;
+    if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
     turns += 1;

@@ -254,6 +254,11 @@ test('장을 다시 찾는 동안에도 읽을 수 있고, 다 찾으면 목차�
   await expect(page.locator('aside')).toContainText('부분 3개');
   await pick(page, '유니코드(UTF-8)');
   await expect(page.locator('aside')).toContainText('목차를 만드는 중입니다.');
+  // 배너가 사라져 본문이 커지면 쪽이 다시 나뉜다. 그 전에 누르면 넘긴 쪽이 아니라 앞의 쪽이 보인다.
+  await expect(banner(page)).toHaveCount(0);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   await body(page).focus();
   await page.keyboard.press('PageDown');
   await expect.poll(() => savedByte(page)).toBeGreaterThan(0);

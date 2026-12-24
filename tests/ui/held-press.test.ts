@@ -214,4 +214,8 @@ test('글자 크기와 결과 옮기기 단추는 누르고 있으면 이어서 
   await page.waitForTimeout(200);
   const rows = page.locator('aside [aria-current="true"]');
   await expect(rows).toHaveCount(1);
+  await expect(page.locator('aside li:has([aria-current="true"])')).toHaveAttribute(
+    'aria-posinset',
+    '3',
+  );
 });
