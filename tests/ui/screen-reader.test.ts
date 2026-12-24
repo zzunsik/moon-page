@@ -68,16 +68,26 @@ async function reopen(page: Page) {
 const open = (page: Page, query: string, settings: Partial<Settings> = {}) =>
   openBook(page, `${query}&library=6&open=3&at=0`, settings);
 
-for (const [name, size] of [
-  ['한 단', { width: 960, height: 720 }],
-  ['두 단', { width: 1500, height: 800 }],
+// `lastColumns`는 마지막 쪽에서 글이 찬 단의 수다.
+for (const { name, width, height, size, columns, lastColumns } of [
+  { name: '한 단', width: 960, height: 720, size: 19, columns: '1', lastColumns: 1 },
+  { name: '두 단', width: 1500, height: 800, size: 24, columns: '2', lastColumns: 2 },
+  {
+    name: '두 단, 마지막 쪽은 한 단만 참',
+    width: 1300,
+    height: 720,
+    size: 17,
+    columns: '2',
+    lastColumns: 1,
+  },
 ] as const) {
   test(`페이지 모드에서 읽는 문단이 있는 쪽이 앞뒤로 따라온다: ${name}`, async ({ page }) => {
-    await page.setViewportSize(size);
-    await openBook(page, 'short');
+    await page.setViewportSize({ width, height });
+    await openBook(page, 'short', { 'reader.columns': columns, 'typo.size': size });
+    await expect(page.locator('.clip:not(.hidden) article')).toHaveCSS('column-count', columns);
     const places = await pagesOfText(page);
     const last = Math.max(...places.flat());
-    expect(last).toBeGreaterThan(1);
+    expect(last).toBeGreaterThan(0);
 
     const follow = async (para: number) => {
       const before = await pageNumber(page);
@@ -92,11 +102,24 @@ for (const [name, size] of [
     };
     for (let para = 0; para < places.length; para += 1) await follow(para);
     expect(await pageNumber(page)).toBe(last);
+    expect((await visible(page)).columns).toBe(lastColumns);
     for (let para = places.length - 1; para >= 0; para -= 1) await follow(para);
     expect(await pageNumber(page)).toBe(0);
     // 제목으로 건너뛰듯 멀리 옮긴다.
     await follow(places.length - 1);
     await follow(0);
+    // 두 쪽에 걸친 문단으로 멀리서 건너뛰면 글이 시작하는 앞 쪽이 펴진다.
+    let jumps = 0;
+    for (const [para, [from, to]] of places.entries()) {
+      if (from === to) continue;
+      for (const far of [0, places.length - 1]) {
+        await follow(far);
+        if (places[para].includes(await pageNumber(page))) continue;
+        expect(await follow(para)).toBe(from);
+        jumps += 1;
+      }
+    }
+    if (last > 1) expect(jumps).toBeGreaterThan(0);
   });
 }
 
@@ -147,8 +170,14 @@ test('다음 조각을 기다리는 동안 앞의 글을 읽으면 거기에 머
 
 test('읽는 중에 글자 크기를 바꿔도 읽던 글이 화면에 남는다', async ({ page }) => {
   await openBook(page, 'short');
+  const places = await pagesOfText(page);
   for (let para = 0; para <= 14; para += 1) await read(page, para);
-  const at = (await lastSaved(page))!;
+  // 읽는 즉시, 읽는 문단이 있는 쪽의 첫 문단이 저장된다.
+  const now = await pageNumber(page);
+  expect(places[14]).toContain(now);
+  const saved = await lastSaved(page);
+  expect(saved?.para).toBe(places.findIndex(([, to]) => to === now));
+  const at = saved!;
   for (const size of [28, 14, 18]) {
     await change(page, { 'typo.size': size });
     await expect.poll(() => shows(page, at)).toBe(true);
