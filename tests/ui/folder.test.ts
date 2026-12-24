@@ -67,9 +67,7 @@ test('키보드로 취소하면 그때까지 넣은 책을 알리고 초점이 �
   await page.keyboard.press('Enter');
 
   await expect(band(page).locator('p')).toHaveText(['폴더 추가를 멈췄습니다. 100권을 넣었습니다.']);
-  // 화면 근처의 칸만 그리므로 칸이 알리는 전체 수를 본다.
-  await expect(page.getByText('100권', { exact: true })).toBeVisible();
-  await expect(page.getByRole('listitem').first()).toHaveAttribute('aria-setsize', '100');
+  await expect(page.getByRole('listitem')).toHaveCount(100);
   // 잇달아 누른 Enter가 결과를 닫지 않는다.
   await page.keyboard.press('Enter');
   await expect(band(page).locator('p')).toBeFocused();

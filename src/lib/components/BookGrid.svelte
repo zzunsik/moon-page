@@ -1,6 +1,6 @@
 <!--
   서재의 격자(docs/DESIGN.md 7.6절). 책 한 칸이 노드 서른 개쯤이라 1,000권을 모두 그리면 렌더러가 약 73MB를
-  더 쓴다(#132). 그래서 화면 근처의 줄만 그린다.
+  더 쓴다(#132). 그래서 책이 많으면 화면 근처의 줄만 그린다.
 -->
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte';
@@ -21,6 +21,9 @@
   }
 
   let { items, labelledby, picking, opened, card }: Props = $props();
+
+  /** 이만큼까지는 모두 그린다. 큰 창에서는 화면 근처만 그려도 이쯤 된다. */
+  const DRAW_ALL = 100;
 
   let box: HTMLElement;
   let list: HTMLUListElement;
@@ -53,7 +56,10 @@
   const rows = $derived(tops.length - 1);
 
   // 위아래로 창 하나만큼 더 그린다. 빠르게 스크롤해도 빈 곳이 보이지 않게 하려는 것이다.
-  const near = $derived(rowsBetween(tops, scrolled - windowHeight, scrolled + 2 * windowHeight));
+  const partial = $derived(items.length > DRAW_ALL);
+  const near = $derived(
+    partial ? rowsBetween(tops, scrolled - windowHeight, scrolled + 2 * windowHeight) : [0, rows],
+  );
   const first = $derived(near[0]);
   const end = $derived(near[1]);
 
@@ -183,7 +189,7 @@
 
 <svelte:window onscroll={settle} onresize={settle} />
 
-<div class="grid" bind:this={box}>
+<div class="grid" class:partial bind:this={box}>
   <div style:height="{tops[first]}px"></div>
   <ul aria-labelledby={labelledby} bind:this={list} {onfocusin}>
     {#each shown as index (entryKey(items[index]))}
@@ -194,7 +200,8 @@
 </div>
 
 <style>
-  .grid {
+  /* 흐름에서 뺀 칸의 기준이다. 늘 두면 정보 패널을 열 때 표지의 글자가 그려지는 모양이 달라진다. */
+  .partial {
     position: relative;
   }
 

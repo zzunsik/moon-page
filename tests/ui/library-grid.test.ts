@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './screens';
 
-// 서재는 화면 근처의 칸만 그린다(#132). 모두 그릴 때와 다르게 보이거나 움직이지 않는지 본다.
+// 서재는 100칸을 넘으면 화면 근처의 칸만 그린다(#132). 모두 그릴 때와 다르게 보이거나 움직이지 않는지 본다.
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** 추가한 순이면 n번째 칸(0부터)이 "지어낸 이야기 {994 - n}"이다. */
@@ -112,6 +112,20 @@ for (const scale of [100, 200]) {
     expect(most).toBeLessThan(100);
   });
 }
+
+test('100칸까지는 모두 그리고, 넘으면 화면 근처만 그린다', async ({ page }) => {
+  for (const [count, drawn] of [
+    [100, 100],
+    // 한 줄이 네 칸이다. 창 두 개에 걸친 네 줄과, 한 칸뿐인 마지막 줄.
+    [101, 17],
+  ]) {
+    await page.goto(`/app.html?library=${count}&${added}`);
+    await expect(page.getByText(`${count}권`, { exact: true })).toBeVisible();
+    await painted(page);
+    await expect(page.getByRole('listitem')).toHaveCount(drawn);
+    await expect(page.getByRole('listitem').last()).toHaveAttribute('aria-posinset', `${count}`);
+  }
+});
 
 test('화면 읽기 프로그램에 모두 몇 권이고 몇 번째인지 알린다', async ({ page }) => {
   await open(page);

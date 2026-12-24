@@ -82,7 +82,9 @@ test('책 1,000권에 Tab으로 모두 닿는다', async ({ page }) => {
     page.evaluate(() => (globalThis as unknown as { focusLog: unknown[] }).focusLog);
 
   // 책마다 여는 단추와 정보 단추가 있고, 파일이 없는 책은 "다시 찾기"도 있다.
-  for (let i = 0; i < 2001; i++) await page.keyboard.press('Tab');
+  // 누르고 있는 것처럼 보낸다. 한 번씩 떼면 두 배로 걸린다.
+  for (let i = 0; i < 2001; i++) await page.keyboard.down('Tab');
+  await page.keyboard.up('Tab');
 
   await expect.poll(async () => (await log()).length).toBe(1000);
   const shelf = ['겨울 바다의 편지', '유리 정원', '별을 세는 밤'];
