@@ -5,6 +5,10 @@ import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
+// 추적이 동작마다 화면을 떠내면 보이지 않는 장 5,000개까지 모두 배치한다. 0.04초에 여는 목차가 17초 걸린다(#176).
+const trace = { mode: 'retain-on-failure', snapshots: false } as const;
+test.use({ trace });
+scaledTest.use({ trace });
 // 서랍이 본문을 덮지 않고 비키는 너비다.
 test.use({ viewport: { width: 1280, height: 720 } });
 

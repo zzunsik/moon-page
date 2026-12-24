@@ -39,11 +39,16 @@ const send = (page: Page, detail: unknown) =>
 const sendApp = (page: Page, detail: AppEvent | { type: 'close_requested' }) =>
   page.evaluate((detail) => dispatchEvent(new CustomEvent('app-event', { detail })), detail);
 
-/** 화면에 온전히 보이는 글자를 차례대로 이은 것과, 위아래나 옆이 잘린 글자. */
+/**
+ * 화면에 보이는 글자를 차례대로 이은 것(`text`)과, 위아래나 옆이 잘린 글자(`cut`). `read`는 읽는 줄부터의
+ * 글이다. 앱처럼 위가 2px 넘게 잘린 줄은 읽는 줄로 치지 않는다. 얼마나 잘리는지는 글꼴의 글자 상자 높이에
+ * 따르고, 그 높이는 OS마다 다르다(#176).
+ */
 const visible = (page: Page) =>
   page.evaluate(() => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     let text = '';
+    let read = '';
     const cut: string[] = [];
     const range = document.createRange();
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
@@ -60,6 +65,7 @@ const visible = (page: Page) =>
           if (middle < view.left || middle > view.right) continue;
           if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
           text += node.data[i];
+          if (rect.top >= view.top - 2) read += node.data[i];
           const inside =
             rect.top >= view.top - 1 &&
             rect.bottom <= view.bottom + 1 &&
@@ -69,7 +75,7 @@ const visible = (page: Page) =>
         }
       }
     }
-    return { text, cut: cut.join('') };
+    return { text, read, cut: cut.join('') };
   });
 
 /** 책에 한 번만 나오는 글과 그 원본 위치. 문장은 되풀이되므로 번호가 든 곳을 쓴다. */
@@ -93,6 +99,8 @@ const spot = (page: Page) =>
     .evaluate((article: HTMLElement) => `${article.dataset.seg} ${article.style.transform}`);
 
 const first = async (page: Page, length = 12) => (await visible(page)).text.slice(0, length);
+/** 읽는 줄부터 `length`자. 아무 데나 스크롤해 맨 윗줄이 잘릴 수 있을 때 쓴다. */
+const firstRead = async (page: Page, length = 12) => (await visible(page)).read.slice(0, length);
 
 for (const shape of ['short', 'long', 'tiny']) {
   for (const size of [19, 32]) {
@@ -136,7 +144,8 @@ for (const shape of ['short', 'long', 'tiny']) {
 
 test('조각을 기다리는 동안 반대로 넘기면 나중에 누른 쪽으로 간다', async ({ page }) => {
   const third = mockBook('tiny').segments[2].start;
-  await openBook(page, `tiny&slow=300&at=${third}`);
+  // 부하가 크면 두 키 사이가 0.3초를 넘기도 한다(#176).
+  await openBook(page, `tiny&slow=1500&at=${third}`);
   await page.keyboard.press('PageDown');
   await page.keyboard.press('PageUp');
   await expect.poll(() => first(page, 3)).toBe('제2화');
@@ -462,7 +471,7 @@ for (const [name, change, changed] of [
       element.scrollTop = 900;
       await scrolled;
     });
-    const start = await first(page);
+    const start = await firstRead(page);
     const before = await scroller.evaluate(changed);
     expect(await lastSaved(page), '아직 알리지 않았다').toBeUndefined();
 
@@ -470,7 +479,7 @@ for (const [name, change, changed] of [
     await expect.poll(() => scroller.evaluate(changed)).not.toBe(before);
 
     // 줄이 다르게 나뉘면 그 글자가 줄 가운데에 올 수 있다.
-    expect((await visible(page)).text.slice(0, 80)).toContain(start.slice(0, 6));
+    expect(await firstRead(page, 80)).toContain(start.slice(0, 6));
   });
 }
 
@@ -483,9 +492,9 @@ test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 �
     element.scrollTop = 900;
     await scrolled;
   });
-  const start = await first(page);
+  const start = await firstRead(page);
   await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
-  expect(await first(page)).toBe(start);
+  expect(await firstRead(page)).toBe(start);
 });
 
 test('창을 닫으면 스크롤하던 곳을 저장한 뒤에 닫아도 된다고 답한다', async ({ page }) => {
