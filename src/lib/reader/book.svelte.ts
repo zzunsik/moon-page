@@ -100,6 +100,17 @@ interface Change {
   retry: () => void;
 }
 
+function isSamePlace(a: SegmentAt, b: SegmentAt | null): boolean {
+  return a.segment.start === b?.segment.start && a.para === b.para && a.ch === b.ch;
+}
+
+/** 그 자리의 원본 바이트. 문단의 처음은 정확하고, 문단 안에서는 글자 수의 비율로 어림한다. */
+function byteNear({ segment, para, ch }: SegmentAt): number {
+  const { b, t } = segment.paragraphs[para];
+  const end = segment.paragraphs[para + 1]?.b ?? segment.end;
+  return b + Math.floor(((end - b) * ch) / Math.max(1, t.length));
+}
+
 /** 읽기 화면에 열린 책. 화면 하나에 한 번만 쓴다. */
 export class OpenBook {
   /** 읽을 수 있게 된 책. */
@@ -206,8 +217,10 @@ export class OpenBook {
   #changing: Promise<unknown> | null = null;
   /** 지금 인코딩을 적는 중이면 끝날 때. 뒤에 고른 것을 덮지 않게 기다린다. */
   #keeping: Promise<unknown> | null = null;
-  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
+  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했거나 그동안 책을 떠나면 저장한다. */
   #missed: SegmentAt | null = null;
+  /** 책이나 앱을 닫으려고 고른 것을 다 보내기를 기다린다. */
+  #leaving = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
   #tocs = 0;
   /**
@@ -468,6 +481,12 @@ export class OpenBook {
       const at = await sent;
       this.#changing = null;
       apply();
+      if (this.#leaving && this.#missed) {
+        // 닫는 쪽이 이 저장까지 기다린다.
+        this.#changing = this.#saveMissed(this.#missed);
+        await this.#changing;
+        this.#changing = null;
+      }
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
@@ -489,8 +508,21 @@ export class OpenBook {
     }
   }
 
-  /** 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
+  /** 옛 글에서 넘긴 자리를 새 글에서 찾아 저장한다. 찾지 못하면 바꾸기 전에 저장한 자리가 남는다. */
+  async #saveMissed(at: SegmentAt): Promise<void> {
+    if (isSamePlace(at, this.at)) return;
+    try {
+      const { segment, para, ch } = await readerSeek(this.#session!, { byte: byteNear(at) });
+      this.#saver.save({ seg: segment.start, para, ch });
+      await this.#saver.finish();
+    } catch {
+      // 떠나는 중이라 알릴 화면이 없다.
+    }
+  }
+
+  /** 책이나 앱을 닫기 전에, 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
   async changesSent(): Promise<void> {
+    this.#leaving = true;
     // 이어서 고른 것은 앞의 것이 끝나면 바로 시작한다.
     while (this.#changing) await this.#changing;
     await this.#keeping;

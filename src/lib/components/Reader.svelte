@@ -401,7 +401,8 @@
   /** 배너가 사라져 초점을 잃었으면 본문의 키가 되게 한다. */
   async function leaveBand() {
     await tick();
-    if (document.activeElement === document.body) focusBody();
+    // 바꾸는 동안 책을 떠났으면 본문이 없다.
+    if (main && document.activeElement === document.body) focusBody();
   }
 
   function keepEncoding() {
