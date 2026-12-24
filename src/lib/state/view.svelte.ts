@@ -39,7 +39,7 @@ class CurrentView {
 
   /** 읽고 있는 책이어도 파일부터 다시 연다. `resume`은 보던 자리를 이을 앞의 세션이다. */
   reopen = (bookId: number, resume: number | null = null): void => {
-    alerts.closeDialogs();
+    alerts.clearForBook();
     this.#change({ name: 'reader', bookId, resume });
   };
 

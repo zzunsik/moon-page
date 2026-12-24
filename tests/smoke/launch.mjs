@@ -133,15 +133,17 @@ export function removeWebviewDir(dir) {
 export async function launchApp(dataDir, { portTimeout, app = application } = {}) {
   await waitForNoApp();
   await waitForFreePorts(portTimeout);
-  const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const args = windows ? ['--native-driver', edgeDriverPath()] : [];
+  // 데이터 폴더보다 먼저 만든다. 만들지 못해도 남는 폴더가 없다.
   const webviewDir = makeWebviewDir();
+  const MOON_PAGE_DATA_DIR = dataDir ?? makeDataDir();
   const tauriDriver = spawn('tauri-driver', args, {
     stdio: 'inherit',
     env: { ...process.env, MOON_PAGE_DATA_DIR },
   });
   const exited = once(tauriDriver, 'exit');
   const stop = async () => {
+    let failure;
     try {
       tauriDriver.kill();
       await exited;
@@ -149,10 +151,16 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
       if (!(await waitFor(() => runningProcesses().length === 0))) {
         throw new Error(`닫은 뒤에도 프로세스가 남았습니다: ${runningProcesses().join(', ')}`);
       }
-      if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
-    } finally {
-      removeWebviewDir(webviewDir);
+    } catch (error) {
+      failure = error;
     }
+    removeWebviewDir(webviewDir);
+    try {
+      if (!dataDir) removeDataDir(MOON_PAGE_DATA_DIR);
+    } catch (error) {
+      failure ??= error; // 남은 프로세스가 파일을 쥐고 있으면 지우지 못한다. 앞의 까닭을 가리지 않는다
+    }
+    if (failure) throw failure;
   };
 
   try {

@@ -737,4 +737,25 @@ test.describe('패널이 본문을 덮은 작은 창', () => {
       await expect.poll(saves).not.toEqual(before);
     });
   }
+
+  // 가림막을 누르면 초점이 패널 밖으로 나간다. 패널 안의 컨트롤이 키를 받아 주지 않는다.
+  test('가림막을 누른 뒤에도 쪽 넘김 키가 본문을 옮기지 않는다', async ({ page }) => {
+    await page.goto('/app.html?book=short&at=9000');
+    await expect(page.locator('[data-seg]').first()).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    await page.keyboard.press('Control+t');
+    await expect(page.locator('aside')).toBeVisible();
+    const start = await layout(page);
+    await page.mouse.click(790, 500);
+    expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+    for (const key of ['PageDown', 'Space', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(80);
+      expect(await layout(page), key).toEqual(start);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('aside')).toHaveCount(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => layout(page)).not.toEqual(start);
+  });
 });

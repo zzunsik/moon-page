@@ -129,9 +129,7 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
             if let Some(books) = app.try_state::<Arc<Books>>() {
-                // 창 상태보다 읽던 위치가 먼저다. 쓰지 못한 것은 저장소가 로그에 남겼다.
-                let _ = books.flush();
-                window_state::save(app);
+                library::save_position_then(&books, || window_state::save(app));
                 library::close(&books);
             }
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {

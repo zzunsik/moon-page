@@ -509,6 +509,48 @@ for (const mode of ['page', 'scroll'] as const) {
 }
 
 for (const how of ['서재로 나가면', '창을 닫으면']) {
+  for (const [what, query, keys] of [
+    ['바꾸는 동안 책의 끝으로 가다가', '', ['Control+End']],
+    [
+      '바꾸지 못했는데 그 전에 넘기고',
+      '&reader_set_encoding=io',
+      ['PageDown', 'PageDown', 'PageDown'],
+    ],
+  ] as const) {
+    test(`${what} ${how} 옮긴 자리가 남는다`, async ({ page }) => {
+      const move = async () => {
+        await body(page).focus();
+        for (const key of keys) await page.keyboard.press(key);
+      };
+      const leave = async () => {
+        if (how === '서재로 나가면') await page.keyboard.press('Control+w');
+        else await send(page, 'app-event', { type: 'close_requested' });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.dataset.reads))
+          .toContain(how === '서재로 나가면' ? '"close"' : '"close_ready"');
+      };
+      // 바꾸지 못하면 깨진 글과 배너가 그대로라 그 화면에서 넘긴 것과 견준다.
+      await openBook(page, `short&at=5000&library=3&open=1${query && '&detected=GBK'}`);
+      await move();
+      await page.waitForTimeout(200);
+      await leave();
+      const expected = await savedByte(page);
+      expect(expected).toBeGreaterThan(5500);
+
+      await openBook(page, `short&at=5000&change_ms=600&library=3&open=1&detected=GBK${query}`);
+      await pick(page, '유니코드(UTF-8)');
+      await expect.poll(async () => (await calls(page)).at(-1)?.[0]).toBe('reader_set_encoding');
+      await move();
+      await leave();
+      expect(await chosen(page)).toEqual(query ? {} : { encoding: 'UTF-8' });
+      // 끝으로 가다가 떠나면 마지막 글자를, 다 가면 그 쪽 맨 위의 글자를 적는다. 어느 쪽이든 마지막 쪽이다.
+      if (query) expect(await savedByte(page)).toBe(expected);
+      else expect(await savedByte(page)).toBeGreaterThanOrEqual(expected);
+    });
+  }
+}
+
+for (const how of ['서재로 나가면', '창을 닫으면']) {
   test(`고르자마자 ${how} 고른 것이 다 저장된 뒤에 닫는다`, async ({ page }) => {
     await openBook(page, 'short&at=5000&change_ms=200&detected=GBK&library=3&open=1');
     await pick(page, '유니코드(UTF-8)');

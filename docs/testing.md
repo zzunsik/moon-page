@@ -91,7 +91,7 @@
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
-- `launchApp`이 돌려준 앱은 그 뒤의 준비가 실패해도 닫는다. 드라이버는 스스로 끝나지 않아, 닫지 않으면 job이 시간 제한까지 멈추고 실패한 까닭도 로그에 남지 않는다. 접근성과 NVDA 시험의 이 경로는 `scripts/smoke-cleanup.test.mjs`가 앱 없이 돌려 본다(`test:scripts`).
+- `launchApp`이 돌려준 앱은 그 뒤의 준비가 실패해도 닫는다. 드라이버는 스스로 끝나지 않아, 닫지 않으면 job이 시간 제한까지 멈추고 실패한 까닭도 로그에 남지 않는다. 접근성과 NVDA 시험의 이 경로는 `scripts/smoke-cleanup.test.mjs`가 앱 없이 돌려 본다(`test:scripts`). 접근성, NVDA, 휠 시험의 `after`는 정리를 `cleanUp`(`clean-up.mjs`)에 하나씩 넘겨, 하나가 실패해도 나머지를 마저 한다. NVDA와 휠의 것은 같은 시험이 본다.
 - 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 마우스 휠은 `wheel.test.mjs`, 앱을 켤 때 창에 나오는 바탕색은 `first-paint.test.mjs`, 접근성은 `accessibility.test.mjs`와 `nvda/nvda.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
@@ -103,6 +103,7 @@
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다. 예외: 네트워크를 먼저 막고 앱을 띄우는 시험은 켤 수 있다(`scenario.test.mjs`의 "네트워크가 막힌 실제 앱").
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
+- 창을 Win32 함수로 읽거나 바꿀 때는 `app-window.mjs`의 `inWindow`를 쓴다. `MainWindowHandle`은 창이 최소화됐거나 숨어 있으면 tao가 이벤트를 받으려고 만든 다른 창을 준다.
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - 화면 읽기 프로그램이 받는 이름과 역할은 `uia.mjs`의 `readElements`로 읽는다. UI Automation 트리를 읽는 순서대로 늘어놓은 것이다. 제목의 단계는 여기에 나오지 않아 NVDA 시험이 본다.

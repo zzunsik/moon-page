@@ -300,7 +300,8 @@ export function findTests(text, lang, path = '') {
     for (let i = 0; i < masked.length; i++) {
       if (!TS_TEST_START_RE.test(masked[i])) continue;
       const m = TS_TEST_CALL_RE.exec(lines.slice(i, i + 3).join('\n'));
-      const name = m ? m[2] : `(이름 없음 ${i + 1})`;
+      // 이름이 문자열이 아니면 그 줄을 이름으로 쓴다. 줄 번호를 쓰면 위에 줄을 더했을 때 지운 것으로 본다.
+      const name = m ? m[2] : lines[i].trim();
       const col = masked[i].search(/[(`]/);
       // it.each`…`(이름, fn) 처럼 괄호가 둘 이상인 경우 마지막 여는 괄호의 짝까지 본다.
       let end = findBlockEnd(masked, i, col, '(', ')');

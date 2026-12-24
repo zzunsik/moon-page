@@ -18,7 +18,7 @@
   import { fullscreen } from './lib/state/fullscreen.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
-  import { view } from './lib/state/view.svelte';
+  import { view, type View } from './lib/state/view.svelte';
   import { setTheme } from './lib/theme/theme';
 
   let panelOpen = $state(false);
@@ -46,7 +46,8 @@
 
   const composedKey = new ComposedKey();
   const heldPress = new HeldPress();
-  let shortcutsOpen = $state(false);
+  /** 단축키 목록을 띄운 화면. 새 책이 열려 화면이 바뀌면 목록도 닫혀 책을 가리지 않는다. */
+  let shortcutsOver = $state.raw<View | null>(null);
 
   function onkeydown(event: KeyboardEvent) {
     const action = actionOf(event);
@@ -59,7 +60,7 @@
     const inDialog = document.querySelector('dialog[open]') !== null;
     if (action === 'shortcuts') {
       event.preventDefault();
-      if (!event.repeat && !inDialog) shortcutsOpen = true;
+      if (!event.repeat && !inDialog) shortcutsOver = view.current;
       return;
     }
     // 읽기 화면의 Esc는 막대까지 닫은 뒤라야 하므로 Reader가 본다.
@@ -114,7 +115,9 @@
   {#each alerts.dialogs.slice(0, 1) as alert (alert)}
     <ErrorDialog {alert} onclose={() => alerts.close(alert)} />
   {/each}
-  {#if shortcutsOpen}<ShortcutsDialog onclose={() => (shortcutsOpen = false)} />{/if}
+  {#if shortcutsOver === view.current}
+    <ShortcutsDialog onclose={() => (shortcutsOver = null)} />
+  {/if}
   {#if files.dragging}<DropTarget />{/if}
 </div>
 

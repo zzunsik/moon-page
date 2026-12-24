@@ -324,6 +324,34 @@ fn wrong_choice_does_not_rewrite_the_other_book() {
     assert_eq!(kept[0].snippet.expose(), "", "잘못 고른 책의 글을 바꿨다");
 }
 
+/// 합쳐진 책에 저장된 인코딩과 다르게 읽는 중에 넣은 북마크다. 저장된 것을 다시 골라도 새 글로 맞춘다.
+#[test]
+fn choosing_the_stored_encoding_again_rewrites_what_was_added_meanwhile() {
+    let world = World::new();
+    let text = story("달", "하나");
+    let moon = world.known("달.txt", &text, 5);
+    let (ready, _events) = world.open(moon);
+    world.set(ready.session, "GBK");
+    finish_jobs(&world.jobs);
+    world.reader.close(ready.session);
+    world.known("별.txt", &story("달", "둘"), 9);
+    let copy = world.add("사본.txt", &text);
+    let (session, _, events) = world.open_choosing(copy);
+    let ready = world.choose(session, Pick::New);
+    assert!(matches!(events.identity(), Identity::Merged { book, .. } if book == moon));
+    assert_eq!(ready.encoding.name(), "UTF-8", "저장된 것과 다르게 읽는다");
+    let start = ready.segment.range.start;
+    let added = world.reader.add_bookmark(ready.session, start, ready.place);
+    added.unwrap();
+    world.assert_texts(ready.session, moon, true);
+
+    world.set(ready.session, "GBK");
+    finish_jobs(&world.jobs);
+
+    world.assert_texts(ready.session, moon, true);
+    assert_eq!(told(&events), 1);
+}
+
 /// 더하는 쪽이 조각을 읽고 저장소를 기다리는 사이에 읽는 방법이 바뀐다. 새 글을 만들 목록에는 이
 /// 북마크가 없었으므로 옛 글로 넣으면 그대로 남는다.
 #[test]
