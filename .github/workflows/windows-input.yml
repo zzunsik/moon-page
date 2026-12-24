@@ -1,0 +1,97 @@
+name: Windows 실제 입력
+
+# 실제 앱에 Windows의 키보드와 마우스, 한국어 입력기로 입력을 넣고, 배율을 바꾸거나 Windows를 끝낼 때를 흉내 낸다(#66).
+# 앱이나 연기 시험을 고친 PR에서 돌고 ci-passed에는 들어가지 않는다. 파일을 하나씩 적으면 빠뜨리므로 폴더로 적고, 빼는
+# 규칙(!)은 두지 않는다.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .cargo/**
+      - .github/workflows/windows-input.yml
+      - .npmrc
+      - .nvmrc
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**
+      - index.html
+      - package-lock.json
+      - package.json
+      - public/**
+      - rust-toolchain.toml
+      - src-tauri/**
+      - src/**
+      - svelte.config.js
+      - tests/smoke/**
+      - tsconfig.json
+      - vite.config.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-input-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  input:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 디버그 빌드(번들 없음)
+        run: npm run tauri build -- --debug --no-bundle
+
+      # 두 단계의 까닭은 ci.yml의 smoke job에 있다.
+      - name: WebView2 디버그 포트 허용
+        shell: pwsh
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+
+      - name: 자동 할당 포트에서 65535번 빼기
+        run: |
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383
+          netsh int ipv6 set dynamicport tcp start=49152 num=16383
+
+      - name: 실제 입력 시험
+        run: npm run test:smoke:input 2>&1 | tee "$RUNNER_TEMP/input-test.log"
+
+      # 건너뛰는 조건이 잘못 바뀌어 돈 시험이 0개면 실패한다.
+      - name: 시험 결과
+        if: success() || failure()
+        run: |
+          log="$RUNNER_TEMP/input-test.log"
+          count() { grep -E "^(ℹ|#) $1 [0-9]+" "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true; }
+          tests=$(count tests)
+          skipped=$(count skipped)
+          {
+            echo "### 실제 입력 시험"
+            echo "- 시험 ${tests:-0}개, 통과 $(count pass)개, 실패 $(count fail)개, 건너뜀 ${skipped:-0}개"
+            echo
+            echo '```'
+            grep -E '^ *(✔|✖|▶|﹣)' "$log" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$((${tests:-0} - ${skipped:-0}))" -gt 0 ] || { echo "실행된 실제 입력 시험이 없습니다."; exit 1; }

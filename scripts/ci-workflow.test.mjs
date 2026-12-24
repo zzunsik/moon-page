@@ -4,11 +4,12 @@
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
 // - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
 // - 화면 시험의 묶음이 하나라도 성공하지 않으면 ci-passed가 통과하지 않는다(#144)
+// - windows-input.yml이 앱이나 그 시험을 바꾼 PR에서 돌고, 돈 시험이 0개면 실패한다(#66)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -644,6 +645,82 @@ describe('릴리스 워크플로(release.yml, installer.yml)', () => {
     const runs = runCommands(code(installer)).filter((command) => command.startsWith('npm run'));
     assert.deepEqual(runs, ['npm run build:installer', 'npm run test:installer']);
     assert.ok(installer.indexOf('test:installer') < installer.indexOf('upload-artifact@'));
+  });
+});
+
+describe('실제 입력 시험 워크플로(windows-input.yml)', () => {
+  const input = read('.github/workflows/windows-input.yml');
+  const paths = [
+    .../^ {4}paths:\n((?: {6}- .*\n)+)/m
+      .exec(input.replace(/^\s*#.*\n/gm, ''))[1]
+      .matchAll(/- (.*)/g),
+  ].map((m) => m[1]);
+  const listed = (path) =>
+    paths.some((p) => p === path || (p.endsWith('/**') && path.startsWith(p.slice(0, -2))));
+
+  test('앱에 들어가는 폴더와 파일을 바꾼 PR에서 돈다', () => {
+    const missing = [
+      ...['src/**', 'src-tauri/**', 'crates/**', 'public/**', 'index.html'],
+      ...['vite.config.ts', 'svelte.config.js', 'tsconfig.json', '.cargo/**'],
+      ...['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'],
+      ...['package.json', 'package-lock.json', '.npmrc', '.nvmrc'],
+      '.github/workflows/windows-input.yml',
+    ].filter((path) => !paths.includes(path));
+    assert.deepEqual(missing, [], 'windows-input.yml의 paths에 없다');
+    const excluded = paths.filter((path) => /^['"]?!/.test(path));
+    assert.deepEqual(excluded, [], '빼는 규칙이 있으면 앱 코드가 빠질 수 있다');
+  });
+
+  test('돌리는 시험과 그 시험이 가져오는 파일을 바꾼 PR에서 돈다', () => {
+    const files = scripts['test:smoke:input'].match(/tests\/smoke\/\S+/g);
+    assert.equal(files.length, 3);
+    for (const file of files) {
+      if (!file.endsWith('.mjs')) continue; // 앱 코드는 위의 폴더에 든다
+      for (const [, name] of read(file).matchAll(/from '(\.[^']+)'/g)) {
+        const path = new URL(name, `file:///${file}`).pathname.slice(1);
+        if (!files.includes(path)) files.push(path);
+      }
+    }
+    const missing = files.filter((path) => !listed(path));
+    assert.deepEqual(missing, [], 'windows-input.yml의 paths에 없다');
+  });
+
+  test('목록의 파일이 저장소에 있다', () => {
+    const gone = paths.filter((path) => !existsSync(new URL(path.replace(/\*\*$/, ''), root)));
+    assert.deepEqual(gone, []);
+  });
+
+  test('돈 시험이 0개면 실패한다', { skip }, () => {
+    assert.match(input, /^ {4}defaults:\n {6}run:\n {8}shell: bash\n/m);
+    const [run] = runCommands(input).filter((c) => c.startsWith('npm run test:smoke:input'));
+    assert.equal(run, 'npm run test:smoke:input 2>&1 | tee "$RUNNER_TEMP/input-test.log"');
+    const step = input.split(/^ {6}- name: 시험 결과\n/m)[1];
+    assert.match(step, /^ {8}if: success\(\) \|\| failure\(\)\n/);
+
+    /** 시험이 `log`를 찍었을 때 결과 단계의 종료 코드와 요약. */
+    const result = (log) => {
+      const folder = mkdtempSync(join(tmpdir(), 'moon-page-ci-'));
+      try {
+        if (log !== undefined) writeFileSync(join(folder, 'input-test.log'), log);
+        const summary = join(folder, 'summary');
+        const script = ['powershell() { echo Windows; }', ...runCommands(step)].join('\n');
+        const { status } = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+          env: { PATH: process.env.PATH, RUNNER_TEMP: folder, GITHUB_STEP_SUMMARY: summary },
+        });
+        return [status, readFileSync(summary, 'utf8')];
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    };
+    const log = (tests, pass, fail, skipped) =>
+      `✔ F1\nℹ tests ${tests}\nℹ suites 3\nℹ pass ${pass}\nℹ fail ${fail}\nℹ skipped ${skipped}\n`;
+    const [status, summary] = result(log(17, 17, 0, 0));
+    assert.equal(status, 0);
+    assert.match(summary, /시험 17개, 통과 17개, 실패 0개, 건너뜀 0개/);
+    assert.equal(result(log(17, 16, 1, 0))[0], 0, '실패는 시험 단계가 알린다');
+    assert.equal(result(log(0, 0, 0, 0))[0], 1, '묶음을 모두 건너뛰었다');
+    assert.equal(result(log(17, 0, 0, 17))[0], 1, '시험을 모두 건너뛰었다');
+    assert.equal(result()[0], 1, '시험이 돌지 않았다');
   });
 });
 
