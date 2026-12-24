@@ -1,7 +1,7 @@
 import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
-import { listenAppEvents, showInTheme, watchUiErrors } from './lib/startup';
+import { applySavedTheme, listenAppEvents, tellFirstPaint, watchUiErrors } from './lib/startup';
 
 const target = document.getElementById('app');
 if (!target) {
@@ -9,7 +9,12 @@ if (!target) {
 }
 
 watchUiErrors();
-listenAppEvents();
-void showInTheme();
+tellFirstPaint();
+// 테마를 모른 채 그리면 다른 테마의 색이 잠깐 보인다.
+await applySavedTheme();
 
-export default mount(App, { target });
+const app = mount(App, { target });
+// 알림의 띠는 App의 알리는 영역이 생긴 뒤에 나와야 화면 읽기 프로그램이 읽는다.
+listenAppEvents();
+
+export default app;

@@ -38,7 +38,7 @@ async function openWaiting(page: Page, query: string) {
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(1_000);
   await page.goto(`/app.html?${query}&settings_waits`);
-  await expect(page.locator('h1')).toBeAttached();
+  await expect(html(page)).toHaveAttribute('data-settings-waits');
   await paint(page);
 }
 /** 첫 화면을 그렸다고 Rust에 알린 때의 테마. 알리지 않았으면 `null`이다. */
@@ -51,6 +51,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await openWaiting(page, 'theme=sepia');
     expect(await colors(page)).toEqual([painted]);
     expect(await told(page), '빈 화면을 그린 것은 알리지 않는다').toBeNull();
+    await expect(page.locator('h1'), '보이지 않는 내용은 없다').toHaveCount(0);
 
     await sendSettings(page);
     await expect(html(page)).toHaveCSS('background-color', sepia);
@@ -85,7 +86,6 @@ test('설정을 읽지 못하면 기다리지 않고 보이고, 초점이 오류
   await openWaiting(page, 'settings_get=db_corrupt');
   await sendSettings(page);
   await expect(html(page)).toHaveCSS('background-color', light);
-  await expect(page.locator('#app')).toHaveCSS('opacity', '1');
   await expect.poll(() => told(page)).toBe('light');
   await expect(page.getByRole('button', { name: '데이터 폴더 열기' })).toBeFocused();
 });
@@ -95,4 +95,21 @@ test('대비 테마에서는 테마를 알기 전에도 시스템 바탕색이�
   await openWaiting(page, 'theme=sepia');
   expect(await colors(page)).toEqual(['255,255,255']);
   expect(await told(page)).toBeNull();
+});
+
+test('켤 때 받은 알림의 띠는 알리는 영역이 생긴 뒤에 나온다', async ({ page }) => {
+  // 영역과 띠가 함께 생기면 화면 읽기 프로그램이 읽지 않는다.
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      for (const { target, addedNodes } of records) {
+        if (![...addedNodes].some((node) => node.textContent?.includes('예기치 않게'))) continue;
+        const inside = target instanceof Element && target.closest('[role="status"]') !== null;
+        document.documentElement.dataset.band ??= inside ? '영역이 먼저' : '함께';
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openWaiting(page, 'recovered');
+  await sendSettings(page);
+  await expect(page.getByText('예기치 않게 종료되었습니다.')).toBeVisible();
+  expect(await html(page).getAttribute('data-band')).toBe('영역이 먼저');
 });

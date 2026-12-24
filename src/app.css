@@ -12,14 +12,6 @@ body {
   margin: 0;
 }
 
-/*
- * 저장된 테마를 받기 전에는 내용을 숨긴다(startup.ts의 showInTheme). 다른 테마의 색이 잠깐 보이지 않게 한다.
- * visibility로 숨기면 그동안 뜬 대화 상자가 초점을 받지 못한다.
- */
-:root:not([data-theme]) #app {
-  opacity: 0;
-}
-
 /* 포커스 표시(DESIGN.md 11.1절). 대비 테마에서도 보이도록 그림자가 아니라 outline으로 그린다. */
 :focus-visible {
   outline: 2px solid var(--accent);

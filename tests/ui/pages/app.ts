@@ -47,7 +47,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
-// &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다
+// &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다. 기다리면 <html data-settings-waits>가 있다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
@@ -309,17 +309,23 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_subscribe': {
       const { events } = args as { events: Channel<AppEvent> };
-      if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
-      if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
-      const version = params.get('update');
-      if (version) events.onmessage({ type: 'update_available', version });
       const send = (event: AppEvent) => {
         // 넣은 책은 서재 목록에도 들어 있다.
         if (event.type === 'files_added') books = manyBooks(books.length + event.added);
         events.onmessage(event);
       };
-      const event = params.get('event');
-      if (event) send(JSON.parse(event) as AppEvent);
+      // Rust가 채널로 보내는 것처럼 부른 쪽의 일이 끝난 뒤에 온다.
+      const later = new MessageChannel();
+      later.port1.onmessage = () => {
+        later.port1.close();
+        if (params.has('recovered')) send({ type: 'recovered_from_crash' });
+        if (params.has('ask_update')) send({ type: 'ask_update_check' });
+        const version = params.get('update');
+        if (version) send({ type: 'update_available', version });
+        const event = params.get('event');
+        if (event) send(JSON.parse(event) as AppEvent);
+      };
+      later.port2.postMessage(null);
       addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
       return null;
     }
@@ -345,6 +351,7 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'settings_get':
       if (params.has('settings_waits')) {
+        document.documentElement.dataset.settingsWaits = '';
         await new Promise((resolve) => addEventListener('settings-go', resolve, { once: true }));
       }
       failIfAsked(cmd);

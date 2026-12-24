@@ -28,31 +28,28 @@ export function watchUiErrors(): void {
 }
 
 /**
- * 설정을 읽어 고른 테마로 첫 화면을 보인다. 시작할 때 한 번 부른다.
+ * 설정을 읽어 고른 테마를 입힌다. 화면을 붙이기 전에 한 번 부르고 기다린다.
  *
- * 테마를 정하기 전에는 내용이 숨어 있고(app.css) Rust가 창에 칠한 색만 보인다. 읽지 못했거나 0.5초 안에
- * 오지 않으면 저장한 적 없는 설정과 같은 테마로 보인다. Rust도 이때 같은 색을 칠한다(window_state.rs의
- * `WAIT`). 늦게 온 설정은 App.svelte가 적용한다.
- *
- * 그 첫 화면이 나오면 Rust에 알려 비켜 둔 웹뷰를 제자리로 옮기게 한다(backdrop.rs의 `show_window`).
+ * 그동안은 바탕이 비어 있어 Rust가 창에 칠한 색만 보인다(tokens.css). 읽지 못했거나 0.5초 안에 오지 않으면
+ * 저장한 적 없는 설정과 같은 테마다. Rust도 이때 같은 색을 칠한다(window_state.rs의 `WAIT`). 늦게 온 설정은
+ * App.svelte가 적용한다.
  */
-export async function showInTheme(): Promise<void> {
-  // 숨어 있는 내용은 첫 내용으로 치지 않으므로 테마를 정한 뒤에 온다.
+export async function applySavedTheme(): Promise<void> {
+  await Promise.race([settings.load(), new Promise((resolve) => setTimeout(resolve, 500))]);
+  setTheme(settings.current ?? systemTheme);
+}
+
+/** 화면에 첫 내용이 나오면 Rust에 알려 비켜 둔 웹뷰를 제자리로 옮기게 한다(backdrop.rs의 `show_window`). */
+export function tellFirstPaint(): void {
   new PerformanceObserver((entries, observer) => {
     if (entries.getEntriesByName('first-contentful-paint').length === 0) return;
     observer.disconnect();
     // 알리지 못해도 Rust가 잠시 뒤에 옮긴다.
     windowShowPage().catch(() => {});
   }).observe({ type: 'paint', buffered: true });
-
-  const show = () => setTheme(settings.current ?? systemTheme);
-  const late = setTimeout(show, 500);
-  await settings.load();
-  clearTimeout(late);
-  show();
 }
 
-/** 앱이 보내는 알림을 받는다. 시작할 때 한 번 부른다. */
+/** 앱이 보내는 알림을 받는다. 화면을 붙인 뒤에 한 번 부른다. */
 export function listenAppEvents(): void {
   const { channel } = openChannel<AppEvent>((event) => {
     switch (event.type) {
