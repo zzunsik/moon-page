@@ -48,6 +48,7 @@
     "allow-font-list",
     "allow-font-remove",
     "allow-font-bytes",
-    "allow-window-set-fullscreen"
+    "allow-window-set-fullscreen",
+    "allow-window-show-page"
   ]
 }

@@ -1,5 +1,6 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
+mod backdrop;
 mod closing;
 mod commands;
 mod files;
@@ -109,7 +110,8 @@ pub fn run() {
             commands::font::font_list,
             commands::font::font_remove,
             commands::font::font_bytes,
-            commands::window::window_set_fullscreen
+            commands::window::window_set_fullscreen,
+            commands::window::window_show_page
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

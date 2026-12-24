@@ -1,0 +1,66 @@
+[
+  { "name": "처음 켬, OS 밝게", "os": "light", "settings": {}, "background": "#fbf8f1" },
+  { "name": "처음 켬, OS 어둡게", "os": "dark", "settings": {}, "background": "#1e1b17" },
+  {
+    "name": "밝게 고정, OS 어둡게",
+    "os": "dark",
+    "settings": { "theme.follow_os": false, "theme.name": "light" },
+    "background": "#fbf8f1"
+  },
+  {
+    "name": "어둡게 고정, OS 밝게",
+    "os": "light",
+    "settings": { "theme.follow_os": false, "theme.name": "dark" },
+    "background": "#1e1b17"
+  },
+  {
+    "name": "세피아 고정, OS 어둡게",
+    "os": "dark",
+    "settings": { "theme.follow_os": false, "theme.name": "sepia" },
+    "background": "#f1e7d0"
+  },
+  {
+    "name": "사용자 색 고정",
+    "os": "light",
+    "settings": {
+      "theme.follow_os": false,
+      "theme.name": "custom",
+      "theme.custom": { "background": "#123A5C", "text": "#f0f0f0" }
+    },
+    "background": "#123a5c"
+  },
+  {
+    "name": "고친 적 없는 사용자 색",
+    "os": "dark",
+    "settings": { "theme.follow_os": false, "theme.name": "custom" },
+    "background": "#e8eee9"
+  },
+  {
+    "name": "OS를 따르면 고정했던 테마를 쓰지 않는다",
+    "os": "light",
+    "settings": { "theme.follow_os": true, "theme.name": "dark", "theme.light_pair": "sepia" },
+    "background": "#f1e7d0"
+  },
+  {
+    "name": "OS를 따르고 어두울 때의 짝이 사용자 색",
+    "os": "dark",
+    "settings": {
+      "theme.follow_os": true,
+      "theme.light_pair": "sepia",
+      "theme.dark_pair": "custom",
+      "theme.custom": { "background": "#0b2b1a", "text": "#d8e8dc" }
+    },
+    "background": "#0b2b1a"
+  },
+  {
+    "name": "고정하면 짝을 쓰지 않는다",
+    "os": "dark",
+    "settings": {
+      "theme.follow_os": false,
+      "theme.name": "light",
+      "theme.light_pair": "sepia",
+      "theme.dark_pair": "sepia"
+    },
+    "background": "#fbf8f1"
+  }
+]
