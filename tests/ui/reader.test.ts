@@ -149,7 +149,8 @@ test('조각을 기다리는 동안 반대로 넘기면 나중에 누른 쪽으�
   await page.keyboard.press('PageDown');
   await page.keyboard.press('PageUp');
   await expect.poll(() => first(page, 3)).toBe('제2화');
-  await page.waitForTimeout(700);
+  // 한 쪽 더 넘어간다면 조각을 또 받은 뒤다. 조각의 지연보다 오래 기다린다.
+  await page.waitForTimeout(2200);
   expect(await first(page, 3)).toBe('제2화');
 });
 
