@@ -211,7 +211,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - `.github/workflows/perf.yml`은 실제 앱과 화면을 재는 참고 측정이다. 손으로 돌리거나 측정 도구를 바꾼 PR에서만 돌고 머지 판단에 쓰지 않는다.
 - `test-guard`는 PR에 변경 기록 조각이 있는지도 본다(아래 "릴리스").
 - `.github/workflows/installer.yml`은 설치 파일을 만들어 설치부터 지우기까지 시험한다. 설치 파일이 달라질 수 있는 PR과 릴리스에서만 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
-- `.github/workflows/windows-input.yml`은 실제 키보드와 마우스, 한국어 입력기로 앱을 써 본다(docs/testing.md "실제 앱 연기 시험"). 키, 포인터, 쪽 넘김, 창 상태를 고친 PR에서만 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
+- `.github/workflows/windows-input.yml`은 실제 키보드와 마우스, 한국어 입력기로 앱을 써 본다(docs/testing.md "실제 앱 연기 시험"). 앱(`src/`, `src-tauri/`, `crates/`, 빌드 설정과 의존성)이나 `tests/smoke/`를 고친 PR에서 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
 - `.github/workflows/release.yml`은 `v*` 태그에서만 돈다(아래 "릴리스").
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
 - `ui`의 묶음 하나가 10분을 넘기 시작하면 `ci.yml`의 `shard`에 번호를 더해 더 나눈다. 시간 제한을 늘리거나 시험을 빼지 않는다. 취소된 묶음이 있는 실행은 `build-plan`이 다시 쓰지 않는다.

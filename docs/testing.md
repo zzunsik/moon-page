@@ -114,10 +114,10 @@
   - NVDA는 "제1화"를 "제 1화"처럼 띄어 말한다. 빈칸을 빼고 견준다.
 - 대비 테마, 화면 배율, 텍스트 크기를 바꾸는 시험도 `CI`가 있을 때만 돈다(`display.mjs`). 끝나면 되돌린다. CI의 화면은 1920×1080까지만 커져서 배율은 175%까지만 본다.
 - 실제 키보드와 마우스는 `input.mjs`로 넣는다(`SendInput`). WebDriver의 키는 웹뷰로 바로 가서 Windows의 입력기와 웹뷰가 스스로 쓰는 단축키(F1, Ctrl++)를 거치지 않는다. 이런 것을 보는 시험(`input.test.mjs`, `ime.test.mjs`)과 배율을 바꾸거나 Windows를 끝낼 때의 메시지를 보내는 시험(`session.test.mjs`)은 `npm run test:smoke:input`으로 돌린다(#66).
-  - 시험만 2분 가까이 걸려 `smoke`에 넣지 않고 `.github/workflows/windows-input.yml`에서 돌린다. 관계있는 파일을 고친 PR에서만 돌고, 손으로도 돌릴 수 있다.
+  - 시험만 2분 가까이 걸려 `smoke`에 넣지 않고 `.github/workflows/windows-input.yml`에서 돌린다. 앱이나 `tests/smoke/`를 고친 PR에서 돌고, 손으로도 돌릴 수 있다.
   - 내 PC에서는 `CI`가 없어 모두 건너뛰고 성공으로 끝난다. `CI`를 켜고 돌리지 않는다. 마우스와 키보드를 가져가고 해상도, 배율, 입력 언어를 바꾼다. 끝나면 해상도와 입력 언어는 되돌리지만, 배율은 쓰던 값이 아니라 권장 배율이 되고 `ctfmon`은 뜬 채 남는다.
   - 정리는 `cleanUp`(`clean-up.mjs`)에 하나씩 넘긴다. 하나가 실패해도 나머지를 마저 한다. 이 경로는 `scripts/smoke-input-cleanup.test.mjs`가 앱 없이 돌려 본다.
-  - 이 시험이 지키는 파일이 늘면 `windows-input.yml`의 `paths`와 `scripts/ci-workflow.test.mjs`의 목록에 함께 적는다.
+  - `windows-input.yml`의 `paths`에는 앱에 들어가는 폴더를 통째로 적는다. 앱에 들어가는 폴더나 설정 파일이 저장소 맨 위에 새로 생기면 `paths`와 `scripts/ci-workflow.test.mjs`의 목록에 함께 적는다.
   - 입력은 맨 앞의 창이 받는다. 누르기 전에 `front()`를 부른다. 앱이 맨 앞에 오지 못하면 실패한다. 러너에서는 검색 창이 앞을 가리기도 한다.
   - 한국어 입력기는 러너에 들어 있다. 입력 언어를 바꾸고 `ctfmon`을 띄운 뒤, 초점이 있는 창의 자판을 바꿔야 한글이 조합된다(`ime.test.mjs`).
 - 내용이 같은 파일은 앱이 같은 책으로 합친다. 책을 여럿 여는 시험은 책마다 글을 다르게 쓴다.

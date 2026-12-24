@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cleanUp } from '../tests/smoke/clean-up.mjs';
 
 const fake = new URL('../tests/smoke/fake.mjs', import.meta.url);
 // 흉내에서 읽은 해상도와 입력 언어는 0이다. 시험이 바꾼 값과 달라 되돌린 것을 알아볼 수 있다.
@@ -16,6 +17,7 @@ for (const [file, failure, message, restored] of [
   ['input', 'input', '입력을 닫지 못했다', resolution],
   ['ime', 'close', '닫은 뒤에도 프로세스가 남았다', language],
   ['ime', 'input', '입력을 닫지 못했다', language],
+  ['session', 'close', '닫은 뒤에도 프로세스가 남았다', resolution],
   ['session', 'input', '입력을 닫지 못했다', resolution],
   ['session', 'scale', 'Windows 설정을 바꾸지 못했습니다(1): Scale(0)', resolution],
 ]) {
@@ -40,3 +42,16 @@ for (const [file, failure, message, restored] of [
     assert.ok(stderr.includes(message), `정리하다 난 오류가 없다:\n${stdout}${stderr}`);
   });
 }
+
+test('정리만 실패해도 나머지를 모두 한 뒤 첫 오류를 던진다', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const done = [];
+  const step = (name, error) => async () => {
+    done.push(name);
+    if (error) throw error;
+  };
+  const first = new Error('첫 오류');
+  const steps = [step('앱', first), step('입력', new Error('둘째 오류')), step('해상도')];
+  await assert.rejects(cleanUp(...steps), (error) => error === first);
+  assert.deepEqual(done, ['앱', '입력', '해상도']);
+});

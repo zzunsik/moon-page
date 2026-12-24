@@ -31,7 +31,7 @@ describe('껐다 켠 실제 앱', { skip: !ci }, () => {
   });
   afterEach(() =>
     cleanUp(
-      () => quit().catch(() => {}),
+      () => quit(),
       () => display.setScale(0),
       () => removeDataDir(dataDir),
       () => removeDataDir(novels),

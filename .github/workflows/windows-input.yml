@@ -1,44 +1,31 @@
 name: Windows 실제 입력
 
 # 실제 앱에 Windows의 키보드와 마우스, 한국어 입력기로 입력을 넣고, 배율을 바꾸거나 Windows를 끝낼 때를 흉내 낸다(#66).
-# 시험만 2분 가까이 걸려 모든 PR에서 돌지 않는다. 이 동작이 달라질 수 있는 PR에서만 돌고 ci-passed에는 들어가지 않는다.
+# 앱이나 연기 시험을 고친 PR에서 돌고 ci-passed에는 들어가지 않는다. 파일을 하나씩 적으면 빠뜨리므로 폴더로 적고, 빼는
+# 규칙(!)은 두지 않는다.
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
+      - .cargo/**
       - .github/workflows/windows-input.yml
+      - .npmrc
+      - .nvmrc
       - Cargo.lock
+      - Cargo.toml
+      - crates/**
+      - index.html
       - package-lock.json
       - package.json
-      - src-tauri/src/closing.rs
-      - src-tauri/src/lib.rs
-      - src-tauri/src/lifecycle.rs
-      - src-tauri/src/window_state.rs
-      - src-tauri/tauri.conf.json
-      - src/App.svelte
-      - src/lib/components/BookPanel.svelte
-      - src/lib/components/GroupDialog.svelte
-      - src/lib/components/PageView.svelte
-      - src/lib/components/Reader.svelte
-      - src/lib/components/ScrollView.svelte
-      - src/lib/components/SearchPanel.svelte
-      - src/lib/components/TextField.svelte
-      - src/lib/ime.ts
-      - src/lib/keys/**
-      - src/lib/reader/keys.ts
-      - src/lib/reader/pointer.ts
-      - src/lib/reader/scroll-end.ts
-      - src/lib/state/fullscreen.svelte.ts
-      - tests/smoke/clean-up.mjs
-      - tests/smoke/connections.mjs
-      - tests/smoke/display.mjs
-      - tests/smoke/ime.test.mjs
-      - tests/smoke/input.mjs
-      - tests/smoke/input.test.mjs
-      - tests/smoke/launch.mjs
-      - tests/smoke/reading.mjs
-      - tests/smoke/session.test.mjs
+      - public/**
+      - rust-toolchain.toml
+      - src-tauri/**
+      - src/**
+      - svelte.config.js
+      - tests/smoke/**
+      - tsconfig.json
+      - vite.config.ts
 
 permissions:
   contents: read

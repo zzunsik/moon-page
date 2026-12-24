@@ -4,7 +4,7 @@
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
 // - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
 // - 화면 시험의 묶음이 하나라도 성공하지 않으면 ci-passed가 통과하지 않는다(#144)
-// - windows-input.yml이 그 시험이 지키는 파일을 바꾼 PR에서 돌고, 돈 시험이 0개면 실패한다(#66)
+// - windows-input.yml이 앱이나 그 시험을 바꾼 PR에서 돌고, 돈 시험이 0개면 실패한다(#66)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
@@ -649,34 +649,27 @@ describe('실제 입력 시험 워크플로(windows-input.yml)', () => {
   const listed = (path) =>
     paths.some((p) => p === path || (p.endsWith('/**') && path.startsWith(p.slice(0, -2))));
 
-  test('시험이 지키는 앱 코드를 바꾼 PR에서 돈다', () => {
+  test('앱에 들어가는 폴더와 파일을 바꾼 PR에서 돈다', () => {
     const missing = [
-      // F1과 F11을 듣는 곳, 조합을 끝낸 키와 누르고 있는 키를 막는 곳
-      ...['src/App.svelte', 'src/lib/keys/composed-key.ts', 'src/lib/keys/held-press.ts'],
-      ...['src/lib/keys/key-map.ts', 'src/lib/state/fullscreen.svelte.ts'],
-      // 글자 크기, 쪽 넘김, 포인터, 파일 끝
-      ...['src/lib/components/Reader.svelte', 'src/lib/components/PageView.svelte'],
-      ...['src/lib/components/ScrollView.svelte', 'src/lib/reader/keys.ts'],
-      ...['src/lib/reader/pointer.ts', 'src/lib/reader/scroll-end.ts'],
-      // 한글을 조합하는 칸
-      ...['src/lib/ime.ts', 'src/lib/components/TextField.svelte'],
-      ...['src/lib/components/SearchPanel.svelte', 'src/lib/components/BookPanel.svelte'],
-      'src/lib/components/GroupDialog.svelte',
-      // 창 상태와 끝날 때의 순서
-      ...['src-tauri/src/lib.rs', 'src-tauri/src/closing.rs', 'src-tauri/src/lifecycle.rs'],
-      ...['src-tauri/src/window_state.rs', 'src-tauri/tauri.conf.json'],
-      ...['Cargo.lock', 'package.json', 'package-lock.json'],
+      ...['src/**', 'src-tauri/**', 'crates/**', 'public/**', 'index.html'],
+      ...['vite.config.ts', 'svelte.config.js', 'tsconfig.json', '.cargo/**'],
+      ...['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'],
+      ...['package.json', 'package-lock.json', '.npmrc', '.nvmrc'],
       '.github/workflows/windows-input.yml',
-    ].filter((path) => !listed(path));
+    ].filter((path) => !paths.includes(path));
     assert.deepEqual(missing, [], 'windows-input.yml의 paths에 없다');
+    const excluded = paths.filter((path) => /^['"]?!/.test(path));
+    assert.deepEqual(excluded, [], '빼는 규칙이 있으면 앱 코드가 빠질 수 있다');
   });
 
-  test('돌리는 시험과 그 시험이 가져오는 tests/smoke/의 파일을 바꾼 PR에서 돈다', () => {
+  test('돌리는 시험과 그 시험이 가져오는 파일을 바꾼 PR에서 돈다', () => {
     const files = scripts['test:smoke:input'].match(/tests\/smoke\/\S+/g);
     assert.equal(files.length, 3);
     for (const file of files) {
-      for (const [, name] of read(file).matchAll(/from '\.\/([^']+)'/g)) {
-        if (!files.includes(`tests/smoke/${name}`)) files.push(`tests/smoke/${name}`);
+      if (!file.endsWith('.mjs')) continue; // 앱 코드는 위의 폴더에 든다
+      for (const [, name] of read(file).matchAll(/from '(\.[^']+)'/g)) {
+        const path = new URL(name, `file:///${file}`).pathname.slice(1);
+        if (!files.includes(path)) files.push(path);
       }
     }
     const missing = files.filter((path) => !listed(path));
