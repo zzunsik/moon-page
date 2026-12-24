@@ -197,6 +197,7 @@ fn titles_and_near_misses_of_each_rule() {
         ("작가의\u{3000}말", Rule::Special, None, None),
         ("번외７", Rule::Special, None, None),
         ("막간(달밤)", Rule::Special, None, None),
+        ("서장", Rule::Special, None, None),
         ("종장·달밤", Rule::Special, None, None),
         ("Prologue[1]", Rule::Special, None, None),
     ];
