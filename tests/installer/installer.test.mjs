@@ -84,15 +84,16 @@ function install() {
 }
 
 /**
- * `text`가 든 설치 화면을 기다려 읽고, `press`가 있으면 누른다. `#1`이면 컨트롤의 번호, 아니면 이름이다. 누르기
- * 전의 컨트롤을 돌려준다.
+ * `text`가 든 설치 화면을 기다려 읽고, `press`가 있으면 누른다. `#1`이면 컨트롤의 번호, 아니면 이름이다. `close`면
+ * 창을 닫는다. 누르기 전의 컨트롤을 돌려준다.
  */
-function dialog(text, press = '', { enter = false, timeout = 20 } = {}) {
+function dialog(text, press = '', { enter = false, close = false, timeout = 20 } = {}) {
   const script = fileURLToPath(new URL('dialog.ps1', import.meta.url));
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script];
   args.push('-Text', text, '-Timeout', String(timeout));
   if (press) args.push('-Press', press);
   if (enter) args.push('-Enter');
+  if (close) args.push('-Close');
   const { status, stdout, stderr } = spawnSync('powershell', args, {
     encoding: 'utf8',
     timeout: (timeout + 30) * 1000,
@@ -338,4 +339,52 @@ test('데이터 삭제를 고르고 확인 창에서 "예"를 누르면 데이�
   await uninstallWithData(YES);
   await waitFor('데이터 폴더가 남았다', () => !existsSync(dataDir));
   assert.ok(existsSync(first), '원본 파일을 지웠다');
+});
+
+// 앱을 켜 둔 채 설치하거나 지울 때 묻는 창(#181). 글이 예전 것이어도 창을 찾아 글을 견주도록 두 글로 찾는다.
+const askToClose = '실행 중|열려 있습니다';
+
+/** 묻는 창의 글이 정한 문장이고 단추의 이름을 부르지 않는지 본다. 단추의 글자는 Windows의 언어를 따른다. */
+function assertAskToClose(t, controls) {
+  const names = (isButton) =>
+    controls
+      .filter(({ kind, name }) => (kind === 'Button') === isButton && name)
+      .map(({ name }) => name);
+  const buttons = names(true);
+  const text = names(false).join('\n').replaceAll('\r\n', '\n');
+  t.diagnostic(`묻는 창: ${JSON.stringify({ text, buttons })}`);
+  assert.equal(buttons.length, 2);
+  const labels = [...new Set([...buttons, '확인', '취소', 'OK', 'Cancel'])];
+  const named = labels.filter((label) => text.includes(label));
+  assert.deepEqual(named, [], '글이 단추의 이름을 부른다');
+  assert.equal(
+    text,
+    'Moon Page 앱이 열려 있습니다.\n계속하면 앱이 닫힙니다. 그만두려면 이 창을 닫으세요.',
+  );
+}
+
+test('앱을 켜 둔 채 설치하면 앱이 닫힌다고 묻고, 묻는 창을 닫으면 앱을 그대로 둔다', async (t) => {
+  t.after(() => spawnSync('taskkill', ['/F', '/IM', basename(setup)]));
+  install();
+  await openWithRegisteredCommand(first);
+  start(setup);
+  dialog('Moon Page', '#1');
+  dialog('이미 설치되어 있습니다', '#1');
+  dialog('설치할 폴더', '#1');
+  const asked = dialog(askToClose, '', { close: true });
+  dialog('설치가 취소되었습니다');
+  assert.ok(appIsRunning(), '그만두었는데 앱을 닫았다');
+  assertAskToClose(t, asked);
+});
+
+test('앱을 켜 둔 채 지우면 앱이 닫힌다고 묻고, 계속하면 앱을 닫고 지운다', async (t) => {
+  if (!existsSync(app)) install();
+  if (!appIsRunning()) await openWithRegisteredCommand(first);
+  start(join(installDir, 'uninstall.exe'));
+  dialog(deleteData, '#1');
+  const asked = dialog(askToClose, '#1');
+  dialog('성공적으로 제거하였습니다', '#1');
+  await waitFor('다 지우지 않았다', () => !existsSync(installDir));
+  assert.ok(!appIsRunning(), '지우기 프로그램이 켜진 앱을 닫지 않았다');
+  assertAskToClose(t, asked);
 });
