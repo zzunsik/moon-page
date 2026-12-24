@@ -233,6 +233,8 @@ test('오류 창이 떠 있어도 놓을 곳이 그 위에 보이고, 놓은 책
   /** 문구가 있는 곳의 그림. 둥근 모서리는 뒤가 비쳐 뺀다. */
   const drawn = async () => {
     await expect(target).toBeVisible();
+    // 글꼴이 오기 전에는 대체 글꼴로 그려 너비가 다르다(#76).
+    await page.evaluate(() => document.fonts.ready);
     const { x, y, width, height } = (await target.boundingBox())!;
     const clip = { x: x + 16, y: y + 8, width: width - 32, height: height - 16 };
     return (await page.screenshot({ clip })).toString('base64');
