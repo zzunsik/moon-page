@@ -243,6 +243,8 @@
   /**
    * 편 쪽이 `at`일 때 스크롤해 두는 거리. 앞 쪽의 글도 스크롤로 닿게 한다. 글을 그만큼 오른쪽에 두어 보이는
    * 것은 그대로다. 브라우저는 스크롤을 화면의 픽셀에 맞추므로, 화면 배율이 몇 %든 나누어떨어지게 올린다.
+   * CSS 변수로 넘기지 않고 요소마다 `left`를 적는다. 변수는 문단이 모두 물려받아, 넘길 때마다 조각 전체의
+   * 스타일을 다시 계산하고 메모리가 는다(#169).
    */
   const roomFor = (at: number) => Math.ceil((at * step) / 100) * 100;
 
@@ -323,7 +325,6 @@
     {const at = $derived(segment === current ? page : 0)}
     <div
       class={['clip', { hidden: segment !== current, leaving: segment === leaving }]}
-      style:--room="{roomFor(at)}px"
       {onscroll}
       {@attach scrolledTo(roomFor(at))}
     >
@@ -331,10 +332,12 @@
         data-seg={segment.start}
         style:column-count={spread.columns}
         style:column-gap="{spread.gap}px"
+        style:left="{roomFor(at)}px"
         style:transform="translateX({segment === current ? -page * step : 0}px)"
       >
         <Article {segment} />
       </article>
+      <div class="room" style:left="{roomFor(at)}px"></div>
     </div>
   {/each}
 </div>
@@ -354,13 +357,11 @@
   }
 
   /* 마지막 쪽이 덜 차도 편 쪽만큼 스크롤할 수 있게 한다. */
-  .clip::after {
+  .room {
     position: absolute;
     top: 0;
-    left: var(--room);
     width: 100%;
     height: 1px;
-    content: '';
   }
 
   /*
@@ -374,7 +375,6 @@
 
   article {
     position: relative;
-    left: var(--room);
     visibility: visible;
     height: 100%;
     column-fill: auto;
