@@ -43,6 +43,10 @@
   let measured = $state(0);
   /** 높이를 잴 때의 글자 크기. */
   let textSize = '';
+  /** 화면에 그려져 있는 열의 수. `columns`를 바꾸고 다시 그리기 전에는 서로 다르다. */
+  let drawnColumns = 1;
+  /** 마지막으로 맞춘 목록. */
+  let settled: readonly LibraryItem[] | undefined;
 
   const indexes = $derived(new Map(items.map((item, index) => [entryKey(item), index])));
   /** 높이가 같은 칸끼리 같은 값. */
@@ -109,16 +113,41 @@
     return hold(visible.find((cell) => cell.dataset.entry === focused) ?? visible[0]);
   }
 
-  /** 앞에서 고른 칸이 옮겨 갔으면 창에서는 제자리에 있게 스크롤한다. */
-  function keepPlace() {
+  /**
+   * 크기가 바뀐 것을 처음 재기 전에 독자가 스크롤했으면, 바뀌기 전의 배치에서 그 자리에 있던 칸을 고른다.
+   * 옮겨 간 곳에 그려 둔 칸이 없을 수 있고, 있어도 줄이 새로 나뉘는 중이라 다른 칸이다(#161).
+   * `tops`와 `columns`를 새로 정하기 전에 부른다.
+   */
+  function pickByOldRows() {
+    const from = -box.getBoundingClientRect().top;
+    // 줄 아래의 빈 곳만 걸친 줄은 보이는 줄이 아니다.
+    const [row, after] = rowsBetween(tops, from + gap, from + windowHeight);
+    const index = (focused === null ? undefined : indexes.get(focused)) ?? -1;
+    const focusedRow = Math.floor(index / columns);
+    const seen = focusedRow >= row && focusedRow < after;
+    const item = items[seen ? index : row * columns];
+    if (!item) return null;
+    const inGrid = tops[seen ? focusedRow : row];
+    return { key: entryKey(item), top: inGrid - from, inGrid, scrollY: window.scrollY };
+  }
+
+  /**
+   * 앞에서 고른 칸이 옮겨 갔으면 창에서는 제자리에 있게 스크롤한다. `resized`면 줄의 자리가 모두 달라진다.
+   * `relisted`면 `items`와 `tops`가 이미 새 목록의 것이라 바뀌기 전의 배치를 모른다.
+   */
+  function keepPlace(resized: boolean, relisted: boolean) {
     const before = held;
     const find = () => hold(cells().find((cell) => cell.dataset.entry === before?.key));
     const now = find();
-    if (!before || !now) return pick();
+    if (!before || !now) return resized && !relisted ? pickByOldRows() : pick();
     // 문서가 짧아지면 브라우저가 스크롤을 끝으로 당긴다. 격자 위가 바뀌면 격자의 위쪽 끝이 제자리에 있게 맞춘다.
     const pulled = now.scrollY < before.scrollY && isAtBottom(document.documentElement);
     const matched = Math.abs(now.top - now.inGrid - (before.top - before.inGrid)) < 1;
-    const byReader = now.scrollY !== before.scrollY && !pulled && !matched;
+    // 열의 수를 바꿔 다시 그리는 사이의 스크롤은 브라우저가 옮긴 것이다. 크기와 목록이 함께 바뀌면 독자의 것과 가를
+    // 수 없다. 두 경우 모두 앞에서 고른 칸을 그대로 둔다.
+    const unclear = columns !== drawnColumns || (resized && relisted);
+    const byReader = now.scrollY !== before.scrollY && !pulled && !matched && !unclear;
+    if (byReader && resized) return pickByOldRows();
     // 독자가 스크롤한 만큼은 되돌리지 않는다.
     const moved = byReader ? now.inGrid - before.inGrid : now.top - before.top;
     // 첫 줄이 보이면 위에 가려진 줄이 없다. 브라우저의 스크롤 보정처럼 그대로 둔다.
@@ -134,6 +163,8 @@
     const { gridTemplateColumns, columnGap, rowGap } = getComputedStyle(list);
     const tracks = gridTemplateColumns.split(' ');
     const { fontSize } = getComputedStyle(document.documentElement);
+    // 처음 잴 때는 바뀌기 전의 배치가 없다.
+    const resized = textSize !== '' && (fontSize !== textSize || tracks.length !== columns);
     if (fontSize !== textSize) heights.clear();
     textSize = fontSize;
     let changed = false;
@@ -144,7 +175,8 @@
       const { height } = cell.getBoundingClientRect();
       changed = heights.note(key, shapeOf(items[index]), height) || changed;
     }
-    held = keepPlace();
+    held = keepPlace(resized, items !== settled);
+    settled = items;
     columns = tracks.length;
     pitch = parseFloat(tracks[0]) + parseFloat(columnGap);
     gap = parseFloat(rowGap);
@@ -155,7 +187,9 @@
 
   $effect(() => {
     void [shown, tops];
+    const drawn = columns;
     untrack(settle);
+    drawnColumns = drawn;
   });
 
   onMount(() => {
