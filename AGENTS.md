@@ -147,7 +147,8 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 설정은 `.github/dependabot.yml`에 있다. cargo, npm, github-actions를 주 1회 확인하고 생태계마다 PR 하나에 모은다. 커밋 접두어는 `chore`다.
 - 보안 업데이트 PR은 이 묶음에 들어가지 않고 따로 온다.
 - Tauri는 Rust 크레이트와 npm 패키지의 부 버전이 다르면 `tauri build`가 실패한다. 부 버전이 오르는 주에는 cargo PR과 npm PR의 `app-build`가 각각 실패할 수 있다. 이때는 두 쪽을 한 PR에서 함께 올린다.
-- Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
+- 의존성을 올린 PR이 라이선스 고지 검사(`npm run build:release`)에서 막히면 [docs/release.md](docs/release.md) "라이선스 고지"의 순서대로 고친다.
+- Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`, `ci.yml`의 `ui`에 적은 이미지)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 두 곳의 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
 - Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전, NVDA를 모는 도구(`tests/smoke/nvda/package.json`)는 이 설정이 올리지 않는다. 사람이 올린다.
 
 ### Actions
