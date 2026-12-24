@@ -3,6 +3,9 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -27,5 +30,30 @@ for (const [file, failure, apps, message] of [
     assert.equal(count('[흉내] 앱을 닫음'), apps, `닫지 않은 앱이 있다:\n${stdout}`);
     assert.deepEqual([status, signal], [1, null], `스스로 끝나지 않았다:\n${stdout}`);
     assert.ok(stdout.includes(`Error: ${message}`), `처음 난 오류가 없다:\n${stdout}`);
+  });
+}
+
+// Windows에서는 띄우기 전에 msedgedriver를 내려받으므로 다른 OS에서만 돌린다.
+for (const [name, webviewParent, reason] of [
+  ['드라이버를 실행하지 못하면', '.', 'tauri-driver를 실행하지 못했습니다'],
+  ['WebView2의 폴더를 만들지 못하면', 'missing', 'ENOENT'],
+]) {
+  test(`${name} 만들던 폴더를 남기지 않는다`, { skip: process.platform === 'win32' }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'smoke-cleanup-'));
+    try {
+      const launch = new URL('../tests/smoke/launch.mjs', import.meta.url);
+      const code = `import { launchApp } from '${launch}'; await launchApp();`;
+      const { status, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+        // PATH에서 tauri-driver만 빠진다.
+        env: { PATH: '/usr/bin:/bin', TMPDIR: dir, RUNNER_TEMP: join(dir, webviewParent) },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      assert.equal(status, 1, stderr);
+      assert.ok(stderr.includes(reason), stderr);
+      assert.deepEqual(readdirSync(dir), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 }

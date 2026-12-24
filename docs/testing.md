@@ -103,6 +103,7 @@
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다. 예외: 네트워크를 먼저 막고 앱을 띄우는 시험은 켤 수 있다(`scenario.test.mjs`의 "네트워크가 막힌 실제 앱").
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
+- 창을 Win32 함수로 읽거나 바꿀 때는 `app-window.mjs`의 `inWindow`를 쓴다. `MainWindowHandle`은 창이 최소화됐거나 숨어 있으면 tao가 이벤트를 받으려고 만든 다른 창을 준다.
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - 화면 읽기 프로그램이 받는 이름과 역할은 `uia.mjs`의 `readElements`로 읽는다. UI Automation 트리를 읽는 순서대로 늘어놓은 것이다. 제목의 단계는 여기에 나오지 않아 NVDA 시험이 본다.
