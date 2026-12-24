@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { By, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
@@ -32,13 +33,15 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await click(app.driver, 'update.ask.no');
     await input.front();
   });
-  after(async () => {
-    await app?.close();
-    await input?.close();
-    display.setResolution(resolution);
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => app?.close(),
+      () => input?.close(),
+      () => resolution && display.setResolution(resolution),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
 
   const exists = async (css) => (await app.driver.findElements(By.css(css))).length > 0;
   const appears = (css, message) =>
@@ -47,7 +50,8 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   const bar = '[role="toolbar"]';
   const browsers = () => powershell('@(Get-Process msedge -ErrorAction Ignore).Count');
 
-  test('F1은 서재와 읽기 화면에서 단축키 목록만 띄우고 웹뷰의 도움말은 열지 않는다', async () => {
+  // 러너의 WebView2는 앱이 F1의 기본 동작을 막지 않아도 Edge 도움말을 열지 않았다. 도움말을 막는지는 이 시험으로 알 수 없다.
+  test('F1은 서재와 읽기 화면에서 단축키 목록을 띄우고, 다른 창이 앞에 나오지 않는다', async () => {
     const before = browsers();
     for (const place of ['서재', '읽기 화면']) {
       if (place === '읽기 화면') {

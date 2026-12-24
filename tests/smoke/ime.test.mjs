@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { By, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
@@ -36,13 +37,17 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
         addEventListener(type, ({ code, key, data, isComposing }) =>
           came.push([type, code ?? data, key, isComposing].filter((each) => each !== undefined).join(' ')), true);`);
   });
-  after(async () => {
-    await app?.close();
-    await input?.close();
-    if (languages) powershell(`Set-WinUserLanguageList ${languages} -Force -WarningAction Ignore`);
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => app?.close(),
+      () => input?.close(),
+      () =>
+        languages &&
+        powershell(`Set-WinUserLanguageList ${languages} -Force -WarningAction Ignore`),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
 
   const find = (locator, message) =>
     app.driver.wait(until.elementLocated(locator), 15_000, message);

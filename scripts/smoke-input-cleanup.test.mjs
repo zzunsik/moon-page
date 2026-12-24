@@ -23,11 +23,11 @@ for (const [file, failure, message, restored] of [
     const path = fileURLToPath(new URL(`../tests/smoke/${file}.test.mjs`, import.meta.url));
     const env = { ...process.env, FAKE_FAILURE: `button,${failure}` };
     delete env.NODE_TEST_CONTEXT; // 있으면 안쪽 시험이 결과를 글로 찍지 않는다
-    const { status, signal, stdout } = spawnSync(process.execPath, ['--import', fake.href, path], {
-      env,
-      encoding: 'utf8',
-      timeout: 15_000,
-    });
+    const { status, signal, stdout, stderr } = spawnSync(
+      process.execPath,
+      ['--import', fake.href, path],
+      { env, encoding: 'utf8', timeout: 15_000 },
+    );
     const count = (part) => stdout.split(`[흉내] ${part}`).length - 1;
     assert.ok(count('앱을 띄움') > 0, stdout);
     assert.equal(count('앱을 닫음'), count('앱을 띄움'), `닫지 않은 앱이 있다:\n${stdout}`);
@@ -37,6 +37,6 @@ for (const [file, failure, message, restored] of [
     assert.equal(count(restored), 1, `되돌리지 않은 설정이 있다:\n${stdout}`);
     assert.deepEqual([status, signal], [1, null], `스스로 끝나지 않았다:\n${stdout}`);
     assert.ok(stdout.includes('흉내: 첫 단추가 없다'), `처음 난 오류가 없다:\n${stdout}`);
-    assert.ok(stdout.includes(message), `정리하다 난 오류가 없다:\n${stdout}`);
+    assert.ok(stderr.includes(message), `정리하다 난 오류가 없다:\n${stdout}${stderr}`);
   });
 }

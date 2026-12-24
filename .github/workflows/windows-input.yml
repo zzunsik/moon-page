@@ -10,18 +10,33 @@ on:
       - .github/workflows/windows-input.yml
       - Cargo.lock
       - package-lock.json
+      - package.json
       - src-tauri/src/closing.rs
+      - src-tauri/src/lib.rs
       - src-tauri/src/lifecycle.rs
       - src-tauri/src/window_state.rs
       - src-tauri/tauri.conf.json
+      - src/App.svelte
+      - src/lib/components/BookPanel.svelte
+      - src/lib/components/GroupDialog.svelte
+      - src/lib/components/PageView.svelte
       - src/lib/components/Reader.svelte
       - src/lib/components/ScrollView.svelte
+      - src/lib/components/SearchPanel.svelte
+      - src/lib/components/TextField.svelte
       - src/lib/ime.ts
       - src/lib/keys/**
+      - src/lib/reader/keys.ts
       - src/lib/reader/pointer.ts
+      - src/lib/reader/scroll-end.ts
+      - src/lib/state/fullscreen.svelte.ts
+      - tests/smoke/clean-up.mjs
+      - tests/smoke/connections.mjs
+      - tests/smoke/display.mjs
       - tests/smoke/ime.test.mjs
       - tests/smoke/input.mjs
       - tests/smoke/input.test.mjs
+      - tests/smoke/launch.mjs
       - tests/smoke/reading.mjs
       - tests/smoke/session.test.mjs
 
@@ -74,4 +89,22 @@ jobs:
           netsh int ipv6 set dynamicport tcp start=49152 num=16383
 
       - name: 실제 입력 시험
-        run: npm run test:smoke:input
+        run: npm run test:smoke:input 2>&1 | tee "$RUNNER_TEMP/input-test.log"
+
+      # 건너뛰는 조건이 잘못 바뀌어 돈 시험이 0개면 실패한다.
+      - name: 시험 결과
+        if: success() || failure()
+        run: |
+          log="$RUNNER_TEMP/input-test.log"
+          count() { grep -E "^(ℹ|#) $1 [0-9]+" "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true; }
+          tests=$(count tests)
+          skipped=$(count skipped)
+          {
+            echo "### 실제 입력 시험"
+            echo "- 시험 ${tests:-0}개, 통과 $(count pass)개, 실패 $(count fail)개, 건너뜀 ${skipped:-0}개"
+            echo
+            echo '```'
+            grep -E '^ *(✔|✖|▶|﹣)' "$log" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$((${tests:-0} - ${skipped:-0}))" -gt 0 ] || { echo "실행된 실제 입력 시험이 없습니다."; exit 1; }

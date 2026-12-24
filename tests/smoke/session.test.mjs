@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { By, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { cleanUp } from './clean-up.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
@@ -28,16 +29,20 @@ describe('껐다 켠 실제 앱', { skip: !ci }, () => {
     dataDir = makeDataDir();
     novels = makeDataDir();
   });
-  afterEach(async () => {
-    await quit().catch(() => {});
-    display.setScale(0);
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
-  after(async () => {
-    await input?.close();
-    display.setResolution(resolution);
-  });
+  afterEach(() =>
+    cleanUp(
+      () => quit().catch(() => {}),
+      () => display.setScale(0),
+      () => removeDataDir(dataDir),
+      () => removeDataDir(novels),
+    ),
+  );
+  after(() =>
+    cleanUp(
+      () => input?.close(),
+      () => resolution && display.setResolution(resolution),
+    ),
+  );
 
   const start = async () => {
     app = await launchApp(dataDir);
