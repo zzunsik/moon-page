@@ -61,7 +61,7 @@ import { themeFromUrl } from './theme-param';
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
-// &marks=<바이트,…>   책 1에 미리 넣어 둔 북마크
+// &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
 // &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
@@ -169,7 +169,9 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   indexing: params.has('indexing'),
   detected: params.get('detected') ?? undefined,
 });
-for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
+for (const byte of params.get('marks')?.split(',') ?? []) {
+  reader.mark(Number(params.get('open') ?? 1), Number(byte));
+}
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
   const shelf = {

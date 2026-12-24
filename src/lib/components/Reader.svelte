@@ -17,6 +17,7 @@
   import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
+  import { onFontsArrive } from '../reader/late-fonts';
   import {
     defaultTypo,
     margins,
@@ -245,12 +246,8 @@
     untrack(() => void book.bookmarks.check());
   });
 
-  $effect(() => {
-    // 글꼴이 늦게 오면 쪽이 달라진다.
-    const check = () => void book.bookmarks.check();
-    document.fonts.addEventListener('loadingdone', check);
-    return () => document.fonts.removeEventListener('loadingdone', check);
-  });
+  // 글꼴이 늦게 오면 쪽이 달라진다. 자리를 맞출 때마다 함께 보지 않으면 화면에 없는 북마크를 지운다.
+  $effect(() => onFontsArrive(() => void book.bookmarks.check()));
 
   // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
   $effect(() => {

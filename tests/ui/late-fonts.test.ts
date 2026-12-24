@@ -217,6 +217,37 @@ for (const instead of Object.keys(stand) as Stand[]) {
   });
 }
 
+test('본문 글꼴만 와서 화면 밖으로 나간 북마크는 지워지지 않는다', async ({ page }) => {
+  // 좁은 글꼴로는 편 쪽에 있고, 본문 글꼴이 오면 다음 쪽으로 밀린다.
+  const byte = 300_200;
+  const arrive = await openWithoutFonts(
+    page,
+    '좁은 글꼴',
+    300_000,
+    {},
+    {
+      shape: 'full',
+      more: `&marks=${byte}`,
+    },
+  );
+  await page.keyboard.press('Enter');
+  const mark = page.getByRole('toolbar').getByRole('button', { name: '북마크', exact: true });
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+
+  await arrive(BODY);
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+b');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  const { bookmarks } = await page.evaluate(
+    () =>
+      JSON.parse(document.documentElement.dataset.shelf!) as {
+        bookmarks: Record<number, number[]>;
+      },
+  );
+  expect(bookmarks[7]).toHaveLength(2);
+  expect(bookmarks[7]).toContain(byte);
+});
+
 test('맑은 고딕으로 읽다가 바꾼 마루 부리가 늦게 와도 읽던 자리다', async ({ page }) => {
   const at = 9_000;
   await openWithFonts(page, at, { 'reader.mode': 'scroll' });
