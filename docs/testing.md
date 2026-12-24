@@ -61,6 +61,7 @@
 - `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
 - Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 쪽을 넘기는 마우스 휠은 `page.mouse.wheel(0, 100)`으로 굴린다. Windows 기본 설정(3줄)의 한 칸과 같은 값이다. DevTools는 거리와 상관없이 `wheelDeltaY`를 120으로 보내므로 120을 넘기면 두 값이 같은 정밀 터치패드가 된다. 합쳐진 칸, 터치패드, "한 화면씩" 설정은 `WheelEvent`를 만들어 보낸다(`tests/ui/turning.test.ts`, #140).
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 - CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
@@ -85,7 +86,7 @@
 ## 실제 앱 연기 시험
 
 - `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
-- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
+- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`, 마우스 휠은 `wheel.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
@@ -99,6 +100,7 @@
 - 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
 - 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
 - Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`).
+- 휠은 `SendInput`으로 굴린다. 휠 설정과 "텍스트 크기"를 바꾸므로 이것도 `CI`가 있을 때만 돌고 끝나면 되돌린다. 배율은 "텍스트 크기"로 만든다. 1% 단위로 정할 수 있고, WebView2가 화면 배율에 곱해 `devicePixelRatio`로 준다. 휠의 값은 화면 배율을 바꿨을 때와 같았다(#140). 받은 값은 시험 결과에 적는다(`wheel.test.mjs`).
 
 ## 성능
 
