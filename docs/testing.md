@@ -62,6 +62,8 @@
 - 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
+- CI의 `ui` job은 화면 시험을 세 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/3`처럼 돌린다.
+- CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 브라우저와 OS 글꼴이 이미지에 들어 있다. 글꼴을 더 깔지 않은 Linux 러너에서 돌렸을 때는 책이나 장의 끝으로 가는 시험(`next-file.test.ts` 등) 8개가 실패했다(#144).
 
 ### 스크린샷이 늘 같게 그려지는 조건
 
@@ -113,6 +115,7 @@
 - `node:test`와 `node:assert/strict`를 쓴다. 외부 의존성이 없다.
 - CI는 이 시험을 Linux(`web` job)와 Windows(`perf` job)에서 모두 돌린다.
 - 다른 프로그램을 부르는 스크립트는 `PATH` 앞에 가짜를 두고 시험한다. Windows의 `spawnSync('이름')`은 셸 스크립트를 건너뛰고 진짜 프로그램을 부르므로 `node` 실행 파일을 `이름.exe`로 복사해 쓴다(`scripts/security-check.test.mjs`의 `bin`). 시험하려고 스크립트에 부를 프로그램을 바꾸는 설정을 만들지 않는다.
+- `ci.yml`의 `build-plan`과 `ci-passed`가 내리는 판정은 그 단계의 셸 코드를 bash와 jq로 그대로 돌려 시험한다(`scripts/ci-workflow.test.mjs`). Linux에서만 도는 단계라 Windows에서는 건너뛴다. bash나 jq가 없는 PC에서도 건너뛰지만 CI의 Linux에서는 실패한다.
 - git을 다루는 스크립트는 임시 폴더에 git 저장소를 만들어 커밋을 쌓고 판정한다. 테스트가 끝나면 지운다(`scripts/test-guard.test.mjs`, `scripts/identifier-scan.test.mjs`).
 - 식별 정보 스캔 시험의 금지어는 지어낸 값만 쓰고, 목록 파일은 임시 폴더에 만들어 `MOON_PAGE_DENYLIST`로 넘긴다.
 - pre-push 훅은 임시 저장소의 `core.hooksPath`를 저장소의 `.githooks`로 맞추고 임시 bare 원격으로 실제 `git push`를 해서, 막힌 push가 원격에 아무것도 남기지 않는지 본다(`scripts/identifier-scan.test.mjs`). 공개 저장소로 금지어 커밋을 push해 시험하지 않는다.
