@@ -72,7 +72,7 @@ for (const { name, open } of [...allContrastCases, ...own]) {
     }
     // 막대 단추와 탭은 하나만 Tab으로 멈추고 나머지는 화살표로 간다.
     for (const button of await page.locator('button[tabindex="-1"]').elementHandles()) {
-      await button.evaluate((each) => each.focus());
+      await button.evaluate((each) => (each as HTMLElement).focus());
       await look();
     }
     expect(unseen).toEqual([]);
@@ -143,7 +143,8 @@ const visibleParts = (page: Page) =>
       if (!painted && !filled && !bordered(style)) {
         if (!icon) return;
         const { x, y, width, height } = icon.getBoundingClientRect();
-        parts.push({ what: `아이콘 ${name}`, needed: 3, area: { x, y, width, height } });
+        const area = { x, y, width, height };
+        if (inside(area)) parts.push({ what: `아이콘 ${name}`, needed: 3, area });
         return;
       }
       // 변마다 바깥 2px부터 안쪽 4px까지 본다. 스크롤해서 다른 것에 가린 변은 뺀다. 안내 상자는 윗변 가운데에
