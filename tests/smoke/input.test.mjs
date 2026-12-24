@@ -1,0 +1,183 @@
+// 실제 앱에 키보드와 마우스로 넣은 입력(#41, #127). 맨 앞의 창이 받으므로 CI의 Windows에서만 돈다.
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { By, until } from 'selenium-webdriver';
+import { text } from '../../src/lib/strings/ko.ts';
+import { powershell } from './connections.mjs';
+import * as display from './display.mjs';
+import { openInput } from './input.mjs';
+import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
+import { click, invoke, openBook, writeBook } from './reading.mjs';
+
+const ci = Boolean(process.env.CI) && process.platform === 'win32';
+/** 빠르기마다 몇 번 올려 볼지. */
+const REPEAT = 2;
+
+describe('실제 키보드와 마우스', { skip: !ci }, () => {
+  let dataDir;
+  let novels;
+  let novel;
+  let input;
+  let app;
+  let resolution;
+  before(async () => {
+    resolution = display.readResolution();
+    display.setResolution([1920, 1080]);
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    novel = writeBook(novels, '정류장');
+    input = openInput();
+    app = await launchApp(dataDir);
+    await click(app.driver, 'update.ask.no');
+    await input.front();
+  });
+  after(async () => {
+    await app?.close();
+    await input?.close();
+    display.setResolution(resolution);
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  const exists = async (css) => (await app.driver.findElements(By.css(css))).length > 0;
+  const appears = (css, message) =>
+    app.driver.wait(until.elementLocated(By.css(css)), 5_000, message);
+  const gone = (css, message) => app.driver.wait(async () => !(await exists(css)), 5_000, message);
+  const bar = '[role="toolbar"]';
+  const browsers = () => powershell('@(Get-Process msedge -ErrorAction Ignore).Count');
+
+  test('F1은 서재와 읽기 화면에서 단축키 목록만 띄우고 웹뷰의 도움말은 열지 않는다', async () => {
+    const before = browsers();
+    for (const place of ['서재', '읽기 화면']) {
+      if (place === '읽기 화면') {
+        await openBook(app.driver, dataDir, novel);
+        await click(app.driver, 'reader.guide.close');
+        await input.front();
+      }
+      await input.press('F1');
+      const title = await appears('dialog[open] h2', `${place}에서 목록이 뜨지 않았다`);
+      assert.equal(await title.getText(), text('keys.title'));
+      await app.driver.sleep(1_500); // 도움말은 다른 프로세스가 늦게 띄운다
+      assert.match(await input.foreground(), /^moon-page /, `${place}에서 다른 창이 앞에 나왔다`);
+      assert.equal(browsers(), before, `${place}에서 브라우저가 열렸다`);
+      await input.press('Escape');
+      await gone('dialog[open]', '목록이 닫히지 않았다');
+    }
+  });
+
+  test('글자 크기 키는 본문의 글자만 바꾸고 웹뷰를 확대하지 않는다', async () => {
+    // 글꼴마다 크기를 보정하므로 화면의 글자는 설정한 크기에 비례한다.
+    const look = () =>
+      app.driver.executeScript(`
+        const { fontSize } = getComputedStyle(document.querySelector('main [data-p]'));
+        return [parseFloat(fontSize), devicePixelRatio, innerWidth];`);
+    const [drawn, ...view] = await look();
+    const { 'typo.size': size } = await invoke(app.driver, 'settings_get');
+    const sized = (to) => Math.round((drawn / size) * to * 100) / 100;
+    for (const [larger, smaller, reset] of [
+      ['Control+Equal', 'Control+Minus', 'Control+0'],
+      ['Control+Shift+Equal', 'Control+Minus', 'Control+0'],
+      ['Control+NumpadAdd', 'Control+NumpadSubtract', 'Control+Numpad0'],
+    ]) {
+      const became = async (combo, expected) => {
+        await input.press(combo);
+        const now = async () => {
+          const [font, ...rest] = await look();
+          return [Math.round(font * 100) / 100, ...rest];
+        };
+        const right = [sized(expected), ...view];
+        await app.driver.wait(async () => (await now())[0] === right[0], 5_000).catch(() => {});
+        assert.deepEqual(await now(), right, combo);
+      };
+      await became(larger, size + 1);
+      await became(larger, size + 2);
+      await became(smaller, size + 1);
+      await became(reset, size);
+    }
+  });
+
+  test('Enter를 누르고 있어도 막대만 나오고 막대의 단추를 누르지 않는다', async () => {
+    await input.press('Enter', { hold: 1_000 });
+    await app.driver.sleep(500);
+    assert.ok(await exists(bar), '막대가 나오지 않았다');
+    assert.ok(await exists('main [data-p]'), '서재로 나갔다');
+    // 막대의 첫 단추에 초점이 있다. 뗐다가 새로 누르면 듣는다.
+    await input.press('Escape');
+    await gone(bar, '막대가 닫히지 않았다');
+  });
+
+  /** 화면 전체의 크기와 웹뷰의 위쪽 끝(px). */
+  const place = async () => {
+    const [left, top] = await input.origin();
+    const [width, height, scale] = await app.driver.executeScript(
+      'return [innerWidth, innerHeight, devicePixelRatio]',
+    );
+    return { left, top, right: left + width * scale, bottom: top + height * scale };
+  };
+  const hideBar = async () => {
+    if (await exists(bar)) await input.press('Escape');
+    await gone(bar, '막대가 닫히지 않았다');
+  };
+
+  test('최대화한 창에서 포인터를 어떤 빠르기로 맨 위까지 올려도 막대가 나온다', async (t) => {
+    await app.driver.manage().window().maximize();
+    await input.front();
+    const { top, right, bottom } = await place();
+    assert.ok(top > 0 && right === 1920, `최대화하지 못했다: ${top} ${right}`);
+    const middle = [960, Math.round(bottom / 2)];
+    const slow = [];
+    for (const speed of [500, 1_250, 2_500, 5_000, 10_000]) {
+      let opened = 0;
+      for (let i = 0; i < REPEAT; i++) {
+        await input.move(middle, [960, 0], speed);
+        await appears(bar).then(
+          () => (opened += 1),
+          () => {},
+        );
+        await input.move([960, 0], middle, 20_000);
+        await hideBar();
+      }
+      t.diagnostic(`${speed}px/s: ${opened}/${REPEAT}`);
+      if (opened < REPEAT) slow.push(speed);
+    }
+    assert.deepEqual(slow, []);
+  });
+
+  test('막대가 나온 뒤 포인터를 제목 표시줄에 두면 숨고, 막대로 내려오면 숨지 않는다', async () => {
+    const { top } = await place();
+    await input.move([960, 500], [960, top / 2], 2_500);
+    await appears(bar, '막대가 나오지 않았다');
+    await app.driver.sleep(2_000);
+    assert.ok(await exists(bar), '3초가 되기 전에 숨었다');
+    await app.driver.sleep(2_000);
+    assert.ok(!(await exists(bar)), '3초가 지나도 숨지 않았다');
+
+    await input.move([960, 500], [960, top / 2], 2_500);
+    await appears(bar, '막대가 나오지 않았다');
+    await input.move([960, top / 2], [960, top + 26], 500);
+    await app.driver.sleep(4_000);
+    assert.ok(await exists(bar), '막대 위에 있는데 숨었다');
+    await input.move([960, top + 26], [960, 500], 2_500);
+    await hideBar();
+  });
+
+  test('옆이나 아래로 빠르게 나가면 막대가 나오지 않는다', async () => {
+    await app.driver.manage().window().setRect({ x: 400, y: 200, width: 1000, height: 700 });
+    await input.front();
+    const { left, top, right, bottom } = await place();
+    const middle = [(left + right) / 2, (top + bottom) / 2];
+    for (const to of [
+      [left - 200, middle[1]],
+      [right + 200, middle[1]],
+      [middle[0], bottom + 100],
+    ]) {
+      for (const speed of [2_500, 10_000]) {
+        await input.move(middle, to, speed);
+        await app.driver.sleep(400);
+        assert.ok(!(await exists(bar)), `${to}로 ${speed}px/s`);
+      }
+    }
+    await input.move([right + 200, middle[1]], middle, 20_000);
+  });
+});

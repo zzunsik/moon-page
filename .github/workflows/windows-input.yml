@@ -1,0 +1,75 @@
+name: Windows 실제 입력
+
+# 실제 앱에 Windows의 키보드와 마우스, 한국어 입력기로 입력을 넣고, 배율을 바꾸거나 Windows를 끝낼 때를 흉내 낸다(#66).
+# 시험만 2분 가까이 걸려 모든 PR에서 돌지 않는다. 이 동작이 달라질 수 있는 PR에서만 돌고 ci-passed에는 들어가지 않는다.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-input.yml
+      - Cargo.lock
+      - package-lock.json
+      - src-tauri/src/closing.rs
+      - src-tauri/src/lifecycle.rs
+      - src-tauri/src/window_state.rs
+      - src-tauri/tauri.conf.json
+      - src/lib/components/Reader.svelte
+      - src/lib/keys/**
+      - src/lib/reader/pointer.ts
+      - tests/smoke/ime.test.mjs
+      - tests/smoke/input.mjs
+      - tests/smoke/input.test.mjs
+      - tests/smoke/reading.mjs
+      - tests/smoke/session.test.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-input-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  input:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Rust 툴체인
+        run: rustup toolchain install && rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 디버그 빌드(번들 없음)
+        run: npm run tauri build -- --debug --no-bundle
+
+      # 두 단계의 까닭은 ci.yml의 smoke job에 있다.
+      - name: WebView2 디버그 포트 허용
+        shell: pwsh
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v moon-page.exe /t REG_SZ /d "--remote-debugging-port=0" /f
+
+      - name: 자동 할당 포트에서 65535번 빼기
+        run: |
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383
+          netsh int ipv6 set dynamicport tcp start=49152 num=16383
+
+      - name: 실제 입력 시험
+        run: npm run test:smoke:input
