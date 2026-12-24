@@ -64,12 +64,12 @@ public static class WindowColors {
     Stopwatch clock = Stopwatch.StartNew();
     // 디버그 빌드의 콘솔 창이 앱을 가리지 않게 한다.
     Process app = Process.Start(new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true });
-    try { return Watch(app, behind.Handle, clock, length, killWebview, key); }
+    try { return Watch(app, clock, length, killWebview, key); }
     // 앱이 남으면 이 프로세스의 출력을 쥐고 있어 부른 쪽이 끝나지 않는다.
     finally { if (!app.HasExited) app.Kill(); }
   }
 
-  static string Watch(Process app, IntPtr behind, Stopwatch clock, int length, bool killWebview, byte key) {
+  static string Watch(Process app, Stopwatch clock, int length, bool killWebview, byte key) {
     IntPtr window = IntPtr.Zero;
     while (window == IntPtr.Zero || !IsWindowVisible(window)) {
       // WebView2가 데이터 폴더를 처음 만들 때 러너의 디스크가 느리면 15초를 넘기도 한다(#145).
@@ -78,6 +78,8 @@ public static class WindowColors {
       window = Find(app.Id);
     }
     long shown = clock.ElapsedMilliseconds;
+    // 앞의 앱이나 웹뷰가 끝나면 Windows가 러너의 콘솔을 앞으로 올리기도 한다. 다른 창이 가리지 않게 맨 위에 둔다.
+    SetWindowPos(window, (IntPtr)(-1), 0, 0, 0, 0, 0x4013); // HWND_TOPMOST. 크기, 자리, 초점은 그대로고 기다리지 않는다
     if (killWebview) {
       foreach (Process each in Process.GetProcessesByName("msedgewebview2")) {
         try { each.Kill(); } catch (Exception) { } // 앞의 것과 함께 끝났다
@@ -98,8 +100,6 @@ public static class WindowColors {
     int frames = 0;
     long now, drawn = -1;
     while ((now = clock.ElapsedMilliseconds - shown) < length) {
-      // 웹뷰의 프로세스가 끝나면 Windows가 뒤에 깐 창을 앞으로 올리기도 한다. 앱의 창 바로 아래에 둔다.
-      SetWindowPos(behind, window, 0, 0, 0, 0, 0x13); // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
       if (key != 0 && now > length / 2) {
         keybd_event(key, 0, 0, UIntPtr.Zero);
         keybd_event(key, 0, 2, UIntPtr.Zero); // KEYEVENTF_KEYUP
