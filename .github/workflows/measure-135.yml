@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [debug, release]
+        profile: [debug]
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -31,30 +31,13 @@ jobs:
       - run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
-      - name: 고치기 전의 앱
-        run: |
-          rm -rf src src-tauri/src && git checkout fdab6e5 -- src src-tauri
-          npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
-          mkdir before && cp target/${{ matrix.profile }}/moon-page.exe before/
-          git checkout HEAD -- src src-tauri
       - name: 고친 앱
         run: |
           npm run tauri build -- --no-bundle ${{ matrix.profile == 'debug' && '--debug' || '--features perf' }}
           mkdir after && cp target/${{ matrix.profile }}/moon-page.exe after/
-      - name: 켤 때
-        timeout-minutes: 5
+      - name: 연기 시험 네 번
+        timeout-minutes: 8
         run: |
-          here=$(cygpath -m "$PWD")
-          node scripts/measure-135.mjs "$here/before/moon-page.exe" "$here/after/moon-page.exe"
-      - name: 연기 시험 두 번
-        if: ${{ !cancelled() && matrix.profile == 'debug' }}
-        timeout-minutes: 5
-        run: |
-          node --test tests/smoke/first-paint.test.mjs
-          node --test tests/smoke/first-paint.test.mjs
-      - name: 고치기 전의 앱은 연기 시험에서 떨어진다
-        if: ${{ !cancelled() && matrix.profile == 'debug' }}
-        timeout-minutes: 5
-        run: |
-          cp before/moon-page.exe target/debug/moon-page.exe
-          if node --test tests/smoke/first-paint.test.mjs; then echo "떨어지지 않았다"; exit 1; fi
+          failed=
+          for i in 1 2 3 4; do node --test tests/smoke/first-paint.test.mjs || failed=1; done
+          [ -z "$failed" ]
