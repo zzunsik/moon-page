@@ -47,6 +47,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
+// &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다. 기다리면 <html data-settings-waits>가 있다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
@@ -109,6 +110,7 @@ import { themeFromUrl } from './theme-param';
 // &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
 // &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
+// 첫 화면을 그렸다고 알리면(window_show_page) 그때의 테마를 <html data-page-shown>에 적는다
 // 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -218,6 +220,9 @@ addEventListener('fail-open', (event) => {
 });
 
 let books = manyBooks(Number(params.get('library')));
+/** 시작할 때 온 알림. Rust는 책을 서재에 넣은 뒤에 알리므로 목록에는 처음부터 있다. */
+const startEvent = JSON.parse(params.get('event') ?? 'null') as AppEvent | null;
+if (startEvent?.type === 'files_added') books = manyBooks(books.length + startEvent.added);
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 let works: MockWork[] = [];
 if (params.has('works')) {
@@ -307,18 +312,23 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_subscribe': {
       const { events } = args as { events: Channel<AppEvent> };
-      if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
-      if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
-      const version = params.get('update');
-      if (version) events.onmessage({ type: 'update_available', version });
-      const send = (event: AppEvent) => {
+      // Rust가 채널로 보내는 것처럼 부른 쪽의 일이 끝난 뒤에 온다.
+      const later = new MessageChannel();
+      later.port1.onmessage = () => {
+        later.port1.close();
+        if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
+        if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
+        const version = params.get('update');
+        if (version) events.onmessage({ type: 'update_available', version });
+        if (startEvent) events.onmessage(startEvent);
+      };
+      later.port2.postMessage(null);
+      addEventListener('app-event', (sent) => {
+        const event = (sent as CustomEvent<AppEvent>).detail;
         // 넣은 책은 서재 목록에도 들어 있다.
         if (event.type === 'files_added') books = manyBooks(books.length + event.added);
         events.onmessage(event);
-      };
-      const event = params.get('event');
-      if (event) send(JSON.parse(event) as AppEvent);
-      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
+      });
       return null;
     }
     case 'library_pick_files':
@@ -342,6 +352,10 @@ mockIPC(async (cmd, args) => {
       failOnce(cmd);
       return null;
     case 'settings_get':
+      if (params.has('settings_waits')) {
+        document.documentElement.dataset.settingsWaits = '';
+        await new Promise((resolve) => addEventListener('settings-go', resolve, { once: true }));
+      }
       failIfAsked(cmd);
       return stored;
     case 'settings_set': {
@@ -579,6 +593,10 @@ mockIPC(async (cmd, args) => {
     case 'window_set_fullscreen':
       record(cmd, (args as { on: boolean }).on);
       failOnce(cmd);
+      return null;
+    case 'window_show_page':
+      // 테마를 정하기 전에 알리면 빈 문자열이다.
+      document.documentElement.dataset.pageShown = document.documentElement.dataset.theme ?? '';
       return null;
     case 'app_close_ready':
       recordRead('close_ready');
