@@ -6,13 +6,36 @@ const REST_MS = 150;
 const SWIPE = 40;
 /** 마우스 휠 한 칸의 wheelDelta. */
 const NOTCH = 120;
-/** 터치패드의 wheelDelta는 움직인 거리의 3배다. */
-const TOUCHPAD_RATIO = 3;
+/** Windows의 휠 설정이 "한 화면씩"일 때의 deltaMode. */
+const BY_PAGE = 2;
+/** "한 화면씩"일 때 한 칸을 민 거리로 치는 값(px). 기본 설정(3줄)의 한 칸과 같다. */
+const PAGE_NOTCH = 100;
 
-type Wheel = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'ctrlKey' | 'timeStamp'> & {
-  /** 표준에는 없지만 웹뷰에 있다. 휠을 몇 칸 굴렸는지를 OS의 설정과 상관없이 알려 준다. */
+type Wheel = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'ctrlKey' | 'timeStamp'> & {
+  /** 표준에는 없지만 웹뷰에 있다. 휠을 몇 칸 굴렸는지를 OS의 줄 수 설정과 상관없이 알려 준다. */
   wheelDeltaY?: number;
 };
+
+/**
+ * 휠의 값을 굴린 칸 수와 민 거리(px)로 바꾼다. 칸으로 끊어지지 않는 휠이면 `notches`가 0이다.
+ * 배율과 휠 설정마다 앱이 실제로 받는 값은 #140에 적었다.
+ */
+function read({ deltaY, deltaMode, wheelDeltaY = 0 }: Wheel, scale: number) {
+  const byPage = deltaMode === BY_PAGE;
+  // "한 화면씩"의 값은 배율로 나뉘어 온다. 125%의 한 칸은 deltaY 0.8, wheelDeltaY -96이다.
+  const pages = deltaY * scale;
+  const rolled = Math.abs(byPage ? pages * NOTCH : wheelDeltaY);
+  const notches = Math.round(rolled / NOTCH);
+  // 웹뷰가 소수를 버려 배율에 따라 한 칸이 119로도 온다.
+  const whole = Math.abs(rolled - notches * NOTCH) <= 1;
+  // 정밀 터치패드는 두 값이 같다. 소수를 한쪽만 버려 1이 조금 넘게 벌어지기도 한다. 마우스의 한 칸은
+  // 줄 수를 어떻게 정해도 두 값이 13 넘게 다르다(한 줄이 100/3px이다).
+  const touchpad = !byPage && Math.abs(rolled - Math.abs(deltaY)) < 2;
+  return {
+    notches: whole && !touchpad ? notches : 0,
+    distance: byPage ? pages * PAGE_NOTCH : deltaY,
+  };
+}
 
 /** 한 번의 휠로 넘길 쪽 수와 방향. */
 interface Turns {
@@ -33,12 +56,12 @@ export class WheelTurns {
   /** 한 칸씩 끊어지지 않는 휠이 섞였는지. */
   #smooth = false;
 
-  /** 이 휠로 넘길 쪽. 넘기지 않으면 `null`이다. */
-  turn({ deltaX, deltaY, ctrlKey, timeStamp, wheelDeltaY = 0 }: Wheel): Turns | null {
+  /** 이 휠로 넘길 쪽. 넘기지 않으면 `null`이다. `scale`은 화면 배율이다. */
+  turn(wheel: Wheel, scale = devicePixelRatio): Turns | null {
+    const { deltaX, deltaY, ctrlKey, timeStamp } = wheel;
     // Ctrl+휠은 넘기는 데 쓰지 않는다.
     if (ctrlKey) return null;
-    const first = timeStamp - this.#last > REST_MS;
-    if (first) {
+    if (timeStamp - this.#last > REST_MS) {
       this.#turned = null;
       this.#pushed = 0;
       this.#smooth = false;
@@ -47,23 +70,19 @@ export class WheelTurns {
     if (deltaY === 0 || Math.abs(deltaX) > Math.abs(deltaY)) return null;
 
     const direction = deltaY > 0 ? 'next' : 'prev';
-    if (wheelDeltaY === 0 || wheelDeltaY % NOTCH !== 0) this.#smooth = true;
+    const { notches, distance } = read(wheel, scale);
+    if (notches === 0) this.#smooth = true;
     if (!this.#smooth) {
       this.#turned = direction;
-      // 터치패드로 세게 민 첫 값이 우연히 두 칸과 같을 수 있다. 화면 배율 250%의 마우스도 비율이 같아서
-      // 첫 값만 이렇게 본다.
-      if (first && Math.abs(wheelDeltaY) === TOUCHPAD_RATIO * Math.abs(deltaY)) {
-        return { direction, pages: 1 };
-      }
       // 앞의 휠을 처리하는 동안 온 칸은 이벤트 하나로 합쳐져 온다.
-      return { direction, pages: Math.abs(wheelDeltaY) / NOTCH };
+      return { direction, pages: notches };
     }
     // 이미 넘긴 쪽으로는 세지 않는다. 손가락이 조금 되돌아온 것도 여기서 지워진다.
     if (direction === this.#turned) {
       this.#pushed = 0;
       return null;
     }
-    this.#pushed += deltaY;
+    this.#pushed += distance;
     if (Math.abs(this.#pushed) < SWIPE) return null;
     this.#pushed = 0;
     this.#turned = direction;
