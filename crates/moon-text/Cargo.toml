@@ -1,0 +1,41 @@
+[package]
+name = "moon-text"
+description = "Pure text processing for moon-page"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# tauri, 저장소, 스레드에 기대지 않는다(docs/architecture.md 2.1절).
+# 아직 쓰지 않는 의존성은 구현 이슈가 쓴다.
+[dependencies]
+blake3 = "1.8.9"
+chardetng = "1.0.0"
+encoding_rs = "0.8.44"
+memchr = "2.8.4"
+regex = "1.13.2"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+[[bench]]
+name = "encoding"
+harness = false
+
+[[bench]]
+name = "ident"
+harness = false
+
+[[bench]]
+name = "reading"
+harness = false
+
+[[bench]]
+name = "search"
+harness = false

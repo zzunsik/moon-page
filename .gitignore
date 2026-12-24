@@ -1,0 +1,48 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node
+node_modules/
+dist/
+dist-ui/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# Tauri 생성물
+# capabilities 자동 완성용 스키마는 빌드할 때마다 다시 생긴다(공식 템플릿과 같다).
+# gen/ 아래 다른 파일(모바일 프로젝트 등)이 생기면 그때 커밋 여부를 정한다.
+src-tauri/gen/schemas/
+src-tauri/WixTools/
+
+# 빌드·테스트 부산물
+coverage/
+test-results/
+*.log
+*.tmp
+
+# 로컬 설정과 비밀 정보
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+.claude/settings.local.json
+
+# 에디터
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini

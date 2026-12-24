@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시안 D 연재 스크롤 — moon-page</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+:root {
+  --body-font: "Malgun Gothic", "맑은 고딕", "Pretendard", "Apple SD Gothic Neo", sans-serif;
+  --ui-font: "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
+}
+[data-theme="light"] {
+  --bg: #FAFAFA; --fg: #222222; --accent: #0F7B6C; --muted: #5E5E5E;
+  --barbg: #FFFFFF; --line: #E4E4E4; --hover: #E8F3F1; --scrim: rgba(0, 0, 0, .28); --accent-fg: #FFFFFF; --cv-l: 86%; --cv-s: 28%;
+}
+[data-theme="dark"] {
+  --bg: #121212; --fg: #E3E3E3; --accent: #4FC3A1; --muted: #A0A0A0;
+  --barbg: #1C1C1C; --line: #2E2E2E; --hover: #1D2B27; --scrim: rgba(0, 0, 0, .55); --accent-fg: #0B1F19; --cv-l: 26%; --cv-s: 18%; --cv-fl: 86%;
+}
+[data-theme="sepia"] {
+  --bg: #F3EAD8; --fg: #33291C; --accent: #0F6E61; --muted: #66594A;
+  --barbg: #F8F1E3; --line: #DCCFB5; --hover: #E3E3CF; --scrim: rgba(51, 41, 28, .28); --accent-fg: #FFFFFF; --cv-l: 80%; --cv-s: 26%;
+}
+.bar {
+  position: absolute; top: 0; left: 0; right: 0; height: 56px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 0 16px;
+  background: var(--barbg); border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.bar .btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border-radius: 8px; color: var(--fg); }
+.bar .btn.on { background: var(--hover); color: var(--accent); }
+.bar .ttl { flex: 1; display: flex; flex-direction: column; align-items: center; line-height: 1.3; }
+.bar .ttl b { font-size: 14px; }
+.bar .ttl small { font-size: 12px; color: var(--muted); }
+.thin { position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--line); z-index: 5; }
+.thin i { position: absolute; inset: 0 auto 0 0; width: 42%; background: var(--accent); }
+.scroll { position: absolute; inset: 0; overflow: hidden; display: flex; justify-content: center; }
+.text { width: 680px; padding-top: 96px; font-family: var(--body-font); font-size: 18px; line-height: 1.9; color: var(--fg); }
+.collapsed .text { padding-top: 40px; }
+.text p { margin-bottom: 1.25em; }
+.divider { display: flex; align-items: center; gap: 18px; margin: 3em 0 2.2em; color: var(--accent); font-weight: 700; font-size: 17px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.divider small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; text-align: center; }
+.rail { position: absolute; top: 88px; bottom: 40px; right: 26px; width: 40px; z-index: 4; }
+.rail .ln { position: absolute; top: 0; bottom: 0; left: 19px; width: 2px; background: var(--line); border-radius: 1px; }
+.rail .tk { position: absolute; left: 15px; width: 10px; height: 2px; background: var(--line); }
+.rail .rd { position: absolute; top: 0; left: 19px; width: 2px; background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.rail .dot { position: absolute; left: 13px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); box-sizing: content-box; margin: -3px 0 0 -3px; }
+.rail .lab { position: absolute; right: 40px; padding: 4px 10px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font-size: 12px; font-weight: 600; white-space: nowrap; transform: translateY(-50%); }
+.pop {
+  position: absolute; top: 62px; right: 16px; z-index: 7; width: 380px; background: var(--barbg); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0,0,0,.18); padding: 8px 0;
+}
+.pop .pr { padding: 12px 20px; }
+.pop .pr + .pr { border-top: 1px solid var(--line); }
+.pop .lb { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 10px; }
+.pop .lb span:last-child { color: var(--muted); }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg span { flex: 1; text-align: center; padding: 7px 0; font-size: 13px; }
+.seg span + span { border-left: 1px solid var(--line); }
+.seg .on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.slider { height: 4px; border-radius: 2px; background: var(--line); position: relative; margin: 6px 0; }
+.slider i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
+.slider b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--barbg); border: 2px solid var(--accent); }
+.sw4 { display: flex; gap: 10px; }
+.sw4 span { flex: 1; height: 40px; border-radius: 8px; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; }
+.sw4 .on { box-shadow: 0 0 0 2px var(--accent); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 6; }
+.list { position: absolute; top: 0; right: 0; bottom: 0; width: 440px; z-index: 7; background: var(--barbg); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.list header { display: flex; align-items: center; gap: 10px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.list header b { font-size: 16px; }
+.list header .x { margin-left: auto; color: var(--muted); }
+.list .grp { padding: 12px 20px 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.list ul { list-style: none; }
+.list li { display: flex; align-items: center; gap: 12px; padding: 12px 20px; font-size: 14px; border-bottom: 1px solid var(--line); }
+.list li .n { width: 44px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+.list li.done { color: var(--muted); }
+.list li.cur { background: var(--hover); color: var(--accent); font-weight: 700; }
+.list li small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); }
+.list li.cur small { color: var(--accent); }
+/* 서재 */
+.lib { position: absolute; inset: 0; overflow: hidden; }
+.lhead { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 40px; background: var(--barbg); border-bottom: 1px solid var(--line); }
+.lhead b { font-size: 20px; margin-right: 12px; }
+.lhead .tab { padding: 8px 14px; border-radius: 18px; font-size: 14px; color: var(--muted); }
+.lhead .tab.on { background: var(--fg); color: var(--bg); font-weight: 600; }
+.lhead .sp { flex: 1; }
+.b { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--barbg); color: var(--fg); font-size: 13px; }
+.b.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.sec { padding: 24px 40px 0; }
+.sec h3 { font-size: 16px; margin-bottom: 14px; }
+.sec h3 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+.row { display: flex; gap: 16px; }
+.ccard { width: 316px; flex: none; display: flex; gap: 14px; padding: 14px; border-radius: 14px; background: var(--barbg); border: 1px solid var(--line); }
+.ccard .cover { width: 70px; --cv-r: 8px; --cv-p: 8px 7px; }
+.ccard .cover .cv-title { font-size: 11px; } .ccard .cover .cv-author { display: none; }
+.ccard b { display: block; font-size: 15px; margin: 2px 0 4px; }
+.ccard .m { font-size: 12px; color: var(--muted); }
+.ccard .pb { height: 4px; border-radius: 2px; background: var(--line); margin: 12px 0 10px; position: relative; }
+.ccard .pb i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
+.ccard .go { font-size: 13px; color: var(--accent); font-weight: 600; }
+.ccard.first { border-color: var(--accent); }
+.rows { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
+.rows .r { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rows .cover { width: 44px; --cv-r: 6px; padding: 0; } .rows .cover span { display: none; }
+.rows .tt { flex: 1; }
+.rows .tt b { font-size: 15px; display: block; }
+.rows .tt span { font-size: 12px; color: var(--muted); }
+.rows .pc { font-size: 13px; color: var(--accent); font-weight: 600; }
+.rows .miss .tt span, .rows .miss .pc { color: var(--accent); }
+.rows .miss .cover { opacity: .35; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const M = window.MP, I = M.icon;
+  window.DEFAULT_THEME = 'light';
+  function bar(active) {
+    const b = function (k, ic, label) { return '<span class="btn' + (active === k ? ' on' : '') + '">' + I(ic, 20) + (label ? '<span>' + label + '</span>' : '') + '</span>'; };
+    return '<div class="bar">' + b('lib', 'back') + '<div class="ttl" data-c="도구 막대 글자"><b>' + M.BOOK.title + '</b><small>12화 마지막 버스</small></div>' +
+      b('toc', 'toc', '회차') + b('search', 'search') + b('mark', 'bookmark') + b('set', 'type', '보기') + '</div>';
+  }
+  function body(collapsed) {
+    const first = M.PARAS.slice(18);
+    return '<div class="scroll' + (collapsed ? ' collapsed' : '') + '"><div class="text" data-c="본문">' + M.paras(first) +
+      '<div class="divider"><span>13화<small>비 그친 새벽</small></span></div>' + M.paras(M.PARAS_NEXT) + '</div></div>';
+  }
+  function rail() {
+    let t = '';
+    for (let i = 0; i < 20; i++) t += '<span class="tk" style="top:' + (i * 5.26) + '%"></span>';
+    return '<div class="rail"><span class="ln"></span><span class="rd" style="height:63%"></span>' + t + '<span class="dot" style="top:63%"></span><span class="lab" style="top:63%">12화 · 42%</span></div>';
+  }
+  function reading(active, extra, collapsed) {
+    return M.titlebar(M.BOOK.title + ' — moon-page') + '<div class="stage">' + body(collapsed) + (collapsed ? '<div class="thin"><i></i></div>' : bar(active)) + rail() + (extra || '') + '</div>';
+  }
+  function pop() {
+    const th = document.documentElement.dataset.theme;
+    return '<div class="pop">' +
+      '<div class="pr"><div class="lb"><span>읽기 방식</span><span>Ctrl+M</span></div><div class="seg"><span class="on">스크롤</span><span>페이지</span></div></div>' +
+      '<div class="pr"><div class="lb"><span data-c="설정 글자">글자 크기</span><span data-c="설정 보조 글자">18px</span></div><div class="slider"><i style="width:40%"></i><b style="left:40%"></b></div></div>' +
+      '<div class="pr"><div class="lb"><span>줄 간격</span><span>1.9</span></div><div class="slider"><i style="width:60%"></i><b style="left:60%"></b></div></div>' +
+      '<div class="pr"><div class="lb"><span>문단 간격</span><span>넓게</span></div><div class="seg"><span>없음</span><span>보통</span><span class="on">넓게</span></div></div>' +
+      '<div class="pr"><div class="lb"><span>글꼴</span><span>맑은 고딕</span></div><div class="seg"><span>마루 부리</span><span class="on">맑은 고딕</span><span>불러오기</span></div></div>' +
+      '<div class="pr"><div class="lb"><span>테마</span><span>OS 따르기 끔</span></div><div class="sw4">' +
+        '<span class="' + (th === 'light' ? 'on' : '') + '" style="background:#FAFAFA;color:#222">밝게</span>' +
+        '<span class="' + (th === 'dark' ? 'on' : '') + '" style="background:#121212;color:#E3E3E3">어둡게</span>' +
+        '<span class="' + (th === 'sepia' ? 'on' : '') + '" style="background:#F3EAD8;color:#33291C">세피아</span><span>' + I('plus', 16) + '</span></div></div>' +
+      '<div class="pr" style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between"><span>모든 책에 적용</span><span style="color:var(--accent)">더 보기 ›</span></div></div>';
+  }
+  function list() {
+    let rows = '';
+    M.CHAPTERS.forEach(function (c, i) {
+      const n = i === 0 ? '0' : i;
+      const name = c.replace(/^제\d+화 /, '');
+      const st = i < M.CURRENT_CH ? '읽음' : i === M.CURRENT_CH ? '읽는 중 42%' : '';
+      rows += '<li class="' + (i < M.CURRENT_CH ? 'done' : i === M.CURRENT_CH ? 'cur' : '') + '"' + (i === M.CURRENT_CH ? ' data-c="목차 현재 장"' : (i === M.CURRENT_CH + 1 ? ' data-c="목차 글자"' : '')) + '><span class="n">' + (i === 0 || i === 19 ? '' : n + '화') + '</span>' + name + '<small>' + st + '</small></li>';
+    });
+    return '<div class="scrim"></div><aside class="list"><header><b>회차 목록</b><span style="font-size:13px;color:var(--muted)">20개 · 12화 읽는 중</span><span class="x">' + I('close', 20) + '</span></header>' +
+      '<div class="grp">1–19화 · 외전</div><ul style="overflow:hidden">' + rows + '</ul></aside>';
+  }
+  function library() {
+    const reading = M.BOOKS.filter(function (b) { return b.pct > 0 && b.pct < 100 && !b.missing; }).slice(0, 4);
+    return M.titlebar('moon-page') + '<div class="stage"><div class="lib"><div class="lhead"><b>서재</b><span class="tab on">전체 12</span><span class="tab">읽는 중 8</span><span class="tab">다 읽음 1</span><span class="sp"></span>' +
+      '<button class="b">' + I('file', 16) + '파일 열기</button><button class="b">' + I('folder', 16) + '폴더 추가</button><button class="b" style="padding:0 10px">' + I('settings', 18) + '</button></div>' +
+      '<div class="sec"><h3>이어 읽기</h3><div class="row">' + reading.map(function (b, i) {
+        return '<div class="ccard' + (i === 0 ? ' first' : '') + '">' + M.cover(b) + '<div style="flex:1"><span class="m"' + (i === 0 ? ' data-c="서재 보조 글자"' : '') + '>' + b.when + '</span><b' + (i === 0 ? ' data-c="서재 제목"' : '') + '>' + b.title + '</b><span class="m">' + b.ch + '</span><div class="pb"><i style="width:' + b.pct + '%"></i></div><span class="go">' + (i === 0 ? '이어 읽기 · Enter' : b.pct + '%') + '</span></div></div>';
+      }).join('') + '</div></div>' +
+      '<div class="sec"><h3>전체<small>최근 읽은 순</small></h3><div class="rows">' + M.BOOKS.map(function (b) {
+        return '<div class="r' + (b.missing ? ' miss' : '') + '">' + M.cover(b) + '<div class="tt"><b>' + b.title + '</b><span>' + (b.missing ? '파일을 찾을 수 없음 · 다시 찾기' : b.author + ' · ' + (b.work ? '작품 ' + b.work + ' · ' : '') + b.ch) + '</span></div><span class="pc">' +
+          (b.missing ? '' : b.pct === 100 ? '완독' : b.pct === 0 ? '새 책' : b.pct + '%') + '</span></div>';
+      }).join('') + '</div></div></div></div>';
+  }
+  window.SCREENS = {
+    reading: { label: '읽기(막대 펼침)', render: function () { return reading(); } },
+    'reading-alt': { label: '읽기(막대 접힘)', render: function () { return reading(null, '', true); } },
+    library: { label: '서재', render: library },
+    settings: { label: '보기 설정', render: function () { return reading('set', pop()); } },
+    toc: { label: '회차 목록', render: function () { return reading('toc', list()); } },
+  };
+})();
+</script>
+</body>
+</html>

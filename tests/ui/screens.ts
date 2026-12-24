@@ -1,0 +1,388 @@
+import { test as base, expect, type Page } from '@playwright/test';
+
+/** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
+export const screens = [
+  { name: 'start', path: '/app.html', ready: '버전 9.8.7' },
+  { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
+  { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
+  { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
+  { name: 'update-question', path: '/app.html?ask_update', ready: '업데이트 확인을 할까요?' },
+  { name: 'update-band', path: '/app.html?update=9.9.0', ready: '새로운 9.9.0 버전이 있습니다.' },
+  // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
+  { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
+  // 시트가 창보다 길면 안에서 스크롤돼 아래쪽이 그림에서 잘린다. 다 들어가는 높이로 본다.
+  {
+    name: 'settings-pairs',
+    path: '/app.html?pairs',
+    ready: '버전 9.8.7',
+    press: '설정',
+    height: 2220,
+  },
+  // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
+  {
+    name: 'settings-fonts',
+    path: '/app.html?fonts=2&font_import=font_too_large&settings={"typo.font":{"user":1}}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '글꼴 파일 불러오기(ttf, otf)',
+    result: '글꼴 파일이 너무 큽니다.',
+    height: 2120,
+  },
+  // 앱 정보. 고지가 있는 설치 파일 빌드의 모습이다. 고지가 없는 빌드는 about-dev다.
+  {
+    name: 'about',
+    path: '/app.html?info={"notices_available":true}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '120.0.0.0',
+  },
+  {
+    name: 'about-dev',
+    path: '/app.html',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '설치 파일로 설치한 앱에만',
+  },
+  {
+    name: 'notices',
+    path: '/app.html?info={"notices_available":true}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '120.0.0.0',
+    clicks: [['button', '라이선스 고지']],
+    until: 'Moon Page에 든 다른 프로그램',
+  },
+  // 서재. start는 빈 서재다.
+  { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
+  { name: 'library-missing', path: '/app.html?library=6&missing', ready: '모든 책' },
+  {
+    name: 'book-info',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+  },
+  {
+    name: 'book-remove',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    then: '서재에서 빼기',
+    result: '이 책을 서재에서 뺄까요?',
+  },
+  // 작품. 고르기와 묶기 대화 상자는 단추를 차례로 눌러 연다.
+  { name: 'work-card', path: '/app.html?library=6&works', ready: '모든 책' },
+  {
+    name: 'work-info',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '소금바람 연대기 작품 정보',
+    opens: '작품 정보',
+  },
+  {
+    name: 'work-pick',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '작품으로 묶기'],
+      ['checkbox', /소금바람 연대기/],
+    ],
+    until: '4권 고름',
+  },
+  {
+    name: 'work-group',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '작품으로 묶기'],
+      ['checkbox', /소금바람 연대기/],
+      ['button', '묶기'],
+    ],
+    until: '이미 다른 작품에 든 책이 있습니다.',
+  },
+  {
+    name: 'next-file-page',
+    path: '/app.html?book=short&open=7&works&at=999999',
+    ready: '100%',
+    turn: 'PageDown',
+    until: '다음 파일: 소금바람 연대기 101-200화',
+  },
+  {
+    name: 'next-file-scroll',
+    path: '/app.html?book=short&open=7&works&at=999999&settings={"reader.mode":"scroll"}',
+    ready: '100%',
+    until: '다음 파일: 소금바람 연대기 101-200화',
+  },
+  // 읽기 화면. 본문 글자는 px이라 200%에서도 그대로고 알림과 대화 상자의 글자만 커진다.
+  { name: 'reader-page', path: '/app.html?book=short', ready: '0%' },
+  {
+    name: 'reader-scroll',
+    path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
+    ready: '39%',
+  },
+  // 단축키 목록. 넓은 창에서는 두 열, 좁거나 글자가 크면 한 열이다.
+  {
+    name: 'shortcuts',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    dialog: 'F1',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'shortcuts-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    dialog: 'F1',
+    width: 800,
+    height: 600,
+  },
+  // 두 단은 넓은 창에서만 보인다.
+  {
+    name: 'reader-spread',
+    path: '/app.html?book=short&at=5000',
+    ready: '39%',
+    width: 1600,
+    height: 900,
+  },
+  { name: 'reader-bar', path: '/app.html?book=short', ready: '0%', key: 'Enter' },
+  {
+    name: 'reader-toc',
+    path: '/app.html?book=serial&at=22000',
+    ready: '50%',
+    key: 'Control+t',
+    // 서랍과 시트가 본문을 덮지 않고 비키는 너비다.
+    width: 1280,
+    height: 720,
+  },
+  { name: 'reader-indexing', path: '/app.html?book=short&indexing', ready: '0%', key: 'Control+t' },
+  // 앞뒤로 옮겨 다닌 뒤라 고른 줄과 본문의 강조가 함께 보인다.
+  {
+    name: 'reader-search',
+    path: '/app.html?book=short&at=5000',
+    ready: '39%',
+    key: 'Control+f',
+    query: '붉은 실',
+    result: '개를 찾았습니다.',
+    next: 3,
+  },
+  {
+    name: 'reader-search-many',
+    path: '/app.html?book=full&indexing',
+    ready: '0%',
+    key: 'Control+f',
+    query: '이',
+    result: '결과가 너무 많습니다. 검색어를 더 길게 써 보세요.',
+  },
+  {
+    name: 'reader-search-too-long',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+f',
+    query: '달'.repeat(1_001),
+    result: '검색어는 1,000자까지 쓸 수 있습니다.',
+  },
+  {
+    name: 'reader-bookmarks',
+    path: '/app.html?book=short&at=5000&marks=0,1500,5000,9000',
+    ready: '39%',
+    key: 'Control+Shift+B',
+  },
+  // 작은 창에서는 서랍이 본문을 덮는다.
+  {
+    name: 'reader-names',
+    path: '/app.html?book=names',
+    ready: '0%',
+    key: 'Control+t',
+    width: 800,
+    height: 600,
+  },
+  {
+    name: 'reader-settings',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'reader-settings-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 800,
+    height: 600,
+  },
+  // 이 책에만 적용하는 구역까지 보이게 창을 늘린다.
+  {
+    name: 'reader-settings-book',
+    path: '/app.html?book=short',
+    ready: '0%',
+    key: 'Control+,',
+    width: 1280,
+    height: 2020,
+  },
+  {
+    name: 'encoding-band',
+    path: '/app.html?book=short&detected=EUC-KR',
+    ready: '글자가 깨져 보이나요?',
+  },
+  {
+    name: 'encoding-dialog',
+    path: '/app.html?book=short&detected=EUC-KR',
+    ready: '글자가 깨져 보이나요?',
+    press: '인코딩 바꾸기',
+    shows: '어떤 글이 바르게 보이나요?',
+  },
+  { name: 'reader-guide', path: '/app.html?book=short&guide', ready: '오른쪽 클릭도 됩니다.' },
+  {
+    name: 'reader-edition',
+    path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
+    ready: '내용이 바뀐 새 판일 수 있습니다.',
+  },
+  {
+    name: 'reader-not-saved',
+    path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
+    ready: '지금 읽는 곳은 저장되지 않습니다.',
+  },
+  {
+    name: 'reader-font',
+    path: '/app.html?book=short&fonts=1&font_bytes=font_invalid&settings={"typo.font":{"user":1}}',
+    ready: '마루 부리로 보입니다.',
+  },
+  { name: 'choose-many', path: '/app.html?book=short&choose=many', ready: '20권 있습니다.' },
+  { name: 'choose-book', path: '/app.html?book=short&choose', ready: '어느 책에서 이어 읽을까요?' },
+  {
+    name: 'files-added',
+    path: `/app.html?event=${encodeURIComponent('{"type":"files_added","added":2,"existing":1,"failed":1}')}`,
+    ready: '2권을 넣었습니다.',
+  },
+  {
+    name: 'folder-adding',
+    path: `/app.html?library=6&folder_waits=2&folder=${encodeURIComponent('{"existing":3,"fresh":1250}')}`,
+    ready: '모든 책',
+    press: '폴더 추가',
+    shows: '파일 200개를 확인했고 197권을 넣었습니다.',
+  },
+  {
+    name: 'folder-added',
+    path: `/app.html?folder=${encodeURIComponent('{"existing":3,"unreadable":1,"fresh":12,"deep":true}')}`,
+    ready: '버전 9.8.7',
+    press: '폴더 추가',
+    shows: '8단계보다 깊은 폴더는 건너뛰었습니다.',
+  },
+  {
+    name: 'file-drag',
+    path: `/app.html?event=${encodeURIComponent('{"type":"file_drag","over":true}')}`,
+    ready: '놓으면 서재에 넣습니다.',
+  },
+] as const;
+
+export const themes = ['light', 'dark', 'sepia'] as const;
+export const textScales = [100, 200] as const;
+
+export const cases = screens.flatMap((screen) =>
+  themes.flatMap((theme) =>
+    textScales.map((scale) => ({
+      name: `${screen.name}-${theme}-${scale}`,
+      open: (page: Page) => openScreen(page, screen, { theme, scale }),
+    })),
+  ),
+);
+
+export async function openScreen(
+  page: Page,
+  screen: (typeof screens)[number],
+  { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
+): Promise<void> {
+  if ('height' in screen) {
+    const width = 'width' in screen ? screen.width : 960;
+    await page.setViewportSize({ width, height: screen.height });
+  }
+  const join = screen.path.includes('?') ? '&' : '?';
+  await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
+  await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('key' in screen) {
+    await page.keyboard.press(screen.key);
+    await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
+  if ('dialog' in screen) {
+    await page.keyboard.press(screen.dialog);
+    await expect(page.getByRole('dialog')).toBeVisible();
+  }
+  if ('query' in screen) {
+    await page.getByRole('textbox', { name: '찾을 말' }).fill(screen.query);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(screen.result)).toBeVisible();
+    for (let i = 0; 'next' in screen && i < screen.next; i += 1) await page.keyboard.press('F3');
+  }
+  if ('press' in screen) {
+    await page.getByRole('button', { name: screen.press, exact: true }).click();
+    await expect(
+      'shows' in screen
+        ? page.getByText(screen.shows)
+        : page.getByRole('heading', { name: 'opens' in screen ? screen.opens : '보기 설정' }),
+    ).toBeVisible();
+  }
+  if ('then' in screen) {
+    await page.getByRole('button', { name: screen.then, exact: true }).click();
+    await expect(page.getByText(screen.result)).toBeVisible();
+    // 시트의 글자가 커지면 다른 줄이 마우스 아래로 온다.
+    if (screen.name === 'settings-fonts') await page.mouse.move(0, 0);
+  }
+  if ('clicks' in screen) {
+    for (const [role, name] of screen.clicks) {
+      await page.getByRole(role, { name, exact: true }).click();
+    }
+  }
+  if ('turn' in screen) await page.keyboard.press(screen.turn);
+  if ('until' in screen) await expect(page.getByText(screen.until)).toBeVisible();
+  // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
+  await page.evaluate(async (percent) => {
+    document.documentElement.style.fontSize = `${percent}%`;
+    await document.fonts.ready;
+  }, scale);
+}
+
+/**
+ * 화면을 처음부터 다시 배치한다. 고르기 상자의 글자는 처음 배치한 자리와 다시 배치한 자리가 1px 다르고,
+ * 찍는 동안 다시 배치되는지는 그때그때 달랐다(#99, macOS에서 재현). 초점과 창 크기는 그대로다.
+ */
+export async function layOutAgain(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const painted = () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const { style } = document.documentElement;
+    const size = style.fontSize;
+    style.fontSize = '150%';
+    await painted();
+    style.fontSize = size;
+    await painted();
+  });
+}
+
+/** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
+export const test = base.extend<{ noErrors: void }>({
+  noErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      await use();
+      expect(errors, '콘솔 오류나 CSP 위반').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };

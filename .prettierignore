@@ -1,0 +1,17 @@
+# 생성물과 잠금 파일
+dist/
+dist-ui/
+node_modules/
+target/
+coverage/
+test-results/
+src-tauri/gen/
+src-tauri/icons/
+# ts-rs가 만든 IPC 타입
+src/lib/ipc/types/
+package-lock.json
+Cargo.lock
+
+# 기존 문서와 템플릿은 손으로 정리한 것이라 포맷 검사에서 뺀다.
+docs/
+.github/

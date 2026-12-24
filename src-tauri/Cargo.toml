@@ -1,0 +1,56 @@
+[package]
+name = "moon-page"
+description = "Desktop novel viewer"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# 바이너리 이름과 겹치지 않게 `_lib`를 붙인다(Windows에서 생기는 문제).
+# https://github.com/rust-lang/cargo/issues/8519
+name = "moon_page_lib"
+
+[features]
+# 실제 앱 계측(src/perf.rs). 배포 빌드에는 켜지 않는다. 켜서 빌드하는 일은 scripts/perf-app.mjs가 한다.
+perf = []
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+# 플러그인은 Rust 쪽 API로만 쓴다(docs/architecture.md 7.2절). 등록은 쓰는 이슈가 한다.
+[dependencies]
+log = { version = "0.4.35", features = ["std"] }
+moon-library = { path = "../crates/moon-library" }
+moon-text = { path = "../crates/moon-text" }
+regex = "1.13.2"
+# 릴리스 태그의 버전을 견준다. Tauri가 이미 쓰는 크레이트다(MIT OR Apache-2.0).
+semver = "1.0.28"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+time = { version = "0.3.55", features = ["formatting"] }
+ts-rs = "12.0.1"
+# 업데이트 확인에만 쓴다(docs/architecture.md 7.5절). 압축은 필요 없어 기본 기능을 끈다.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+
+[target.'cfg(windows)'.dependencies]
+# 문제 보고서의 Windows 빌드 번호. tao와 wry가 이미 쓰는 크레이트다(MIT OR Apache-2.0).
+windows-version = "0.1.7"
+
+[dev-dependencies]
+# 시험이 서재에 책을 넣는다.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+# 시험이 저장소 오류의 원인을 만든다.
+rusqlite_migration = "2.9.0"
+serde_json = "1.0.157"
+tempfile = "3.27.0"

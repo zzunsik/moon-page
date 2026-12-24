@@ -1,0 +1,457 @@
+// CI 설정이 AGENTS.md의 규칙과 맞는지 본다(#4).
+// - 로컬 검사 명령(npm run check)과 CI가 부르는 명령이 같다
+// - 모든 job이 ci-passed의 needs에 있다
+// - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
+// - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
+// 실행: node --test scripts/ci-workflow.test.mjs
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+import { IMAGE } from './ui-shots.mjs';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8').replace(/\r\n/g, '\n');
+const ci = read('.github/workflows/ci.yml');
+const scripts = JSON.parse(read('package.json')).scripts;
+const agents = read('AGENTS.md');
+
+/** ci.yml의 jobs 아래 job별 본문. 들여쓰기 두 칸 키를 job 이름으로 본다. */
+function jobs() {
+  const lines = ci.slice(ci.indexOf('\njobs:\n') + 7).split('\n');
+  const out = {};
+  let name = null;
+  for (const line of lines) {
+    const m = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (m) {
+      name = m[1];
+      out[name] = '';
+    } else if (name && (line.startsWith('   ') || line.trim() === '' || line.startsWith('  #'))) {
+      out[name] += line + '\n';
+    } else if (/^\S/.test(line)) {
+      break;
+    }
+  }
+  return out;
+}
+
+/** job 본문의 `run:` 명령 줄(한 줄짜리와 여러 줄 블록). 주석은 뺀다. */
+function runCommands(body) {
+  const cmds = [];
+  const lines = body.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    if (m[2] && m[2] !== '|') {
+      cmds.push(m[2]);
+      continue;
+    }
+    const indent = m[1].length;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].trim() === '') continue;
+      if (lines[j].length - lines[j].trimStart().length <= indent) break;
+      if (!lines[j].trim().startsWith('#')) cmds.push(lines[j].trim());
+    }
+  }
+  return cmds;
+}
+
+const all = jobs();
+const npmRuns = (job) =>
+  runCommands(all[job])
+    .map((c) => /^npm run ([\w:-]+)/.exec(c)?.[1])
+    .filter(Boolean);
+
+/** CI에서만 도는 명령. cargo-about이 필요해 npm run check와 AGENTS.md의 표에 없다. */
+const CI_ONLY = ['build:release'];
+
+describe('검사 명령이 로컬과 CI에서 같다', () => {
+  test('npm run check = check:rust + check:web + test:scripts + 화면 시험 + 연기 시험', () => {
+    assert.equal(
+      scripts.check,
+      'npm run check:rust && npm run check:web && npm run test:scripts && npm run test:ui && npm run test:ui:shots && npm run test:smoke',
+    );
+    assert.equal(
+      scripts['check:rust'],
+      'npm run fmt:check && npm run clippy && npm run test:rust && npm run check:ipc-types && npm run check:security',
+    );
+  });
+
+  test('rust job은 check:rust의 단계를 같은 순서로 부르고 테스트만 ci 프로필을 쓴다', () => {
+    assert.deepEqual(npmRuns('rust'), [
+      'fmt:check',
+      'clippy',
+      'test:rust:ci',
+      'check:ipc-types',
+      'check:security',
+    ]);
+  });
+
+  test('test:rust:ci는 test:rust에 --profile ci만 더한 것이다', () => {
+    assert.equal(
+      scripts['test:rust:ci'],
+      scripts['test:rust'].replace('--locked --retries 0', '--locked --profile ci --retries 0'),
+    );
+    assert.match(scripts['test:rust:ci'], /cargo nextest run .*--profile ci --retries 0/);
+  });
+
+  test('web job은 check:web, test:scripts와 라이선스 고지를 부른다', () => {
+    assert.deepEqual(npmRuns('web'), ['check:web', 'test:scripts', ...CI_ONLY]);
+  });
+
+  test('test:scripts는 Linux와 Windows에서 모두 돌고, 돈 시험이 0개면 실패한다', () => {
+    const jobsOn = (os) =>
+      Object.keys(all).filter(
+        (job) =>
+          all[job].includes(`\n    runs-on: ${os}\n`) && npmRuns(job).includes('test:scripts'),
+      );
+    assert.deepEqual(jobsOn('ubuntu-latest'), ['web']);
+    assert.deepEqual(jobsOn('windows-latest'), ['perf']);
+    for (const job of ['web', 'perf']) {
+      const guard = runCommands(all[job]).filter((c) =>
+        c.startsWith('[ "${scripts:-0}" -gt 0 ] ||'),
+      );
+      assert.equal(guard.length, 1, `${job}이 scripts 테스트가 0개인지 보지 않습니다`);
+    }
+  });
+
+  test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
+    assert.deepEqual(npmRuns('ui'), ['test:ui', 'test:ui:shots']);
+    assert.deepEqual(npmRuns('smoke'), ['test:smoke:ci']);
+    assert.equal(scripts['test:smoke:ci'], `${scripts['test:smoke']} --no-build`);
+  });
+
+  test('스크린샷을 찍는 이미지와 Playwright의 버전이 같다', () => {
+    const { devDependencies } = JSON.parse(read('package.json'));
+    const version = /^mcr\.microsoft\.com\/playwright:v([\d.]+)-noble@sha256:[0-9a-f]{64}$/.exec(
+      IMAGE,
+    )?.[1];
+    assert.equal(version, devDependencies['@playwright/test']);
+    assert.equal(version, devDependencies['playwright-core']);
+  });
+
+  test('nextest ci 프로필은 재시도를 끈다', () => {
+    const nextest = read('.config/nextest.toml');
+    const ciProfile = nextest.slice(nextest.indexOf('[profile.ci]'));
+    assert.match(ciProfile, /^retries = 0$/m);
+  });
+
+  test('AGENTS.md "검사 명령" 표가 package.json·ci.yml과 같다', () => {
+    // 표의 줄: | 단계 | npm 스크립트 | CI job·단계 |
+    const section = agents.slice(
+      agents.indexOf('## 검사 명령'),
+      agents.indexOf('\n## ', agents.indexOf('## 검사 명령') + 1),
+    );
+    const rows = section
+      .split('\n')
+      .filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l))
+      .slice(1) // 머리줄
+      .map((l) =>
+        l
+          .split('|')
+          .slice(1, -1)
+          .map((c) => c.trim()),
+      );
+    assert.ok(rows.length > 0, '검사 명령 표가 없습니다');
+    const tick = (c) => /^`([^`]+)`$/.exec(c)?.[1];
+
+    // 둘째 열의 스크립트를 차례로 늘어놓으면 npm run check가 부르는 순서와 같다.
+    // check:rust는 펼쳐 적고 check:web은 한 줄로 적는다.
+    const names = (script) => scripts[script].split(' && ').map((x) => x.replace(/^npm run /, ''));
+    const expected = names('check').flatMap((n) => (n === 'check:rust' ? names(n) : [n]));
+    const tableScripts = rows.map((r) => tick(r[1]));
+    assert.deepEqual(tableScripts, expected);
+
+    // 첫째 열이 명령 하나뿐이면 그 스크립트의 실제 명령과 같다.
+    for (const [cmd, script] of rows.map((r) => [tick(r[0]), tick(r[1])])) {
+      if (cmd) assert.equal(cmd, scripts[script], `${script}의 명령이 표와 다릅니다`);
+    }
+
+    // 셋째 열(`job`: `npm run 스크립트`)을 모으면 CI의 job들이 부르는 순서와 같다. CI에서만 도는 것은 뺀다.
+    const tableCi = rows.map((r) => {
+      const m = /^`([\w-]+)`: `npm run ([\w:-]+)`$/.exec(r[2]);
+      assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
+      return [m[1], m[2]];
+    });
+    const actualCi = ['rust', 'web', 'ui', 'smoke'].flatMap((job) =>
+      npmRuns(job)
+        .filter((n) => !CI_ONLY.includes(n))
+        .map((n) => [job, n]),
+    );
+    assert.deepEqual(tableCi, actualCi);
+
+    // 같은 줄의 로컬 스크립트와 CI 스크립트는 같거나, CI 쪽에 `:ci`가 붙는다.
+    for (let i = 0; i < rows.length; i++) {
+      const local = tableScripts[i];
+      const ci = tableCi[i][1];
+      assert.ok(ci === local || ci === `${local}:ci`, `${local}와 ${ci}가 대응하지 않습니다`);
+    }
+  });
+});
+
+describe('워크플로 규칙', () => {
+  test('ci-passed의 needs에 다른 job이 모두 있다', () => {
+    const needs = /needs:\s*\[([^\]]*)\]/
+      .exec(all['ci-passed'])[1]
+      .split(',')
+      .map((s) => s.trim());
+    const others = Object.keys(all).filter((j) => j !== 'ci-passed');
+    assert.deepEqual([...needs].sort(), [...others].sort());
+    assert.match(all['ci-passed'], /if: always\(\)/);
+  });
+
+  test('build-plan의 조건으로 건너뛰는 job은 모두 결과를 다시 쓰는 목록에 있다', () => {
+    const skippable = Object.keys(all).filter((job) =>
+      /^ {4}if: needs\.build-plan\.outputs\.run-build == 'true'$/m.test(all[job]),
+    );
+    const names = (text, separator) =>
+      text.split(separator).map((name) => name.replaceAll('"', ''));
+
+    const plan = all['build-plan'];
+    assert.deepEqual(names(/IN\(([^)]*)\)/.exec(plan)[1], ', ').sort(), [...skippable].sort());
+    assert.equal(Number(/jq 'length'\)" = (\d+) \]/.exec(plan)[1]), skippable.length);
+
+    const passed = /^ {14}([\w|-]+)\)$/m.exec(all['ci-passed'])[1];
+    assert.deepEqual(names(passed, '|').sort(), [...skippable].sort());
+  });
+
+  test('이슈를 쓰는 권한은 develop push에서만 도는 smoke-issue에만 있다', () => {
+    const writers = Object.keys(all).filter((job) => /^ +[\w-]+: write$/m.test(all[job]));
+    assert.deepEqual(writers, ['smoke-issue']);
+    assert.match(all['smoke-issue'], /^ {4}permissions:\n {6}issues: write\n {4}steps:$/m);
+    const condition = /^ {4}if: \$\{\{ (.*) \}\}$/m.exec(all['smoke-issue'])[1].split(' && ');
+    assert.deepEqual(condition, [
+      '!cancelled()',
+      "github.event_name == 'push'",
+      "github.ref == 'refs/heads/develop'",
+      "needs.smoke.result != 'success'",
+    ]);
+  });
+
+  test('외부 액션은 커밋 SHA로 고정한다', () => {
+    const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+    assert.ok(uses.length > 0);
+    for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, `${u}가 SHA로 고정되지 않았습니다`);
+  });
+
+  test('pull_request_target을 쓰지 않고 기본 권한은 contents: read다', () => {
+    const code = ci
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    assert.ok(
+      !code.includes('pull_request_target'),
+      '주석이 아닌 곳에 pull_request_target이 있습니다',
+    );
+    assert.match(ci, /^permissions:\n {2}contents: read\n\n/m);
+  });
+
+  test('시크릿을 쓰지 않는다(식별 정보 스캔은 로컬 pre-push 훅)', () => {
+    assert.ok(!ci.includes('secrets.'), 'ci.yml이 시크릿을 씁니다');
+    assert.ok(!('identifier-scan' in all), 'CI에 식별 정보 스캔 job이 있습니다');
+  });
+});
+
+/**
+ * shell이 정확히 `bash`가 아닌 step에서 `| tee`로 넘기는 줄. 앞 명령의 실패가 가려진다.
+ * GitHub Actions는 `shell: bash`일 때만 pipefail을 켠다(적지 않으면 `bash -e {0}`, `bash -l {0}`은 적은 그대로):
+ * https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell
+ * 셸 문법은 해석하지 않고 줄 단위로 본다. echo로 시작하는 파이프는 가려질 실패가 없어 뺀다.
+ * `{ … } | tee`는 안의 명령을 보지 않고 위반으로 본다. `|` 뒤에서 줄을 바꾼 tee는 찾지 못한다.
+ */
+function hiddenByTee(body) {
+  const jobShell = /^ {4}defaults:\n {6}run:\n {8}shell:(.*)$/m.exec(body)?.[1];
+  return body
+    .split(/^ {6}- /m)
+    .slice(1)
+    .filter((step) => (/^(?: {8})?shell:(.*)$/m.exec(step)?.[1] ?? jobShell)?.trim() !== 'bash')
+    .flatMap((step) => step.split('\n'))
+    .map((line) => line.trim().replace(/^run:\s*/, ''))
+    .filter((line) => {
+      const left = /^(.*?)(?<!\|)\|&?\s*tee\b/.exec(line)?.[1];
+      if (left === undefined || line.startsWith('#')) return false;
+      // `echo a; npm test | tee`처럼 다른 명령이 이어지면 echo로 시작하는 파이프가 아니다.
+      return !/^echo\s/.test(left) || /;|&&|\|\|/.test(left);
+    });
+}
+
+describe('tee가 앞 명령의 실패를 가리지 않는다', () => {
+  const bash = '    defaults:\n      run:\n        shell: bash\n';
+  const job = (steps, defaults = '') =>
+    `    runs-on: ubuntu-latest\n${defaults}    steps:\n      - uses: a/b@c\n${steps}\n`;
+  const piped = '      - name: 테스트\n        run: npm test 2>&1 | tee log';
+  const found = ['npm test 2>&1 | tee log'];
+
+  test('ci.yml에서 | tee를 쓰는 run은 shell: bash로 돈다', () => {
+    const bad = Object.entries(all)
+      .map(([name, body]) => [name, hiddenByTee(body)])
+      .filter(([, lines]) => lines.length > 0);
+    assert.deepEqual(bad, [], 'shell: bash(pipefail) 없이 | tee를 쓰는 job이 있습니다');
+  });
+
+  test('shell: bash가 없으면 위반이다', () => {
+    assert.deepEqual(hiddenByTee(job(piped)), found);
+    assert.deepEqual(hiddenByTee(job('      - run: npm test |& tee log')), ['npm test |& tee log']);
+    assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: sh`, bash)), found);
+    // 다른 step의 shell: bash는 이 step에 적용되지 않는다.
+    assert.deepEqual(hiddenByTee(job(`${piped}\n      - run: ls\n        shell: bash`)), found);
+  });
+
+  test('여러 줄 run의 { … } | tee -a도 본다', () => {
+    const block =
+      '      - run: |\n          {\n            echo "| a | b |"\n            npm test\n          } | tee -a "$OUT"';
+    assert.deepEqual(hiddenByTee(job(block)), ['} | tee -a "$OUT"']);
+    assert.deepEqual(hiddenByTee(job(block, bash)), []);
+  });
+
+  test('job 기본값이나 step이 shell: bash면 통과한다', () => {
+    assert.deepEqual(hiddenByTee(job(piped, bash)), []);
+    assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: bash`)), []);
+    assert.deepEqual(hiddenByTee(job('      - shell: bash\n        run: npm test | tee log')), []);
+  });
+
+  test('bash -l {0}, bash {0}은 pipefail이 꺼져 있어 위반이다', () => {
+    for (const shell of ['bash -l {0}', 'bash {0}']) {
+      const defaults = bash.replace('shell: bash', `shell: ${shell}`);
+      assert.deepEqual(hiddenByTee(job(piped, defaults)), found, `job 기본값 ${shell}`);
+      assert.deepEqual(hiddenByTee(job(`${piped}\n        shell: ${shell}`)), found, shell);
+    }
+  });
+
+  test('echo로 시작하는 파이프는 통과한다', () => {
+    assert.deepEqual(hiddenByTee(job('      - run: echo "$X" | tee -a log')), []);
+    assert.deepEqual(hiddenByTee(job('      - run: echo a; npm test | tee log')), [
+      'echo a; npm test | tee log',
+    ]);
+  });
+});
+
+describe('참고 측정 워크플로(perf.yml)', () => {
+  const perf = read('.github/workflows/perf.yml');
+
+  test('권한은 읽기뿐이고 시크릿을 쓰지 않으며 액션을 SHA로 고정한다', () => {
+    assert.match(perf, /^permissions:\n {2}contents: read\n\n/m);
+    assert.doesNotMatch(perf, /pull_request_target|secrets\.|: write$/m);
+    const uses = [...perf.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
+    assert.ok(uses.length > 0);
+    for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, `${u}가 SHA로 고정되지 않았습니다`);
+  });
+
+  test('계측 빌드는 아티팩트로 올리지 않고 값만 올린다', () => {
+    const paths = [...perf.matchAll(/^ {10}path: (.*)$/gm)].map((m) => m[1]);
+    assert.deepEqual(paths, ['perf-bench-${{ matrix.runner }}.json', 'target/perf/results/']);
+  });
+});
+
+describe('릴리스 워크플로(release.yml, installer.yml)', () => {
+  const release = read('.github/workflows/release.yml');
+  const installer = read('.github/workflows/installer.yml');
+  const code = (yml) => yml.replace(/^\s*#.*$/gm, '');
+  /** `on:` 아래의 이벤트 이름. */
+  const events = (yml) =>
+    [
+      ...code(yml)
+        .split('\non:\n')[1]
+        .split(/^\S/m)[0]
+        .matchAll(/^ {2}([\w-]+):/gm),
+    ].map((m) => m[1]);
+  /** 워크플로와 job이 쓰기로 받는 권한. */
+  const writes = (yml) => [...code(yml).matchAll(/^ +([\w-]+): write$/gm)].map((m) => m[1]);
+
+  test('릴리스는 v 태그 push에서만 돈다', () => {
+    assert.deepEqual(events(release), ['push']);
+    assert.match(code(release), /^on:\n {2}push:\n {4}tags: \['v\*'\]\n\n/m);
+  });
+
+  test('쓰기 권한은 publish에만 있고 시크릿을 쓰지 않는다', () => {
+    assert.match(code(release), /^permissions: \{\}$/m);
+    assert.match(code(installer), /^permissions:\n {2}contents: read\n\n/m);
+    const publish = code(release).split(/^ {2}publish:$/m)[1];
+    assert.deepEqual(writes(publish), ['contents', 'id-token', 'attestations']);
+    assert.deepEqual(writes(release), writes(publish));
+    assert.deepEqual(writes(installer), []);
+    for (const yml of [release, installer]) {
+      assert.doesNotMatch(code(yml), /secrets\b|pull_request_target|workflow_run|write-all/);
+    }
+  });
+
+  test('publish는 verify와 build가 성공해야 돌고, 확인한 커밋을 쓴다', () => {
+    const [, publish] = code(release).split(/^ {2}publish:$/m);
+    const [, build] = code(release).split(/^ {2}build:$/m);
+    assert.match(publish, /^\s*needs: \[verify, build\]$/m);
+    assert.match(build, /^\s*needs: verify$/m);
+    assert.doesNotMatch(code(release), /^ {4}if:/m);
+    assert.equal(count(release, 'ref: ${{ needs.verify.outputs.sha }}'), 2);
+  });
+
+  test('액션은 SHA로 고정하고, 부르는 워크플로는 이 저장소의 것이다', () => {
+    for (const yml of [release, installer]) {
+      for (const [, u] of code(yml).matchAll(/uses:\s*(\S+)/g)) {
+        assert.match(u, /@[0-9a-f]{40}$|^\.\/\.github\/workflows\/installer\.yml$/);
+      }
+    }
+  });
+
+  test('올리기 직전에 태그를 다시 보고, 있는 태그에만 시험판인지를 적어 올린다', () => {
+    const [, publish] = code(release).split(/^ {2}publish:$/m);
+    const commands = runCommands(publish).join(' ').replace(/ \\ /g, ' ');
+    assert.ok(
+      commands.endsWith(
+        'node scripts/release.mjs confirm "$TAG" "$SHA" ' +
+          'gh release create "$TAG" release/*.exe release/SHA256SUMS ' +
+          '--verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
+      ),
+      commands,
+    );
+    assert.match(publish, /^ {10}SHA: \$\{\{ needs\.verify\.outputs\.sha \}\}$/m);
+    assert.match(publish, /^ {10}PRERELEASE: \$\{\{ needs\.verify\.outputs\.prerelease \}\}$/m);
+  });
+
+  test('설치 파일이 달라질 수 있는 파일을 바꾼 PR에서 돈다', () => {
+    const [, block] = /^ {4}paths:\n((?: {6}- .*\n)+)/m.exec(code(installer));
+    const paths = [...block.matchAll(/- (.*)/g)].map((m) => m[1]);
+    for (const path of [
+      ...['about.toml', 'licenses/**', 'public/**', 'vite.config.ts'],
+      ...['package.json', 'package-lock.json', 'Cargo.toml', 'Cargo.lock', 'src-tauri/Cargo.toml'],
+      ...['rust-toolchain.toml', 'scripts/build-release.mjs', 'scripts/node-version.mjs'],
+      ...['src-tauri/tauri.conf.json', 'src-tauri/windows/**', 'tests/installer/**'],
+    ]) {
+      assert.ok(paths.includes(path), `installer.yml의 paths에 ${path}가 없다`);
+    }
+  });
+
+  test('test-guard job이 PR의 변경 기록 조각을 본다', () => {
+    const commands = runCommands(all['test-guard']);
+    const command =
+      'node scripts/changelog.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --pr-json "$RUNNER_TEMP/pr.json"';
+    assert.equal(commands.filter((line) => line === command).length, 1, commands.join('\n'));
+  });
+
+  test('캐시를 쓰지 않는다', () => {
+    for (const yml of [release, installer]) {
+      assert.doesNotMatch(code(yml), /rust-cache|actions\/cache|^ +cache:/m);
+      assert.equal(count(yml, 'actions/setup-node@'), count(yml, 'package-manager-cache: false'));
+    }
+  });
+
+  test('외부에서 온 값을 run에 끼워 넣지 않는다', () => {
+    for (const yml of [release, installer]) {
+      for (const command of runCommands(code(yml))) assert.doesNotMatch(command, /\$\{\{/);
+    }
+  });
+
+  test('설치 파일은 계측 없이 만들고, 만든 것을 시험한 뒤에 넘긴다', () => {
+    const conf = JSON.parse(read('src-tauri/windows/installer.conf.json'));
+    assert.deepEqual(conf, { build: { beforeBuildCommand: 'npm run build:release' } });
+    assert.equal(
+      scripts['build:installer'],
+      'tauri build --bundles nsis --config src-tauri/windows/installer.conf.json -- --locked',
+    );
+    for (const yml of [release, installer]) assert.doesNotMatch(code(yml), /VITE_|features/);
+    const runs = runCommands(code(installer)).filter((command) => command.startsWith('npm run'));
+    assert.deepEqual(runs, ['npm run build:installer', 'npm run test:installer']);
+    assert.ok(installer.indexOf('test:installer') < installer.indexOf('upload-artifact@'));
+  });
+});
+
+const count = (text, part) => text.split(part).length - 1;

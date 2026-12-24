@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>moon-page 디자인 시안 비교</title>
+<style>
+  body { font-family: "Pretendard", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; margin: 0; background: #F4F2EE; color: #222; }
+  main { max-width: 1180px; margin: 0 auto; padding: 40px 32px 80px; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  p.lead { color: #555; line-height: 1.7; margin: 0 0 28px; }
+  .dirs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .dir { background: #fff; border: 1px solid #DDD8CE; border-radius: 12px; overflow: hidden; }
+  .dir img { display: block; width: 100%; border-bottom: 1px solid #EEE; }
+  .dir .in { padding: 16px 18px 18px; }
+  .dir h2 { font-size: 17px; margin: 0 0 6px; }
+  .dir p { margin: 0 0 10px; color: #555; font-size: 14px; line-height: 1.6; }
+  .dir .links a { display: inline-block; margin: 0 6px 6px 0; padding: 4px 10px; border: 1px solid #DDD8CE; border-radius: 6px; font-size: 13px; color: #333; text-decoration: none; }
+  .tag { font-size: 12px; color: #8A4B22; font-weight: 600; }
+  h3 { margin: 40px 0 12px; font-size: 17px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; font-size: 14px; }
+  td, th { border: 1px solid #DDD8CE; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #F7F5F0; }
+  td a { color: #8A4B22; }
+  .note { font-size: 13px; color: #555; line-height: 1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>moon-page 디자인 시안 비교 (#9)</h1>
+  <p class="lead">방향 A~D를 같은 읽기 화면·서재·설정·목차로 그렸습니다. 각 시안은 오른쪽 아래 막대에서 화면과 테마(밝게·어둡게·세피아)를 바꿔 볼 수 있습니다.
+  본문은 이 시안을 위해 지어낸 문장입니다. 외부 리소스를 쓰지 않으므로 파일을 브라우저로 바로 열면 됩니다.</p>
+
+  <div class="dirs">
+    <section class="dir">
+      <img src="captures/a-reading-light.png" alt="시안 A 읽기 화면, 밝게">
+      <div class="in"><span class="tag">기준 시안 · #6에서 고른 방향</span>
+        <h2>A. 종이 한 장</h2>
+        <p>미색 바탕에 명조 본문 한 단. 도구 막대는 완전히 숨기고, 위쪽 가장자리·Enter·오른쪽 클릭으로 부른다. 진행은 아래 여백의 옅은 한 줄.</p>
+        <div class="links"><a href="a-paper.html#s=reading&amp;t=light">읽기</a><a href="a-paper.html#s=reading-bar&amp;t=light">막대 내려옴</a><a href="a-paper.html#s=library&amp;t=light">서재</a><a href="a-paper.html#s=settings&amp;t=light">설정</a><a href="a-paper.html#s=toc&amp;t=light">목차</a></div>
+      </div>
+    </section>
+    <section class="dir">
+      <img src="captures/b-reading-light.png" alt="시안 B 읽기 화면, 밝게">
+      <div class="in"><h2>B. 정돈된 작업대</h2>
+        <p>흰 바탕에 고딕 2단 본문. 위쪽 도구 막대, 왼쪽 목차, 아래 상태줄이 늘 보인다. 집중 모드로 한꺼번에 숨긴다. 설정은 탭이 있는 대화 상자.</p>
+        <div class="links"><a href="b-workbench.html#s=reading&amp;t=light">읽기</a><a href="b-workbench.html#s=reading-alt&amp;t=light">집중 모드</a><a href="b-workbench.html#s=library&amp;t=light">서재</a><a href="b-workbench.html#s=settings&amp;t=light">설정</a><a href="b-workbench.html#s=toc&amp;t=light">목차</a></div>
+      </div>
+    </section>
+    <section class="dir">
+      <img src="captures/c-reading-dark.png" alt="시안 C 읽기 화면, 어둡게">
+      <div class="in"><h2>C. 달빛 서재</h2>
+        <p>짙은 남색 바탕(어둡게가 기본)에 명조 본문, 금빛 강조. 아래 가운데에 떠 있는 알약 막대만 잠깐 보이고, 목차·설정도 떠 있는 카드로 연다.</p>
+        <div class="links"><a href="c-moonlight.html#s=reading&amp;t=dark">읽기</a><a href="c-moonlight.html#s=reading-alt&amp;t=dark">막대 숨음</a><a href="c-moonlight.html#s=library&amp;t=dark">서재</a><a href="c-moonlight.html#s=settings&amp;t=dark">설정</a><a href="c-moonlight.html#s=toc&amp;t=dark">목차</a></div>
+      </div>
+    </section>
+    <section class="dir">
+      <img src="captures/d-reading-light.png" alt="시안 D 읽기 화면, 밝게">
+      <div class="in"><h2>D. 연재 스크롤</h2>
+        <p>웹소설처럼 위아래로 이어 읽는 고딕 본문. 문단 사이가 넓고, 장 제목이 본문 흐름 안에 들어간다. 오른쪽 세로 레일로 위치를 보고, 막대는 스크롤하면 접힌다.</p>
+        <div class="links"><a href="d-scroll.html#s=reading&amp;t=light">읽기</a><a href="d-scroll.html#s=reading-alt&amp;t=light">막대 접힘</a><a href="d-scroll.html#s=library&amp;t=light">서재</a><a href="d-scroll.html#s=settings&amp;t=light">설정</a><a href="d-scroll.html#s=toc&amp;t=light">목차</a></div>
+      </div>
+    </section>
+  </div>
+
+  <h3>요구사항 9장 결정 항목 시안(방향 A)</h3>
+  <table>
+    <tr><th>항목</th><th>화면</th></tr>
+    <tr><td>9.1 toolbar-invoke</td><td><a href="a-paper.html#s=reading&amp;t=light">막대 숨김</a> · <a href="a-paper.html#s=reading-bar&amp;t=light">막대 내려옴</a> · <a href="a-paper.html#s=d91-coach&amp;t=light">첫 실행 안내</a></td></tr>
+    <tr><td>9.2 keyboard-shortcuts</td><td><a href="a-paper.html#s=d92-keys&amp;t=light">단축키 목록</a></td></tr>
+    <tr><td>9.3 multi-file-works</td><td><a href="a-paper.html#s=d93-work&amp;t=light">작품 카드</a> · <a href="a-paper.html#s=d93-detail&amp;t=light">파일 순서</a> · <a href="a-paper.html#s=d93-next&amp;t=light">다음 파일 이어 읽기</a></td></tr>
+    <tr><td>9.4 theme-auto-switch</td><td><a href="a-paper.html#s=d94-theme&amp;t=light">테마 구역(OS 따르기 켬)</a></td></tr>
+    <tr><td>9.5 library-intake</td><td><a href="a-paper.html#s=d95-empty&amp;t=light">빈 서재</a> · <a href="a-paper.html#s=d95-added&amp;t=light">폴더 추가 직후</a></td></tr>
+    <tr><td>9.6 moved-file-resume</td><td><a href="a-paper.html#s=d96-edition&amp;t=light">새 판 알림</a> · <a href="a-paper.html#s=d96-cands&amp;t=light">후보가 여럿일 때</a></td></tr>
+    <tr><td>9.8 network-and-updates</td><td><a href="a-paper.html#s=d98-update&amp;t=light">업데이트 알림 띠</a></td></tr>
+    <tr><td>9.9 error-reporting</td><td><a href="a-paper.html#s=d99-error&amp;t=light">오류 대화 상자</a></td></tr>
+    <tr><td>9.14 min-window-and-dpi</td><td><a href="captures/a-d914-sizes.png">800×600 · 1280×800 · 1920×1080 나란히</a>(창 크기를 바꿔 <a href="a-paper.html#s=reading&amp;t=light">읽기</a>를 보면 1600px부터 2단)</td></tr>
+  </table>
+
+  <h3>글꼴</h3>
+  <p class="note">본문 글꼴은 font-family로 마루 부리(<code>MaruBuri</code>)를 먼저 지정했습니다. 글꼴 파일은 저장소에 넣지 않았습니다(라이선스 정리는 #11).
+  마루 부리가 설치된 PC에서 열면 마루 부리로, 없으면 나눔명조 → AppleMyungjo → 바탕 → serif 순으로 보입니다. 고딕 본문(B·D)은 맑은 고딕을 먼저 지정했습니다.
+  캡처는 마루 부리·맑은 고딕·Pretendard가 없는 macOS에서 찍었으므로, 명조 본문은 <b>AppleMyungjo</b>, 고딕 본문과 UI는 <b>Apple SD Gothic Neo</b>로 그려졌습니다. Windows(WebView2)에서는 모양이 다르게 보일 수 있습니다.</p>
+</main>
+</body>
+</html>

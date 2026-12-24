@@ -1,0 +1,19 @@
+@import './lib/theme/fonts.css';
+@import './lib/theme/tokens.css';
+
+:root {
+  font-family: var(--font-ui);
+  line-height: 1.5;
+  color: var(--fg);
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+}
+
+/* 포커스 표시(DESIGN.md 11.1절). 대비 테마에서도 보이도록 그림자가 아니라 outline으로 그린다. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

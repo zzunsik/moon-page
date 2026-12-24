@@ -1,0 +1,123 @@
+# 테스트 규칙
+
+테스트를 쓰기 전에 읽는다. 지금 저장소의 설정과 테스트에서 확인한 규칙만 적는다. 테스트 원칙(가짜 Red 금지, 약한 테스트, 예외 표기)은 AGENTS.md "테스트"에 있다.
+
+- 상태: 첫 판(#4, 2026-12-21). 근거 파일을 괄호에 적었다.
+
+## 돌리는 법
+
+| 대상 | 명령 | 비고 |
+|---|---|---|
+| 전체 | `npm run check` | CI와 같은 검사(AGENTS.md "검사 명령") |
+| Rust 단위·통합 테스트 | `npm run test:rust` | `cargo nextest run --workspace --locked --retries 0`과 `cargo test --workspace --doc --locked` |
+| 웹 단위 테스트 | `npm run test:web` | `vitest run` |
+| scripts 자체 테스트 | `npm run test:scripts` | `node --test "scripts/*.test.mjs"` |
+| 화면 시험 | `npm run test:ui` | Playwright. 처음에 `npx playwright install --only-shell chromium` |
+| 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
+| 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
+| 설치 시험 | `npm run test:installer` | 실제로 설치하고 지우므로 CI의 Windows에서만 돈다(`installer.yml`). 먼저 `npm run build:installer`. `npm run check`에는 없다 |
+
+- Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
+- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 `ci.yml`에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
+- 실제 앱 측정: `npm run perf:app`. Windows에서만 돈다. 아래 "성능"에 있다.
+- 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
+- cargo-nextest는 따로 깔아야 한다(README "준비물").
+
+## Rust
+
+- 실행기는 cargo-nextest다. 테스트마다 프로세스를 나눠 돈다(docs/tech-stack.md 7절).
+- 자동 재시도는 끈다. 재시도는 불안정한 테스트를 가린다. `.config/nextest.toml`의 두 프로필 모두 `retries = 0`이고, 명령에도 `--retries 0`을 넘긴다. 테스트별 overrides로 재시도를 켜지 않는다.
+- CI는 `--profile ci`로 돈다: 첫 실패에서 멈추지 않고(`fail-fast = false`), 60초마다 느린 테스트를 알리고 5분이면 끝내며, `target/nextest/ci/junit.xml`에 결과를 쓴다(`.config/nextest.toml`).
+- nextest는 doctest를 돌리지 않아 `cargo test --doc`을 따로 부른다. 문서 주석의 예제도 테스트다(`src-tauri/src/lib.rs`의 `app_version`).
+- `npm run test:rust`는 IPC 타입 파일(`src/lib/ipc/types/`)도 쓴다. `npm run check:ipc-types`는 타입을 처음부터 다시 만들므로 앞 단계 없이도 돈다. 지우거나 이름을 바꾼 타입의 옛 파일은 이 검사가 지운다(`scripts/ipc-types-check.mjs`).
+- 단위 테스트는 같은 파일 끝의 `#[cfg(test)] mod tests { use super::…; }`에 둔다(`src-tauri/src/lib.rs`).
+- 단언에는 실패했을 때 무엇이 틀렸는지 알 수 있는 메시지를 붙인다: `assert_eq!(parts.len(), 3, "major.minor.patch 형식이어야 한다")`(`src-tauri/src/lib.rs`).
+- `src-tauri/tests/network_lints.rs`는 돌릴 시험이 없는 파일이다. `#[expect]`로 `clippy.toml`의 네트워크 금지가 살아 있는지 clippy가 본다.
+- 로거와 패닉 훅은 프로세스에 하나다. `logging::init`을 부르는 시험은 nextest가 프로세스를 나눠 돌릴 때만 서로 겹치지 않는다. 로그 가림을 보는 두 곳(`src-tauri/src/logging.rs`, `src-tauri/src/commands/reader.rs`)에만 둔다.
+- 뒤 작업이 끝나기 전의 상태는 작업 스레드를 붙잡아 두고 본다. 시간을 재거나 잠들어 기다리지 않는다(`crates/moon-library/src/open/tests.rs`의 `hold_jobs`).
+- 같은 파일을 잇달아 고치는 시험은 수정 시각을 직접 정한다. 파일 시스템의 시각이 성기면 두 번 쓴 파일의 시각이 같을 수 있다(같은 파일의 `write`).
+- 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
+- 소설 본문이 필요한 시험은 `crates/moon-text/tests/common/`의 생성기로 돌 때 만든다. seed가 같으면 결과가 같다. 벤치(`crates/moon-text/benches/`)도 `#[path]`로 같은 생성기를 쓴다.
+
+## 웹(Vitest)
+
+- 테스트 파일은 `src/**/*.test.ts`다. 이 모양만 돈다(`vite.config.ts`의 `test.include`).
+- 환경은 jsdom이고, `src/vitest-setup.ts`가 `@testing-library/jest-dom/vitest`를 불러 `toBeInTheDocument` 같은 단언을 쓸 수 있다.
+- 컴포넌트는 `@testing-library/svelte`의 `render`로 그리고 `screen.getByRole`·`findByText`처럼 사용자가 보는 것으로 찾는다(`src/App.test.ts`).
+- Rust 명령은 `@tauri-apps/api/mocks`의 `mockIPC`로 흉내 내고, `afterEach`에서 `clearMocks()`로 지운다. 모르는 명령이 오면 예외를 던져 놓친 호출이 드러나게 한다(`src/App.test.ts`).
+- 목 응답은 `src/lib/ipc/mock/`에 두고 생성 타입을 붙인다. Rust 타입과 모양이 어긋나면 `svelte-check`가 잡는다(`src/lib/ipc/mock/app.ts`).
+- 비동기로 나타나는 글자는 `await screen.findBy…`로 기다린다(`src/App.test.ts`).
+- CI에서는(`CI` 환경 변수) `test-results/vitest-junit.xml`에 JUnit도 써서 테스트 수를 센다(`vite.config.ts`).
+
+## 화면 시험(Playwright)
+
+- 시험은 `tests/ui/*.test.ts`, 시험용 페이지는 `tests/ui/pages/`다. `app.html`은 IPC 목을 깐 뒤 앱의 진입점(`src/main.ts`)을 그대로 부르고, `components.html`은 공통 부품을 모아 보인다. `csp.html`은 배포 CSP에서 쓸 수 있는 방법(`csp.test.ts`)을 볼 때만 쓰고 `screens.ts`에 넣지 않는다. 모두 앱 빌드에 들어가지 않는다.
+- 시험용 페이지는 `dist-ui/`에 빌드하고, 배포 CSP 헤더를 붙인 `vite preview`로 연다(`tests/ui/vite.config.ts`).
+- 포트는 4173이다. 여러 워크트리에서 함께 돌릴 때는 `UI_TEST_PORT=4273 npm run test:ui`처럼 서로 다른 포트를 준다. `test:ui:shots`도 같다(`scripts/ui-port.mjs`).
+- 읽기 화면은 주소에 `?book=<모양>`을 적어 연다. 책은 `src/lib/ipc/mock/reader.ts`가 만들고, 세션과 위치도 Rust처럼 다룬다(번호를 새로 주고 모르는 번호를 거부한다). Rust의 동작을 바꾸면 이 목도 바꾼다. 책마다의 위치와 닫지 않은 세션은 `<html data-shelf>`에서 읽는다. 사용자 글꼴은 `?fonts=<개수>`로 넣는다. CSP가 `fetch`를 막아 글꼴 파일은 스크립트에 넣어 둔다(`tests/ui/pages/app.ts`). 문장이 되풀이되므로 자리를 확인할 때는 번호가 든 글("12번째 밤")을 찾는다(`tests/ui/reader.test.ts`의 `landmark`).
+- `@playwright/test`가 아니라 `tests/ui/screens.ts`의 `test`를 쓴다. 콘솔 오류나 CSP 위반이 하나라도 있으면 시험이 실패한다.
+- 화면은 `screens.ts`의 `openScreen`으로 연다. 테마와 글자 크기(루트 글자 100%·200%)를 여기서 정하고 글꼴이 올 때까지 기다린다.
+- `screens.ts`에서 화면, 테마, 글자 크기를 빼면 `screens.test.ts`가 남은 기준 이미지를 보고 실패한다. 화면을 정말 없앨 때는 기준 이미지도 지우고 PR 본문에 예외 표기를 적는다(test-guard).
+- Tab으로 멈추는 부품을 더하면 `keyboard.test.ts`의 Tab 순서와 포커스 표시 시험에도 더한다.
+- 스크린샷은 허용 오차 없이 비교한다(`threshold: 0`, `maxDiffPixels: 0`). 브라우저가 늘 같은 이미지 안에서 돌아서 가능하다. 기준 이미지 규칙은 AGENTS.md "화면 작업"에 있다.
+- 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
+- 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
+
+### 스크린샷이 늘 같게 그려지는 조건
+
+같은 코드의 그림이 가끔 달라졌다(#99). 원인이 둘이라 조건도 둘을 고정한다.
+
+| 달라진 것 | 원인 | 고정한 조건 |
+|---|---|---|
+| 둥근 모서리와 글자의 색(대개 1~3단계) | Chromium은 화면이 바뀌면 바뀐 곳만 다시 그린다. 그러면 모서리나 글자의 색이 처음부터 그린 것과 달라지기도 한다. 어디까지 그려진 뒤에 화면이 바뀌는지는 그때그때 다르다 | `--disable-partial-raster`(`playwright.config.ts`) |
+| 고르기 상자의 글자가 세로로 1px | 처음 배치한 자리와 다시 배치한 자리가 다르다. `fullPage`로 찍는 동안 다시 배치되기도 하고 안 되기도 한다 | 찍기 전에 늘 다시 배치한다(`screens.ts`의 `layOutAgain`) |
+
+- 한계: 다시 배치한 뒤에 찍으므로 처음 배치만 틀리는 결함은 그림에 나오지 않는다. `layout.test.ts`가 화면마다 처음 배치와 다시 배치한 것의 요소 자리를 견준다(#121). 요소 안에서 글자만 움직인 것은 이 시험도 보지 못한다.
+
+- CI의 Linux 이미지에서 첫째 조건을 빼면 20번 가운데 16번 그림이 달라졌다. 둘째 원인은 macOS의 같은 Chromium에서만 재현했다. Linux에서는 둘째 조건을 빼고 20번 돌려도 모두 통과했다. #35 때 CI에서 정렬 상자의 글자가 1px 움직인 것과 증상이 같아 함께 고정한다.
+- 브라우저 인자는 `run-server`를 `--unsafe`로 띄워야 브라우저에 닿는다. 빼면 오류 없이 버려진다(`scripts/ui-shots.mjs`). `screenshots.test.ts`가 브라우저의 명령줄을 읽어 확인한다.
+- 그림이 다시 흔들리면 허용 오차를 올리지 않는다. 같은 화면을 되풀이해 찍어 달라지는 픽셀의 자리부터 본다.
+- 글자 1px과 테두리 색 한 단계는 `screenshots.test.ts`가 일부러 바꿔 보고, 기준 이미지와 다르다고 나오는지 확인한다.
+
+## 실제 앱 연기 시험
+
+- `tests/smoke/`에 두고 `node --test`로 돌린다. `launch.mjs`의 `launchApp`이 tauri-driver와 앱을 띄우고 닫는다.
+- 핵심 시나리오(열기, 위치 저장·복원, 원본 불변, 연결 0건, 닫기)는 `scenario.test.mjs`, 기능별 시험은 `app.test.mjs`, 창과 Windows 설정은 `window.test.mjs`다. 앱과 포트가 하나뿐이라 파일을 차례로 돌린다(`scripts/smoke.mjs`의 `--test-concurrency=1`). 파일을 더하면 거기에도 적는다.
+- 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
+- 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
+- 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
+- 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
+- 로그에 `connect failed: 10055`가 있고 "드라이버는 떴지만 앱을 열지 못했습니다: … unable to connect to renderer"로 실패하면 앱의 문제가 아니다. Windows 11과 Server 2025에서 msedgedriver의 소켓에 자동 할당된 포트가 65535번이면 연결이 실패한다. CI는 `smoke` job에서 이 포트를 자동 할당 범위에서 뺀다. 내 PC의 설정은 바꾸지 않으므로 로컬에서는 드물게 날 수 있다. msedgedriver 161부터는 고쳐져 있어, 그 버전이 되면 `ci.yml`의 단계와 이 항목을 지운다(#112).
+- WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
+- 문구는 `src/lib/strings/ko.ts`에서 가져온다.
+- 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다. 예외: 네트워크를 먼저 막고 앱을 띄우는 시험은 켤 수 있다(`scenario.test.mjs`의 "네트워크가 막힌 실제 앱").
+- 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
+- 창을 닫을 때는 WebDriver가 아니라 창 닫기 메시지(`CloseMainWindow`)를 보낸다. 그래야 앱이 정상 종료를 거친다. Windows에서만 할 수 있다(`scenario.test.mjs`의 `closeWindow`).
+- 네트워크 연결은 `connections.mjs`로 기록한다. 감사 설정과 방화벽을 바꾸므로 `CI`가 있을 때만 돈다. 시험 도구의 연결이 하나도 없으면 기록이 꺼진 것으로 보고 실패한다.
+- Windows의 앱 밝기 설정을 바꾸는 시험도 `CI`가 있을 때만 돈다. 레지스트리 값을 바꾸고 끝나면 되돌린다(`app.test.mjs`).
+
+## 성능
+
+무엇을 어느 층에서 재는지는 docs/architecture.md 9장에 있다. 기준 PC에서 하는 순서는 docs/perf/reference-pc.md에 있다.
+
+- 회귀 검사: CI의 `perf` job이 `npm run perf:check`로 Rust 벤치를 `--quick`으로 돌린다. `scripts/perf-baseline.json`의 5배를 넘으면 실패한다. 수치 목표는 판정하지 않는다. 기준값은 CI의 Windows 러너에서 잰 것이라 다른 PC에서 돌린 결과로 판단하지 않는다.
+- 벤치를 더하거나 지우면 `perf:check`가 실패한다. 벤치를 지웠으면 기준값에서 그 줄을 지운다. 더했거나 일부러 느리게 바꿨으면 기준값을 다시 잰다.
+  1. "성능 측정" 워크플로(`.github/workflows/perf.yml`)를 돌린다. 러너 세 대에서 다섯 번씩 잰다.
+  2. 아티팩트 `perf-bench-1`~`3`을 받아 `npm run perf:check -- --record <파일>...`을 돌린다. 중앙값을 기준값으로 적고 퍼짐을 찍는다.
+- 참고 측정: 같은 워크플로가 실제 앱(`perf:app`)과 화면(`perf:web`)도 잰다. 손으로 돌리거나 측정 도구를 바꾼 PR에서만 돈다. 러너에는 GPU가 없어 스크롤과 그리기 값은 기준 PC보다 느리다. 기준 PC의 값과 섞지 않는다.
+- 시험 자료(10·50·100MB 책과 1,000권 서재)는 `crates/moon-library/examples/perf_data.rs`가 `target/perf/files/`에 만든다.
+- 계측 표시를 더할 때는 `perf::mark("이름")`(Rust)이나 `src/lib/perf.ts`의 함수를 쓴다. 이름은 코드에 적은 글자여야 한다. 화면 쪽 이름은 `src/lib/perf.test.ts`에도 더한다.
+
+## scripts(node --test)
+
+- `node:test`와 `node:assert/strict`를 쓴다. 외부 의존성이 없다.
+- CI는 이 시험을 Linux(`web` job)와 Windows(`perf` job)에서 모두 돌린다.
+- 다른 프로그램을 부르는 스크립트는 `PATH` 앞에 가짜를 두고 시험한다. Windows의 `spawnSync('이름')`은 셸 스크립트를 건너뛰고 진짜 프로그램을 부르므로 `node` 실행 파일을 `이름.exe`로 복사해 쓴다(`scripts/security-check.test.mjs`의 `bin`). 시험하려고 스크립트에 부를 프로그램을 바꾸는 설정을 만들지 않는다.
+- git을 다루는 스크립트는 임시 폴더에 git 저장소를 만들어 커밋을 쌓고 판정한다. 테스트가 끝나면 지운다(`scripts/test-guard.test.mjs`, `scripts/identifier-scan.test.mjs`).
+- 식별 정보 스캔 시험의 금지어는 지어낸 값만 쓰고, 목록 파일은 임시 폴더에 만들어 `MOON_PAGE_DENYLIST`로 넘긴다.
+- pre-push 훅은 임시 저장소의 `core.hooksPath`를 저장소의 `.githooks`로 맞추고 임시 bare 원격으로 실제 `git push`를 해서, 막힌 push가 원격에 아무것도 남기지 않는지 본다(`scripts/identifier-scan.test.mjs`). 공개 저장소로 금지어 커밋을 push해 시험하지 않는다.
+
+## CI에서 테스트 수 확인
+
+- CI는 실제로 돈 테스트 수를 단계 요약에 남긴다. nextest, vitest, scripts 테스트 중 하나라도 0개면 실패한다(`.github/workflows/ci.yml`의 "테스트 수"). scripts 테스트는 Linux와 Windows에서 따로 센다.
+- 테스트를 지우거나 약하게 바꾸면 `test-guard`가 잡는다(AGENTS.md "test-guard").

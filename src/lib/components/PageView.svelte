@@ -1,0 +1,335 @@
+<!--
+  페이지 모드(docs/architecture.md 4.2절). 앞뒤 조각을 보이지 않게 미리 배치해 두고, 조각을 넘길 때는
+  보이는 것만 바꾼다.
+-->
+<script lang="ts">
+  import { onDestroy, tick, untrack } from 'svelte';
+  import type { Segment } from '../ipc/types/Segment';
+  import type { SegmentAt } from '../ipc/types/SegmentAt';
+  import {
+    pageAt,
+    pageCount,
+    turn as turnPage,
+    type Direction,
+    type Size,
+    type Spread,
+    type TurnOptions,
+  } from '../reader/layout';
+  import { getFound } from '../reader/found';
+  import { firstPlace, rectAt, type Place } from '../reader/places';
+  import Article from './Article.svelte';
+
+  interface Props {
+    start: SegmentAt;
+    /** `end`면 `start`가 화면 끝에 오게 편다. */
+    landing: 'start' | 'end';
+    box: Size;
+    spread: Spread;
+    /** 바뀌면 글을 다시 배치한 것이다. */
+    typo: unknown;
+    /** 넘길 때 미는 시간(ms). 0이면 바로 바꾼다. */
+    slide: number;
+    load: (from: number, direction: Direction) => Promise<Segment | null>;
+    /** `byReader`가 거짓이면 끝으로 온 쪽의 첫 글자를 알린 것이다. 독자는 아직 움직이지 않았다. */
+    onmove: (at: SegmentAt, byReader: boolean) => void;
+    /** 책의 마지막 쪽에서 다음으로 넘겼다. */
+    onpast: () => void;
+    onerror: (reason: unknown, retry: () => void) => void;
+  }
+
+  let { start, landing, box, spread, typo, slide, load, onmove, onpast, onerror }: Props = $props();
+
+  // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
+  type Around = Partial<Record<Direction, Segment | null>>;
+
+  let current = $state.raw(untrack(() => start.segment));
+  let around = $state.raw<Around>({});
+  /** 밀려 나가는 동안만 보이는 앞의 조각. */
+  let leaving = $state.raw<Segment | null>(null);
+  let page = $state(0);
+  /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘기거나 검색 결과를 고를 때만 바뀐다. */
+  let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
+  /** 마지막으로 알린 자리. */
+  let reported = untrack(() => start);
+  let loading: Partial<Record<Direction, Promise<void>>> = {};
+  /** 아직 넘기지 못한 쪽 수. 다음 조각을 기다리는 동안에만 남는다. */
+  let rest = 0;
+  /** `rest`를 넘길 방향. */
+  let heading: Direction = 'next';
+  /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 남은 쪽은 나중에 부른 것이 넘긴다. */
+  let turns = 0;
+  let alive = true;
+  let view: HTMLElement;
+
+  const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
+
+  /** 한 쪽 넘길 때 옮기는 너비. */
+  const step = $derived(box.width + spread.gap);
+
+  const articleOf = ({ start }: Segment) =>
+    view.querySelector<HTMLElement>(`[data-seg="${start}"]`)!;
+  const pagesOf = (article: HTMLElement) => pageCount(article.scrollWidth, box.width, spread);
+
+  /** 글자가 있는 쪽. 글과 함께 움직이므로 미는 중에 재도 같다. */
+  const pageOf = (article: HTMLElement, rect: DOMRect) =>
+    pageAt(rect.left - article.getBoundingClientRect().left, box.width, spread);
+
+  /** `anchor`가 있는 쪽을 편다. */
+  function settle() {
+    stopSliding();
+    const article = articleOf(current);
+    const rect = rectAt(article, anchor);
+    if (rect) page = Math.min(pageOf(article, rect), pagesOf(article) - 1);
+  }
+
+  $effect(() => {
+    void [box.width, box.height, spread, typo];
+    untrack(settle);
+  });
+
+  function fetchSide(direction: Direction): Promise<void> {
+    const from = current;
+    const mine = loading;
+    return (mine[direction] ??= load(direction === 'next' ? from.end : from.start, direction)
+      .then((segment) => {
+        if (alive && from === current) around = { ...around, [direction]: segment };
+      })
+      .finally(() => delete mine[direction]));
+  }
+
+  /** 다음 조각부터 미리 받는다. 넘긴 화면이 그려진 뒤에 시작한다. */
+  function prefetch() {
+    const from = current;
+    requestAnimationFrame(() =>
+      setTimeout(async () => {
+        for (const direction of ['next', 'prev'] as const) {
+          if (!alive || from !== current) return;
+          // 실패하면 그쪽으로 넘길 때 다시 받고, 그때 알린다.
+          if (around[direction] === undefined) await fetchSide(direction).catch(() => {});
+        }
+      }),
+    );
+  }
+
+  $effect(() => untrack(prefetch));
+  // 끝으로 왔으면 그 쪽의 첫 글자를 읽는 자리로 삼는다.
+  $effect(() => {
+    if (untrack(() => landing) === 'end')
+      untrack(() => void tick().then(() => alive && report(false)));
+  });
+  onDestroy(() => (alive = false));
+
+  /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
+  function stopSliding() {
+    leaving = null;
+    for (const animation of view.getAnimations({ subtree: true })) animation.cancel();
+  }
+
+  /** 앞서 보던 쪽을 밀어내고 지금 쪽을 밀어 넣는다. 조각을 넘었으면 두 조각이 함께 움직인다. */
+  function slideFrom(before: Segment, beforePage: number, direction: Direction) {
+    const move = direction === 'next' ? -step : step;
+    const push = (segment: Segment, from: number) =>
+      articleOf(segment).animate(
+        [from, from + move].map((x) => ({ transform: `translateX(${x}px)` })),
+        { duration: slide, easing: 'ease-out' },
+      );
+    push(current, -page * step - move);
+    if (before === current) return;
+    leaving = before;
+    const pushed = push(before, -beforePage * step);
+    pushed.onfinish = () => (leaving = null);
+  }
+
+  /**
+   * 넘긴다. 다음 조각을 기다리는 동안 같은 쪽으로 또 넘기면 그만큼 더 넘기고, 반대로 넘기면 기다리던 것은
+   * 그만둔다.
+   */
+  export function turn(direction: Direction, { pages = 1, held = false }: TurnOptions = {}): void {
+    const waiting = rest > 0 && heading === direction;
+    // 누르고 있는 키까지 쌓으면 손을 뗀 뒤에도 한참 넘어간다.
+    if (waiting && held) return;
+    rest = waiting ? rest + pages : pages;
+    heading = direction;
+    void turnRest();
+  }
+
+  /** 남은 쪽을 넘긴다. 다음 조각을 받지 못했으면 거기까지 넘긴 쪽을 보이고 기다린다. */
+  async function turnRest(): Promise<void> {
+    turns += 1;
+    const mine = turns;
+    const direction = heading;
+    /** 마지막 한 쪽을 넘기기 전에 보던 쪽. 아직 보이지 않은 것이 없으면 `null`이다. */
+    let before: { segment: Segment; page: number } | null = null;
+    const show = async () => {
+      if (!before) return;
+      const from = before;
+      before = null;
+      // 그리기를 기다리지 않는다. 그 사이에 책을 닫거나 창이 바뀌어도 넘긴 쪽이 남아야 한다.
+      report();
+      await tick();
+      if (!alive) return;
+      if (slide > 0 && mine === turns) slideFrom(from.segment, from.page, direction);
+    };
+
+    // 움직이는 채로 쪽을 바꾸면, 멈춘 뒤에 글자의 자리를 재도 움직이던 때의 것이 나온다(Chromium).
+    stopSliding();
+    while (rest > 0) {
+      const seen = { segment: current, page };
+      if (turnOne(direction)) {
+        before = seen;
+        rest -= 1;
+      } else if (around[direction] === null) {
+        rest = 0;
+        if (direction === 'next') onpast();
+      } else {
+        await show();
+        if (!alive || mine !== turns) return;
+        try {
+          await fetchSide(direction);
+          await tick();
+        } catch (reason) {
+          if (mine !== turns) return;
+          const pages = rest;
+          rest = 0;
+          onerror(reason, () => turn(direction, { pages }));
+          return;
+        }
+        if (!alive || mine !== turns) return;
+        stopSliding();
+      }
+    }
+    await show();
+  }
+
+  /** 한 쪽 넘긴다. 그쪽 조각이 없으면 `false`다. */
+  function turnOne(direction: Direction): boolean {
+    const to = turnPage(page, pagesOf(articleOf(current)), direction);
+    if (to !== null) {
+      page = to;
+      return true;
+    }
+    const segment = around[direction];
+    if (!segment) return false;
+    page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
+    around = direction === 'next' ? { prev: current } : { next: current };
+    current = segment;
+    loading = {};
+    prefetch();
+    return true;
+  }
+
+  function report(byReader = true) {
+    const found = top();
+    if (!found) return;
+    anchor = { para: found.para, ch: found.ch };
+    reported = found;
+    onmove(found, byReader);
+  }
+
+  /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
+  export function top(): SegmentAt | null {
+    const article = articleOf(current);
+    const found = firstPlace(
+      article,
+      (rect) => pageOf(article, rect) < page,
+      (rect) => pageOf(article, rect) > page,
+    );
+    return found && { segment: current, ...found.place };
+  }
+
+  /** 지금 화면에 걸친 조각. */
+  export function shownSegments(): Segment[] {
+    return [current];
+  }
+
+  /** 넘길 때마다 바로 알리므로 남은 것이 없다. */
+  export function flush(): void {}
+
+  /**
+   * 이 화면을 떠나기 전에 부른다. 고른 검색 결과를 보이느라 알린 자리가 화면에 없으면, 돌아왔을 때 보던
+   * 쪽이 나오게 편 쪽을 알린다.
+   */
+  export function leave(): void {
+    if (!shows(reported)) report();
+  }
+
+  /** 지금 조각에서 그 자리. 없으면 `null`이다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
+  function placeOf({ segment, para, ch }: SegmentAt): Place | null {
+    const byte = segment.paragraphs[para]?.b;
+    const index = current.paragraphs.findIndex(({ b }) => b === byte);
+    return index < 0 ? null : { para: index, ch };
+  }
+
+  /** 그 자리가 지금 쪽에 있는지. 쪽에서는 줄이 잘리지 않는다. */
+  export function shows(at: SegmentAt): boolean {
+    const place = placeOf(at);
+    const article = articleOf(current);
+    const rect = place && rectAt(article, place);
+    return !!rect && pageOf(article, rect) === page;
+  }
+
+  // 이미 보이는 검색 결과를 고르면 쪽은 그대로다. 그 뒤에 단이나 창이 바뀌어도 고른 글이 보이게 한다.
+  const found = getFound();
+  let lastFound = untrack(found);
+  $effect(() => {
+    const picked = found();
+    if (picked === lastFound) return;
+    lastFound = picked;
+    if (picked) untrack(() => shows(picked.at) && (anchor = placeOf(picked.at)!));
+  });
+</script>
+
+<svelte:document
+  {@attach () => {
+    // 글꼴이 늦게 오면 쪽이 달라진다.
+    document.fonts.addEventListener('loadingdone', settle);
+    return () => document.fonts.removeEventListener('loadingdone', settle);
+  }}
+/>
+
+<div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
+  {#each shown as segment (segment.start)}
+    <div class="clip" class:hidden={segment !== current} class:leaving={segment === leaving}>
+      <article
+        data-seg={segment.start}
+        style:column-count={spread.columns}
+        style:column-gap="{spread.gap}px"
+        style:transform="translateX({segment === current ? -page * step : 0}px)"
+      >
+        <Article {segment} />
+      </article>
+    </div>
+  {/each}
+</div>
+
+<style>
+  .view {
+    position: relative;
+  }
+
+  /* 단 밖으로 조금 나온 글자 획까지 보이되 옆 쪽은 보이지 않게 자른다. */
+  .clip {
+    position: absolute;
+    overflow: hidden;
+    margin: 0 -12px;
+    padding: 0 12px;
+    inset: 0;
+  }
+
+  /*
+    글에도 직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로
+    두기도 한다.
+  */
+  .hidden:not(.leaving),
+  .hidden:not(.leaving) article {
+    visibility: hidden;
+  }
+
+  article {
+    visibility: visible;
+    height: 100%;
+    column-fill: auto;
+    orphans: 1;
+    widows: 1;
+  }
+</style>

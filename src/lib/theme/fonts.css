@@ -1,0 +1,28 @@
+/*
+ * 앱에 넣는 글꼴. 원 배포처의 파일을 고치지 않고 쓴다. 서브셋하거나 형식을 바꾸면 SIL OFL 1.1의
+ * 수정본이라 예약 이름(MaruBuri, Pretendard)을 쓸 수 없다(docs/DESIGN.md 4.1절).
+ * 라이선스 전문은 public/licenses/에 있고 앱에 함께 들어간다.
+ */
+@font-face {
+  font-family: 'MaruBuri';
+  font-weight: 400;
+  src: url('/fonts/maruburi/MaruBuri-Regular.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'MaruBuri';
+  font-weight: 600;
+  src: url('/fonts/maruburi/MaruBuri-SemiBold.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  font-weight: 400;
+  src: url('pretendard/dist/web/static/woff2/Pretendard-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  font-weight: 600;
+  src: url('pretendard/dist/web/static/woff2/Pretendard-SemiBold.woff2') format('woff2');
+}

@@ -1,0 +1,640 @@
+import { mockIPC } from '@tauri-apps/api/mocks';
+import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
+import { mockAppInfo, mockNotices } from '../../../src/lib/ipc/mock/app';
+import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
+import {
+  manyBooks,
+  mockAddFolder,
+  mockLibrary,
+  mockRelocate,
+  mockRemove,
+  mockUpdateMeta,
+} from '../../../src/lib/ipc/mock/library';
+import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
+import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
+import {
+  mockAddToWork,
+  mockCreateWork,
+  mockDissolveWork,
+  mockNextFile,
+  mockReadVolume,
+  mockRemoveVolume,
+  mockReorderWork,
+  mockSeries,
+  mockSeriesWork,
+  type MockWork,
+} from '../../../src/lib/ipc/mock/works';
+import { mockSaveSettings, mockSettings } from '../../../src/lib/ipc/mock/settings';
+import { mockUpdateStatus } from '../../../src/lib/ipc/mock/update';
+import type { AppEvent } from '../../../src/lib/ipc/types/AppEvent';
+import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
+import type { Direction } from '../../../src/lib/ipc/types/Direction';
+import type { SearchEvent } from '../../../src/lib/ipc/types/SearchEvent';
+import type { SeekTo } from '../../../src/lib/ipc/types/SeekTo';
+import type { FolderProgress } from '../../../src/lib/ipc/types/FolderProgress';
+import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
+import type { Settings } from '../../../src/lib/ipc/types/Settings';
+import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
+import { themeFromUrl } from './theme-param';
+
+// 주소로 상태를 고른다.
+// ?recovered           지난 실행이 비정상 종료됐다
+// ?error=<코드>        오류 대화 상자를 띄운다. 주 단추를 누르면 <html data-ran>에 단추 이름을 적는다
+// &background          대화 상자 대신 띠로 띄운다
+// &later              바로 띄우지 않고, 시험이 창에 show-error 이벤트를 보내면 띄운다
+// &next=<코드>         바로 이어서 다른 오류도 알린다
+// &again=sync|microtask  주 단추를 처음 누르면 같은 오류가 곧바로 다시 난다
+// ?report=failed|copied_only  문제 보고서 복사의 결과
+// ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
+// &settings_ms=<밀리초>  설정을 늦게 저장한다
+// ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
+// &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
+// &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
+// &font_garbage       웹뷰가 받지 않는 글꼴 파일을 준다
+// &font_ms=<밀리초>    글꼴 파일을 늦게 준다
+// ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
+// ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
+// ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
+// &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
+// &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
+// ?update=<버전>       시작할 때 새 버전을 찾았다
+// ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
+// &at=<바이트>         읽던 위치
+// &marks=<바이트,…>   책 1에 미리 넣어 둔 북마크
+// &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
+// &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
+// &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
+// &detected=<이름>     인코딩을 이것으로 틀리게 감지했다. 책은 UTF-8이다
+// &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
+// &rewrite_ms=<밀리초>  바꾼 뒤 북마크의 글을 늦게 고친다
+// &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
+// &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
+// &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
+// &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
+// &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
+// &slow=<밀리초>       조각을 늦게 준다
+// &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
+// &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
+// &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
+// &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
+// &search_start=<코드>  처음 한 번 그 오류로 검색하지 못한다
+// &search_late         첫 검색 요청이, 시험이 창에 search-arrive를 보낼 때 도착한다
+// ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
+// <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
+// 넘긴다
+// replace-file 이벤트를 보내면 원본이 다른 내용으로 바뀐 것으로 본다. fail-open 이벤트를 보내면(detail이
+// 코드) 다음에 책을 열 때 그 오류로 실패한다
+// change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
+// ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &shape=<모양>        서재에서 여는 책의 모양. 적지 않으면 한 쪽짜리다
+// &missing             이어 읽을 책의 파일이 없다
+// &works               책 7, 8, 9를 묶은 작품도 있다
+// &works_missing=<번호>  그 책의 파일이 없다
+// &open=<번호>         ?book=이 있을 때 여는 책. 적지 않으면 1이다
+// &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
+// &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
+// &work_reorder=<코드>, &reader_next_file=<코드>  그 명령이 처음 한 번 실패한다
+// &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
+// ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
+// ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// ?folder={…}          폴더 추가에서 고른 폴더(MockFolder의 JSON). 적지 않으면 빈 폴더다
+// &folder_waits=<번째>  그 번째 진행 알림부터, 시험이 창에 folder-go를 보내거나 취소할 때까지 멈춘다
+// &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
+// &library_add_folder=<코드>  폴더를 고르다가 처음 한 번 그 오류로 끝난다
+// ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
+// &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
+// ?info={…}            앱 정보(JSON). 적지 않은 값은 목의 것이다
+// &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
+// &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
+// ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
+// 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+const params = new URLSearchParams(location.search);
+
+let stored: Settings = {
+  ...mockSettings,
+  ...themeFromUrl(),
+  ...JSON.parse(params.get('settings') ?? '{}'),
+};
+const fonts = new MockFonts(Number(params.get('fonts') ?? 0));
+const chosenFont = stored['typo.font'];
+if (typeof chosenFont === 'object' && !fonts.list.some(({ id }) => id === chosenFont.user)) {
+  stored = { ...stored, 'typo.font': 'maru_buri' };
+}
+if (params.has('pairs')) {
+  stored = {
+    ...stored,
+    'theme.follow_os': true,
+    'theme.light_pair': stored['theme.name'],
+    'theme.dark_pair': 'custom',
+  };
+}
+
+/** Rust가 `retry: true`로 주는 코드. */
+const retryable = [
+  'file_permission',
+  'file_locked',
+  'io',
+  'network_unavailable',
+  'data_folder_failed',
+];
+
+function failIfAsked(command: string) {
+  const code = params.get(command);
+  if (code) throw { code, retry: retryable.includes(code) };
+}
+
+/** 시작 화면이 버전을 물었는지. 그다음에 묻는 것은 앱 정보 대화 상자다. */
+let started = false;
+const calls: unknown[] = [];
+const record = (...call: unknown[]) => {
+  calls.push(call);
+  document.documentElement.dataset.calls = JSON.stringify(calls);
+};
+/** 주소에 `이름=<코드>`가 있으면 처음 한 번 그 오류로 실패한다. */
+const failOnce = (name: string) => {
+  const code = params.get(name);
+  params.delete(name);
+  if (code) throw { code, retry: retryable.includes(code) };
+};
+
+const choices = params.get('choose') === 'many' ? manyCandidates : mockCandidates;
+const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'lighthouse', {
+  at: Number(params.get('at') ?? 0),
+  candidates: params.has('choose') ? choices : null,
+  unconfirmed: params.has('unconfirmed'),
+  indexing: params.has('indexing'),
+  detected: params.get('detected') ?? undefined,
+});
+for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
+let bookEvents: Channel<BookEvent> | undefined;
+const recordShelf = () => {
+  const shelf = {
+    positions: Object.fromEntries(reader.positions),
+    sessions: reader.sessions,
+    overrides: Object.fromEntries(reader.overrides),
+    bookmarks: Object.fromEntries(
+      [...reader.bookmarks].map(([book, marks]) => [book, marks.map(({ byte }) => byte)]),
+    ),
+  };
+  document.documentElement.dataset.shelf = JSON.stringify(shelf);
+};
+const sendBookEvent = (event: BookEvent) => {
+  reader.apply(event);
+  recordShelf();
+  bookEvents?.onmessage(event);
+  if (event.type === 'identity') void rewriteBookmarks();
+};
+/** 북마크의 글은 답한 뒤에 고치고 알린다. */
+const rewriteBookmarks = async () => {
+  await wait('rewrite_ms');
+  if (reader.rewriteBookmarks()) bookEvents?.onmessage({ type: 'bookmarks_changed' });
+};
+/** 책을 연 응답보다 먼저 온다. */
+const sendEarly = () => {
+  const early = params.get('book_event');
+  if (early) sendBookEvent(JSON.parse(early) as BookEvent);
+};
+const wait = (name: string) =>
+  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
+const reads: unknown[] = [];
+const recordRead = (...read: unknown[]) => {
+  reads.push(read);
+  document.documentElement.dataset.reads = JSON.stringify(reads);
+  recordShelf();
+};
+addEventListener('book-event', (event) => {
+  sendBookEvent((event as CustomEvent<BookEvent>).detail);
+});
+
+addEventListener('recover', () => {
+  params.delete('reader_segment');
+});
+
+addEventListener('replace-file', () => reader.replaceFile());
+addEventListener('fail-open', (event) => {
+  params.set('reader_open', (event as CustomEvent<string>).detail);
+});
+
+let books = manyBooks(Number(params.get('library')));
+if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
+let works: MockWork[] = [];
+if (params.has('works')) {
+  const missing = Number(params.get('works_missing'));
+  books = [...books, ...mockSeries.map((each) => ({ ...each, missing: each.book === missing }))];
+  works = [mockSeriesWork];
+}
+/** 작품에 관한 명령을 받아 적고 하나씩 처리한다. */
+async function changeWorks(cmd: string, args: unknown, change: () => MockWork[]) {
+  record(cmd, args);
+  if (params.has('work_ms')) await wait('work_ms');
+  failOnce(cmd);
+  works = change();
+}
+for (const { book, progress } of books) {
+  if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
+}
+if (params.has('at')) reader.positions.delete(Number(params.get('open')));
+/** 읽기 화면에서 연 책. 이 책들의 진행률은 읽던 위치에서 나온다. */
+const opened = new Set<number>();
+/** 연 책은 서재에서 마지막으로 읽은 책이 된다. */
+const readNow = (book: number) => {
+  opened.add(book);
+  works = mockReadVolume(works, book);
+  books = books.map((each) =>
+    each.book === book ? { ...each, last_opened_at: Date.now() } : each,
+  );
+};
+const shelved = () =>
+  books.map((each) =>
+    opened.has(each.book)
+      ? { ...each, progress: (reader.positions.get(each.book) ?? 0) / reader.size }
+      : each,
+  );
+
+/** 검색 묶음을 보내기 전에 기다린다. */
+const pauseSearch = () => {
+  const waits = Number(params.get('search_waits') ?? Infinity);
+  let count = 0;
+  return async () => {
+    count += 1;
+    if (params.has('search_ms')) await wait('search_ms');
+    if (count < waits) return;
+    await new Promise((resolve) => addEventListener('search-go', resolve, { once: true }));
+  };
+};
+
+let cancelFolder = () => {};
+async function addFolder(progress: Channel<FolderProgress>) {
+  const waits = Number(params.get('folder_waits') ?? Infinity);
+  const walk = mockAddFolder(JSON.parse(params.get('folder') ?? '{}'));
+  let step = walk.next();
+  for (let count = 0; !step.done; count++) {
+    progress.onmessage(step.value);
+    failOnce('folder_breaks');
+    let cancelled = false;
+    if (count >= waits) {
+      await new Promise<void>((resolve) => {
+        addEventListener('folder-go', () => resolve(), { once: true });
+        cancelFolder = () => {
+          cancelled = true;
+          resolve();
+        };
+      });
+    }
+    step = walk.next(cancelled);
+  }
+  books = manyBooks(books.length + step.value.added);
+  return step.value;
+}
+
+mockIPC(async (cmd, args) => {
+  switch (cmd) {
+    case 'app_info':
+      if (started && params.has('info_ms')) await wait('info_ms');
+      if (started) failOnce('app_info_again');
+      started = true;
+      return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };
+    case 'app_notices':
+      record(cmd);
+      await wait('notices_ms');
+      failOnce(cmd);
+      return mockNotices;
+    case 'app_open_data_folder':
+      record(cmd);
+      failOnce(cmd);
+      return null;
+    case 'app_subscribe': {
+      const { events } = args as { events: Channel<AppEvent> };
+      if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
+      if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
+      const version = params.get('update');
+      if (version) events.onmessage({ type: 'update_available', version });
+      const send = (event: AppEvent) => {
+        // 넣은 책은 서재 목록에도 들어 있다.
+        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
+        events.onmessage(event);
+      };
+      const event = params.get('event');
+      if (event) send(JSON.parse(event) as AppEvent);
+      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
+      return null;
+    }
+    case 'library_pick_files':
+      record(cmd);
+      failOnce('pick');
+      return null;
+    case 'library_add_folder':
+      record(cmd);
+      failOnce(cmd);
+      return addFolder((args as { progress: Channel<FolderProgress> }).progress);
+    case 'library_cancel_folder':
+      record(cmd);
+      cancelFolder();
+      return null;
+    case 'app_update_check_now':
+      record(cmd);
+      failOnce('update_check');
+      return mockUpdateStatus;
+    case 'app_open_external':
+      record(cmd, args);
+      failOnce(cmd);
+      return null;
+    case 'settings_get':
+      failIfAsked(cmd);
+      return stored;
+    case 'settings_set': {
+      const { patch } = args as { patch: SettingsPatch };
+      if ('update.enabled' in patch) record(cmd, patch);
+      failIfAsked(cmd);
+      failOnce('settings_set_once');
+      if (params.has('settings_ms')) await wait('settings_ms');
+      stored = mockSaveSettings(stored, patch, fonts.list);
+      // 저장된 것을 시험이 읽는다.
+      document.documentElement.dataset.saved = JSON.stringify(patch);
+      return stored;
+    }
+    case 'font_import':
+      record(cmd);
+      failOnce(cmd);
+      return fonts.import();
+    case 'font_list':
+      return fonts.list;
+    case 'font_remove': {
+      record(cmd, args);
+      const { font } = args as { font: number };
+      fonts.remove(font);
+      const chosen = stored['typo.font'];
+      if (typeof chosen === 'object' && chosen.user === font) {
+        stored = { ...stored, 'typo.font': 'maru_buri' };
+      }
+      return null;
+    }
+    case 'font_bytes': {
+      await wait('font_ms');
+      failOnce(cmd);
+      if (params.has('font_garbage')) return new TextEncoder().encode('글꼴이 아니다').buffer;
+      // CSP가 fetch를 막아 스크립트에 넣어 둔다.
+      const file = await import('pretendard/dist/public/static/Pretendard-Bold.otf?inline');
+      return Uint8Array.from(atob(file.default.split(',')[1]), (char) => char.charCodeAt(0)).buffer;
+    }
+    case 'library_list':
+      failOnce(cmd);
+      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
+    case 'library_relocate': {
+      record(cmd, args);
+      failOnce(cmd);
+      const { book } = args as { book: number };
+      books = mockRelocate(books, book);
+      return null;
+    }
+    case 'library_remove': {
+      record(cmd, args);
+      const { book, deleteHistory } = args as { book: number; deleteHistory: boolean };
+      books = mockRemove(books, book);
+      works = mockRemoveVolume(works, book, deleteHistory);
+      return null;
+    }
+    case 'work_create': {
+      const { title, books: picked } = args as { title: string; books: number[] };
+      await changeWorks(cmd, args, () => mockCreateWork(works, books, title, picked));
+      return works.at(-1)!.work;
+    }
+    case 'work_add': {
+      const { work, books: picked } = args as { work: number; books: number[] };
+      await changeWorks(cmd, args, () => mockAddToWork(works, books, work, picked));
+      return null;
+    }
+    case 'work_reorder': {
+      const { work, books: order } = args as { work: number; books: number[] };
+      await changeWorks(cmd, args, () => mockReorderWork(works, books, work, order));
+      return null;
+    }
+    case 'work_dissolve': {
+      const { work } = args as { work: number };
+      await changeWorks(cmd, args, () => mockDissolveWork(works, work));
+      return null;
+    }
+    case 'reader_next_file':
+      if (params.has('next_ms')) await wait('next_ms');
+      failOnce(cmd);
+      return mockNextFile(works, books, reader.bookOf((args as { session: number }).session));
+    case 'library_update_meta': {
+      record(cmd, args);
+      const { book, title, author } = args as {
+        book: number;
+        title: string;
+        author: string | null;
+      };
+      books = mockUpdateMeta(books, book, title, author);
+      return null;
+    }
+    case 'app_copy_problem_report':
+      if (params.get('report') === 'failed') throw { code: 'internal', retry: false };
+      return params.get('report') === 'copied_only' ? { page_opened: false } : mockProblemReport;
+    case 'reader_open': {
+      const { book, events, resume } = args as {
+        book: number;
+        events: Channel<BookEvent>;
+        resume?: number | null;
+      };
+      record(cmd, book);
+      failOnce(cmd);
+      if (books.some((each) => each.book === book && each.missing)) {
+        throw { code: 'file_not_found', retry: false };
+      }
+      bookEvents = events;
+      const result = reader.open(book, resume);
+      recordRead('open', book);
+      if (result.type === 'ready') {
+        readNow(result.book);
+        sendEarly();
+      }
+      return result;
+    }
+    case 'reader_choose': {
+      const { session, pick } = args as { session: number; pick: number | null };
+      record(cmd, args);
+      if (params.has('choose_ms')) await wait('choose_ms');
+      failOnce(cmd);
+      const ready = reader.choose(session, pick);
+      readNow(ready.book);
+      recordRead('choose', pick);
+      sendEarly();
+      return ready;
+    }
+    case 'reader_segment': {
+      const { session, from, dir } = args as { session: number; from: number; dir: Direction };
+      await wait('slow');
+      if (params.has('hold')) {
+        await new Promise((resolve) => addEventListener('segment-go', resolve, { once: true }));
+      }
+      // 원본이 바뀌었으면 오류와 함께 알림도 온다.
+      if (params.get(cmd) === 'file_changed') sendBookEvent({ type: 'file_changed' });
+      failIfAsked(cmd);
+      return reader.segment(session, from, dir);
+    }
+    case 'reader_seek': {
+      const { session, to } = args as { session: number; to: SeekTo };
+      return reader.seek(session, to);
+    }
+    case 'reader_toc':
+      return reader.toc((args as { session: number }).session);
+    case 'search_start': {
+      const { session, query, order, results } = args as {
+        session: number;
+        query: string;
+        order: number;
+        results: Channel<SearchEvent>;
+      };
+      record(cmd, query);
+      failOnce(cmd);
+      if (params.has('search_late')) {
+        params.delete('search_late');
+        await new Promise((resolve) => addEventListener('search-arrive', resolve, { once: true }));
+      }
+      return reader.search(
+        session,
+        query,
+        order,
+        (event) => results.onmessage(event),
+        pauseSearch(),
+      );
+    }
+    case 'search_cancel':
+      record(cmd, args);
+      reader.cancelSearch((args as { search: number }).search);
+      return null;
+    case 'app_take_reader_guide': {
+      const first = params.has('guide') && !sessionStorage.getItem('guide-shown');
+      if (first) sessionStorage.setItem('guide-shown', 'true');
+      return first;
+    }
+    case 'reader_save_position': {
+      const { session, at } = args as { session: number; at: ViewPos };
+      if (params.has('save_ms')) await wait('save_ms');
+      const byte = reader.save(session, at);
+      recordRead('save', at);
+      return byte;
+    }
+    case 'reader_places': {
+      const { session, segment, bytes } = args as {
+        session: number;
+        segment: number;
+        bytes: number[];
+      };
+      return reader.places(session, segment, bytes);
+    }
+    case 'reader_encoding_preview':
+      record(cmd);
+      await wait('preview_ms');
+      failOnce(cmd);
+      return reader.previews((args as { session: number }).session);
+    case 'reader_set_encoding':
+    case 'reader_set_unwrap': {
+      const { session, encoding, unwrap } = args as {
+        session: number;
+        encoding: string;
+        unwrap: boolean;
+      };
+      record(cmd, args);
+      await wait('change_ms');
+      failOnce(cmd);
+      const at =
+        cmd === 'reader_set_encoding'
+          ? reader.setEncoding(session, encoding)
+          : reader.setUnwrap(session, unwrap);
+      recordShelf();
+      void rewriteBookmarks();
+      const toc = reader.toc(session);
+      if (toc.type === 'pending' && !params.has('indexing')) {
+        const done = () => sendBookEvent({ type: 'index_ready', toc_kind: 'chapters' });
+        void wait('index_ms').then(done);
+      }
+      return at;
+    }
+    case 'bookmark_add': {
+      const { session, at } = args as { session: number; at: ViewPos };
+      if (params.has('mark_ms')) await wait('mark_ms');
+      failOnce(cmd);
+      const added = reader.addBookmark(session, at);
+      recordShelf();
+      return added;
+    }
+    case 'bookmark_list':
+      failOnce(cmd);
+      return reader.listBookmarks((args as { book: number }).book);
+    case 'bookmark_remove':
+      if (params.has('mark_ms')) await wait('mark_ms');
+      failOnce(cmd);
+      reader.removeBookmark((args as { bookmark: number }).bookmark);
+      recordShelf();
+      return null;
+    case 'reader_close':
+      record(cmd, args);
+      reader.close((args as { session: number }).session);
+      recordRead('close');
+      return null;
+    case 'window_set_fullscreen':
+      record(cmd, (args as { on: boolean }).on);
+      failOnce(cmd);
+      return null;
+    case 'app_close_ready':
+      recordRead('close_ready');
+      return null;
+    default:
+      throw new Error(`예상하지 못한 명령: ${cmd}`);
+  }
+});
+
+// 화면이 뜨자마자 온 이벤트도 놓치지 않게 앱보다 먼저 듣는다.
+const asked = params.has('later')
+  ? new Promise((resolve) => addEventListener('show-error', resolve, { once: true }))
+  : null;
+
+// 앱의 진입점을 그대로 쓴다. 목을 먼저 깔아야 하므로 동적으로 가져온다.
+await import('../../../src/main');
+
+const { settings } = await import('../../../src/lib/state/settings.svelte');
+addEventListener('change-settings', (event) => {
+  settings.preview((event as CustomEvent<Partial<Settings>>).detail);
+});
+
+if (params.has('book')) {
+  const { view } = await import('../../../src/lib/state/view.svelte');
+  view.openBook(Number(params.get('open') ?? 1));
+}
+
+const code = params.get('error');
+if (code) {
+  const { alerts } = await import('../../../src/lib/state/alerts.svelte');
+  let again = params.get('again');
+  const ran = (name: string) => () => {
+    document.documentElement.dataset.ran = name;
+    const when = again;
+    again = null;
+    if (when === 'sync') show(code);
+    if (when === 'microtask') queueMicrotask(() => show(code));
+  };
+  const show = (code: string) =>
+    alerts.show(
+      {
+        code,
+        retry: retryable.includes(code),
+      },
+      {
+        on: {
+          retry: ran('retry'),
+          relocate: ran('relocate'),
+          reopen: ran('reopen'),
+          open_data_folder: ran('open_data_folder'),
+        },
+        background: params.has('background'),
+      },
+    );
+  await asked;
+  show(code);
+  const next = params.get('next');
+  if (next) show(next);
+}

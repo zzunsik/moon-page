@@ -1,0 +1,6 @@
+# Rust 툴체인 고정. 올릴 때는 이 파일과 Cargo.toml의 rust-version을 같이 바꾼다.
+# 근거: docs/tech-stack.md 4절
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
