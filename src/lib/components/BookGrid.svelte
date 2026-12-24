@@ -223,7 +223,7 @@
 
 <svelte:window onscroll={settle} onresize={settle} />
 
-<div class="grid" class:partial bind:this={box}>
+<div class={['grid', { partial }]} bind:this={box}>
   <div style:height="{tops[first]}px"></div>
   <ul aria-labelledby={labelledby} bind:this={list} {onfocusin}>
     {#each shown as index (entryKey(items[index]))}

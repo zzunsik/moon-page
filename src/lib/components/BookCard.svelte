@@ -45,10 +45,10 @@
 {/snippet}
 
 {#snippet content()}
-  <span class="covers" class:layered={work || picked !== undefined} class:work>
+  <span class={['covers', { layered: work || picked !== undefined, work }]}>
     <Cover book={work?.work ?? item.book} {title} author={item.author} faded={item.missing} />
     {#if picked !== undefined}
-      <span class="check" class:picked>
+      <span class={['check', { picked }]}>
         {#if picked}<Icon name="check" size={18} />{/if}
       </span>
     {/if}
@@ -68,7 +68,7 @@
 
 <!-- 화면 근처의 칸만 그리므로 모두 몇 칸이고 몇 번째인지 따로 알린다. -->
 <li
-  class:apart={place.at}
+  class={{ apart: place.at }}
   data-entry={entryKey(item)}
   aria-setsize={place.count}
   aria-posinset={place.position}

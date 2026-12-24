@@ -27,12 +27,12 @@
 <!-- 글자 위치를 세므로 요소 사이에 빈칸을 넣지 않는다. -->
 {#each segment.paragraphs as { b, t, heading }, i (i)}
   {#if heading}
-    {@const parts = splitNumber(t)}
+    {const parts = $derived(splitNumber(t))}
     <h2 data-b={b} data-p={i}>
       {#if parts}<span class="number">{parts[0]}</span>{parts[1]}{:else}{t}{/if}
     </h2>
   {:else}
-    <p data-b={b} data-p={i} class:continued={i === 0 && segment.continued}>{t}</p>
+    <p data-b={b} data-p={i} class={{ continued: i === 0 && segment.continued }}>{t}</p>
   {/if}
 {/each}
 

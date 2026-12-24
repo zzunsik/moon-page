@@ -53,7 +53,7 @@
     <li>
       <button
         type="button"
-        class:read={current !== null && i < current}
+        class={{ read: current !== null && i < current }}
         aria-current={i === current ? 'true' : undefined}
         tabindex={i === stop ? 0 : -1}
         onclick={({ detail }) => {

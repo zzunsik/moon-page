@@ -320,11 +320,9 @@
 
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
-    {@const at = segment === current ? page : 0}
+    {const at = $derived(segment === current ? page : 0)}
     <div
-      class="clip"
-      class:hidden={segment !== current}
-      class:leaving={segment === leaving}
+      class={['clip', { hidden: segment !== current, leaving: segment === leaving }]}
       style:--room="{roomFor(at)}px"
       {onscroll}
       {@attach scrolledTo(roomFor(at))}
