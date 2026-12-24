@@ -94,7 +94,9 @@
     // 책이 다 열리기 전에 나왔으면 목록을 먼저 보이고, 열린 뒤에 한 번 더 받는다.
     if (!(await lastBookOpenedLate()) || view.current.name !== 'library') return;
     await library.load();
-    // 차례가 바뀌면 초점이 있던 책의 자리가 옮겨져 초점을 잃을 수 있다.
+    await tick();
+    // 차례가 바뀌면 초점이 있던 책의 자리가 옮겨져 초점을 잃을 수 있다. 초점이 있으면 그대로 둔다.
+    if (document.activeElement !== document.body) return;
     focused = false;
     await focusBook();
   }
