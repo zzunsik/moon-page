@@ -35,7 +35,7 @@ export class WheelTurns {
 
   /** 이 휠로 넘길 쪽. 넘기지 않으면 `null`이다. */
   turn({ deltaX, deltaY, ctrlKey, timeStamp, wheelDeltaY = 0 }: Wheel): Turns | null {
-    // Ctrl+휠은 글자 크기를 바꾸는 데 쓴다(#41).
+    // Ctrl+휠은 넘기는 데 쓰지 않는다.
     if (ctrlKey) return null;
     const first = timeStamp - this.#last > REST_MS;
     if (first) {
@@ -139,5 +139,46 @@ export class ClickTurns {
     if (!waiting || !this.allowed()) return;
     this.#justTurned = true;
     this.turn(waiting.direction);
+  }
+}
+
+/** 포인터가 창의 위쪽 끝에서 이만큼 안으로 오면 막대가 나온다(px). */
+export const EDGE = 8;
+/** 마지막으로 움직인 뒤 이 안에 떠났으면 움직이던 그대로 나간 것으로 본다(ms). */
+const LEAVE_MS = 200;
+
+type Pointer = Pick<PointerEvent, 'clientX' | 'clientY' | 'buttons' | 'pointerType' | 'timeStamp'>;
+
+/**
+ * 포인터가 위쪽 가장자리를 건너뛰고 창 위로 나갔는지 본다. 빠른 포인터는 가장자리에서 한 번도 움직임을
+ * 남기지 않고 제목 표시줄로 넘어간다.
+ *
+ * 떠났다는 이벤트의 좌표는 웹뷰가 무엇을 적는지 확인하지 않아 쓰지 않는다. 마지막 두 자리의 방향으로 본다.
+ */
+export class TopExit {
+  /** 단추를 누르지 않고 마우스를 움직인 마지막 두 자리. */
+  #path: Pointer[] = [];
+
+  move({ clientX, clientY, buttons, pointerType, timeStamp }: Pointer): void {
+    // 글을 끌다가 창 밖에서 놓으면 단추를 뗀 뒤에 떠난다. 끌던 자리는 남기지 않는다.
+    if (pointerType !== 'mouse' || buttons !== 0) this.#path = [];
+    else {
+      const at = { clientX, clientY, buttons, pointerType, timeStamp };
+      this.#path = [...this.#path.slice(-1), at];
+    }
+  }
+
+  /** 창을 떠났을 때 부른다. `width`는 창의 너비다. */
+  leave({ buttons, pointerType, timeStamp }: Pointer, width: number): boolean {
+    const [from, to] = this.#path;
+    this.#path = [];
+    if (!to || pointerType !== 'mouse' || buttons !== 0) return false;
+    if (timeStamp - to.timeStamp > LEAVE_MS) return false;
+    const rise = from.clientY - to.clientY;
+    // 이보다 천천히 올라가면 가장자리를 건너뛰지 못한다. 본문에서 다른 창에 가린 것이다.
+    if (rise < EDGE) return false;
+    // 그대로 이어 갔을 때 위쪽 끝을 지나는 자리. 창의 너비를 벗어나면 옆으로 먼저 나간 것이다.
+    const x = to.clientX + ((to.clientX - from.clientX) * to.clientY) / rise;
+    return x >= 0 && x < width;
   }
 }

@@ -16,7 +16,7 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '버전 9.8.7',
     press: '설정',
-    height: 2100,
+    height: 2220,
   },
   // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
   {
@@ -26,7 +26,34 @@ export const screens = [
     press: '설정',
     then: '글꼴 파일 불러오기(ttf, otf)',
     result: '글꼴 파일이 너무 큽니다.',
-    height: 2000,
+    height: 2120,
+  },
+  // 앱 정보. 고지가 있는 설치 파일 빌드의 모습이다. 고지가 없는 빌드는 about-dev다.
+  {
+    name: 'about',
+    path: '/app.html?info={"notices_available":true}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '120.0.0.0',
+  },
+  {
+    name: 'about-dev',
+    path: '/app.html',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '설치 파일로 설치한 앱에만',
+  },
+  {
+    name: 'notices',
+    path: '/app.html?info={"notices_available":true}',
+    ready: '버전 9.8.7',
+    press: '설정',
+    then: '앱 정보',
+    result: '120.0.0.0',
+    clicks: [['button', '라이선스 고지']],
+    until: 'Moon Page에 든 다른 프로그램',
   },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
@@ -100,6 +127,23 @@ export const screens = [
     name: 'reader-scroll',
     path: '/app.html?book=short&at=5000&settings={"reader.mode":"scroll"}',
     ready: '39%',
+  },
+  // 단축키 목록. 넓은 창에서는 두 열, 좁거나 글자가 크면 한 열이다.
+  {
+    name: 'shortcuts',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    dialog: 'F1',
+    width: 1280,
+    height: 720,
+  },
+  {
+    name: 'shortcuts-small',
+    path: '/app.html?book=short',
+    ready: '0%',
+    dialog: 'F1',
+    width: 800,
+    height: 600,
   },
   // 두 단은 넓은 창에서만 보인다.
   {
@@ -184,7 +228,7 @@ export const screens = [
     ready: '0%',
     key: 'Control+,',
     width: 1280,
-    height: 1900,
+    height: 2020,
   },
   {
     name: 'encoding-band',
@@ -269,6 +313,10 @@ export async function openScreen(
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
     await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+  }
+  if ('dialog' in screen) {
+    await page.keyboard.press(screen.dialog);
+    await expect(page.getByRole('dialog')).toBeVisible();
   }
   if ('query' in screen) {
     await page.getByRole('textbox', { name: '찾을 말' }).fill(screen.query);

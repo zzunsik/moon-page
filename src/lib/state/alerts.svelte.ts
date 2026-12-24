@@ -1,4 +1,5 @@
 import { errorAction, isShown, toAppError, type ErrorAction } from '../errors';
+import { appOpenDataFolder } from '../ipc/commands';
 import { text } from '../strings/ko';
 
 export interface Alert {
@@ -8,14 +9,14 @@ export interface Alert {
   /** 할 일 한 문장. */
   action?: string;
   /** 주 단추. `report`는 문제 보고서 복사, `null`은 없음이다. */
-  primary: { label: string; run: () => void } | 'report' | null;
+  primary: { label: string; run: () => unknown } | 'report' | null;
   /** 화면에서 이미 닫혔는지. 띄운 대화 상자가 채운다. 아직 띄우지 않았으면 없다. */
   isClosed?: () => boolean;
 }
 
 interface ShowOptions {
   /** 주 단추가 할 일. 오류의 주 단추에 맞는 것이 없으면 그 단추를 보이지 않는다. */
-  on?: Partial<Record<Exclude<ErrorAction, 'report'>, () => void>>;
+  on?: Partial<Record<Exclude<ErrorAction, 'report'>, () => unknown>>;
   /** 뒤에서 하던 일의 오류. 화면을 막지 않고 띠로 보인다. */
   background?: boolean;
 }
@@ -39,7 +40,8 @@ class Alerts {
     if (action === 'report') {
       primary = action;
     } else if (action) {
-      const run = on[action];
+      // 데이터 폴더를 여는 일은 어디서나 같다.
+      const run = on[action] ?? (action === 'open_data_folder' ? this.openDataFolder : undefined);
       if (run) primary = { label: text(`action.${action}`), run };
     }
     return this.#add(background ? 'bands' : 'dialogs', {
@@ -49,6 +51,15 @@ class Alerts {
       primary,
     });
   }
+
+  /** 데이터 폴더를 파일 탐색기로 연다. 열지 못하면 알린다. */
+  openDataFolder = async (): Promise<void> => {
+    try {
+      await appOpenDataFolder();
+    } catch (reason) {
+      this.show(reason, { on: { retry: this.openDataFolder } });
+    }
+  };
 
   /** 지난 실행이 비정상 종료됐음을 알린다. */
   showRecovered(): void {

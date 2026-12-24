@@ -8,6 +8,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "app_report_ui_error",
     "app_update_check_now",
     "app_open_external",
+    "app_open_data_folder",
+    "app_notices",
     "app_take_reader_guide",
     "library_list",
     "library_remove",

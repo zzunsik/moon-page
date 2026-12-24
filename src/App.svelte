@@ -7,7 +7,11 @@
   import FolderBand from './lib/components/FolderBand.svelte';
   import Library from './lib/components/Library.svelte';
   import Reader from './lib/components/Reader.svelte';
+  import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
+  import { ComposedKey } from './lib/keys/composed-key';
+  import { HeldPress } from './lib/keys/held-press';
+  import { actionOf } from './lib/keys/key-map';
   import { alerts } from './lib/state/alerts.svelte';
   import { files } from './lib/state/files.svelte';
   import { fonts } from './lib/state/fonts.svelte';
@@ -40,34 +44,47 @@
     untrack(() => void fonts.use(id));
   });
 
+  const composedKey = new ComposedKey();
+  const heldPress = new HeldPress();
+  let shortcutsOpen = $state(false);
+
   function onkeydown(event: KeyboardEvent) {
-    const { ctrlKey, altKey, shiftKey, metaKey } = event;
-    if (event.key === 'F11' && !ctrlKey && !altKey && !shiftKey && !metaKey) {
+    const action = actionOf(event);
+    if (action === 'fullscreen') {
       event.preventDefault();
       if (!event.repeat) fullscreen.toggle();
       return;
     }
-    // 읽기 화면의 Esc는 막대까지 닫은 뒤라야 하므로 Reader가 본다.
-    if (event.key === 'Escape' && view.current.name === 'library') {
-      // 패널, 책 고르기, 대화 상자는 스스로 닫는다. 하나씩 닫게 전체 화면은 그대로 둔다.
-      const busy =
-        event.isComposing ||
-        panelOpen ||
-        pickingBooks ||
-        document.querySelector('dialog[open]') !== null;
-      if (!busy && fullscreen.on) fullscreen.toggle();
+    // 대화 상자가 떠 있으면 그 자리의 키가 먼저다. 연 책이나 단축키 목록이 대화 상자와 겹치지 않는다.
+    const inDialog = document.querySelector('dialog[open]') !== null;
+    if (action === 'shortcuts') {
+      event.preventDefault();
+      if (!event.repeat && !inDialog) shortcutsOpen = true;
       return;
     }
-    // 한글 입력 상태에서는 key가 'o'가 아니라서 자리(code)로 본다.
-    if (event.code !== 'KeyO' || !ctrlKey || altKey || shiftKey || metaKey) return;
+    // 읽기 화면의 Esc는 막대까지 닫은 뒤라야 하므로 Reader가 본다.
+    if (action === 'close' && view.current.name === 'library') {
+      // 패널, 책 고르기, 대화 상자는 스스로 닫는다. 하나씩 닫게 전체 화면은 그대로 둔다.
+      if (!panelOpen && !pickingBooks && !inDialog && fullscreen.on) fullscreen.toggle();
+      return;
+    }
+    if (action !== 'open_files') return;
     // 웹뷰가 자기 파일 열기 창을 띄우지 않게 한다.
     event.preventDefault();
-    // 오류 대화 상자가 떠 있으면 연 책이 그 뒤에 가린다.
-    if (!event.repeat && alerts.dialogs.length === 0) void files.pick();
+    if (!event.repeat && !inDialog) void files.pick();
   }
 </script>
 
-<svelte:window bind:innerWidth={windowWidth} {onkeydown} />
+<svelte:window
+  bind:innerWidth={windowWidth}
+  onkeydowncapture={(event) => {
+    composedKey.keydown(event);
+    heldPress.keydown(event);
+  }}
+  onkeyupcapture={composedKey.keyup}
+  onblur={composedKey.release}
+  {onkeydown}
+/>
 
 <!-- 알림은 사용자 색을 어떻게 골라도 읽히게, 시트처럼 정해진 테마의 색으로 그린다. -->
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
@@ -97,6 +114,7 @@
   {#each alerts.dialogs.slice(0, 1) as alert (alert)}
     <ErrorDialog {alert} onclose={() => alerts.close(alert)} />
   {/each}
+  {#if shortcutsOpen}<ShortcutsDialog onclose={() => (shortcutsOpen = false)} />{/if}
   {#if files.dragging}<DropTarget />{/if}
 </div>
 

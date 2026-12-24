@@ -226,6 +226,132 @@ test.describe('도구 막대 숨기기', () => {
   });
 });
 
+/** 포인터가 지나간 자리. 앞에서부터 차례로 움직인 뒤 창을 떠난다. */
+interface Exit {
+  path: [x: number, y: number][];
+  /** 떠났다는 이벤트에 적힌 자리. 웹뷰가 무엇을 적든 결과가 같아야 한다. */
+  leftAt?: [x: number, y: number];
+  /** 움직이는 동안 누르고 있던 단추. */
+  buttons?: number;
+  /** 떠날 때 누르고 있던 단추. */
+  leftButtons?: number;
+  pointerType?: string;
+  /** 마지막으로 움직인 뒤 떠날 때까지(ms). */
+  rest?: number;
+}
+
+/** 시험 도구의 마우스로는 창을 떠나는 순간을 맞추기 어렵다. 웹뷰가 받는 이벤트를 그대로 보낸다. */
+const exit = (page: Page, how: Exit) =>
+  page.evaluate(
+    async ({ path, leftAt = [0, 0], buttons = 0, leftButtons = buttons, rest = 0, ...how }) => {
+      const { pointerType = 'mouse' } = how;
+      for (const [clientX, clientY] of path) {
+        const init = { clientX, clientY, buttons, pointerType, bubbles: true };
+        document.querySelector('main')!.dispatchEvent(new PointerEvent('pointermove', init));
+      }
+      if (rest > 0) await new Promise((done) => setTimeout(done, rest));
+      const [clientX, clientY] = leftAt;
+      const init = { clientX, clientY, buttons: leftButtons, pointerType };
+      document.dispatchEvent(new PointerEvent('pointerleave', init));
+    },
+    how,
+  );
+
+/** 본문 한가운데에서 위쪽 가장자리의 띠를 건너뛰고 나간다. */
+const upward: Exit['path'] = [
+  [640, 460],
+  [640, 380],
+  [640, 300],
+];
+
+test.describe('위쪽으로 창을 떠난 포인터', () => {
+  /** 잘못 나온 막대도 3초 뒤에는 숨는다. 다시 보며 기다리는 단언은 그때 통과하므로 한 번만 센다. */
+  const stayedHidden = async (page: Page) => {
+    await page.waitForTimeout(300);
+    expect(await bar(page).count(), '막대가 나오지 않는다').toBe(0);
+  };
+
+  for (const [name, leftAt] of [
+    ['창 위', [640, -20]],
+    ['0, 0', [0, 0]],
+    ['마지막 자리', [640, 300]],
+  ] as [string, [number, number]][]) {
+    test(`빠르게 올라가 띠를 건너뛰어도 막대가 나온다. 떠난 자리: ${name}`, async ({ page }) => {
+      await openBook(page, 'short');
+      await exit(page, { path: upward, leftAt });
+      await expect(bar(page)).toBeVisible();
+    });
+  }
+
+  // prettier-ignore
+  const others: [string, Exit][] = [
+    ['왼쪽으로 나감', { path: [[300, 300], [150, 295]] }],
+    ['오른쪽으로 나감', { path: [[1000, 300], [1150, 295]] }],
+    ['아래로 나감', { path: [[640, 500], [640, 650]] }],
+    ['위쪽 모서리 근처에서 오른쪽으로 나감', { path: [[1140, 60], [1240, 40]] }],
+    ['위쪽 모서리 근처에서 왼쪽으로 나감', { path: [[140, 60], [40, 40]] }],
+    ['천천히 올리던 중에 다른 창이 가림', { path: [[640, 304], [640, 300]] }],
+    ['본문에서 멈춘 뒤에 떠남', { path: upward, rest: 400 }],
+    ['글을 끌어 고르는 중', { path: upward, buttons: 1 }],
+    ['글을 끌다가 창 밖에서 놓음', { path: upward, buttons: 1, leftButtons: 0 }],
+    ['터치', { path: upward, pointerType: 'touch' }],
+  ];
+  for (const [name, how] of others) {
+    test(`부르지 않는다: ${name}`, async ({ page }) => {
+      await openBook(page, 'short');
+      await exit(page, how);
+      await stayedHidden(page);
+      // 같은 화면에서 위로 나가면 나온다. 이벤트가 닿지 않아서 통과한 것이 아니다.
+      await exit(page, { path: upward });
+      await expect(bar(page)).toBeVisible();
+    });
+  }
+
+  test('부르지 않는다: 대화 상자가 열림', async ({ page }) => {
+    await openBook(page, 'short');
+    await page.keyboard.press('F1');
+    await expect(page.locator('dialog[open]')).toBeVisible();
+    await exit(page, { path: upward });
+    await stayedHidden(page);
+    // 대화 상자에 가려 세지 못한 것이 아니다.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(await bar(page).count()).toBe(0);
+  });
+
+  test('패널이 열려 있으면 막대와 패널이 그대로다', async ({ page }) => {
+    await openBook(page, 'short');
+    await page.keyboard.press('Control+t');
+    await expect(drawer(page)).toBeVisible();
+    await exit(page, { path: upward });
+    await page.waitForTimeout(300);
+    await expect(drawer(page)).toBeVisible();
+    await expect(bar(page)).toHaveCount(1);
+  });
+
+  test('제목 표시줄에 머물면 3초 뒤에 숨고, 그 전에 막대로 내려오면 남는다', async ({ page }) => {
+    await page.clock.install();
+    await openBook(page, 'short');
+    // 시계를 멈추지 않으면 느린 PC에서는 기다리는 동안에도 흘러 3초를 넘긴다.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await exit(page, { path: upward });
+    await expect(bar(page)).toBeVisible();
+    await page.clock.runFor(2500);
+    await page.waitForTimeout(300);
+    await expect(bar(page), '떠난 뒤 2.5초').toBeVisible();
+    await page.clock.runFor(1000);
+    await expect(bar(page)).toHaveCount(0);
+
+    await exit(page, { path: upward });
+    await expect(bar(page)).toBeVisible();
+    await page.clock.runFor(2500);
+    await page.mouse.move(640, 20);
+    await page.clock.runFor(60_000);
+    await page.waitForTimeout(300);
+    await expect(bar(page), '막대 위').toBeVisible();
+  });
+});
+
 test('색인이 끝나기 전에도 진행률은 보이고, 장 이름과 목차는 끝나면 나온다', async ({ page }) => {
   const { segments, size } = mockBook('short');
   const byte = segments[1].paragraphs[4].b;

@@ -12,6 +12,7 @@ mod fonts;
 mod migrate;
 pub(crate) mod path_key;
 mod settings;
+mod window_state;
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,7 @@ pub use settings::{
     Align, Columns, CustomTheme, Font, LibrarySort, LoadedSettings, Margin, ReaderMode, Settings,
     Theme,
 };
+pub use window_state::WindowState;
 
 const LIBRARY_FILE: &str = "library.db";
 

@@ -8,24 +8,28 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { compileFunction, createContext } from 'node:vm';
 import { By, Key, until, WebDriver } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { powershell } from './connections.mjs';
 import {
   application,
   launchApp,
   makeDataDir,
   removeDataDir,
+  removeWebviewDir,
   runningProcesses,
   waitForFreePorts,
   waitForNoApp,
@@ -94,6 +98,63 @@ describe('앱과 드라이버를 띄우고 닫는 도구', () => {
     }
     assert.equal(await waitForFreePorts(300), undefined);
   });
+
+  test(
+    'WebView2 데이터는 켤 때마다 새 폴더에 두고 닫으면 그 폴더만 지운다',
+    { skip: process.platform !== 'win32' },
+    async () => {
+      const parent = process.env.RUNNER_TEMP || tmpdir();
+      const dataDir = makeDataDir();
+      const neighbor = mkdtempSync(join(parent, 'moon-page-webview-'));
+      const used = [];
+      try {
+        for (let i = 0; i < 2; i++) {
+          const app = await launchApp(dataDir);
+          try {
+            used.push(app.webviewDir);
+            assert.deepEqual(readdirSync(app.webviewDir), ['EBWebView'], 'WebView2가 쓰지 않았다');
+          } finally {
+            await app.close();
+          }
+        }
+        assert.deepEqual(used.map(dirname), [parent, parent]);
+        assert.notEqual(used[0], used[1]);
+        assert.deepEqual(used.filter(existsSync), [], '닫은 뒤에도 남았다');
+        assert.ok(existsSync(neighbor), '만들지 않은 폴더를 지웠다');
+      } finally {
+        removeDataDir(neighbor);
+        removeDataDir(dataDir);
+      }
+    },
+  );
+
+  test(
+    '다른 프로세스가 쥔 WebView2 데이터 폴더는 지우지 못해도 알리기만 한다',
+    { skip: process.platform !== 'win32' },
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'moon-page-webview-'));
+      // Windows는 어떤 프로세스의 작업 폴더인 폴더를 지우지 못한다.
+      const holder = spawn(
+        process.execPath,
+        ['-e', `console.log('held'); setInterval(() => {}, 1_000);`],
+        { cwd: dir },
+      );
+      const released = once(holder, 'exit');
+      const told = t.mock.method(console, 'error', () => {});
+      try {
+        await once(holder.stdout, 'data');
+        assert.doesNotThrow(() => removeWebviewDir(dir));
+        assert.ok(existsSync(dir), '쥐고 있는데 지워졌다');
+        assert.equal(told.mock.callCount(), 1);
+        assert.match(told.mock.calls[0].arguments[0], /WebView2 데이터 폴더를 지우지 못했습니다/);
+      } finally {
+        holder.kill();
+        await released;
+      }
+      removeWebviewDir(dir);
+      assert.ok(!existsSync(dir), '놓았는데 지우지 못했다');
+    },
+  );
 });
 
 describe('지난 실행이 비정상 종료된 실제 앱', () => {
@@ -172,6 +233,57 @@ async function invoke(driver, command, args = {}) {
     args,
   );
 }
+
+describe('실제 앱의 앱 정보', () => {
+  let dataDir;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close();
+    removeDataDir(dataDir);
+  });
+
+  // Tauri는 없는 파일을 달라고 하면 index.html을 준다. 그것을 고지로 보면 안 된다.
+  test('고지가 없는 빌드라고 알린다', async () => {
+    const { value } = await invoke(app.driver, 'app_info');
+    assert.equal(value?.version, version);
+    assert.match(value.webview_version, /^\d+(\.\d+)+$/);
+    assert.equal(value.notices_available, false);
+    const { error } = await invoke(app.driver, 'app_notices');
+    assert.deepEqual(error, { code: 'internal', retry: false });
+  });
+
+  test('웹뷰가 넘긴 주소는 열지 않는다', async () => {
+    for (const target of ['https://example.com', '', null, { repository: 'https://example.com' }]) {
+      const { value, error } = await invoke(app.driver, 'app_open_external', { target });
+      assert.equal(value, undefined, JSON.stringify(target));
+      assert.match(String(error), /invalid args `target`/);
+    }
+  });
+
+  // 탐색기 창을 띄우므로 CI에서만 돈다.
+  if (process.env.CI) {
+    test('데이터 폴더를 탐색기로 열고 경로를 로그에 남기지 않는다', async () => {
+      const opened = await invoke(app.driver, 'app_open_data_folder');
+      assert.deepEqual(opened, { value: null });
+      const name = basename(dataDir);
+      // 찾으면 닫는다. 남아 있으면 폴더를 지우지 못한다.
+      const found = powershell(`
+        $shell = New-Object -ComObject Shell.Application
+        for ($i = 0; $i -lt 60; $i++) {
+          $folder = @($shell.Windows() | Where-Object { $_.LocationURL -like '*${name}' })
+          if ($folder) { $folder | ForEach-Object { $_.Quit() }; 'opened'; break }
+          Start-Sleep -Milliseconds 250
+        }`);
+      assert.equal(found, 'opened', '탐색기 창이 뜨지 않았다');
+      const log = readFileSync(join(dataDir, 'logs', 'moon-page.log'), 'utf8');
+      assert.ok(!log.includes(name), log);
+    });
+  }
+});
 
 describe('앱 페이지가 열리기 전의 invoke', () => {
   /** 스크립트를 `checks`번 돌린 뒤에 앱 페이지가 열리는 가짜 WebDriver. */
@@ -712,6 +824,32 @@ describe('실제 앱의 테마', () => {
     await waitForBackground(app.driver, sepiaBackground, '다시 켜니 고른 테마가 아니다');
   });
 
+  /**
+   * 웹뷰가 앱 창 위에 띄운 창의 수. 펼친 목록과 색 고르기 창은 DOM에 없어 Windows에서 센다.
+   *
+   * 도움말 풍선도 같은 종류의 창이지만 마우스를 통과시킨다(WS_EX_TRANSPARENT). 그것은 세지 않는다.
+   */
+  const popups = () =>
+    Number(
+      powershell(`$ErrorActionPreference = 'Stop'
+        $native = Add-Type -Name Popup -Namespace Moon -PassThru -MemberDefinition '
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+          [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint relation);
+          [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
+        $app = (Get-Process moon-page).Id
+        $count = 0
+        $window = [IntPtr]::Zero
+        while (($window = $native::FindWindowEx([IntPtr]::Zero, $window, 'Chrome_WidgetWin_1', [NullString]::Value)) -ne [IntPtr]::Zero) {
+          $owner = 0
+          $null = $native::GetWindowThreadProcessId($native::GetWindow($window, 4), [ref]$owner)
+          $transparent = $native::GetWindowLong($window, -20) -band 0x20
+          if ($owner -eq $app -and $native::IsWindowVisible($window) -and -not $transparent) { $count++ }
+        }
+        $count`),
+    );
+
   // 펼친 목록과 색 고르기 창은 웹뷰가 그린다. Windows의 WebView2에서만 확인한다.
   for (const [name, selector] of [
     ['고르기 상자의 목록', 'aside select'],
@@ -737,9 +875,16 @@ describe('실제 앱의 테마', () => {
 
         // 드라이버는 시트 바닥 줄에 가린 컨트롤도 화면에 있는 것으로 보고 스크롤하지 않는다.
         await driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
+        assert.equal(popups(), 0, '누르기 전에 이미 열린 것이 있다');
         await control.click();
-        // 열린 것이 없으면 이 Esc가 시트를 닫아 실패한다.
+        // 색 고르기 창은 누른 뒤 늦게 뜬다. 뜨기 전에 보낸 Esc는 사라진다.
+        await driver.wait(() => popups() === 1, 15_000, `${name}이 열리지 않았다`);
+        // 앱을 켜고 처음 연 색 고르기 창은 보인 뒤에도 잠시 Esc를 놓친다. 재 보니 0.17초까지 놓치고 0.57초부터
+        // 들었다. 준비된 때를 알 방법이 없어 넉넉히 기다린다.
+        await driver.sleep(1_000);
+        assert.equal(popups(), 1, `Esc를 보내기 전에 ${name}이 저절로 닫혔다`);
         await driver.actions().sendKeys(Key.ESCAPE).perform();
+        await driver.wait(() => popups() === 0, 15_000, `첫 Esc로 ${name}이 닫혀야 한다`);
         await driver.sleep(500);
         assert.equal(await sheets(), 1, '열린 것만 닫혀야 하는데 시트까지 닫혔다');
 

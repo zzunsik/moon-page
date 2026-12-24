@@ -1,6 +1,6 @@
 <!-- 스크롤 모드(docs/architecture.md 4.3절). 조각을 세로로 잇고, 화면에서 먼 것은 뺀다. -->
 <script lang="ts">
-  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -12,7 +12,9 @@
     type Scroll,
     type Size,
   } from '../reader/layout';
+  import { onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, rectAt } from '../reader/places';
+  import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
 
   interface Props {
@@ -27,7 +29,8 @@
     /** 글을 읽는 화면의 이름. */
     label: string;
     load: (from: number, direction: Direction) => Promise<Segment | null>;
-    onmove: (at: SegmentAt) => void;
+    /** `byReader`가 거짓이면 끝으로 온 화면의 맨 위를 알린 것이다. 독자는 아직 움직이지 않았다. */
+    onmove: (at: SegmentAt, byReader: boolean) => void;
     /** 책의 끝까지 붙였다. */
     onend: () => void;
     /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
@@ -115,8 +118,10 @@
   function fontsLoaded() {
     flush();
     pin();
+    void fill();
   }
 
+  onMount(() => onFontsArrive(fontsLoaded));
   onDestroy(() => {
     alive = false;
     clearTimeout(still);
@@ -208,7 +213,7 @@
     const found = top();
     if (!found) return;
     anchor = found;
-    onmove(found);
+    onmove(found, pinned === null);
   }
 
   /**
@@ -239,8 +244,7 @@
 
   /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
   export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
-    const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    if (direction === 'next' && ended.next && left <= 1) return onpast();
+    if (direction === 'next' && ended.next && isAtBottom(scroller)) return onpast();
     const step = screenStep(scroller.clientHeight, line);
     const before = scroller.scrollTop;
     scroller.scrollBy({ top: direction === 'next' ? step : -step, behavior: 'instant' });
@@ -264,14 +268,6 @@
     return rect.bottom > top && rect.top < bottom;
   }
 </script>
-
-<svelte:document
-  {@attach () => {
-    // 글꼴이 늦게 오면 줄이 달라진다.
-    document.fonts.addEventListener('loadingdone', fontsLoaded);
-    return () => document.fonts.removeEventListener('loadingdone', fontsLoaded);
-  }}
-/>
 
 <!-- 키보드로도 스크롤하게 초점을 받는다(WCAG 2.1.1). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

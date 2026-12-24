@@ -5,8 +5,16 @@
   import { fly } from 'svelte/transition';
   import { appTakeReaderGuide } from '../ipc/commands';
   import { markPage } from '../perf';
-  import { belongsToControl, moveKey, resultKey, shortcut, turnKey } from '../reader/keys';
-  import { ClickTurns, WheelTurns } from '../reader/pointer';
+  import { actionOf } from '../keys/key-map';
+  import {
+    belongsToControl,
+    editsText,
+    moveKey,
+    resultKey,
+    shortcut,
+    turnKey,
+  } from '../reader/keys';
+  import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
   import {
@@ -14,6 +22,7 @@
     margins,
     mustCover,
     singleColumn,
+    sizeRange,
     spreadFor,
     textBox,
     toastOverflow,
@@ -60,8 +69,6 @@
   /** 옆 패널의 너비(px). 설정 시트의 것은 SettingsSheet가 정한 값이다. */
   const panelWidths = { toc: 360, settings: 380 };
   type Panel = keyof typeof panelWidths;
-  /** 포인터가 이만큼 안으로 오면 막대가 나온다(px). */
-  const EDGE = 8;
   /** 켰을 때 쪽을 미는 시간(docs/DESIGN.md 11.3절). */
   const TURN_MS = 120;
   /** 막대 밖에서 포인터가 이만큼 멈추면 막대가 숨는다. */
@@ -174,6 +181,11 @@
     passed = false;
   });
 
+  $effect.pre(() => {
+    void mode;
+    untrack(() => book.forgetEnd());
+  });
+
   // 고른 결과가 카드에 가린 쪽에 있으면 화면을 옮기지 않는다. 그때도 본문을 보인다.
   $effect.pre(() => {
     if (!book.found) return;
@@ -262,7 +274,12 @@
   $effect(() => {
     void pointerMoves;
     if (!barOpen || pointerInBar() || focusInBar || panel !== null) return;
-    const timer = setTimeout(closeBar, IDLE_MS);
+    const timer = setTimeout(() => {
+      // 대화 상자를 닫으면 초점이 막대의 단추로 돌아올 수 있다. 닫은 뒤에 다시 잰다.
+      const dialog = document.querySelector('dialog[open]');
+      if (dialog) dialog.addEventListener('close', () => (pointerMoves += 1), { once: true });
+      else closeBar();
+    }, IDLE_MS);
     return () => clearTimeout(timer);
   });
 
@@ -404,16 +421,28 @@
     if (document.activeElement === document.body) focusBody();
   }
 
+  /** 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 막대를 부르지 않는다. */
+  const busy = (event: PointerEvent) =>
+    event.buttons !== 0 || document.querySelector('dialog[open]') !== null;
+
+  const topExit = new TopExit();
+
   function onpointermove(event: PointerEvent) {
     pointerY = event.clientY;
+    topExit.move(event);
     if (barOpen) {
       pointerMoves += 1;
       return;
     }
-    // 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 부르지 않는다.
-    if (event.buttons !== 0 || document.querySelector('dialog[open]')) return;
+    if (busy(event)) return;
     const inside = event.clientY - frame.getBoundingClientRect().top;
     if (event.clientY < EDGE || (inside >= 0 && inside < EDGE)) openBar();
+  }
+
+  function onpointerleave(event: PointerEvent) {
+    pointerY = null;
+    const upward = topExit.leave(event, window.innerWidth);
+    if (upward && !barOpen && !busy(event)) openBar();
   }
 
   function oncontextmenu(event: MouseEvent) {
@@ -473,8 +502,11 @@
     const command = shortcut(event);
     if (command) {
       event.preventDefault();
-      if (event.repeat) return;
-      if (command === 'library') view.showLibrary();
+      if (command === 'larger') resize(1);
+      else if (command === 'smaller') resize(-1);
+      else if (event.repeat) return;
+      else if (command === 'default_size') void settings.save({ 'typo.size': null });
+      else if (command === 'library') view.showLibrary();
       else if (command === 'mode') changeMode();
       else if (command === 'search') openSearch();
       else if (command === 'bookmark') void toggleBookmark();
@@ -488,7 +520,8 @@
       if (book.ready) stepFound(result);
       return;
     }
-    if (event.key === 'Escape') {
+    const action = actionOf(event);
+    if (action === 'close') {
       // 패널은 스스로 닫는다. 안내, 막대, 전체 화면 순으로 하나씩 닫는다.
       if (panel !== null) return;
       if (guide) void closeGuide();
@@ -496,6 +529,7 @@
       else if (fullscreen.on) fullscreen.toggle();
       return;
     }
+    if (editsText(target, event.key)) return;
     const move = moveKey(event);
     // Home·End처럼 혼자 누르는 키는 초점이 있는 부품이 먼저 쓴다.
     const plain = !event.ctrlKey && !event.altKey;
@@ -509,7 +543,7 @@
       }
       return;
     }
-    if (event.key === 'Enter' && plain && !event.shiftKey && !event.metaKey) {
+    if (action === 'open_bar') {
       if (belongsToControl(target, event.key)) return;
       event.preventDefault();
       if (!event.repeat) void enterBar();
@@ -534,6 +568,12 @@
     else if (!held) openNext();
   }
 
+  function resize(step: number) {
+    const size = typo['typo.size'] + step;
+    if (size < sizeRange.min || size > sizeRange.max) return;
+    void settings.save({ 'typo.size': size });
+  }
+
   function changeMode() {
     content?.leave();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
@@ -544,7 +584,7 @@
 </script>
 
 <svelte:window {onkeydown} {onpointermove} />
-<svelte:document onpointerleave={() => (pointerY = null)} />
+<svelte:document {onpointerleave} />
 
 <!-- 띠가 나타나기 전부터 있어야 화면 읽기 프로그램이 새 띠를 읽는다. -->
 <div class="suspect" data-theme={activeTheme.base} role="status" data-suspect inert={covered}>
@@ -569,7 +609,7 @@
       <Toolbar label={text('reader.toolbar')}>
         <ToolbarButton
           label={text('reader.back')}
-          shortcut="Ctrl+W"
+          shortcut="library"
           showLabel
           onclick={view.showLibrary}
         >
@@ -578,7 +618,7 @@
         {#if book.returns.length > 0}
           <ToolbarButton
             label={text('reader.return')}
-            shortcut="Alt+←"
+            shortcut="back"
             showLabel
             onclick={() => void goBack()}
           >
@@ -596,7 +636,7 @@
         {#if book.ready}
           <ToolbarButton
             label={text('reader.toc')}
-            shortcut="Ctrl+T"
+            shortcut="toc"
             open={panel === 'toc' && tab === 'toc'}
             onclick={() => togglePanel('toc')}
           >
@@ -604,7 +644,7 @@
           </ToolbarButton>
           <ToolbarButton
             label={text('search.tab')}
-            shortcut="Ctrl+F"
+            shortcut="search"
             open={panel === 'toc' && tab === 'search'}
             onclick={() => togglePanel('toc', 'search')}
           >
@@ -612,12 +652,8 @@
           </ToolbarButton>
           <ToolbarButton
             label={text('reader.bookmark')}
-            shortcut="Ctrl+B"
+            shortcut="bookmark"
             pressed={book.bookmarks.visible !== null}
-            onkeydown={(event) => {
-              // 누르고 있는 동안 넣고 지우기를 되풀이하지 않는다.
-              if (event.key === 'Enter' && event.repeat) event.preventDefault();
-            }}
             onclick={() => void toggleBookmark()}
           >
             {#snippet icon()}<Icon name="bookmark" size={20} />{/snippet}
@@ -625,7 +661,7 @@
         {/if}
         <ToolbarButton
           label={text('settings.open')}
-          shortcut="Ctrl+,"
+          shortcut="settings"
           open={panel === 'settings'}
           onclick={() => togglePanel('settings')}
         >
@@ -633,7 +669,7 @@
         </ToolbarButton>
         <ToolbarButton
           label={text(fullscreen.on ? 'reader.fullscreen.off' : 'reader.fullscreen.on')}
-          shortcut="F11"
+          shortcut="fullscreen"
           onclick={fullscreen.toggle}
         >
           {#snippet icon()}<Icon name="full" size={20} />{/snippet}
@@ -734,7 +770,7 @@
               slide={turnMs}
               label={text('reader.body')}
               load={(from, direction) => book.segment(from, direction)}
-              onmove={(at) => book.moved(at)}
+              onmove={(at, byReader) => book.moved(at, byReader)}
               onend={() => void book.loadNext()}
               onpast={() => void past()}
               tail={book.next ? tail : undefined}

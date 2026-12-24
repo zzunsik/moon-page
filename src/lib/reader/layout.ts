@@ -27,6 +27,9 @@ export const defaultTypo: Typo = {
   'typo.indent': true,
 };
 
+/** 글자 크기의 처음과 끝(px, docs/DESIGN.md 4.2절). Rust도 확인한다. */
+export const sizeRange = { min: 14, max: 32 };
+
 /** 본문 둘레의 여백(px). 아래에는 진행 정보 한 줄이 들어간다. */
 export const margins: Record<Margin, { side: number; top: number; bottom: number }> = {
   narrow: { side: 24, top: 48, bottom: 60 },
