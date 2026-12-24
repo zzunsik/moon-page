@@ -1,14 +1,16 @@
 <!-- 서재 격자의 책 한 칸(docs/DESIGN.md 7.6절, 8장). -->
 <script lang="ts">
   import type { LibraryItem } from '../ipc/types/LibraryItem';
+  import type { Place } from '../library-grid';
   import { percentOf, statusText } from '../reading-status';
   import { text } from '../strings/ko';
-  import { entryTitle, workStatus } from '../work-entries';
+  import { entryKey, entryTitle, isReading, workStatus } from '../work-entries';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
     item: LibraryItem;
+    place: Place;
     /** 여는 단추의 id. */
     buttonId: string;
     /** 이 책의 정보 패널이 열려 있는지. */
@@ -23,6 +25,7 @@
 
   let {
     item,
+    place,
     buttonId,
     infoOpen,
     onopen,
@@ -35,7 +38,6 @@
   const work = $derived(item.work);
   const title = $derived(entryTitle(item));
   const percent = $derived(percentOf(work ?? item));
-  const reading = $derived(item.last_opened_at !== null && percent !== null && percent < 100);
 </script>
 
 {#snippet badge()}
@@ -60,11 +62,19 @@
     <span class="status">
       {#if work}{@render badge()}{workStatus(item)}{:else}{statusText(item)}{/if}
     </span>
-    {#if reading}<span class="bar"><i style:width="{percent}%"></i></span>{/if}
+    {#if isReading(item)}<span class="bar"><i style:width="{percent}%"></i></span>{/if}
   {/if}
 {/snippet}
 
-<li>
+<!-- 화면 근처의 칸만 그리므로 모두 몇 칸이고 몇 번째인지 따로 알린다. -->
+<li
+  class:apart={place.at}
+  data-entry={entryKey(item)}
+  aria-setsize={place.count}
+  aria-posinset={place.position}
+  style:top={place.at && `${place.at.top}px`}
+  style:left={place.at && `${place.at.left}px`}
+>
   {#if picked === undefined}
     <button class="open" id={buttonId} type="button" onclick={onopen}>
       {@render content()}
@@ -107,6 +117,10 @@
   li {
     position: relative;
     width: 148px;
+  }
+
+  .apart {
+    position: absolute;
   }
 
   button {

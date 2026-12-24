@@ -18,6 +18,12 @@ export function entryBooks({ book, work }: LibraryItem): number[] {
   return work ? work.volumes.map(({ item }) => item.book) : [book];
 }
 
+/** 칸에 진행 선을 보일지. 읽는 중인 책과 작품이다. */
+export function isReading(item: LibraryItem): boolean {
+  const percent = percentOf(item.work ?? item);
+  return item.last_opened_at !== null && percent !== null && percent < 100;
+}
+
 /** 칸의 책을 다른 작품으로 옮기면 그 책이 들었던 작품이 어떻게 되는지. 작품에 들지 않았으면 `null`이다. */
 export function moveNotice({ work, hidden_work }: LibraryItem): string | null {
   const from = work ?? hidden_work;

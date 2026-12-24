@@ -181,8 +181,9 @@ async function start() {
   const shown = marks.find(({ name }) => name === 'library_shown').at;
   const rust = rustMarks();
   const listed = rust.find(({ name }) => name === 'library_list_end').at;
+  // 서재는 화면 근처의 칸만 그린다. 모두 몇 칸인지는 칸마다 적혀 있다.
   const books = await opened.driver.executeScript(
-    `return document.querySelectorAll('main li, main article').length;`,
+    `return Number(document.querySelector('main li')?.getAttribute('aria-setsize') ?? 0);`,
   );
   return {
     opened,

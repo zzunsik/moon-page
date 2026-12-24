@@ -9,6 +9,7 @@ import {
   mockRelocate,
   mockRemove,
   mockUpdateMeta,
+  variedBooks,
 } from '../../../src/lib/ipc/mock/library';
 import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
@@ -88,6 +89,7 @@ import { themeFromUrl } from './theme-param';
 // 코드) 다음에 책을 열 때 그 오류로 실패한다
 // change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
 // ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &varied              읽는 중인 책과 파일이 없는 책이 많아 격자의 줄마다 높이가 다르다
 // &shape=<모양>        서재에서 여는 책의 모양. 적지 않으면 한 쪽짜리다
 // &missing             이어 읽을 책의 파일이 없다
 // &works               책 7, 8, 9를 묶은 작품도 있다
@@ -217,7 +219,8 @@ addEventListener('fail-open', (event) => {
   params.set('reader_open', (event as CustomEvent<string>).detail);
 });
 
-let books = manyBooks(Number(params.get('library')));
+const shelve = params.has('varied') ? variedBooks : manyBooks;
+let books = shelve(Number(params.get('library')));
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 let works: MockWork[] = [];
 if (params.has('works')) {
@@ -285,7 +288,7 @@ async function addFolder(progress: Channel<FolderProgress>) {
     }
     step = walk.next(cancelled);
   }
-  books = manyBooks(books.length + step.value.added);
+  books = shelve(books.length + step.value.added);
   return step.value;
 }
 
@@ -313,7 +316,7 @@ mockIPC(async (cmd, args) => {
       if (version) events.onmessage({ type: 'update_available', version });
       const send = (event: AppEvent) => {
         // 넣은 책은 서재 목록에도 들어 있다.
-        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
+        if (event.type === 'files_added') books = shelve(books.length + event.added);
         events.onmessage(event);
       };
       const event = params.get('event');

@@ -14,6 +14,7 @@
   import { text } from '../strings/ko';
   import { entryBooks, entryKey, entryTitle, moveNotice, suggestTitle } from '../work-entries';
   import BookCard from './BookCard.svelte';
+  import BookGrid from './BookGrid.svelte';
   import BookPanel from './BookPanel.svelte';
   import Button from './Button.svelte';
   import ContinueCard from './ContinueCard.svelte';
@@ -50,6 +51,7 @@
   /** 고른 책을 묶기 전에 묻는 중. 묶는 동안 목록이 바뀌어도 물을 때의 값을 보인다. */
   let grouping = $state.raw<{ suggested: string | null; moving: string[] } | null>(null);
   let heading: HTMLHeadingElement;
+  let grid = $state<BookGrid>();
 
   const items = $derived(library.current?.items ?? []);
   const count = $derived(items.reduce((count, item) => count + entryBooks(item).length, 0));
@@ -102,6 +104,12 @@
     return () => (panelOpen = false);
   });
 
+  // 패널이 열리고 닫히면 격자의 너비가 바뀐다. 그려지기 전에 맞춘다.
+  $effect(() => {
+    void panel;
+    grid?.settle();
+  });
+
   $effect(() => {
     pickingBooks = picking !== null;
     return () => (pickingBooks = false);
@@ -118,10 +126,11 @@
     const last = library.current?.continue?.item;
     const entry =
       opened === null ? undefined : items.find((item) => entryBooks(item).includes(opened));
+    const other = entry && (!last || entryKey(entry) !== entryKey(last)) ? entry : null;
+    if (other) await grid?.draw(other);
     const button =
-      (entry && (!last || entryKey(entry) !== entryKey(last))
-        ? document.getElementById(elementId(entry))
-        : null) ?? document.getElementById(`${id}-continue`);
+      (other && document.getElementById(elementId(other))) ??
+      document.getElementById(`${id}-continue`);
     const take = () => {
       if (document.activeElement === document.body) button?.focus();
     };
@@ -133,6 +142,11 @@
 
   function focus(element: string) {
     document.getElementById(element)?.focus();
+  }
+
+  async function focusEntry(item: LibraryItem) {
+    await grid?.draw(item);
+    focus(elementId(item));
   }
 
   function setSort(value: LibrarySort) {
@@ -161,7 +175,7 @@
     await tick();
     // 패널을 연 단추가 이제 없을 수 있다.
     await tick();
-    if (document.activeElement === document.body) focus(elementId(item));
+    if (document.activeElement === document.body) await focusEntry(item);
   }
 
   async function startPicking(target: number | null, first: string[]) {
@@ -169,7 +183,7 @@
     picking = { target, picked: first };
     await tick();
     const [item] = picked.length > 0 ? picked : choices;
-    if (item) focus(elementId(item));
+    if (item) await focusEntry(item);
   }
 
   function togglePick(item: LibraryItem) {
@@ -184,7 +198,7 @@
     const item = target ?? picked[0] ?? items[0];
     picking = null;
     await tick();
-    if (item) focus(elementId(item));
+    if (item) await focusEntry(item);
   }
 
   /** 정할 것이나 알릴 것이 없으면 묻지 않고 더한다. */
@@ -322,10 +336,17 @@
         />
       {/if}
       <h2 class="all" id="{id}-all">{text('library.all')}</h2>
-      <ul aria-labelledby="{id}-all">
-        {#each choices as item (entryKey(item))}
+      <BookGrid
+        bind:this={grid}
+        items={choices}
+        labelledby="{id}-all"
+        picking={picking !== null}
+        opened={infoEntry ?? workItem}
+      >
+        {#snippet card(item, place)}
           <BookCard
             {item}
+            {place}
             buttonId={elementId(item)}
             infoOpen={item === infoEntry || item === workItem}
             onopen={() => openBook(item.book)}
@@ -334,8 +355,8 @@
             picked={picking ? picked.includes(item) : undefined}
             onpick={() => togglePick(item)}
           />
-        {/each}
-      </ul>
+        {/snippet}
+      </BookGrid>
     {:else if library.failed}
       <div class="empty">
         <p>{text('library.failed')}</p>
@@ -447,15 +468,6 @@
     color: var(--muted);
     font-size: var(--ui-md);
     font-weight: 600;
-  }
-
-  ul {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    gap: 30px 34px;
-    grid-template-columns: repeat(auto-fill, 148px);
-    list-style: none;
   }
 
   .empty {
