@@ -12,13 +12,19 @@
 
 만들기: `npm run build:installer`. Windows에서 돌리고 `cargo-about`이 필요하다. 결과는 `target/release/bundle/nsis/`에 생긴다.
 
-`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 앱을 켜 둔 채 다시 설치하고 지우는 것도 본다. 버전이 다른 설치 위에 설치하는 것과 데이터 삭제의 확인 창은 설치 화면을 직접 눌러 본다(`dialog.ps1`). 설치 화면은 레지스트리의 `DisplayVersion`만 견주므로, 이 값을 낮춰 앞 버전이 설치된 것처럼 꾸민다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
+`installer.yml`이 CI의 Windows에서 설치 파일을 만들고 `tests/installer/`로 설치, 파일 열기, 위에 다시 설치, 지우기를 시험한다. 앱을 켜 둔 채 다시 설치하고 지우는 것도 보고, 그때 묻는 창의 글을 읽는다. 버전이 다른 설치 위에 설치하는 것과 데이터 삭제의 확인 창은 설치 화면을 직접 눌러 본다(`dialog.ps1`). 설치 화면은 레지스트리의 `DisplayVersion`만 견주므로, 이 값을 낮춰 앞 버전이 설치된 것처럼 꾸민다. 설치 파일이 달라질 수 있는 PR과 릴리스에서 돈다. 다음은 자동으로 보지 못해 사람이 본다.
 
 - 설치 화면과 지우는 화면의 문구
 - 실제로 다른 버전이 쓴 데이터를 새 버전이 이어받는지. CI에는 같은 버전의 설치 파일만 있다
-- 앱이 실행 중일 때 묻는 창의 글과 단추. 글은 `'OK'를 누르면`이고 단추의 글자는 Windows의 언어를 따른다
+- 앱이 실행 중일 때 묻는 창이 한국어 Windows에서 보이는 모습. CI는 영어 Windows에서 글을 읽는다
 - 탐색기의 "연결 프로그램" 목록에 보이는 이름과 아이콘
 - 내려받은 파일을 실행할 때의 SmartScreen 경고
+
+### 설치 화면의 글
+
+설치 화면의 글은 Tauri의 것을 쓰고, 앱이 켜져 있을 때 묻는 글(`appRunningOkKill`)만 고쳤다([#181](https://github.com/zzunsik/moon-page/issues/181)). 설치와 지우기가 같은 글을 쓴다. 단추의 글자는 Windows의 언어를 따르므로 글에서 단추의 이름을 부르지 않는다.
+
+Tauri에는 글 하나만 바꾸는 설정이 없다. `tauri.conf.json`의 `customLanguageFiles`는 언어 파일을 통째로 바꾸므로 원본을 `src-tauri/windows/Korean.nsh`에 옮겨 두었다. Tauri CLI를 올려 원본에 글이 더해지거나 바뀌면 `npm run test:scripts`가 실패한다. 그러면 새 태그의 `crates/tauri-bundler/src/bundle/windows/nsis/languages/Korean.nsh`를 다시 옮기고 `appRunningOkKill`만 고친 뒤, 파일 머리의 출처를 새 커밋으로 바꾼다.
 
 ## 라이선스 고지
 
@@ -86,6 +92,7 @@
 | `System.dll`, `nsDialogs.dll`, `StartMenu.dll`, `LangDLL.dll`, 그림 `win.bmp` | zlib | `nsis.txt` |
 | `NSISdl.dll` | zlib | `nsis-nsisdl.txt` |
 | 설치 화면(Modern UI 2) | zlib과 비슷함. 배포할 때 표시를 지우지 말라고 함 | `nsis-mui2.txt` |
+| 설치 화면을 만드는 Tauri의 스크립트와 글(글은 하나를 고침) | MIT 또는 Apache-2.0 | `tauri-installer.txt` |
 | `nsis_tauri_utils.dll` | MIT 또는 Apache-2.0 | `nsis-tauri-utils.txt`, 함께 묶인 nsis-plugin은 `nsis-plugin.txt` |
 
 `nsis-mui2.txt`는 원본의 인코딩만 UTF-8로 바꿨다. 글은 고치지 않았다.
