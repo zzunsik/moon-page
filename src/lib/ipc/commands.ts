@@ -298,3 +298,8 @@ export function fontBytes(font: number): Promise<ArrayBuffer> {
 export function windowSetFullscreen(on: boolean): Promise<void> {
   return invoke('window_set_fullscreen', { on });
 }
+
+/** 고른 테마로 첫 화면을 그렸다고 알린다. Rust가 켤 때 비켜 둔 웹뷰를 제자리로 옮긴다. */
+export function windowShowPage(): Promise<void> {
+  return invoke('window_show_page');
+}
