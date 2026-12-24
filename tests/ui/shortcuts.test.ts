@@ -327,6 +327,31 @@ test.describe('단축키 목록', () => {
     await expect.poll(() => spot(page)).not.toBe(start);
   });
 
+  for (const [where, address] of [
+    ['서재', '/app.html?book=short&library=3'],
+    ['다른 책', '/app.html?book=short'],
+  ]) {
+    test(`떠 있는 동안 새 책이 열리면 닫히고 그 책을 읽는다: ${where}`, async ({ page }) => {
+      await page.goto(address);
+      await expect(page.locator('main')).toBeVisible();
+      await page.keyboard.press('F1');
+      await expect(list(page)).toBeVisible();
+      await page.evaluate(() => {
+        const detail = { type: 'open_requested', book: 8 };
+        dispatchEvent(new CustomEvent('app-event', { detail }));
+      });
+
+      await expect(list(page)).toHaveCount(0);
+      await expect(page.locator('[data-seg]').first()).toBeAttached();
+      await page.evaluate(() => document.fonts.ready);
+      const start = await spot(page);
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => spot(page)).not.toBe(start);
+      await page.keyboard.press('F1');
+      await expect(list(page)).toBeVisible();
+    });
+  }
+
   test('사용자 색으로 읽어도 정해진 테마의 색으로 보인다', async ({ page }) => {
     await openBook(page, 'short', {
       'theme.name': 'custom',
