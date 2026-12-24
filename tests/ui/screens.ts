@@ -58,6 +58,15 @@ export const screens = [
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
   { name: 'library-missing', path: '/app.html?library=6&missing', ready: '모든 책' },
+  // Windows의 "텍스트 크기" 200%에서 최소 창(800×600)과 기본 창(960×720)의 안쪽 크기다(#131).
+  {
+    name: 'library-400',
+    path: '/app.html?library=6&recovered',
+    ready: '모든 책',
+    width: 400,
+    height: 300,
+  },
+  { name: 'library-480', path: '/app.html?library=6', ready: '모든 책', width: 480, height: 360 },
   {
     name: 'book-info',
     path: '/app.html?library=6',
