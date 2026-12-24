@@ -57,6 +57,7 @@ import { themeFromUrl } from './theme-param';
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
+// &update_ms=<밀리초>   그 확인이 늦게 끝난다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
@@ -347,6 +348,7 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_update_check_now':
       record(cmd);
+      await wait('update_ms');
       failOnce('update_check');
       return mockUpdateStatus;
     case 'app_open_external':

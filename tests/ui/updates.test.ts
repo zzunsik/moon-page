@@ -185,4 +185,54 @@ test.describe('설정 시트의 업데이트 확인', () => {
     await button(page, '확인하지 않기').focus();
     await expect(button(page, '확인하지 않기')).toBeFocused();
   });
+
+  for (const [result, query] of [
+    ['새 버전', ''],
+    ['실패', '&update_check=network_unavailable'],
+  ] as const) {
+    test(`확인이 끝나기 전에 끄면 결과를 알리지 않는다: ${result}`, async ({ page }) => {
+      await open(page, `ask_update&update_ms=400${query}`);
+      await openSheet(page);
+      await toggle(page).click();
+      await expect.poll(() => calls(page)).toContainEqual(['app_update_check_now']);
+      await toggle(page).click();
+      await expect(toggle(page)).not.toBeChecked();
+      await page.waitForTimeout(700);
+      await expect(page.locator('.band')).toHaveCount(0);
+    });
+  }
+
+  for (const [when, query] of [
+    ['답한 뒤', `settings=${JSON.stringify({ 'update.enabled': false })}`],
+    ['질문이 떠 있을 때', 'ask_update'],
+  ] as const) {
+    test(`저장이 늦어도 누른 값이 보이고 옛 값으로 돌아가지 않는다: ${when}`, async ({ page }) => {
+      await open(page, `${query}&settings_ms=200`);
+      await openSheet(page);
+      const seen = await toggle(page).evaluate(async (input: HTMLInputElement) => {
+        const frames: boolean[][] = [];
+        for (let i = 0; i < 5; i += 1) {
+          input.click();
+          const shown: boolean[] = [];
+          for (const start = performance.now(); performance.now() - start < 110;) {
+            await new Promise(requestAnimationFrame);
+            shown.push(input.checked);
+          }
+          frames.push([...new Set(shown)]);
+        }
+        return frames;
+      });
+      expect(seen).toEqual([[true], [false], [true], [false], [true]]);
+      await expect
+        .poll(async () =>
+          ((await calls(page)) as [string][]).filter(([name]) => name === 'settings_set'),
+        )
+        .toEqual([true, false, true, false, true].map(saved));
+      await expect(toggle(page)).toBeChecked();
+      // 질문의 답은 마지막에 고른 것이라, 확인은 많아야 한 번이다.
+      await page.waitForTimeout(100);
+      const checks = (await calls(page)).filter((call) => (call as string[]).length === 1);
+      expect(checks).toHaveLength(query === 'ask_update' ? 1 : 0);
+    });
+  }
 });
