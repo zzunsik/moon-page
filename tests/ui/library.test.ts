@@ -353,9 +353,10 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
-  // 두께는 물리 픽셀로 떨어지게 내린다. PC의 배율이 125%이면 1.6px이다. devicePixelRatio는 시험 설정대로 1이다.
+  // 길이는 물리 픽셀로 떨어지게 내린다. PC의 배율이 125%이면 2px은 1.6px, 6px은 5.6px이다.
+  // devicePixelRatio는 시험 설정대로 1이라 계산에 쓸 수 없다.
   await expect(cover).toHaveCSS('outline', /^(2|1\.\d+)px solid rgb\(154, 74, 46\)$/);
-  await expect(cover).toHaveCSS('outline-offset', '6px');
+  await expect(cover).toHaveCSS('outline-offset', /^(6|5\.\d+)px$/);
   await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 책 정보')).toBeFocused();
 });
