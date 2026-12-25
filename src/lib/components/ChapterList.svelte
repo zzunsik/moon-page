@@ -1,6 +1,6 @@
 <!-- 목차의 줄(docs/DESIGN.md 7.4절). 장이 수천 개여도 Tab으로는 한 번만 멈춘다. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
   import type { TocItem } from '../ipc/types/TocItem';
   import { holdRow } from '../reader/hold-row';
   import { rowKey } from '../reader/keys';
@@ -20,9 +20,13 @@
   const MIN_ROW = 32;
 
   let list: HTMLOListElement;
+  let hold: ReturnType<typeof holdRow>;
   /** 화살표로 옮긴 줄. 옮기지 않았으면 읽는 장이다. */
   let moved = $state<number | null>(null);
   const stop = $derived(Math.min(moved ?? current ?? 0, items.length - 1));
+
+  /** 모든 줄을 그리는지. 처음에는 보이는 곳 근처의 줄만 그린다. */
+  let whole = $state(false);
 
   const rowAt = (index: number) => list.children[index]?.querySelector('button');
 
@@ -34,8 +38,18 @@
     for (let i = Math.max(0, stop - near); i <= stop + near && i < items.length; i++) {
       (list.children[i] as HTMLElement).style.contentVisibility = 'visible';
     }
-    return holdRow(list, () => rowAt(stop));
+    hold = holdRow(list, () => rowAt(stop));
+    return hold.release;
   });
+
+  /**
+   * Tab이 갈 곳을 찾는 브라우저는 지나는 줄마다 초점을 받을 수 있는지 본다. 그린 적 없는 줄이면 그때마다
+   * 화면을 다시 배치해, 5,000줄에서 수십 초 멈춘다(#175). 그래서 먼저 모든 줄을 그려 한 번만 배치한다.
+   * 탭이나 본문에서 목록으로 들어올 때도 줄을 지나므로 창에서 듣는다.
+   */
+  function beforeTab({ key }: KeyboardEvent) {
+    if (key === 'Tab' && !whole) hold.keepView(() => flushSync(() => (whole = true)));
+  }
 
   function onkeydown(event: KeyboardEvent) {
     const to = rowKey(event, stop, items.length);
@@ -46,9 +60,11 @@
   }
 </script>
 
+<svelte:window onkeydown={beforeTab} />
+
 <!-- 화살표는 줄의 단추에서 올라온 것이다. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<ol bind:this={list} {onkeydown}>
+<ol bind:this={list} class={{ whole }} {onkeydown}>
   {#each items as { title }, i (i)}
     <li>
       <button
@@ -83,6 +99,10 @@
     display: block;
     contain-intrinsic-block-size: auto 2.6rem;
     content-visibility: auto;
+  }
+
+  .whole li {
+    content-visibility: visible;
   }
 
   button {
