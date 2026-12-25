@@ -32,6 +32,8 @@ public static class Device {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
   [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
   [DllImport("user32.dll")]
   static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr answer);
@@ -76,11 +78,14 @@ public static class Device {
     }
     return Foreground();
   }
-  /** 웹뷰 화면의 왼쪽 위가 있는 픽셀. */
-  public static string Origin() {
+  /** 테두리와 제목 표시줄을 뺀 창의 왼쪽, 위, 오른쪽, 아래(픽셀)와 최대화했는지(1이나 0). */
+  public static string Client() {
+    IntPtr window = App();
     var point = new Point();
-    ClientToScreen(App(), ref point);
-    return point.x + " " + point.y;
+    Rect rect;
+    ClientToScreen(window, ref point);
+    GetClientRect(window, out rect);
+    return point.x + " " + point.y + " " + (point.x + rect.R) + " " + (point.y + rect.B) + " " + (IsZoomed(window) ? 1 : 0);
   }
 
   /** 창의 왼쪽, 위, 오른쪽, 아래(픽셀). */
@@ -212,7 +217,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     if (value.startsWith('!')) throw new Error(`${value.slice(1)}: ${expression}`);
     return value.slice(1);
   };
-  const origin = async () => (await call('[Device]::Origin()')).split(' ').map(Number);
   return {
     /** PowerShell 식을 돌려 결과를 한 줄로 받는다. */
     call,
@@ -222,7 +226,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         throw new Error(`앱이 맨 앞에 오지 않았습니다: ${window}`);
     },
     foreground: () => call('[Device]::Foreground()'),
-    origin,
+    /** 테두리와 제목 표시줄을 뺀 창의 자리(화면의 px)와 최대화했는지. */
+    async place() {
+      const client = (await call('[Device]::Client()')).split(' ').map(Number);
+      const [left, top, right, bottom, zoomed] = client;
+      return { left, top, right, bottom, maximized: zoomed === 1 };
+    },
     /** `Control+Shift+b`처럼 적은 키를 누른다. `hold`(ms)만큼 누르고 있을 수 있다. */
     press: (combo, { hold = 0 } = {}) =>
       call(`[Device]::Press(@(${codes(combo).join()}), ${hold})`),
