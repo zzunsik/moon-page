@@ -21,6 +21,8 @@ const positions = async (page: Page) =>
     }
   ).positions;
 const body = (page: Page) => page.locator('[data-seg]').first();
+/** 화면에 편 조각. 보이지 않는 앞뒤 장은 읽기 프로그램에 읽히느라 숨은 요소가 아닐 수 있다(#151). */
+const shown = (page: Page) => page.locator('[data-seg]:visible:not(.clip.hidden *)');
 
 /** 작품의 `book`을 `at`에서 연다. 적지 않으면 책의 끝이다. */
 async function openVolume(page: Page, book: number, query = '', at = 999_999) {
@@ -46,7 +48,7 @@ test('마지막 쪽을 넘기면 카드가 나오고 읽던 위치는 책의 끝
   // 앞으로 넘기면 마지막 쪽으로 돌아온다.
   await page.keyboard.press('PageUp');
   await expect(card(page)).toHaveCount(0);
-  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  await expect(shown(page)).toHaveCount(1);
   expect((await positions(page))[7]).toBe(before);
   expect(await opens(page)).toEqual([7]);
 });
@@ -105,7 +107,7 @@ for (const mode of ['page', 'scroll']) {
         await expect(page.getByRole('main')).toBeFocused();
         if (mode === 'page') {
           await expect(card(page)).toHaveCount(0);
-          await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+          await expect(shown(page)).toHaveCount(1);
           expect((await positions(page))[7]).toBe(before);
         } else {
           await expect.poll(() => toEnd(page)).toBeGreaterThan(300);
@@ -343,7 +345,7 @@ test('다음 파일을 알아내지 못했으면 나중에 알게 돼도 책 중
 
   await page.waitForTimeout(200);
   await expect(card(page)).toHaveCount(0);
-  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  await expect(shown(page)).toHaveCount(1);
 });
 
 const moves: Record<string, (page: Page) => Promise<void>> = {
@@ -367,7 +369,7 @@ for (const [name, move] of Object.entries(moves)) {
 
     await page.waitForTimeout(1000);
     await expect(card(page)).toHaveCount(0);
-    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+    await expect(shown(page)).toHaveCount(1);
   });
 }
 
@@ -379,7 +381,7 @@ for (const [name, book] of [
     await openVolume(page, book, '&library=6');
     await page.keyboard.press('PageDown');
     await page.keyboard.press('PageDown');
-    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+    await expect(shown(page)).toHaveCount(1);
     await expect(card(page)).toHaveCount(0);
 
     await openVolume(page, book, `&library=6${scroll}`);
@@ -460,7 +462,7 @@ test('카드가 나온 채로 모드를 바꾸면 읽던 끝이 보인다', asyn
   await expect(body(page)).toBeVisible();
   expect((await positions(page))[7]).toBe(before);
   await page.keyboard.press('Control+m');
-  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  await expect(shown(page)).toHaveCount(1);
   await expect(card(page)).toHaveCount(0);
 });
 
@@ -509,7 +511,7 @@ for (const [key, percent] of [
     await page.keyboard.press(key);
 
     await expect(card(page)).toHaveCount(0);
-    await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+    await expect(shown(page)).toHaveCount(1);
     await expect(page.getByRole('main')).toBeFocused();
     const at = expect.poll(async () => (await positions(page))[7] / size);
     if (percent === 0) await at.toBe(0);
@@ -677,7 +679,7 @@ test('최소 창과 글자 200%에서도 카드의 단추까지 볼 수 있다',
 const last = async (page: Page) => (await positions(page))[7];
 const goneBack = async (page: Page) => {
   await expect(card(page)).toHaveCount(0);
-  await expect(page.locator('[data-seg]:visible')).toHaveCount(1);
+  await expect(shown(page)).toHaveCount(1);
 };
 
 test('휠로 마지막 쪽을 넘기면 카드가 나오고, 위로 돌리면 본문으로 돌아간다', async ({ page }) => {

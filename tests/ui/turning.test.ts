@@ -558,14 +558,40 @@ test.describe('넘김 애니메이션', () => {
           document
             .querySelector('main')!
             .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        // 마우스에 닿지 않게 해 둔 글도 화면에 그려지는지 본다.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('.clip, .clip * { pointer-events: auto !important; }');
+        document.adoptedStyleSheets.push(sheet);
+        const view = document.querySelector('.view')!.getBoundingClientRect();
+        /** 화면에 글이 비치는 조각. 불투명한 바탕에 덮인 것은 뺀다. */
+        const drawn = () => {
+          const found = new Set<Element>();
+          for (let x = 10; x < view.width; x += 150) {
+            for (let y = 8; y < view.height; y += 60) {
+              for (const each of document.elementsFromPoint(view.left + x, view.top + y)) {
+                if (each.closest('[data-p]') && each.checkVisibility({ opacityProperty: true }))
+                  found.add(each.closest('.clip')!);
+                if (/^rgb\(/.test(getComputedStyle(each).backgroundColor)) break;
+              }
+            }
+          }
+          return found;
+        };
         const wrong: string[] = [];
         for (let turn = 0; turn < 160; turn += 1) {
           press(turn % 16 < 9 ? 'PageDown' : 'PageUp');
           await wait((turn * 37) % 170);
+          const seen = drawn();
           for (const clip of document.querySelectorAll('.clip')) {
             const shown = !clip.classList.contains('hidden') || clip.classList.contains('leaving');
             const { visibility } = getComputedStyle(clip.querySelector('[data-p]')!);
-            if ((visibility === 'visible') !== shown) wrong.push(`${turn}: ${visibility}`);
+            if (shown && visibility !== 'visible') wrong.push(`${turn}: ${visibility}`);
+            if (!shown && seen.has(clip)) wrong.push(`${turn}: 숨은 조각이 비친다`);
+          }
+          // 다 움직였으면 편 쪽의 글이 그려져 있다.
+          if (document.getAnimations().length === 0) {
+            const current = document.querySelector('.clip:not(.hidden)')!;
+            if (!seen.has(current)) wrong.push(`${turn}: 편 쪽의 글이 없다`);
           }
           // 저장한 자리는 움직임이 끝난 뒤의 쪽에 있어야 한다. 움직이는 만큼은 빼고 본다.
           const saved = JSON.parse(document.documentElement.dataset.reads!).at(-1);
