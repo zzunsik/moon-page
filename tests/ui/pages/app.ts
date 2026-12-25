@@ -74,6 +74,7 @@ import { themeFromUrl } from './theme-param';
 // &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
 // &index_waits         바꾼 뒤의 장 색인이 시험이 index_ready를 보낼 때까지 끝나지 않는다. 처음의 색인은 끝나 있다
 // &change_waits        시험이 창에 change-go 이벤트를 보낼 때까지 인코딩과 줄 잇기를 바꾸지 않는다
+// seek-hold 이벤트를 보내면 다음에 옮기는 명령의 답을, seek-go 이벤트를 보낼 때까지 붙잡는다
 // &unsplit             색인이 끝나기 전에는 Rust처럼 장을 모르고 나눠, 끝난 뒤와 조각의 경계가 다르다
 // &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
@@ -220,6 +221,11 @@ const recordRead = (...read: unknown[]) => {
 };
 addEventListener('book-event', (event) => {
   sendBookEvent((event as CustomEvent<BookEvent>).detail);
+});
+
+let holdSeek = false;
+addEventListener('seek-hold', () => {
+  holdSeek = true;
 });
 
 addEventListener('recover', () => {
@@ -515,7 +521,13 @@ mockIPC(async (cmd, args) => {
     }
     case 'reader_seek': {
       const { session, to } = args as { session: number; to: SeekTo };
-      return reader.seek(session, to);
+      // 답은 물은 때의 것이다. 붙잡힌 동안 색인이 끝나도 바뀌지 않는다.
+      const at = reader.seek(session, to);
+      if (holdSeek) {
+        holdSeek = false;
+        await new Promise((resolve) => addEventListener('seek-go', resolve, { once: true }));
+      }
+      return at;
     }
     case 'reader_toc':
       return reader.toc((args as { session: number }).session);
