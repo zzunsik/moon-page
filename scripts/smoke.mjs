@@ -6,6 +6,7 @@
 // 종료 코드: 0 통과(CI가 아닌 macOS에서 건너뛴 것 포함), 1 실패.
 
 import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -25,6 +26,8 @@ function main() {
     const built = node('node_modules/@tauri-apps/cli/tauri.js', 'build', '--debug', '--no-bundle');
     if (built !== 0) return built;
   }
+  // 지난 실행에서 찍은 화면(tests/smoke/launch.mjs의 capture)을 이번 것으로 잘못 보지 않게 비운다.
+  rmSync(new URL('../test-results/smoke/', import.meta.url), { recursive: true, force: true });
   // 앱과 드라이버의 포트가 하나뿐이라 파일을 차례로 돌린다.
   const files = [
     'app',
