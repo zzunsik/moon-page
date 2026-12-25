@@ -398,7 +398,9 @@ describe('화면 시험을 Windows의 Edge로도 돌린다(#185)', () => {
       assert.ok(existsSync(new URL(`tests/ui/${file}`, root)), `${file}이 없습니다`);
     }
     assert.match(config, /testIgnore: linuxOnly,/);
-    assert.doesNotMatch(config, /testMatch|grep/);
+    // 시험 하나씩 빼는 것은 Edge에서 만들 수 없는 조건 하나뿐이다.
+    assert.doesNotMatch(config, /testMatch|grep:/);
+    assert.match(config, /const impossible = \/화면 배율 150% 너비가 소수 px인 창에서도\/;/);
   });
 });
 

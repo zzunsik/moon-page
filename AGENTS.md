@@ -195,10 +195,11 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 | job           | 러너                      | 하는 일                                                                                                                        |
 | ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `build-plan`  | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`ui-shots`·`app-build`·`perf`·`smoke` 결과를 다시 쓰기로 정한다     |
+| `build-plan`  | Linux                     | PR 본문·라벨만 바뀌었으면 같은 커밋의 `rust`부터 `smoke`까지 여덟 job의 결과를 다시 쓰기로 정한다                              |
 | `rust`        | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패       |
 | `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`, 라이선스 고지(`build:release`). vitest·scripts 테스트 수를 남기고 0개면 실패          |
 | `ui`          | Linux                     | 화면 시험을 세 묶음으로 나눠 동시에 돌린다. 실패한 묶음은 추적과 보고서를 `ui-results-<묶음 번호>` 아티팩트로 올린다           |
+| `ui-windows`  | Windows                   | Windows에서 달라질 수 있는 화면 시험을 Edge로 돌린다(docs/testing.md). `ui`처럼 세 묶음이다                                    |
 | `ui-shots`    | Linux                     | 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                             |
 | `app-build`   | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                                   |
 | `perf`        | Windows                   | `npm run perf:check`. Rust 벤치가 기준값의 5배를 넘게 느려지면 실패한다(docs/testing.md "성능"). 이어서 `test:scripts`         |
@@ -216,7 +217,8 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - `.github/workflows/windows-input.yml`은 실제 키보드와 마우스, 한국어 입력기로 앱을 써 본다(docs/testing.md "실제 앱 연기 시험"). 앱(`src/`, `src-tauri/`, `crates/`, 빌드 설정과 의존성)이나 `tests/smoke/`를 고친 PR에서 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
 - `.github/workflows/release.yml`은 `v*` 태그에서만 돈다(아래 "릴리스").
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
-- `ui`의 묶음 하나가 10분을 넘기 시작하면 `ci.yml`의 `shard`에 번호를 더해 더 나눈다. 시간 제한을 늘리거나 시험을 빼지 않는다. 취소된 묶음이 있는 실행은 `build-plan`이 다시 쓰지 않는다.
+- `ui`나 `ui-windows`의 묶음 하나가 10분을 넘기 시작하면 `ci.yml`의 `shard`에 번호를 더해 더 나눈다. 시간 제한을 늘리거나 시험을 빼지 않는다. 취소된 묶음이 있는 실행은 `build-plan`이 다시 쓰지 않는다.
+- `ui-windows`는 `npm run check`에 없다. 같은 시험을 `test:ui`가 이미 돌리고, Edge와 Windows가 있어야 한다.
 - `ui`는 스크린샷을 찍는 이미지 안에서 돈다. Playwright를 올리면 `scripts/ui-shots.mjs`의 `IMAGE`와 `ci.yml`의 `ui`에 적은 이미지를 함께 고친다. 다르면 `scripts/ci-workflow.test.mjs`가 실패한다.
 - 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 `release.yml`은 태그 커밋의 `ci-passed`를 확인한다.
 - `smoke-issue`가 연 이슈는 공개된다. 본문에는 커밋과 실행 주소만 적고 로그를 옮기지 않는다.

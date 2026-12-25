@@ -167,6 +167,8 @@ test.describe('라이선스 고지', () => {
 
   test('초점이 있는 글에 2px 강조색 표시가 보인다', async ({ page }) => {
     await openNotices(page, { settings: '{"theme.name":"light","theme.follow_os":false}' });
+    // 글에 초점이 가기 전에 누르면 Edge에서는 Shift+Tab이 창의 도구 막대로 나간다(#185).
+    await expect(region(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(region(page)).toBeFocused();

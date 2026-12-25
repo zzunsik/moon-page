@@ -16,7 +16,15 @@ const linuxOnly = [
   'theme.test.ts', // 색
 ];
 
+/**
+ * Edge에서 만들 수 없는 조건. Edge의 창은 배율 150%에서 안쪽 너비가 늘 짝수 px이라 소수 px이 되지 않는다.
+ * 125%에서는 되므로 그대로 보고, 150%는 Linux의 `ui` job이 본다.
+ */
+const impossible = /화면 배율 150% 너비가 소수 px인 창에서도/;
+
 export default defineConfig({
   ...base,
-  projects: [{ name: 'windows', testIgnore: linuxOnly, use: { channel: 'msedge' } }],
+  projects: [
+    { name: 'windows', testIgnore: linuxOnly, grepInvert: impossible, use: { channel: 'msedge' } },
+  ],
 });
