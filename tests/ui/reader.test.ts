@@ -504,7 +504,7 @@ test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 �
   });
   const start = await firstRead(page);
   await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
-  // 앱이 줄을 맞춘 뒤에는 잘린 줄이 없어야 한다. 여기서 건너뛰면 줄이 어긋나게 놓여도 모른다.
+  // 여기서도 잘린 줄을 건너뛰면 앞 줄이 삐져나오게 놓여도 모른다.
   expect(await first(page)).toBe(start);
 });
 
