@@ -466,7 +466,8 @@ for (const mode of ['page', 'scroll'] as const) {
   for (const what of ['인코딩', '줄 잇기']) {
     for (const how of ['서재로 나가면', '창을 닫으면']) {
       test(`${what} 바꾸는 동안 넘기고 ${how} 넘긴 자리가 남는다: ${mode}`, async ({ page }) => {
-        const query = `short&at=5000&change_ms=600&library=3&open=1`;
+        // 바꾸는 동안 넘겨야 한다. 부하가 크면 넘기는 데만 0.6초가 넘는다(#176).
+        const query = `short&at=5000&change_ms=3000&library=3&open=1`;
         const open = async () => {
           await openBook(page, what === '인코딩' ? `${query}&detected=GBK` : query, {
             'reader.mode': mode,
@@ -497,6 +498,7 @@ for (const mode of ['page', 'scroll'] as const) {
         const sent = what === '인코딩' ? 'reader_set_encoding' : 'reader_set_unwrap';
         await expect.poll(async () => (await calls(page)).at(-1)?.[0]).toBe(sent);
         await turn();
+        expect(await chosen(page), '아직 바꾸는 중이다').toEqual({});
         await leave();
         expect(await chosen(page)).toEqual(
           what === '인코딩' ? { encoding: 'UTF-8' } : { unwrap: false },
@@ -537,10 +539,11 @@ for (const how of ['서재로 나가면', '창을 닫으면']) {
       const expected = await savedByte(page);
       expect(expected).toBeGreaterThan(5500);
 
-      await openBook(page, `short&at=5000&change_ms=600&library=3&open=1&detected=GBK${query}`);
+      await openBook(page, `short&at=5000&change_ms=3000&library=3&open=1&detected=GBK${query}`);
       await pick(page, '유니코드(UTF-8)');
       await expect.poll(async () => (await calls(page)).at(-1)?.[0]).toBe('reader_set_encoding');
       await move();
+      expect(await chosen(page), '아직 바꾸는 중이다').toEqual({});
       await leave();
       expect(await chosen(page)).toEqual(query ? {} : { encoding: 'UTF-8' });
       // 끝으로 가다가 떠나면 마지막 글자를, 다 가면 그 쪽 맨 위의 글자를 적는다. 어느 쪽이든 마지막 쪽이다.
