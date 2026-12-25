@@ -42,7 +42,7 @@
     return chapter === null ? null : toc.items[chapter].title;
   }
 
-  onMount(() => holdRow(list, () => buttonAt(stop, 'go')));
+  onMount(() => holdRow(list, () => buttonAt(stop, 'go')).release);
 
   /** 마지막으로 삭제 단추를 누르기 시작했거나 줄이 바뀐 때. */
   let settled = -Infinity;
