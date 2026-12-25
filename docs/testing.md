@@ -101,6 +101,10 @@
 - 로그에 `connect failed: 10055`가 있고 "드라이버는 떴지만 앱을 열지 못했습니다: … unable to connect to renderer"로 실패하면 앱의 문제가 아니다. Windows 11과 Server 2025에서 msedgedriver의 소켓에 자동 할당된 포트가 65535번이면 연결이 실패한다. CI는 `smoke` job에서 이 포트를 자동 할당 범위에서 뺀다. 내 PC의 설정은 바꾸지 않으므로 로컬에서는 드물게 날 수 있다. msedgedriver 161부터는 고쳐져 있어, 그 버전이 되면 `ci.yml`의 단계와 이 항목을 지운다(#112).
 - WebView2와 버전이 맞는 msedgedriver는 selenium-webdriver에 든 Selenium Manager가 찾거나 받는다.
 - 문구는 `src/lib/strings/ko.ts`에서 가져온다.
+- 화면을 찍으려면 시험에서 그 화면이 다 뜨기를 기다린 뒤 `await app.capture('<이름>')` 한 줄을 부른다. 글꼴이 다 온 뒤에 찍고, 불러오지 못한 글꼴이 있으면 시험이 실패한다(`launch.mjs`의 `capture`).
+- 찍은 화면은 `test-results/smoke/<이름>.png`에 남는다. git이 무시하는 폴더다. `scripts/smoke.mjs`가 시험을 시작할 때 한 번 비운다. 앱 빌드가 실패하는 등 시험이 시작되지 않으면 지난 화면이 남는다. `launch.mjs`에서는 비우지 않는다. 시험 파일마다 따로 불러오므로 앞 파일이 찍은 화면이 지워진다.
+- CI의 `smoke` job은 이 폴더의 PNG를 `smoke-screens` 아티팩트로 올린다. 시험이 실패해도 찍은 화면이 있으면 올리고, 하나도 없으면 job이 실패한다. 받는 방법은 [ui.md](ui.md) "실제 앱 화면 받아 보기"에 있다.
+- 기준 이미지와 비교하지 않는다. 사람이나 검증 세션이 열어 본다. 비교는 `ui-shots` job이 맡는다.
 - 업데이트 확인을 켜지 않는다. 실제 GitHub에 요청한다. 확인하는 동작은 `src-tauri/src/update.rs`의 가짜 전송으로 시험한다. 예외: 네트워크를 먼저 막고 앱을 띄우는 시험은 켤 수 있다(`scenario.test.mjs`의 "네트워크가 막힌 실제 앱").
 - 클립보드와 브라우저를 건드리는 시험(문제 보고서 복사)은 `CI` 환경 변수가 있을 때만 돈다(`app.test.mjs`).
 - 창을 Win32 함수로 읽거나 바꿀 때는 `app-window.mjs`의 `inWindow`를 쓴다. `MainWindowHandle`은 창이 최소화됐거나 숨어 있으면 tao가 이벤트를 받으려고 만든 다른 창을 준다.
