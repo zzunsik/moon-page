@@ -27,6 +27,23 @@ export async function changedPixels([before, after]: readonly string[]): Promise
   return changed;
 }
 
+/** 두 그림에서 눈에 띄게 다른 픽셀의 수. 다시 그릴 때 한두 단계 달라지는 색은 세지 않는다. */
+export async function differentPixels([before, after]: readonly string[]): Promise<number> {
+  const pixels = async (png: string) => {
+    const bytes = Uint8Array.from(atob(png), (each) => each.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes]));
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, image.width, image.height).data;
+  };
+  const [from, to] = [await pixels(before), await pixels(after)];
+  let different = Math.abs(from.length - to.length) / 4;
+  for (let at = 0; at < Math.min(from.length, to.length); at += 4) {
+    if ([0, 1, 2].some((i) => Math.abs(from[at + i] - to[at + i]) > 8)) different += 1;
+  }
+  return different;
+}
+
 /**
  * 그림의 가장 또렷한 경계. 옆 픽셀과의 밝기 차이 가운데 가장 큰 것을 그림 전체의 밝기 차이로 나눈다.
  * 화면 배율에 맞춰 그리면 선의 경계가 한두 픽셀이라 1에 가깝고, 작은 그림을 2배로 늘리면 0.5쯤 된다.

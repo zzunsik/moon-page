@@ -1,6 +1,8 @@
 // 화면 읽기 프로그램으로 본문을 읽어 내려가면 쪽과 읽던 자리가 따라오는지 본다(#151).
 import type { Page } from '@playwright/test';
+import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { differentPixels } from './pixels';
 import { change, lastSaved, openBook, press, shows, spot, visible } from './reading';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
@@ -337,3 +339,440 @@ for (const scale of [1.25, 1.5]) {
     });
   });
 }
+
+/** 장과 문단의 번호. 둘 다 0부터 센다. */
+type At = readonly [chapter: number, para: number];
+
+const book = mockBook('short');
+/** 그 장들의 문단을 차례대로 적은 것. */
+const paragraphsOf = (chapters: number[], { segments } = book) =>
+  chapters.flatMap((chapter) =>
+    segments[chapter].paragraphs.map((_, para) => `${chapter}:${para}`),
+  );
+const lastOf = (chapter: number, { segments } = book) => segments[chapter].paragraphs.length - 1;
+
+/** 읽기 프로그램이 받는 본문의 문단을 읽는 차례대로 적은 것. Chromium의 접근성 트리에서 읽는다. */
+async function readable(page: Page, { segments } = book): Promise<string[]> {
+  const client = await page.context().newCDPSession(page);
+  const { root } = await client.send('DOM.getDocument', { depth: -1 });
+  const { nodes } = await client.send('Accessibility.getFullAXTree');
+  await client.detach();
+  /** 요소와 글자가 든 문단. `id`는 문단 요소의 번호다. */
+  const inside = new Map<number, { id: number; name: string }>();
+  const visit = (node: typeof root, segment?: string, paragraph?: { id: number; name: string }) => {
+    const attribute = (name: string) => {
+      const at = node.attributes?.indexOf(name) ?? -1;
+      return at < 0 ? undefined : node.attributes![at + 1];
+    };
+    segment = attribute('data-seg') ?? segment;
+    const para = attribute('data-p');
+    if (para !== undefined) {
+      const chapter = segments.findIndex(({ start }) => String(start) === segment);
+      paragraph = { id: node.backendNodeId, name: `${chapter}:${para}` };
+    }
+    if (paragraph) inside.set(node.backendNodeId, paragraph);
+    for (const child of node.children ?? []) visit(child, segment, paragraph);
+  };
+  visit(root);
+
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const read: { id: number; name: string }[] = [];
+  const walk = (node: (typeof nodes)[number]) => {
+    const paragraph = inside.get(node.backendDOMNodeId ?? -1);
+    const text = !node.ignored && node.role?.value === 'StaticText';
+    if (text && paragraph && read.at(-1)?.id !== paragraph.id) read.push(paragraph);
+    for (const id of node.childIds ?? []) if (byId.has(id)) walk(byId.get(id)!);
+  };
+  walk(nodes[0]);
+  return read.map(({ name }) => name);
+}
+
+/**
+ * 읽기 프로그램이 그 문단을 읽는다. 읽을 수 있는 문단이어야 한다. `read`와 같지만 문단이 어느 장에 있든,
+ * 문단을 품고 스크롤되는 틀을 안쪽부터 모두 스크롤한다. Chromium도 그렇게 한다.
+ */
+async function readAt(page: Page, [chapter, para]: At, { segments } = book) {
+  await expect
+    .poll(() => readable(page, { segments } as typeof book), '읽기 프로그램에 있는 문단')
+    .toContain(`${chapter}:${para}`);
+  await page.evaluate(
+    async ([seg, para]) => {
+      const paragraph = document.querySelector(`[data-seg="${seg}"] [data-p="${para}"]`)!;
+      for (let box = paragraph.parentElement; box; box = box.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(box);
+        const scrolls = [overflowX, overflowY].some((each) => !['visible', 'clip'].includes(each));
+        if (!scrolls && box !== document.scrollingElement) continue;
+        const view = box.getBoundingClientRect();
+        const { left, right, top, bottom } = paragraph.getBoundingClientRect();
+        if (left < view.left - 1 || right > view.right + 1)
+          box.scrollLeft += (left + right - view.left - view.right) / 2;
+        if (top < view.top - 1 || bottom > view.bottom + 1)
+          box.scrollTop += (top + bottom - view.top - view.bottom) / 2;
+      }
+      // 스크롤 이벤트는 다음에 그릴 때 온다.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    },
+    [segments[chapter].start, para],
+  );
+}
+
+/** 그 문단의 글이 한 글자라도 지금 화면에 있는지. */
+const partShown = (page: Page, [chapter, para]: At, { segments } = book) =>
+  page.evaluate(
+    ([seg, para]) => {
+      const shown = document.querySelector('.clip:not(.hidden) article, .scroller')!;
+      const segment = document.querySelector(`[data-seg="${seg}"]`);
+      if (!segment || (shown !== segment && !shown.contains(segment))) return false;
+      const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(segment.querySelector(`[data-p="${para}"]`)!);
+      return [...range.getClientRects()].some(({ left, right, top, bottom }) => {
+        const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+        return x > view.left && x < view.right && y > view.top && y < view.bottom;
+      });
+    },
+    [segments[chapter].start, para],
+  );
+
+/** 그 문단이 시작하는 쪽이 온전히 펴질 때까지 기다린다. */
+async function opensAt(page: Page, [chapter, para]: At) {
+  const seg = book.segments[chapter].start;
+  await expect.poll(() => shows(page, { seg, para, ch: 0 }), `${chapter}:${para}`).toBe(true);
+  expect((await spot(page)).split(' ')[0]).toBe(String(seg));
+  expect((await visible(page)).cut).toBe('');
+}
+
+const progressLine = (page: Page) =>
+  page
+    .locator('main > p')
+    .innerText()
+    .then((line) => line.replace(/\s+/g, ' ').trim());
+
+/** 진행 정보와 저장한 자리가 그 장의 지금 쪽인지 본다. */
+async function followed(page: Page, chapter: number) {
+  await expect.poll(async () => (await lastSaved(page))?.seg).toBe(book.segments[chapter].start);
+  const saved = (await lastSaved(page))!;
+  expect(await shows(page, saved), '저장한 자리가 편 쪽에 있다').toBe(true);
+  const percent = Math.round((book.byte(saved)! / book.size) * 100);
+  const title = book.toc.items[chapter].title;
+  await expect.poll(() => progressLine(page)).toMatch(new RegExp(`^${title} .* ${percent}%$`));
+}
+
+/** 가운데 장의 처음에서 연다. `more`는 덧붙일 주소다. */
+const openMiddle = (page: Page, settings: Partial<Settings> = {}, more = '') =>
+  openBook(page, `short&at=${book.segments[1].start}${more}`, settings);
+
+/** 가운데 장 안에서 읽는 곳을 따라가고, 앞뒤 장이 모두 준비되기를 기다린다. */
+async function followInMiddle(page: Page, para: number) {
+  await read(page, para);
+  await expect.poll(() => partShown(page, [1, para])).toBe(true);
+  await expect(page.locator('[data-seg]')).toHaveCount(3);
+}
+
+/** 첫 문단부터 ↓로 끝까지, 다시 ↑로 처음까지 읽는다. 읽은 차례를 돌려준다. */
+async function readThrough(page: Page, text: typeof book) {
+  const all = paragraphsOf([...text.segments.keys()], text);
+  const walk = async (from: string, step: 1 | -1) => {
+    const end = step === 1 ? all.at(-1)! : all[0];
+    const order: string[] = [];
+    // 같은 데를 맴돌아도 끝난다.
+    for (let at = from; order.length <= all.length;) {
+      order.push(at);
+      const place = at.split(':').map(Number) as unknown as At;
+      await readAt(page, place, text);
+      await expect.poll(() => partShown(page, place, text), `${at}을 읽는 쪽`).toBe(true);
+      if (at === end) break;
+      // 앞뒤 장은 조금 늦게 오기도 한다.
+      let next: string | undefined;
+      await expect
+        .poll(async () => {
+          const list = await readable(page, text);
+          return (next = list[list.indexOf(at) + step]);
+        }, `${at} 다음에 읽을 문단`)
+        .toBeDefined();
+      at = next!;
+    }
+    return order;
+  };
+  return { all, down: await walk(all[0], 1), up: await walk(all.at(-1)!, -1) };
+}
+
+test.describe('장을 넘어 읽기', () => {
+  for (const [name, shape, width, height, settings] of [
+    ['한 단', 'short', 960, 720, { 'reader.columns': '1' }],
+    ['두 단', 'short', 1500, 800, { 'reader.columns': '2', 'typo.size': 24 }],
+    ['한 쪽보다 짧은 장', 'tiny', 960, 720, {}],
+    ['넘김 애니메이션', 'tiny', 960, 720, { 'reader.turn_animation': true }],
+    ['스크롤 모드', 'short', 960, 720, { 'reader.mode': 'scroll' }],
+  ] as const) {
+    test(`책의 처음부터 끝까지, 다시 처음까지 문단이 빠지거나 두 번 나오지 않는다: ${name}`, async ({
+      page,
+    }) => {
+      test.slow();
+      await page.setViewportSize({ width, height });
+      await openBook(page, shape, settings);
+      const { all, down, up } = await readThrough(page, mockBook(shape));
+      expect(down).toEqual(all);
+      expect(up).toEqual([...all].reverse());
+    });
+  }
+
+  for (const para of [0, 14, lastOf(1)]) {
+    test(`다음 장의 글을 읽으면 그 쪽이 펴지고 진행 정보와 저장하는 자리도 그 쪽이다: ${para}번째 문단`, async ({
+      page,
+    }) => {
+      await openBook(page, 'short');
+      await readAt(page, [1, para]);
+      await opensAt(page, [1, para]);
+      await followed(page, 1);
+    });
+
+    test(`앞 장의 글을 읽으면 그 쪽이 펴지고 진행 정보와 저장하는 자리도 그 쪽이다: ${para}번째 문단`, async ({
+      page,
+    }) => {
+      await openMiddle(page);
+      await followInMiddle(page, 14);
+      await readAt(page, [0, para]);
+      await opensAt(page, [0, para]);
+      await followed(page, 0);
+    });
+  }
+
+  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장도 읽힌다', async ({
+    page,
+  }) => {
+    await openMiddle(page);
+    await expect.poll(() => readable(page)).toEqual(paragraphsOf([1, 2]));
+    // 앞 장이 준비되고도 남을 만큼 뒤에도 같다.
+    await page.waitForTimeout(500);
+    expect(await readable(page)).toEqual(paragraphsOf([1, 2]));
+    await followInMiddle(page, 14);
+    await expect.poll(() => readable(page)).toEqual(paragraphsOf([0, 1, 2]));
+  });
+
+  for (const animated of [false, true]) {
+    test(`장을 넘어 읽고 닫으면 다시 열 때 읽던 쪽이 나오고 앞 장은 읽히지 않는다: 애니메이션 ${animated}`, async ({
+      page,
+    }) => {
+      await open(page, 'short', { 'reader.turn_animation': animated });
+      await readAt(page, [1, 0]);
+      await opensAt(page, [1, 0]);
+      await readAt(page, [1, 14]);
+      await opensAt(page, [1, 14]);
+      const { text } = await visible(page);
+      await reopen(page);
+      await expect.poll(async () => (await visible(page)).text).toBe(text);
+      await expect.poll(() => readable(page)).toEqual(paragraphsOf([1, 2]));
+      await page.waitForTimeout(500);
+      expect(await readable(page)).toEqual(paragraphsOf([1, 2]));
+    });
+  }
+
+  test('책의 첫 장 앞과 마지막 장 뒤에는 아무것도 읽히지 않는다', async ({ page }) => {
+    await openBook(page, 'short');
+    await expect.poll(() => readable(page)).toEqual(paragraphsOf([0, 1]));
+    await readAt(page, [0, 14]);
+    await opensAt(page, [0, 14]);
+    await page.waitForTimeout(500);
+    expect(await readable(page)).toEqual(paragraphsOf([0, 1]));
+
+    await readAt(page, [1, 0]);
+    await readAt(page, [2, lastOf(2)]);
+    await opensAt(page, [2, lastOf(2)]);
+    await expect.poll(() => readable(page)).toEqual(paragraphsOf([1, 2]));
+  });
+
+  test('장이 하나뿐인 책과 막 연 마지막 장에서는 그 장만 읽힌다', async ({ page }) => {
+    const single = mockBook('lighthouse');
+    await openBook(page, 'lighthouse');
+    await page.waitForTimeout(500);
+    expect(await readable(page, single)).toEqual(paragraphsOf([0], single));
+    await openBook(page, 'short&at=999999');
+    await expect(page.locator('[data-seg]').nth(1)).toBeAttached();
+    await page.waitForTimeout(500);
+    expect(await readable(page)).toEqual(paragraphsOf([2]));
+  });
+
+  test('장을 넘어 읽은 뒤에는 키가 그 쪽부터 넘긴다', async ({ page }) => {
+    await openBook(page, 'short');
+    await readAt(page, [1, 0]);
+    await opensAt(page, [1, 0]);
+    const first = await spot(page);
+    await press(page, 'PageDown');
+    expect(await pageNumber(page)).toBe(1);
+    await press(page, 'PageUp');
+    expect(await spot(page)).toBe(first);
+    await press(page, 'PageUp');
+    // 앞 장의 마지막 쪽이다.
+    await followed(page, 0);
+    expect(await partShown(page, [0, lastOf(0)])).toBe(true);
+    await press(page, 'PageDown');
+    expect(await spot(page)).toBe(first);
+  });
+});
+
+/** 앞뒤 장이나(`around`) 지금 장의 글과 그 바탕을 `color`로 칠한다. 비우면 되돌린다. */
+const paint = (page: Page, which: 'around' | 'current', color: string) =>
+  page.evaluate(
+    ([which, color]) => {
+      const current = document.querySelector('.clip:not(.hidden) article');
+      for (const article of document.querySelectorAll('[data-seg]')) {
+        if ((article === current) !== (which === 'current')) continue;
+        for (const each of article.querySelectorAll<HTMLElement>('[data-p], [data-p] *')) {
+          each.style.color = color;
+          each.style.backgroundColor = color;
+        }
+      }
+    },
+    [which, color],
+  );
+
+/** 글을 다른 색으로 칠했을 때 화면에서 달라지는 픽셀의 수. */
+async function painted(page: Page, which: 'around' | 'current') {
+  const shots: string[] = [];
+  for (const color of ['rgb(255, 0, 255)', 'rgb(0, 160, 0)']) {
+    await paint(page, which, color);
+    shots.push((await page.screenshot()).toString('base64'));
+  }
+  await paint(page, which, '');
+  return page.evaluate(differentPixels, shots);
+}
+
+/** 앞뒤 장이 준비된 채로 가운데 장의 처음, 가운데, 끝을 편다. */
+async function nothingShowsThrough(page: Page, what: string) {
+  for (const para of [0, 14, lastOf(1)]) {
+    await followInMiddle(page, para);
+    expect(await painted(page, 'around'), `${what}, ${para}번째 문단`).toBe(0);
+  }
+}
+
+test.describe('읽는 곳을 따라간 뒤에도 앞뒤 장은', () => {
+  for (const columns of ['1', '2'] as const) {
+    test(`어느 너비와 글자 크기에서도 화면에 비치지 않는다: ${columns}단`, async ({ page }) => {
+      test.slow();
+      await openMiddle(page, { 'reader.columns': columns });
+      const article = page.locator('.clip:not(.hidden) article');
+      for (const width of [640, 960, 1300, 1700]) {
+        await page.setViewportSize({ width, height: 720 });
+        for (const size of [14, 19, 32]) {
+          await change(page, { 'typo.size': size });
+          await expect(article).toHaveCSS('font-size', `${size}px`);
+          await nothingShowsThrough(page, `너비 ${width}, 글자 ${size}`);
+        }
+      }
+      expect(await painted(page, 'current'), '지금 장은 보인다').toBeGreaterThan(1000);
+    });
+  }
+
+  test('키로 장을 넘나들어도 비치지 않는다', async ({ page }) => {
+    await openMiddle(page, { 'reader.turn_animation': true });
+    await followInMiddle(page, 0);
+    for (const key of ['PageUp', 'PageDown', 'PageDown', 'Control+PageDown', 'PageUp']) {
+      const before = await spot(page);
+      await page.keyboard.press(key);
+      await expect.poll(() => spot(page)).not.toBe(before);
+      await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+      await expect(page.locator('[data-seg]').nth(1)).toBeAttached();
+      expect(await painted(page, 'around'), key).toBe(0);
+    }
+  });
+
+  test('전체 선택과 복사, 끌어서 고르기에 들어가지 않는다', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openMiddle(page);
+    await followInMiddle(page, lastOf(1));
+    const plain = (text: string) => text.replace(/\s/g, '');
+    /** 고른 글에 든 문단. */
+    const chosen = (text: string) =>
+      paragraphsOf([0, 1, 2]).filter((name) => {
+        const [chapter, para] = name.split(':').map(Number);
+        // 장 제목은 진행 정보에도 있다.
+        if (para === 0 && chapter === 1) return false;
+        return plain(text).includes(plain(book.segments[chapter].paragraphs[para].t));
+      });
+    const body = paragraphsOf([1]).slice(1);
+
+    await page.keyboard.press('Control+a');
+    expect(chosen(await page.evaluate(() => String(getSelection())))).toEqual(body);
+    await page.keyboard.press('Control+c');
+    await expect
+      .poll(async () => chosen(await page.evaluate(() => navigator.clipboard.readText())))
+      .toEqual(body);
+
+    // 장의 마지막 글에서 화면 끝까지 끈다.
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    const start = await page.evaluate(() => {
+      const paragraph = [...document.querySelectorAll('.clip:not(.hidden) [data-p]')].at(-1)!;
+      const { left, top } = [...paragraph.getClientRects()].at(-1)!;
+      return { x: left + 60, y: top + 15 };
+    });
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(950, 710, { steps: 8 });
+    const dragged = plain(await page.evaluate(() => String(getSelection())));
+    await page.mouse.up();
+    expect(dragged).not.toBe('');
+    // 지금 장의 글뿐이다. 장의 끝을 지나면 본문 밖의 진행 정보까지는 골라질 수 있다.
+    const text = plain(book.segments[1].paragraphs.map(({ t }) => t).join(''));
+    const line = plain(await progressLine(page));
+    const inChapter =
+      text.includes(dragged) ||
+      Array.from(dragged, (_, i) => i).some(
+        (end) => text.endsWith(dragged.slice(0, end)) && line.startsWith(dragged.slice(end)),
+      );
+    expect(inChapter, `고른 글: ${dragged}`).toBe(true);
+  });
+
+  test('Tab으로 멈추지 않고, 마우스는 보이는 글에만 닿는다', async ({ page }) => {
+    await openMiddle(page);
+    await followInMiddle(page, 14);
+    const before = await spot(page);
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press(i < 6 ? 'Tab' : 'Shift+Tab');
+      expect(
+        await page.evaluate(() => !!document.activeElement?.closest('.view')),
+        `${i + 1}번째 Tab`,
+      ).toBe(false);
+    }
+    expect(await spot(page)).toBe(before);
+
+    const middle = String(book.segments[1].start);
+    const touched = await page.evaluate(() => {
+      const { left, top, width, height } = document.querySelector('.view')!.getBoundingClientRect();
+      const found = new Set<string>();
+      for (let x = 1; x < width; x += 15) {
+        for (let y = 1; y < height; y += 8) {
+          const element = document.elementFromPoint(left + x, top + y);
+          const segment = element?.closest<HTMLElement>('[data-seg]');
+          if (segment) found.add(segment.dataset.seg!);
+        }
+      }
+      return [...found];
+    });
+    expect(touched).toEqual([middle]);
+
+    await page.mouse.dblclick(480, 300);
+    const picked = await page.evaluate(() => {
+      const { anchorNode, focusNode } = getSelection()!;
+      const segment = (node: Node | null) =>
+        node?.parentElement?.closest<HTMLElement>('[data-seg]')?.dataset.seg;
+      return [String(getSelection()).trim(), segment(anchorNode), segment(focusNode)];
+    });
+    expect(picked[0]).not.toBe('');
+    expect(picked.slice(1)).toEqual([middle, middle]);
+    expect(await spot(page)).toBe(before);
+  });
+});
+
+scaledTest('배율 125%에서도 앞뒤 장은 화면에 비치지 않는다', async ({ page }) => {
+  await openMiddle(page);
+  await nothingShowsThrough(page, '배율 125%');
+});
+
+scaledTest('배율 125%에서도 앞뒤 장의 읽는 글이 있는 쪽이 펴진다', async ({ page }) => {
+  await openMiddle(page);
+  await readAt(page, [2, 0]);
+  await opensAt(page, [2, 0]);
+  await readAt(page, [1, lastOf(1)]);
+  await opensAt(page, [1, lastOf(1)]);
+});
