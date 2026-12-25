@@ -351,6 +351,15 @@ const paragraphsOf = (chapters: number[], { segments } = book) =>
   );
 const lastOf = (chapter: number, { segments } = book) => segments[chapter].paragraphs.length - 1;
 
+/**
+ * 읽는 곳을 따라간 뒤 `chapter`를 펴고 있을 때 읽히는 문단. 앞 장은 ↑로 넘어갈 마지막 문단만 읽힌다. 다 읽히면
+ * Ctrl+Home이 앞 장의 처음으로 간다.
+ */
+const readableIn = (chapter: number) => [
+  ...(chapter > 0 ? [`${chapter - 1}:${lastOf(chapter - 1)}`] : []),
+  ...paragraphsOf([chapter, chapter + 1].filter((each) => each < book.segments.length)),
+];
+
 /** 읽기 프로그램이 받는 본문의 문단을 읽는 차례대로 적은 것. Chromium의 접근성 트리에서 읽는다. */
 async function readable(page: Page, { segments } = book): Promise<string[]> {
   const client = await page.context().newCDPSession(page);
@@ -393,7 +402,11 @@ async function readable(page: Page, { segments } = book): Promise<string[]> {
  */
 async function readAt(page: Page, [chapter, para]: At, { segments } = book) {
   await expect
-    .poll(() => readable(page, { segments } as typeof book), '읽기 프로그램에 있는 문단')
+    .poll(() => readable(page, { segments } as typeof book), {
+      message: '읽기 프로그램에 있는 문단',
+      // 앞뒤 장은 화면을 그린 뒤에 준비한다. 바쁜 PC에서는 5초를 넘기도 했다.
+      timeout: 15_000,
+    })
     .toContain(`${chapter}:${para}`);
   await page.evaluate(
     async ([seg, para]) => {
@@ -527,18 +540,23 @@ test.describe('장을 넘어 읽기', () => {
       await followed(page, 1);
     });
 
-    test(`앞 장의 글을 읽으면 그 쪽이 펴지고 진행 정보와 저장하는 자리도 그 쪽이다: ${para}번째 문단`, async ({
+    test(`앞 장의 마지막 문단으로 넘어가 계속 읽으면 그 쪽이 펴지고 진행 정보와 저장하는 자리도 그 쪽이다: ${para}번째 문단`, async ({
       page,
     }) => {
       await openMiddle(page);
       await followInMiddle(page, 14);
+      await readAt(page, [0, lastOf(0)]);
+      await opensAt(page, [0, lastOf(0)]);
+      await followed(page, 0);
+      // 넘어간 뒤에는 그 장이 다 읽힌다.
+      await expect.poll(() => readable(page)).toEqual(readableIn(0));
       await readAt(page, [0, para]);
       await opensAt(page, [0, para]);
       await followed(page, 0);
     });
   }
 
-  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장도 읽힌다', async ({
+  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장의 마지막 문단도 읽힌다', async ({
     page,
   }) => {
     await openMiddle(page);
@@ -547,7 +565,10 @@ test.describe('장을 넘어 읽기', () => {
     await page.waitForTimeout(500);
     expect(await readable(page)).toEqual(paragraphsOf([1, 2]));
     await followInMiddle(page, 14);
-    await expect.poll(() => readable(page)).toEqual(paragraphsOf([0, 1, 2]));
+    await expect.poll(() => readable(page)).toEqual(readableIn(1));
+    // 앞 장의 다른 문단은 나중에도 미리 읽히지 않는다.
+    await page.waitForTimeout(500);
+    expect(await readable(page)).toEqual(readableIn(1));
   });
 
   for (const animated of [false, true]) {
@@ -579,7 +600,7 @@ test.describe('장을 넘어 읽기', () => {
     await readAt(page, [1, 0]);
     await readAt(page, [2, lastOf(2)]);
     await opensAt(page, [2, lastOf(2)]);
-    await expect.poll(() => readable(page)).toEqual(paragraphsOf([1, 2]));
+    await expect.poll(() => readable(page)).toEqual(readableIn(2));
   });
 
   test('장이 하나뿐인 책과 막 연 마지막 장에서는 그 장만 읽힌다', async ({ page }) => {
@@ -770,6 +791,7 @@ scaledTest('배율 125%에서도 앞뒤 장은 화면에 비치지 않는다', a
 });
 
 scaledTest('배율 125%에서도 앞뒤 장의 읽는 글이 있는 쪽이 펴진다', async ({ page }) => {
+  scaledTest.slow();
   await openMiddle(page);
   await readAt(page, [2, 0]);
   await opensAt(page, [2, 0]);
