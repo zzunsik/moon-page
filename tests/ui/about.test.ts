@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { mockNotices } from '../../src/lib/ipc/mock/app';
-import { expect, test } from './screens';
+import { changedPixels } from './pixels';
+import { expect, settled, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -209,6 +210,223 @@ test.describe('라이선스 고지', () => {
     expect(overflow).toBe(0);
     await expect(notices(page).getByRole('button', { name: '닫기' })).toBeInViewport();
   });
+});
+
+// 빈 글 영역에 초점이 먼저 가면 NVDA가 글을 건너뛰고 [닫기]부터 읽는다(#192). 늦고 빠름이 아니라 글과
+// 초점이 온 차례를 본다. 고지는 시험이 `arrive`를 부를 때까지 오지 않는다.
+test.describe('라이선스 고지의 초점', () => {
+  const [firstLine = ''] = mockNotices.split('\n');
+  const loading = (page: Page) =>
+    notices(page).getByRole('status').getByText('라이선스 고지를 불러오는 중입니다.');
+  const failed = (page: Page) =>
+    notices(page).getByRole('status').getByText('라이선스 고지를 불러오지 못했습니다.');
+  const close = (page: Page) => notices(page).getByRole('button', { name: '닫기' });
+  const opener = (page: Page) => button(page, '라이선스 고지');
+  const arrive = (page: Page) => page.evaluate(() => dispatchEvent(new Event('notices-go')));
+
+  /** 글 영역이 초점을 받을 때마다 그때 글이 들어 있었는지 적는다. */
+  const watchRegion = (page: Page) =>
+    page.evaluate((firstLine) => {
+      const { dataset } = document.documentElement;
+      dataset.regionFocus = '';
+      document.addEventListener('focusin', ({ target }) => {
+        const element = target as HTMLElement;
+        if (element.getAttribute('role') !== 'region') return;
+        const filled = element.textContent.trim().startsWith(firstLine);
+        dataset.regionFocus += filled ? '[글 있음]' : '[비어 있음]';
+      });
+    }, firstLine);
+  const regionFocus = (page: Page) => page.locator('html').getAttribute('data-region-focus');
+
+  /** 고지를 열고 글을 기다리는 데까지 간다. */
+  async function openWaiting(page: Page, query: Record<string, string> = {}) {
+    await openAbout(page, { ...withNotices, notices_waits: '', ...query });
+    await watchRegion(page);
+    await opener(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(loading(page)).toBeVisible();
+  }
+
+  async function openFailed(page: Page) {
+    await openWaiting(page, { app_notices: 'internal' });
+    await arrive(page);
+    await expect(failed(page)).toBeVisible();
+  }
+
+  async function retry(page: Page) {
+    await button(page, '다시 시도').focus();
+    await page.keyboard.press('Enter');
+    await expect(loading(page)).toBeVisible();
+  }
+
+  const expectFocusInside = (page: Page) =>
+    expect
+      .poll(() => notices(page).evaluate((each) => each.contains(document.activeElement)))
+      .toBe(true);
+
+  /** 글이 온 뒤에 늦게 일어나는 초점 옮기기까지 기다린다. */
+  const settle = (page: Page) =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+      await new Promise((done) => setTimeout(done, 50));
+    });
+
+  test('글이 든 뒤에 초점이 글 영역으로 간다', async ({ page }) => {
+    await openWaiting(page);
+    await arrive(page);
+    await expect(region(page)).toContainText(firstLine);
+    await expect(region(page)).toBeFocused();
+    await expect(loading(page)).toHaveCount(0);
+    expect(await regionFocus(page)).toBe('[글 있음]');
+    expect(await scrolled(page)).toBe(0);
+  });
+
+  test('글이 오기 전에는 초점이 대화 상자 안에 있고, Esc로 닫힌다', async ({ page }) => {
+    await openWaiting(page);
+    await expectFocusInside(page);
+    await page.keyboard.press('Escape');
+    await expect(notices(page)).toHaveCount(0);
+    await expect(about(page)).toBeVisible();
+  });
+
+  test('글이 오기 전에 연 Enter를 누르고 있어도 닫히지 않는다', async ({ page }) => {
+    await openAbout(page, { ...withNotices, notices_waits: '' });
+    await opener(page).focus();
+    await page.keyboard.down('Enter');
+    await expect(loading(page)).toBeVisible();
+    for (let i = 0; i < 5; i += 1) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await settle(page);
+    await expect(loading(page)).toBeVisible();
+    await expectFocusInside(page);
+  });
+
+  for (const [when, wait] of [
+    ['처음 열 때', openWaiting],
+    [
+      '다시 시도할 때',
+      async (page: Page) => {
+        await openFailed(page);
+        await retry(page);
+      },
+    ],
+  ] as const) {
+    test(`글이 오기 전에 옮긴 초점은 글이 와도 그대로다: ${when}`, async ({ page }) => {
+      await wait(page);
+      // 처음 초점이 어디든 Tab으로 [닫기]까지 옮긴다.
+      await expect(async () => {
+        await page.keyboard.press('Tab');
+        await expect(close(page)).toBeFocused({ timeout: 200 });
+      }).toPass({ intervals: [0] });
+      await page.evaluate(() => (document.documentElement.dataset.regionFocus = ''));
+      await arrive(page);
+      await expect(region(page)).toContainText(firstLine);
+      await settle(page);
+      await expect(close(page)).toBeFocused();
+      expect(await regionFocus(page)).toBe('');
+    });
+  }
+
+  test('다시 시도하는 동안 초점이 사라지지 않고, 글이 든 뒤에 글 영역으로 간다', async ({
+    page,
+  }) => {
+    await openFailed(page);
+    await expectFocusInside(page);
+    await retry(page);
+    await expect(button(page, '다시 시도')).toHaveCount(0);
+    await expectFocusInside(page);
+    await arrive(page);
+    await expect(region(page)).toContainText(firstLine);
+    await expect(region(page)).toBeFocused();
+    expect(await regionFocus(page)).toBe('[글 있음]');
+  });
+
+  test('기다리는 동안과 실패한 뒤에 대화 상자의 설명이 그 글이다', async ({ page }) => {
+    const [waiting, unread] = [
+      '라이선스 고지를 불러오는 중입니다.',
+      '라이선스 고지를 불러오지 못했습니다.',
+    ];
+    await openWaiting(page, { app_notices: 'internal' });
+    await expect(notices(page)).toHaveAccessibleDescription(waiting);
+    await arrive(page);
+    await expect(notices(page)).toHaveAccessibleDescription(unread);
+    await retry(page);
+    await expect(notices(page)).toHaveAccessibleDescription(waiting);
+    await arrive(page);
+    await expect(region(page)).toContainText(firstLine);
+    await expect(notices(page)).not.toHaveAccessibleDescription(/불러오/);
+  });
+
+  /** 초점이 있는 요소의 둘레와, 초점 표시를 지웠을 때 3:1 넘게 달라지는 픽셀의 수. */
+  async function focusRing(page: Page) {
+    await settled(page);
+    const shoot = async () =>
+      (await page.screenshot({ animations: 'disabled' })).toString('base64');
+    const shown = await shoot();
+    const around = await page.evaluate(() => {
+      const hidden = new CSSStyleSheet();
+      hidden.replaceSync('*, ::before, ::after { outline: none !important; }');
+      document.adoptedStyleSheets = [hidden];
+      const { offsetWidth, offsetHeight } = document.activeElement as HTMLElement;
+      return 2 * (offsetWidth + offsetHeight);
+    });
+    const hidden = await shoot();
+    await page.evaluate(() => (document.adoptedStyleSheets = []));
+    return { around, changed: await page.evaluate(changedPixels, [hidden, shown]) };
+  }
+
+  for (const [name, theme, forcedColors] of [
+    ['밝은 테마', 'light', 'none'],
+    ['어두운 테마', 'dark', 'none'],
+    ['세피아 테마', 'sepia', 'none'],
+    ['밝은 대비 테마', 'light', 'active'],
+    ['어두운 대비 테마', 'dark', 'active'],
+  ] as const) {
+    test(`기다리는 동안과 실패한 뒤에도 초점 표시가 보인다: ${name}`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors, colorScheme: theme === 'dark' ? 'dark' : 'light' });
+      const unseen: string[] = [];
+      /** 둘레를 도는 1px 선만큼은 보여야 한다(contrast.test.ts와 같은 기준). */
+      const look = async (when: string) => {
+        await expectFocusInside(page);
+        const { around, changed } = await focusRing(page);
+        if (changed < around) unseen.push(`${when} ${changed}/${around}`);
+      };
+      await openWaiting(page, { app_notices: 'internal', theme });
+      await look('불러오는 동안');
+      await arrive(page);
+      await expect(failed(page)).toBeVisible();
+      await look('실패한 뒤');
+      await retry(page);
+      await look('다시 시도하는 동안');
+      expect(unseen).toEqual([]);
+    });
+  }
+
+  const states = {
+    '글이 오기 전': openWaiting,
+    '글이 온 뒤': async (page: Page) => {
+      await openWaiting(page);
+      await arrive(page);
+      await expect(region(page)).toContainText(firstLine);
+    },
+    '읽지 못한 뒤': openFailed,
+  };
+  for (const [state, reach] of Object.entries(states)) {
+    for (const way of ['Esc', '닫기 단추', '닫기 단추의 Space']) {
+      test(`닫으면 연 단추로 초점이 돌아온다: ${state}, ${way}`, async ({ page }) => {
+        await reach(page);
+        if (way !== 'Esc') await close(page).focus();
+        const key = { Esc: 'Escape', '닫기 단추': 'Enter' }[way] ?? 'Space';
+        await page.keyboard.press(key);
+        await expect(notices(page)).toHaveCount(0);
+        await expect(opener(page)).toBeFocused();
+        // 닫은 뒤에 온 글도 초점을 가져가지 않는다.
+        await arrive(page);
+        await settle(page);
+        await expect(opener(page)).toBeFocused();
+      });
+    }
+  }
 });
 
 // 창 공통의 키 처리(#41, docs/DESIGN.md 10장)를 새 대화 상자도 따르는지 본다.
