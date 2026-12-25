@@ -123,6 +123,124 @@ for (const { name, width, height, size, columns, lastColumns } of [
   });
 }
 
+/**
+ * 읽기 프로그램이 첫 쪽에서 `para`번째 문단으로 건너뛰었을 때, 그 문단이 시작하는 곳이 화면에 있는지. 실제로는
+ * 글이 아니라 문단의 상자를 가운데에 놓는다. 두 쪽에 걸친 짧은 문단은 둘의 가운데가 다르다.
+ */
+const jumpShowsStart = (page: Page, para: number) =>
+  page.evaluate(async (para) => {
+    const clip = document.querySelector('.clip:not(.hidden)')!;
+    const view = document.querySelector('.view')!.getBoundingClientRect();
+    const paragraph = (para: number) => clip.querySelector(`[data-p="${para}"]`)!;
+    for (const each of [0, para]) {
+      const box = paragraph(each).getBoundingClientRect();
+      if (box.left < view.right && box.right > view.left) continue;
+      clip.scrollLeft += (box.left + box.right - view.left - view.right) / 2;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }
+    const [start] = paragraph(para).getClientRects();
+    return start.left >= view.left - 1 && start.left < view.right;
+  }, para);
+
+test('두 단의 마지막 쪽에 걸친 문단으로 건너뛰면 글이 시작하는 앞 쪽이 펴진다', async ({
+  page,
+}) => {
+  await openBook(page, 'short', { 'reader.columns': '2' });
+  const article = page.locator('.clip:not(.hidden) article');
+  const missed: string[] = [];
+  let jumps = 0;
+  for (const width of [1200, 1300, 1500, 1700]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const size of [15, 17, 19, 20, 22, 24, 26, 28]) {
+      await change(page, { 'typo.size': size });
+      await expect(article).toHaveCSS('font-size', `${size}px`);
+      await expect(article).toHaveCSS('column-count', '2');
+      const places = await pagesOfText(page);
+      const last = Math.max(...places.flat());
+      const para = places.findIndex(([from, to]) => from < last && to === last);
+      // 첫 쪽에서 이미 보이는 글이면 건너뛰지 않는다.
+      if (para < 0 || places[para][0] === 0) continue;
+      jumps += 1;
+      if (!(await jumpShowsStart(page, para))) missed.push(`너비 ${width}, 글자 ${size}`);
+    }
+  }
+  expect(missed).toEqual([]);
+  expect(jumps).toBeGreaterThan(5);
+});
+
+/**
+ * 시작하는 쪽과 상자의 가운데가 있는 쪽이 다른 문단. 첫 쪽에서 시작하는 것은 건너뛰기 전부터 보이므로 뺀다.
+ * 글꼴에 따라 줄이 달라지므로 어느 문단인지는 화면에서 잰다.
+ */
+const centeredOnLaterPage = (page: Page) =>
+  page.evaluate(() => {
+    const article = document.querySelector<HTMLElement>('.clip:not(.hidden) article')!;
+    const { left } = article.getBoundingClientRect();
+    const step =
+      document.querySelector('.view')!.clientWidth +
+      parseFloat(getComputedStyle(article).columnGap);
+    const pageAt = (x: number) => Math.floor((x - left) / step);
+    return [...article.querySelectorAll<HTMLElement>('[data-p]')]
+      .filter((paragraph) => {
+        const box = paragraph.getBoundingClientRect();
+        const start = pageAt(paragraph.getClientRects()[0].left + 1);
+        return start > 0 && pageAt((box.left + box.right) / 2) > start;
+      })
+      .map((paragraph) => Number(paragraph.dataset.p));
+  });
+
+test('가운데가 뒤 쪽에 있는 문단으로 건너뛰어도 글이 시작하는 쪽이 펴진다', async ({ page }) => {
+  const missed: string[] = [];
+  let jumps = 0;
+  // 좁은 두 단에 큰 글자라 문단 하나가 세 단에 걸친다. 글꼴이 달라도 걸리는 문단이 있게 높이를 바꿔 본다.
+  for (const height of [720, 660, 600, 540]) {
+    await page.setViewportSize({ width: 801, height });
+    await openBook(page, 'short', {
+      'reader.columns': '2',
+      'typo.size': 32,
+      'typo.margin': 'wide',
+    });
+    const article = page.locator('.clip:not(.hidden) article');
+    await expect(article).toHaveCSS('font-size', '32px');
+    await expect(article).toHaveCSS('column-count', '2');
+    for (const para of await centeredOnLaterPage(page)) {
+      jumps += 1;
+      if (!(await jumpShowsStart(page, para))) missed.push(`높이 ${height}, ${para}번째 문단`);
+    }
+  }
+  expect(missed).toEqual([]);
+  expect(jumps).toBeGreaterThan(0);
+});
+
+test('장의 끝에 빈 칸이 읽히거나 골라지지 않는다', async ({ page }) => {
+  await openBook(page, 'short');
+  await page.keyboard.press('End');
+  const client = await page.context().newCDPSession(page);
+  const { nodes } = await client.send('Accessibility.getFullAXTree');
+  // 글을 읽는 요소에는 글자가 들어 있다.
+  const texts = await page.locator('.clip:not(.hidden) [data-p]').count();
+  const article = nodes.find(({ role }) => role?.value === 'article')!;
+  expect(article.childIds).toHaveLength(texts);
+  const empty = nodes.filter(
+    ({ ignored, role, childIds }) => !ignored && role?.value === 'generic' && !childIds?.length,
+  );
+  expect.soft(empty).toEqual([]);
+
+  // 마지막 글자부터 선택을 늘리면 글 바로 밖의 빈 칸에 멈추지 않는다.
+  const stopped = await page.evaluate(() => {
+    const clip = document.querySelector('.clip:not(.hidden)')!;
+    const text = [...clip.querySelectorAll('[data-p]')].at(-1)!.lastChild as Text;
+    const selection = getSelection()!;
+    selection.setBaseAndExtent(text, text.length - 3, text, text.length - 1);
+    return [1, 2, 3].map(() => {
+      selection.modify('extend', 'forward', 'line');
+      const at = selection.focusNode!;
+      return clip.contains(at) && !clip.querySelector('article')!.contains(at);
+    });
+  });
+  expect(stopped).toEqual([false, false, false]);
+});
+
 for (const mode of ['page', 'scroll'] as const) {
   for (const animated of [false, true]) {
     if (mode === 'scroll' && animated) continue;
