@@ -8,7 +8,7 @@ import base from './playwright.config';
  * 글꼴 높이, 긴 목록, 키보드 이동, 읽던 자리를 보는 파일은 적지 않는다.
  */
 const linuxOnly = [
-  'a11y.test.ts', // axe의 규칙
+  'a11y.test.ts', // axe의 규칙과 가로 넘침. 글꼴이 앱에 들어 있어 너비는 OS에 따라 거의 달라지지 않는다
   'contrast.test.ts', // 색
   'csp.test.ts', // CSP에서 쓸 수 있는 방법
   'screens.test.ts', // 화면 목록과 기준 이미지의 이름

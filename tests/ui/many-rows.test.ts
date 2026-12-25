@@ -32,6 +32,13 @@ async function pressEach(browser: Browser, page: Page, keys: string[]) {
   }
 }
 
+/**
+ * 화면이 준비되기를 기다리는 시간. CPU를 24배 늦추면 검색 결과가 8.5초 뒤에 나와 기본값 5초를 넘는다(#185).
+ * 기다리는 동안 시험이 끝나지 않게 시험의 제한도 `slowTest`로 늘린다.
+ */
+const ready = { timeout: 30_000 };
+const slowTest = 60_000;
+
 async function openBook(page: Page, query: string) {
   await page.goto(`/app.html?book=${query}`);
   await expect(page.locator('[data-seg]').first()).toBeAttached();
@@ -81,13 +88,14 @@ test('검색 결과가 10,000개여도 화면 근처의 줄만 만들고, 옮길
   browser,
   page,
 }) => {
+  test.setTimeout(slowTest);
   await openBook(page, 'full');
   await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: '찾을 말' }).fill('이');
   const rows = page.locator('aside li');
   const found = await costOf(browser, page, async () => {
     await page.keyboard.press('Enter');
-    await expect(page.getByText(/개를 찾았습니다\.$/)).toBeVisible();
+    await expect(page.getByText(/개를 찾았습니다\.$/)).toBeVisible(ready);
   });
   await expect(rows.first()).toHaveAttribute('aria-setsize', '10000');
   expectWithin('찾기', found, small);
@@ -108,11 +116,12 @@ test('책이 1,000권인 서재를 열고 스크롤하고 Tab으로 옮길 때 �
   browser,
   page,
 }) => {
+  test.setTimeout(slowTest);
   const cells = page.locator('main li');
   // 여는 동작의 지금 값은 배치 8~9번, 스타일 455개다.
   const opened = await costOf(browser, page, async () => {
     await page.goto('/app.html?library=1000&varied&settings={"library.sort":"added"}');
-    await expect(page.getByText('1,000권')).toBeVisible();
+    await expect(page.getByText('1,000권')).toBeVisible(ready);
     await page.evaluate(() => document.fonts.ready);
   });
   expectWithin('열기', opened, { layouts: 40, restyled: 2000 });
