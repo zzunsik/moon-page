@@ -142,7 +142,11 @@
     if (before === current) return;
     leaving = before;
     const pushed = push(before, -beforePage * step);
-    pushed.onfinish = () => (leaving = null);
+    // 끝난 직후에 또 넘기면 앞선 움직임의 알림이 새로 밀기 시작한 뒤에 온다.
+    const mine = turns;
+    pushed.onfinish = () => {
+      if (mine === turns) leaving = null;
+    };
   }
 
   /**
