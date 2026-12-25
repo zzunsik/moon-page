@@ -118,5 +118,5 @@ export const setTextSize = (percent) =>
     percent
       ? `New-Item '${textSizeKey}' -ErrorAction Ignore | Out-Null
          Set-ItemProperty '${textSizeKey}' TextScaleFactor ${percent} -Type DWord`
-      : `Remove-ItemProperty '${textSizeKey}' TextScaleFactor`,
+      : `Remove-ItemProperty '${textSizeKey}' TextScaleFactor -ErrorAction Ignore`,
   );

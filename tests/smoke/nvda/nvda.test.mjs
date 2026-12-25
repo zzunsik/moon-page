@@ -9,6 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { By, until } from 'selenium-webdriver';
 import { text } from '../../../src/lib/strings/ko.ts';
+import { cleanUp } from '../clean-up.mjs';
 import { powershell } from '../connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
 import { addManyBooks, drawnBooks, scrollToBook } from '../many-books.mjs';
@@ -56,13 +57,15 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     // 켠 직후의 키는 아무 말 없이 지나가기도 한다.
     for (let i = 0; i < 10 && !(await nvda.lastSpokenPhrase()); i++) await nvda.next();
   });
-  after(async () => {
-    // NVDA가 뜨지 못했으면 끄는 것도 실패한다. 그래도 앱은 닫아야 시험이 끝난다.
-    await nvda?.stop().catch((error) => console.error(error));
-    await app?.close();
-    removeDataDir(dataDir);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      // NVDA가 뜨지 못했으면 끄는 것도 실패한다. 그래도 앱은 닫아야 시험이 끝난다.
+      () => nvda?.stop().catch((error) => console.error(error)),
+      () => app?.close(),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
 
   async function click(key) {
     const locator = By.xpath(`//button[normalize-space()='${text(key)}']`);

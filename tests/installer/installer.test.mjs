@@ -7,10 +7,17 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  namedButtons,
+  pinnedStrings,
+  saysAppCloses,
+  saysHowToStop,
+  shownText,
+} from './app-running.mjs';
 
 if (process.platform !== 'win32' || !process.env.CI) {
   throw new Error('이 PC에 설치하고 앱 데이터를 바꾸는 시험이라 CI의 Windows에서만 돌립니다.');
@@ -83,6 +90,78 @@ function install() {
   assert.equal(status, 0, '설치기가 실패했다');
 }
 
+/**
+ * `text`가 든 설치 화면을 기다려 읽고, `press`가 있으면 누른다. `#1`이면 컨트롤의 번호, 아니면 이름이다. 누르기
+ * 전의 컨트롤을 돌려준다.
+ */
+const dialog = (text, press, options) => readDialog(text, press, options).controls;
+
+/** `dialog`와 같고 창의 제목과 프로세스도 돌려준다. `question`이면 확인과 취소로 묻는 창만 본다. */
+function readDialog(
+  text,
+  press = '',
+  { enter = false, close = false, question = false, timeout = 20 } = {},
+) {
+  const script = fileURLToPath(new URL('dialog.ps1', import.meta.url));
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script];
+  args.push('-Text', text, '-Timeout', String(timeout));
+  if (press) args.push('-Press', press);
+  if (enter) args.push('-Enter');
+  if (close) args.push('-Close');
+  if (question) args.push('-Question');
+  const { status, stdout, stderr } = spawnSync('powershell', args, {
+    encoding: 'utf8',
+    timeout: (timeout + 30) * 1000,
+  });
+  assert.equal(status, 0, stderr || '설치 화면을 읽지 못했다');
+  return JSON.parse(stdout);
+}
+
+const state = (controls, name) => controls.find((each) => each.name === name)?.state;
+const start = (program) => spawn(program, { detached: true, stdio: 'ignore' }).unref();
+
+const deleteData = '애플리케이션 데이터 삭제하기';
+const removeFirst = '설치하기 전에 제거하기';
+const keepOld = '제거하지 않기';
+
+/** 버전이 다른 설치가 있을 때, 앞 버전을 어떻게 할지 고르고 화면을 끝까지 넘긴다. */
+async function installOverOther(choice) {
+  start(setup);
+  dialog('Moon Page', '#1');
+  assert.equal(state(dialog(keepOld), removeFirst), 'On', '미리 골라 둔 것이 README와 다르다');
+  dialog(keepOld, choice);
+  assert.equal(state(dialog(keepOld, '#1'), choice), 'On');
+  if (choice === removeFirst) {
+    assert.equal(state(dialog(deleteData, '#1'), deleteData), 'Off');
+    dialog('성공적으로 제거하였습니다', '#1');
+  }
+  dialog('설치할 폴더', '#1');
+  dialog('성공적으로 완료', '#1', { timeout: 180 });
+  // 마지막 화면. 앱을 띄우는 칸을 끄고 마친다.
+  const desktop = '바탕화면 바로가기 만들기';
+  const run = dialog(desktop).find(({ kind, name }) => kind === 'CheckBox' && name !== desktop);
+  if (run?.state === 'On') dialog(desktop, run.name);
+  dialog(desktop, '#1', { enter: true });
+  const running = () =>
+    spawnSync('tasklist', ['/NH', '/FO', 'CSV'], { encoding: 'utf8' }).stdout.includes(
+      basename(setup),
+    );
+  await waitFor('설치기가 끝나지 않았다', () => !running());
+}
+
+/** 지우는 화면에서 데이터 삭제를 고르고 확인 창에 답한다. 단추의 글자는 Windows의 언어를 따라 번호로 찾는다. */
+async function uninstallWithData(answer) {
+  start(join(installDir, 'uninstall.exe'));
+  assert.equal(state(dialog(deleteData, deleteData), deleteData), 'Off', '처음부터 골라져 있다');
+  assert.equal(state(dialog(deleteData, '#1'), deleteData), 'On');
+  const asked = dialog('되돌릴 수 없습니다', `#${answer}`);
+  assert.equal(asked.find(({ focused }) => focused)?.id, NO, '초점이 "아니요"에 있지 않다');
+  dialog('성공적으로 제거하였습니다', '#1');
+  await waitFor('다 지우지 않았다', () => !existsSync(installDir));
+  await waitFor('등록이 남아 있다', () => registry(`${progId}\\shell\\open\\command`) === null);
+}
+const [YES, NO] = [6, 7];
+
 /** 지우기 프로그램은 자기를 임시 폴더에 옮겨 실행하고 바로 끝난다. 다 지울 때까지 기다린다. */
 async function uninstall(...args) {
   assert.equal(spawnSync(join(installDir, 'uninstall.exe'), ['/S', ...args]).status, 0);
@@ -146,7 +225,8 @@ before(() => {
 });
 
 after(() => {
-  if (appIsRunning()) spawnSync('taskkill', ['/F', '/IM', 'moon-page.exe']);
+  // 도중에 실패하면 열어 둔 설치 화면이 남는다.
+  for (const name of ['moon-page.exe', basename(setup)]) spawnSync('taskkill', ['/F', '/IM', name]);
 });
 
 test('배포 빌드에 계측과 시험용 데이터 폴더가 들어 있지 않다', () => {
@@ -238,4 +318,105 @@ test('다시 설치하면 읽던 책이 그대로 있고, 데이터까지 지우
   await uninstall('/DELETEAPPDATA');
   assert.ok(!existsSync(dataDir), '데이터 폴더가 남았다');
   assert.ok(existsSync(first), '원본 파일을 지웠다');
+});
+
+for (const choice of [removeFirst, keepOld]) {
+  test(`버전이 다른 설치 위에 설치할 때 "${choice}"를 골라도 책 기록이 남는다`, async () => {
+    if (!existsSync(app)) {
+      install();
+      await openWithRegisteredCommand(first);
+      await closeApp();
+      saved = books();
+    }
+    assert.equal(saved.length, 1);
+    // 설치 화면은 여기 적힌 버전만 견준다. 설치 파일을 하나 더 만들지 않고 앞 버전인 것처럼 꾸민다.
+    powershell(`Set-ItemProperty -LiteralPath '${uninstallKey}' DisplayVersion '0.0.1'`);
+
+    await installOverOther(choice);
+
+    assert.equal(registry(uninstallKey, 'DisplayVersion'), version);
+    assert.deepEqual(books(), saved);
+    await openWithRegisteredCommand(first);
+    await closeApp();
+    assert.deepEqual(books(), saved);
+  });
+}
+
+test('데이터 삭제를 골라도 확인 창에서 "아니요"를 누르면 앱만 지운다', async () => {
+  await uninstallWithData(NO);
+  assert.equal(registry(uninstallKey, 'DisplayVersion'), null);
+  assert.deepEqual(books(), saved);
+});
+
+test('데이터 삭제를 고르고 확인 창에서 "예"를 누르면 데이터까지 지운다', async () => {
+  install();
+  assert.deepEqual(books(), saved);
+  await uninstallWithData(YES);
+  await waitFor('데이터 폴더가 남았다', () => !existsSync(dataDir));
+  assert.ok(existsSync(first), '원본 파일을 지웠다');
+});
+
+/** 앱을 켜 둔 채 `open`으로 묻는 창까지 가서 글을 보고, 창을 닫으면 앱을 두고 그만두는지 본다. */
+async function checkQuestion(t, open, stopped) {
+  if (!existsSync(app)) install();
+  if (!appIsRunning()) await openWithRegisteredCommand(first);
+  let owner;
+  try {
+    open();
+    const asked = readDialog('Moon Page', '', { question: true });
+    owner = asked.process;
+    const labels = asked.controls.filter(({ kind }) => kind === 'Button').map(({ name }) => name);
+    const text = asked.controls
+      .filter(({ kind }) => kind !== 'Button')
+      .map(({ name }) => name)
+      .join('\n')
+      .trim();
+    t.diagnostic(JSON.stringify({ text, labels }));
+    assert.ok(appIsRunning(), '묻기 전에 앱을 닫았다');
+    await t.test('글이 단추 이름을 부르지 않는다', () => {
+      assert.equal(labels.filter(Boolean).length, 2, '단추의 글자를 읽지 못했다');
+      assert.deepEqual(namedButtons(text, labels), [], text);
+    });
+    await t.test('앱이 닫힌다고 알린다', () => assert.equal(saysAppCloses(text), true, text));
+    await t.test('그만두는 방법을 알린다', () => assert.equal(saysHowToStop(text), true, text));
+    await t.test('창을 닫으면 앱을 두고 그만둔다', () => {
+      readDialog('Moon Page', '', { question: true, close: true });
+      dialog(stopped);
+      assert.ok(appIsRunning(), '그만뒀는데 앱을 닫았다');
+      assert.ok(existsSync(app), '그만뒀는데 앱을 지웠다');
+      assert.equal(registry(uninstallKey, 'DisplayVersion'), version);
+    });
+  } finally {
+    if (owner) spawnSync('taskkill', ['/F', '/IM', `${owner}.exe`]);
+  }
+}
+
+test('앱을 켜 둔 채 설치하면 단추를 부르지 않는 글로 묻는다', async (t) => {
+  const { strings } = pinnedStrings('Korean');
+  const shown = (name) => shownText(strings[name], { PRODUCTNAME: 'Moon Page', VERSION: version });
+  await checkQuestion(
+    t,
+    () => {
+      start(setup);
+      dialog('Moon Page', '#1');
+      // 같은 버전이 깔려 있을 때의 화면. 언어 파일을 바꿔도 Tauri의 글 그대로다.
+      const names = dialog(shown('addOrReinstall'), '#1').map(({ name }) => name);
+      for (const name of ['alreadyInstalled', 'alreadyInstalledLong', 'uninstallApp']) {
+        assert.ok(names.includes(shown(name)), `${name}이 다르다: ${names.join(' | ')}`);
+      }
+      dialog('설치할 폴더', '#1');
+    },
+    '설치가 취소되었습니다',
+  );
+});
+
+test('앱을 켜 둔 채 지우면 단추를 부르지 않는 글로 묻는다', async (t) => {
+  await checkQuestion(
+    t,
+    () => {
+      start(join(installDir, 'uninstall.exe'));
+      dialog(deleteData, '#1');
+    },
+    '제거가 취소되었습니다',
+  );
 });

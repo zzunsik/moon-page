@@ -9,7 +9,9 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
+import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
+import { readTextSize, setTextSize } from './display.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from './launch.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
@@ -87,19 +89,6 @@ const setLines = (lines) => assert.equal(call(`SetLines(${lines})`), 'True');
 const roll = (deltas, gap = 0) =>
   assert.equal(call(`Roll(@(${deltas.join()}), ${gap})`), String(deltas.length));
 
-const textSizeKey = 'HKCU:\\Software\\Microsoft\\Accessibility';
-/** 설정의 "텍스트 크기"(%). 바꾼 적이 없으면 빈 글이다. */
-const readTextSize = () =>
-  powershell(`(Get-ItemProperty '${textSizeKey}' -ErrorAction Ignore).TextScaleFactor`);
-/** 다음에 켜는 앱부터 이 크기를 쓴다. WebView2는 이 값을 화면 배율에 곱한다. */
-const setTextSize = (percent) =>
-  powershell(
-    percent
-      ? `New-Item '${textSizeKey}' -ErrorAction Ignore | Out-Null
-         Set-ItemProperty '${textSizeKey}' TextScaleFactor ${percent} -Type DWord`
-      : `Remove-ItemProperty '${textSizeKey}' TextScaleFactor -ErrorAction Ignore`,
-  );
-
 async function click(driver, key) {
   const locator = By.xpath(`//button[normalize-space()='${text(key)}']`);
   await (await driver.wait(until.elementLocated(locator), 15_000, `단추가 없다: ${key}`)).click();
@@ -130,18 +119,23 @@ describe('Windows의 마우스 휠로 쪽 넘기기', { skip: !ci }, () => {
     const lines = Array.from({ length: 300 }, (_, i) => `${i + 1}번째 등불이 켜졌다.`);
     writeFileSync(novel, `${lines.join('\n\n')}\n`);
   });
-  after(() => {
-    setLines(original.lines);
-    setTextSize(original.textSize);
-    removeDataDir(novels);
-  });
+  after(() =>
+    cleanUp(
+      () => original && setLines(original.lines),
+      () => original && setTextSize(original.textSize),
+      () => novels && removeDataDir(novels),
+    ),
+  );
   beforeEach(() => {
     dataDir = makeDataDir();
   });
   afterEach(async () => {
-    await app?.close();
+    const closing = app;
     app = undefined;
-    removeDataDir(dataDir);
+    await cleanUp(
+      () => closing?.close(),
+      () => removeDataDir(dataDir),
+    );
   });
 
   /** 앱을 띄워 책을 열고, 쪽마다 첫 문단의 번호를 키로 넘기며 적는다. */
@@ -173,8 +167,8 @@ describe('Windows의 마우스 휠로 쪽 넘기기', { skip: !ci }, () => {
     return pages;
   }
 
-  // 텍스트 크기로 배율을 만든다. 120%는 한 칸의 wheelDelta가 -119로 잘려 오는 배율이고, "한 화면씩"에서는
-  // 100%가 아니면 값이 배율로 나뉘어 온다.
+  // 텍스트 크기로 배율을 만든다. WebView2는 이 값을 화면 배율에 곱한다. 120%는 한 칸의 wheelDelta가 -119로
+  // 잘려 오는 배율이고, "한 화면씩"에서는 100%가 아니면 값이 배율로 나뉘어 온다.
   for (const percent of [100, 120, 125]) {
     test(`배율 ${percent}%에서 3줄이든 "한 화면씩"이든 한 칸에 한 쪽이다`, async (t) => {
       setTextSize(percent);

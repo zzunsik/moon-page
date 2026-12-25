@@ -205,6 +205,27 @@ test('다른 책도 열지 못하면 나중 책의 오류로 바뀌고, 다시 �
   ]);
 });
 
+for (const [how, first, openNext] of [
+  ['다른 파일을 열어', 'not_text', (page: Page) => send(page, { type: 'open_requested', book: 8 })],
+  ['다시 시도를 눌러', 'file_locked', (page: Page) => button(page, '다시 시도').click()],
+] as const) {
+  test(`${how} 책이 열려도 아직 보이지 않은 오류는 이어서 알린다`, async ({ page }) => {
+    await open(page, first === 'file_locked' ? 'reader_open=file_locked' : '');
+    if (first === 'file_locked') await send(page, { type: 'open_requested', book: 7 });
+    else await send(page, { type: 'open_failed', error: { code: first, retry: false } });
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await send(page, { type: 'open_failed', error: { code: 'db_corrupt', retry: false } });
+    await openNext(page);
+
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog).toHaveAccessibleName('저장된 데이터가 손상되었습니다.');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(sentence(page)).toBeVisible();
+  });
+}
+
 test('오류 창이 떠 있어도 놓을 곳이 그 위에 보이고, 놓은 책은 오류 창을 닫고 열린다', async ({
   page,
 }) => {
@@ -212,6 +233,8 @@ test('오류 창이 떠 있어도 놓을 곳이 그 위에 보이고, 놓은 책
   /** 문구가 있는 곳의 그림. 둥근 모서리는 뒤가 비쳐 뺀다. */
   const drawn = async () => {
     await expect(target).toBeVisible();
+    // 글꼴이 오기 전에는 대체 글꼴로 그려 너비가 다르다(#76).
+    await page.evaluate(() => document.fonts.ready);
     const { x, y, width, height } = (await target.boundingBox())!;
     const clip = { x: x + 16, y: y + 8, width: width - 32, height: height - 16 };
     return (await page.screenshot({ clip })).toString('base64');
