@@ -72,6 +72,10 @@ import { themeFromUrl } from './theme-param';
 // &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
 // &rewrite_ms=<밀리초>  바꾼 뒤 북마크의 글을 늦게 고친다
 // &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
+// &index_waits         바꾼 뒤의 장 색인이 시험이 index_ready를 보낼 때까지 끝나지 않는다. 처음의 색인은 끝나 있다
+// &change_waits        시험이 창에 change-go 이벤트를 보낼 때까지 인코딩과 줄 잇기를 바꾸지 않는다
+// seek-hold 이벤트를 보내면 다음에 옮기는 명령의 답을, seek-go 이벤트를 보낼 때까지 붙잡는다
+// &unsplit             색인이 끝나기 전에는 Rust처럼 장을 모르고 나눠, 끝난 뒤와 조각의 경계가 다르다
 // &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
@@ -173,6 +177,7 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
   candidates: params.has('choose') ? choices : null,
   unconfirmed: params.has('unconfirmed'),
   indexing: params.has('indexing'),
+  unsplit: params.has('unsplit'),
   detected: params.get('detected') ?? undefined,
 });
 for (const byte of params.get('marks')?.split(',') ?? []) {
@@ -216,6 +221,11 @@ const recordRead = (...read: unknown[]) => {
 };
 addEventListener('book-event', (event) => {
   sendBookEvent((event as CustomEvent<BookEvent>).detail);
+});
+
+let holdSeek = false;
+addEventListener('seek-hold', () => {
+  holdSeek = true;
 });
 
 addEventListener('recover', () => {
@@ -511,7 +521,13 @@ mockIPC(async (cmd, args) => {
     }
     case 'reader_seek': {
       const { session, to } = args as { session: number; to: SeekTo };
-      return reader.seek(session, to);
+      // 답은 물은 때의 것이다. 붙잡힌 동안 색인이 끝나도 바뀌지 않는다.
+      const at = reader.seek(session, to);
+      if (holdSeek) {
+        holdSeek = false;
+        await new Promise((resolve) => addEventListener('seek-go', resolve, { once: true }));
+      }
+      return at;
     }
     case 'reader_toc':
       return reader.toc((args as { session: number }).session);
@@ -573,6 +589,9 @@ mockIPC(async (cmd, args) => {
         unwrap: boolean;
       };
       record(cmd, args);
+      if (params.has('change_waits')) {
+        await new Promise((resolve) => addEventListener('change-go', resolve, { once: true }));
+      }
       await wait('change_ms');
       failOnce(cmd);
       const at =
@@ -582,7 +601,8 @@ mockIPC(async (cmd, args) => {
       recordShelf();
       void rewriteBookmarks();
       const toc = reader.toc(session);
-      if (toc.type === 'pending' && !params.has('indexing')) {
+      const waits = params.has('indexing') || params.has('index_waits');
+      if (toc.type === 'pending' && !waits) {
         const done = () => sendBookEvent({ type: 'index_ready', toc_kind: 'chapters' });
         void wait('index_ms').then(done);
       }
