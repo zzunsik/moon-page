@@ -457,3 +457,184 @@ for (const { scale, chapter, window, size } of [
     );
   });
 }
+
+/** `run`을 하는 동안 Chromium이 화면을 다시 배치한 횟수. */
+async function layoutsDuring(page: Page, run: () => Promise<void>) {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Performance.enable');
+  const count = async () => {
+    const { metrics } = await client.send('Performance.getMetrics');
+    return metrics.find(({ name }) => name === 'LayoutCount')!.value;
+  };
+  // 세는 것이 켜졌는지 먼저 본다. 켜지지 않으면 늘 0이다.
+  await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    void probe.offsetHeight;
+    probe.remove();
+  });
+  const before = await count();
+  expect(before).toBeGreaterThan(0);
+  await run();
+  return (await count()) - before;
+}
+
+// 고치기 전에는 지나는 줄마다 다시 배치했다(#175). 느린 코드에서도 시간 제한보다 단언이 먼저 실패하게,
+// 초점이 있는 줄부터 목록의 끝이나 처음까지 500줄만 지나게 한다.
+for (const { from, chapter, key, to } of [
+  { from: '읽는 장', chapter: 4501, key: 'Tab', to: '본문' },
+  { from: '읽는 장', chapter: 500, key: 'Shift+Tab', to: '탭' },
+  { from: '탭', chapter: 500, key: 'Tab', to: '읽는 장' },
+  { from: '본문', chapter: 4501, key: 'Shift+Tab', to: '읽는 장' },
+]) {
+  test(`긴 목차를 지날 때 줄마다 다시 배치하지 않는다: ${from}에서 ${key}`, async ({ page }) => {
+    await openContents(page, 'many', chapter);
+    const tab = drawer(page).getByRole('tab', { name: '목차' });
+    if (from === '탭') await tab.focus();
+    if (from === '본문') {
+      // 본문을 누르면 그 뒤의 Tab은 누른 자리에서 시작한다.
+      await page.mouse.click(900, 360);
+      expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+    }
+    await settle(page);
+
+    const layouts = await layoutsDuring(page, async () => {
+      await page.keyboard.press(key);
+      await settle(page);
+    });
+
+    expect(layouts).toBeLessThan(50);
+    if (to === '탭') await expect(tab).toBeFocused();
+    else if (to === '읽는 장') await expect(row(page, /읽는 중$/)).toBeFocused();
+    else expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+  });
+}
+
+test('목록을 스크롤한 뒤 Tab으로 나가도 보던 줄이 그 자리에 있다', async ({ page }) => {
+  await openContents(page, 'many', 3211);
+  const middle = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('aside .content')!.getBoundingClientRect();
+      const seen = document
+        .elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)!
+        .closest('li')!;
+      return { title: seen.textContent, top: seen.getBoundingClientRect().top };
+    });
+  await page.mouse.move(180, 400);
+  // 열 때 그려 둔 줄을 벗어날 만큼 굴린다.
+  for (let i = 0; i < 5; i++) {
+    await page.mouse.wheel(0, 900);
+    await settle(page);
+  }
+  const before = await middle();
+  expect(before.title).not.toContain('읽는 중');
+
+  await page.keyboard.press('Tab');
+  await settle(page);
+
+  expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+  const after = await middle();
+  expect(after.title).toBe(before.title);
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+});
+
+test('Tab으로 나간 뒤 글자와 창의 크기가 바뀌어도 읽는 장이 가운데에 남는다', async ({ page }) => {
+  await openContents(page, 'many', 3211);
+  await page.keyboard.press('Tab');
+  await settle(page);
+  expect(await offCenter(page)).toBeLessThanOrEqual(1);
+
+  for (const [size, height] of [
+    ['200%', 480],
+    ['100%', 720],
+  ] as const) {
+    await change(page, size, height);
+    await expect.poll(() => offCenter(page), `${size} ${height}`).toBeLessThanOrEqual(1);
+  }
+});
+
+/**
+ * 목록 위에서 휠을 굴리고 곧바로 `key`를 누른다. 스크롤은 키를 처리한 바로 뒤, 다음 프레임 전에 온다.
+ *
+ * 브라우저는 휠을 다른 스레드에서 스크롤하고 다음 프레임에야 페이지에 알린다. 그 사이에 온 키는 옛 자리를
+ * 본다. 실제 휠로는 스크롤과 키 가운데 무엇이 먼저 올지 그때그때 다르다. 그래서 휠 이벤트는 실제로 보내되
+ * 그 스크롤만 막아 두었다가 정한 때에 옮긴다.
+ *
+ * 휠만큼 스크롤했을 때 목록 가운데에 올 줄이 와야 할 자리에서 벗어난 px을 돌려준다.
+ */
+async function wheelThenKey(page: Page, delta: number, key: string) {
+  await page.mouse.move(180, 400);
+  const start = await page.evaluateHandle((delta) => {
+    const list = document.querySelector('aside .content')!;
+    const { top, height } = list.getBoundingClientRect();
+    const target = top + height / 2 + delta;
+    // 읽는 장에서 가까운 줄이라 모두 실제 높이다. 위의 줄이 그려져도 서로의 거리는 그대로다.
+    const seen = [...list.querySelectorAll('li')].find(
+      (row) => row.getBoundingClientRect().bottom > target,
+    )!;
+    const wheeled = new Promise<void>((done) => {
+      const hold = (event: Event) => {
+        event.preventDefault();
+        done();
+      };
+      list.addEventListener('wheel', hold, { passive: false, once: true });
+    });
+    const { scrollTop } = list;
+    let atKey: number | null = null;
+    // 목차가 열린 뒤에 더하므로 앱이 키를 처리한 다음에 불린다.
+    const land = ({ key }: KeyboardEvent) => {
+      if (key !== 'Tab') return;
+      removeEventListener('keydown', land);
+      atKey = list.scrollTop;
+      list.scrollTop += delta;
+    };
+    addEventListener('keydown', land);
+    return {
+      wheeled,
+      seen,
+      expected: seen.getBoundingClientRect().top - delta,
+      scrollTop,
+      landed: () => atKey !== null,
+    };
+  }, delta);
+
+  await page.mouse.wheel(0, delta);
+  await start.evaluate(({ wheeled }) => wheeled);
+  // 스크롤이 먼저 왔다면 보려는 순서가 아니다.
+  expect(
+    await start.evaluate(
+      ({ scrollTop }) => document.querySelector('aside .content')!.scrollTop - scrollTop,
+    ),
+  ).toBe(0);
+  await page.keyboard.press(key);
+  await settle(page);
+
+  expect(await start.evaluate(({ landed }) => landed())).toBe(true);
+  return start.evaluate(({ seen, expected }) => seen.getBoundingClientRect().top - expected);
+}
+
+// 스크롤이 오기 전에 Tab이 줄을 모두 그리면 위의 줄 높이가 바뀐 만큼 목록이 튀거나, 읽는 장으로 되돌아갔다(#175).
+for (const { book, titles } of [
+  { book: 'many', titles: '보통 제목' },
+  { book: 'many_names', titles: '긴 제목이 섞임' },
+]) {
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (const delta of [-1200, 1200]) {
+      test(`목차를 연 뒤 처음 굴린 휠 바로 뒤에 ${key}을 눌러도 보던 줄이 그 자리에 있다: ${titles}, ${delta}`, async ({
+        page,
+      }) => {
+        await openBook(page, `${book}&at=${mockBook(book).toc.items[4699].byte}`);
+        await page.keyboard.press('Control+t');
+        await expect(row(page, /^제4700화.*읽는 중$/)).toBeFocused();
+        await settle(page);
+        expect(await offCenter(page)).toBeLessThanOrEqual(1);
+
+        const off = await wheelThenKey(page, delta, key);
+
+        expect(Math.abs(off)).toBeLessThanOrEqual(1);
+        const tab = drawer(page).getByRole('tab', { name: '목차' });
+        if (key === 'Shift+Tab') await expect(tab).toBeFocused();
+        else expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+      });
+    }
+  }
+}
