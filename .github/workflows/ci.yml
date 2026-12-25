@@ -446,6 +446,16 @@ jobs:
           tests=$(count tests)
           [ "${tests:-0}" -gt 0 ] || { echo "실행된 연기 시험이 없습니다."; exit 1; }
 
+      # Windows PC 없이도 WebView2 화면을 열어 보게 한다(docs/ui.md). 시험이 실패해도 찍은 화면이 있으면 올리고,
+      # 시험이 통과했는데 화면이 없으면 실패한다.
+      - name: 찍은 화면 올리기
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-screens
+          path: test-results/smoke/*.png
+          if-no-files-found: error
+
   # develop에 머지된 뒤 연기 시험이 통과하지 못하면 이슈를 연다(NF-TEST-01). 같은 이슈가 열려 있으면 댓글을 단다.
   # 앱을 빌드하지 못해 시험이 돌지 않은 것도 통과하지 못한 것이다. 새 머지가 취소한 실행은 새 실행이 대신 본다.
   # 공개 이슈이므로 커밋과 실행 주소만 적는다. 로그에는 러너의 경로와 환경 값이 있을 수 있다.
