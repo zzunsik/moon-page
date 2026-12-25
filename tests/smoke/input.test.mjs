@@ -9,6 +9,7 @@ import { powershell } from './connections.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
+import { waitForPlace } from './place.mjs';
 import { click, invoke, openBook, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
@@ -111,14 +112,7 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await gone(bar, '막대가 닫히지 않았다');
   });
 
-  /** 화면 전체의 크기와 웹뷰의 위쪽 끝(px). */
-  const place = async () => {
-    const [left, top] = await input.origin();
-    const [width, height, scale] = await app.driver.executeScript(
-      'return [innerWidth, innerHeight, devicePixelRatio]',
-    );
-    return { left, top, right: left + width * scale, bottom: top + height * scale };
-  };
+  const place = (check, message) => waitForPlace(app.driver, input, check, message);
   const hideBar = async () => {
     if (await exists(bar)) await input.press('Escape');
     await gone(bar, '막대가 닫히지 않았다');
@@ -127,8 +121,10 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   test('최대화한 창에서 포인터를 어떤 빠르기로 맨 위까지 올려도 막대가 나온다', async (t) => {
     await app.driver.manage().window().maximize();
     await input.front();
-    const { top, right, bottom } = await place();
-    assert.ok(top > 0 && right === 1920, `최대화하지 못했다: ${top} ${right}`);
+    const { bottom } = await place(
+      ({ maximized, top, right }) => maximized && top > 0 && right === 1920,
+      '최대화하지 못했다',
+    );
     const middle = [960, Math.round(bottom / 2)];
     const slow = [];
     for (const speed of [500, 1_250, 2_500, 5_000, 10_000]) {
@@ -149,7 +145,7 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   });
 
   test('막대가 나온 뒤 포인터를 제목 표시줄에 두면 숨고, 막대로 내려오면 숨지 않는다', async () => {
-    const { top } = await place();
+    const { top } = await place(({ maximized }) => maximized, '최대화한 창이 아니다');
     await input.move([960, 500], [960, top / 2], 2_500);
     await appears(bar, '막대가 나오지 않았다');
     await app.driver.sleep(2_000);
@@ -169,7 +165,10 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   test('옆이나 아래로 빠르게 나가면 막대가 나오지 않는다', async () => {
     await app.driver.manage().window().setRect({ x: 400, y: 200, width: 1000, height: 700 });
     await input.front();
-    const { left, top, right, bottom } = await place();
+    const { left, top, right, bottom } = await place(
+      ({ maximized }) => !maximized,
+      '최대화를 풀지 못했다',
+    );
     const middle = [(left + right) / 2, (top + bottom) / 2];
     for (const to of [
       [left - 200, middle[1]],
