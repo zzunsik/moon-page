@@ -772,14 +772,38 @@ test.describe('읽는 곳을 따라간 뒤에도 앞뒤 장은', () => {
     });
     expect(touched).toEqual([middle]);
 
-    await page.mouse.dblclick(480, 300);
+    // 화면 가운데에 가장 가까운 낱말의 한가운데를 누른다. 정한 좌표는 OS에 따라 낱말 사이의 빈칸이 된다.
+    const word = await page.evaluate(() => {
+      const view = document.querySelector('.view')!.getBoundingClientRect();
+      const [midX, midY] = [(view.left + view.right) / 2, (view.top + view.bottom) / 2];
+      const found: { text: string; x: number; y: number }[] = [];
+      for (const paragraph of document.querySelectorAll('.clip:not(.hidden) [data-p]')) {
+        const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode as Text;
+          for (const { 0: text, index } of node.data.matchAll(/[가-힣]{2,}/g)) {
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + text.length);
+            const rects = range.getClientRects();
+            const [{ left, right, top, bottom }] = rects;
+            // 줄이 바뀌는 낱말과 다른 쪽의 낱말은 뺀다.
+            if (rects.length > 1 || left < view.left || right > view.right) continue;
+            found.push({ text, x: (left + right) / 2, y: (top + bottom) / 2 });
+          }
+        }
+      }
+      const far = ({ x, y }: { x: number; y: number }) => Math.hypot(x - midX, y - midY);
+      return found.sort((a, b) => far(a) - far(b))[0];
+    });
+    await page.mouse.dblclick(word.x, word.y);
     const picked = await page.evaluate(() => {
       const { anchorNode, focusNode } = getSelection()!;
       const segment = (node: Node | null) =>
         node?.parentElement?.closest<HTMLElement>('[data-seg]')?.dataset.seg;
       return [String(getSelection()).trim(), segment(anchorNode), segment(focusNode)];
     });
-    expect(picked[0]).not.toBe('');
+    expect(picked[0]).toBe(word.text);
     expect(picked.slice(1)).toEqual([middle, middle]);
     expect(await spot(page)).toBe(before);
   });
