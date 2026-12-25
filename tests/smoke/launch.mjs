@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,10 @@ const windows = process.platform === 'win32';
 export const application = fileURLToPath(
   new URL(`../../target/debug/moon-page${windows ? '.exe' : ''}`, import.meta.url),
 );
+
+// 찍은 화면을 두는 곳. git이 무시하고 CI의 smoke job이 아티팩트로 올린다. 시험 파일마다 이 모듈을 따로
+// 불러오므로 여기서 비우지 않는다. scripts/smoke.mjs가 시험을 시작할 때 한 번 비운다.
+const screens = new URL('../../test-results/smoke/', import.meta.url);
 
 /** 설치된 WebView2 런타임과 버전이 같은 msedgedriver를 찾거나 받는다. */
 function edgeDriverPath() {
@@ -35,6 +40,29 @@ async function waitFor(check, timeout = 15_000) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return true;
+}
+
+/**
+ * 지금 화면을 test-results/smoke/<name>.png로 저장한다. 화면이 쓰는 글꼴이 다 온 뒤에 찍는다.
+ * 글자나 IPC 응답은 화면마다 다르므로 부르는 시험이 먼저 기다린다.
+ */
+async function capture(driver, name) {
+  const fonts = await driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    document.body.getBoundingClientRect(); // 레이아웃을 끝내 필요한 글꼴을 모두 부르게 한다
+    document.fonts.ready.then(() => done([...document.fonts]
+      .filter((font) => font.status !== 'unloaded')
+      .map((font) => [font.family, font.weight, font.status].join(' '))), (e) => done([String(e)]));
+  `);
+  assert.ok(fonts.length > 0, '화면이 묶은 글꼴을 하나도 부르지 않았다');
+  assert.deepEqual(
+    fonts.filter((font) => !font.endsWith(' loaded')),
+    [],
+    '불러오지 못한 글꼴이 있다',
+  );
+  const png = await driver.takeScreenshot();
+  mkdirSync(screens, { recursive: true });
+  writeFileSync(new URL(`${name}.png`, screens), png, 'base64');
 }
 
 function isRunning(name) {
@@ -122,7 +150,7 @@ export function removeWebviewDir(dir) {
 }
 
 /**
- * 실제 앱을 띄우고 WebDriver와 닫는 함수, WebView2의 데이터 폴더를 돌려준다.
+ * 실제 앱을 띄우고 WebDriver, 화면을 찍는 함수, 닫는 함수, WebView2의 데이터 폴더를 돌려준다.
  *
  * 앱은 이 PC의 실제 데이터 폴더 대신 `dataDir`을 쓴다. 넘기지 않으면 새로 만들고 닫을 때 지운다.
  * WebView2의 데이터 폴더는 켤 때마다 새로 만들고 닫을 때 지운다. `dataDir`로 다시 켰을 때 이어지는 것은 앱이
@@ -180,6 +208,7 @@ export async function launchApp(dataDir, { portTimeout, app = application } = {}
       });
     return {
       driver,
+      capture: (name) => capture(driver, name),
       webviewDir,
       close: async () => {
         await driver.quit().finally(stop);
