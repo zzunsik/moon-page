@@ -84,6 +84,11 @@
     color: var(--fg);
   }
 
+  /* 바깥의 가림막 위에서는 대비가 3:1이 안 된다. 테두리 안쪽의 --panel 위에 그린다(DESIGN.md 11.1절). */
+  dialog:focus-visible {
+    outline-offset: -4px;
+  }
+
   dialog::backdrop {
     background: var(--scrim);
   }
