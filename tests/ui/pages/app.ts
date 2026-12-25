@@ -310,7 +310,7 @@ mockIPC(async (cmd, args) => {
       if (started) failOnce('app_info_again');
       started = true;
       return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };
-    case 'app_notices':
+    case 'app_notices': {
       record(cmd);
       // 부르자마자 듣는다. "불러오는 중"이 보이자마자 보낸 이벤트도 놓치지 않는다.
       const go =
@@ -320,6 +320,7 @@ mockIPC(async (cmd, args) => {
       await go;
       failOnce(cmd);
       return mockNotices;
+    }
     case 'app_open_data_folder':
       record(cmd);
       failOnce(cmd);

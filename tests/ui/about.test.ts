@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { mockNotices } from '../../src/lib/ipc/mock/app';
-import { expect, test } from './screens';
+import { changedPixels } from './pixels';
+import { expect, settled, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -340,6 +341,67 @@ test.describe('라이선스 고지의 초점', () => {
     expect(await regionFocus(page)).toBe('[글 있음]');
   });
 
+  test('기다리는 동안과 실패한 뒤에 대화 상자의 설명이 그 글이다', async ({ page }) => {
+    const [waiting, unread] = [
+      '라이선스 고지를 불러오는 중입니다.',
+      '라이선스 고지를 불러오지 못했습니다.',
+    ];
+    await openWaiting(page, { app_notices: 'internal' });
+    await expect(notices(page)).toHaveAccessibleDescription(waiting);
+    await arrive(page);
+    await expect(notices(page)).toHaveAccessibleDescription(unread);
+    await retry(page);
+    await expect(notices(page)).toHaveAccessibleDescription(waiting);
+    await arrive(page);
+    await expect(region(page)).toContainText(firstLine);
+    await expect(notices(page)).not.toHaveAccessibleDescription(/불러오/);
+  });
+
+  /** 초점이 있는 요소의 둘레와, 초점 표시를 지웠을 때 3:1 넘게 달라지는 픽셀의 수. */
+  async function focusRing(page: Page) {
+    await settled(page);
+    const shoot = async () =>
+      (await page.screenshot({ animations: 'disabled' })).toString('base64');
+    const shown = await shoot();
+    const around = await page.evaluate(() => {
+      const hidden = new CSSStyleSheet();
+      hidden.replaceSync('*, ::before, ::after { outline: none !important; }');
+      document.adoptedStyleSheets = [hidden];
+      const { offsetWidth, offsetHeight } = document.activeElement as HTMLElement;
+      return 2 * (offsetWidth + offsetHeight);
+    });
+    const hidden = await shoot();
+    await page.evaluate(() => (document.adoptedStyleSheets = []));
+    return { around, changed: await page.evaluate(changedPixels, [hidden, shown]) };
+  }
+
+  for (const [name, theme, forcedColors] of [
+    ['밝은 테마', 'light', 'none'],
+    ['어두운 테마', 'dark', 'none'],
+    ['세피아 테마', 'sepia', 'none'],
+    ['밝은 대비 테마', 'light', 'active'],
+    ['어두운 대비 테마', 'dark', 'active'],
+  ] as const) {
+    test(`기다리는 동안과 실패한 뒤에도 초점 표시가 보인다: ${name}`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors, colorScheme: theme === 'dark' ? 'dark' : 'light' });
+      const unseen: string[] = [];
+      /** 둘레를 도는 1px 선만큼은 보여야 한다(contrast.test.ts와 같은 기준). */
+      const look = async (when: string) => {
+        await expectFocusInside(page);
+        const { around, changed } = await focusRing(page);
+        if (changed < around) unseen.push(`${when} ${changed}/${around}`);
+      };
+      await openWaiting(page, { app_notices: 'internal', theme });
+      await look('불러오는 동안');
+      await arrive(page);
+      await expect(failed(page)).toBeVisible();
+      await look('실패한 뒤');
+      await retry(page);
+      await look('다시 시도하는 동안');
+      expect(unseen).toEqual([]);
+    });
+  }
+
   const states = {
     '글이 오기 전': openWaiting,
     '글이 온 뒤': async (page: Page) => {
@@ -350,11 +412,12 @@ test.describe('라이선스 고지의 초점', () => {
     '읽지 못한 뒤': openFailed,
   };
   for (const [state, reach] of Object.entries(states)) {
-    for (const way of ['Esc', '닫기 단추']) {
+    for (const way of ['Esc', '닫기 단추', '닫기 단추의 Space']) {
       test(`닫으면 연 단추로 초점이 돌아온다: ${state}, ${way}`, async ({ page }) => {
         await reach(page);
         if (way !== 'Esc') await close(page).focus();
-        await page.keyboard.press(way === 'Esc' ? 'Escape' : 'Enter');
+        const key = { Esc: 'Escape', '닫기 단추': 'Enter' }[way] ?? 'Space';
+        await page.keyboard.press(key);
         await expect(notices(page)).toHaveCount(0);
         await expect(opener(page)).toBeFocused();
         // 닫은 뒤에 온 글도 초점을 가져가지 않는다.
