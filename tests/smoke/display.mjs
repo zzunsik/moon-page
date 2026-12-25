@@ -118,5 +118,8 @@ export const setTextSize = (percent) =>
     percent
       ? `New-Item '${textSizeKey}' -ErrorAction Ignore | Out-Null
          Set-ItemProperty '${textSizeKey}' TextScaleFactor ${percent} -Type DWord`
-      : `Remove-ItemProperty '${textSizeKey}' TextScaleFactor -ErrorAction Ignore`,
+      : // 없는 값을 지우면 `-ErrorAction Ignore`여도 PowerShell이 1로 끝난다. 있을 때만 지운다(#176).
+        `if ($null -ne (Get-ItemProperty '${textSizeKey}' -ErrorAction Ignore).TextScaleFactor) {
+           Remove-ItemProperty '${textSizeKey}' TextScaleFactor -ErrorAction Stop
+         }`,
   );

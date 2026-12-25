@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readTextSize, setTextSize } from '../tests/smoke/display.mjs';
 
 const fake = new URL('../tests/smoke/fake.mjs', import.meta.url);
 
@@ -75,3 +76,12 @@ for (const [name, webviewParent, reason] of [
     }
   });
 }
+
+// 텍스트 크기를 바꾸기 전에 실패한 시험도 정리할 때 처음 값(빈 글)을 되돌린다(#176).
+test('텍스트 크기를 바꾼 적이 없으면 되돌려도 오류가 나지 않는다', (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows에만 있는 설정이다');
+  // 이 PC에서 정해 둔 크기를 지우지 않는다.
+  if (readTextSize() !== '') return t.skip('이 PC에 정해 둔 텍스트 크기가 있다');
+  setTextSize('');
+  assert.equal(readTextSize(), '');
+});

@@ -173,13 +173,18 @@ for (const key of ['F3', 'Shift+F3']) {
               .dispatchEvent(
                 new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
               );
-          const sliding = () =>
-            document.querySelector('.view')!.getAnimations({ subtree: true }).length;
+          const sliding = () => document.querySelector('.view')!.getAnimations({ subtree: true });
           press({ key: 'PageDown', code: 'PageDown' });
-          while (sliding() === 0) await new Promise((resolve) => setTimeout(resolve));
-          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-          const moving = sliding();
+          while (sliding().length === 0) await new Promise((resolve) => setTimeout(resolve));
+          // 시간을 재어 기다리면 부하가 클 때 다 밀린 뒤에 누르게 된다. 그만큼 밀린 데서 세우고 누른다(#176).
+          const slides = sliding();
+          for (const slide of slides) {
+            slide.pause();
+            slide.currentTime = wait;
+          }
+          const moving = sliding().length;
           press({ key: 'F3', code: 'F3', shiftKey });
+          for (const slide of slides) if (slide.playState === 'paused') slide.play();
           return moving;
         },
         { wait, shiftKey: key !== 'F3' },

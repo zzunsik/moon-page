@@ -121,6 +121,8 @@ for (const { book, chapter, size, times, again } of [
   test(`목차를 ${times}번 열어도 늘 같은 자리에서 읽는 장이 가운데에 있다: ${book} ${size}${again ? ' 다시 배치' : ''}`, async ({
     page,
   }) => {
+    // 장 5,000개를 100번 여닫으면 CI에서 15초, 부하가 있는 Windows PC에서 22~36초 걸린다(#176).
+    if (book === 'many' && times === 100) test.setTimeout(60_000);
     await openBook(page, `${book}&at=${mockBook(book).toc.items[chapter].byte}`);
     await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
 

@@ -392,6 +392,8 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
   await page.setViewportSize({ width: 960, height: 600 });
   await page.goto('/app.html?library=1000&pairs');
   await button(page, '설정').click();
+  // 내린 뒤에 글꼴이 오면 머리가 한 줄 줄고, 앱은 보던 칸을 제자리에 두려고 그만큼 덜 내린다(#176).
+  await page.evaluate(() => document.fonts.ready);
   // 가장 작은 창에서 글자를 200%로 키우면 시트가 창보다 길다. 머리가 지나가면 시트가 창 높이를 다 쓴다.
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%';
@@ -619,6 +621,8 @@ test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 �
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');
   await expect(button(page, '확인하지 않기')).toBeVisible();
+  // 글꼴이 오기 전에는 머리가 더 높아 닫기 단추가 창 밖에 놓인다. 초점을 주면 문서가 내려가 남는 곳이 달라진다(#176).
+  await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   await button(page, '설정').click();
 
