@@ -228,6 +228,59 @@ function inWindows(chapters: Segment[]): Segment[] {
   return windows;
 }
 
+/**
+ * 장을 모를 때 나누는 조각. Rust의 `Segments`(crates/moon-text/src/segment.rs)를 목차 없이 부른 것과 같다.
+ * 문단 경계에서만 나눈다.
+ */
+function unsplit({ segments, size }: ReturnType<typeof mockBook>) {
+  const all = segments.flatMap(({ paragraphs }) => paragraphs);
+  const length = ({ t }: Paragraph) => t.length + BLANK;
+  /** 첫 문단 `from`부터 끝 문단 `to` 앞까지. */
+  const cut = (from: number, to: number): Segment => ({
+    start: from === 0 ? 0 : all[from].b,
+    end: all[to]?.b ?? size,
+    chapter: null,
+    paragraphs: all.slice(from, to),
+  });
+  /** `from`에서 시작하는 조각이 끝나는 문단. */
+  const endAfter = (from: number): number => {
+    let to = from + 1;
+    for (let chars = length(all[from]); to < all.length; to += 1) {
+      chars += length(all[to]);
+      if (chars > MAX_CHARS) break;
+    }
+    return to;
+  };
+  /** `to`에서 끝나는 조각이 `limit`자를 넘지 않고 시작하는 문단. */
+  const startBefore = (to: number, limit: number): number => {
+    let from = to;
+    for (let chars = 0; from > 0; from -= 1) {
+      chars += length(all[from - 1]);
+      if (chars > limit) break;
+    }
+    return from;
+  };
+  return {
+    /** `byte`가 든 조각. */
+    at(byte: number): Segment {
+      const next = all.findIndex(({ b }) => b > byte);
+      const holds = Math.max(0, (next < 0 ? all.length : next) - 1);
+      const whole = endAfter(0) === all.length;
+      const from = whole ? 0 : startBefore(holds, MAX_CHARS / 2);
+      return cut(from, endAfter(from));
+    },
+    next(from: number): Segment | null {
+      const first = all.findIndex(({ b }) => b >= from);
+      return first < 0 ? null : cut(first, endAfter(first));
+    },
+    prev(from: number): Segment | null {
+      const next = all.findIndex(({ b }) => b >= from);
+      const to = next < 0 ? all.length : next;
+      return to === 0 ? null : cut(startBefore(to, MAX_CHARS), to);
+    },
+  };
+}
+
 function single([title, ...texts]: string[]): Segment[] {
   let end = 0;
   const paragraphs = [title, ...texts].map((t, i): Paragraph => {
@@ -381,9 +434,9 @@ export function mockBook(name: string, { encoding = 'UTF-8', unwrap = true }: Re
     placeIn,
     /** 원본의 크기(바이트). */
     size: segments[segments.length - 1].end,
-    /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
-    byte: ({ seg, para, ch }: ViewPos): number | null => {
-      const paragraph = segments.find(({ start }) => start === seg)?.paragraphs[para];
+    /** 자리의 원본 바이트. 없는 자리면 `null`이다. 책과 다르게 나눈 조각이면 `among`에 넘긴다. */
+    byte: ({ seg, para, ch }: ViewPos, among: readonly Segment[] = segments): number | null => {
+      const paragraph = among.find(({ start }) => start === seg)?.paragraphs[para];
       if (!paragraph || ch > paragraph.t.length) return null;
       return paragraph.b + startOf(paragraph, ch);
     },
@@ -407,6 +460,8 @@ interface Session {
   resume: number | null;
   /** 열었을 때의 파일. */
   version: number;
+  /** 장을 모를 때 보낸 조각. 색인이 끝난 뒤에도 화면은 이 조각의 자리를 저장한다. */
+  sent?: Segment[];
   /** 도는 검색. 하나만 돈다. */
   search?: Search;
   /** 받은 검색 가운데 가장 나중에 누른 것의 순번. */
@@ -436,6 +491,8 @@ interface ReaderOptions {
   unconfirmed?: boolean;
   /** `index_ready` 알림이 올 때까지 장 색인을 만드는 중으로 둔다. */
   indexing?: boolean;
+  /** 색인이 끝나기 전에는 Rust처럼 장을 모르고 나눈다. 색인이 끝나면 조각의 경계가 달라진다. */
+  unsplit?: boolean;
   /** 감지한 인코딩. 책은 UTF-8이라 다른 것이면 깨져 보인다. */
   detected?: string;
 }
@@ -459,9 +516,9 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 고른 인코딩과 줄 잇기는 위치처럼 책을 확인한 뒤에 책에 쓴다. 바꾸면 읽던 바이트에서 다시 보이고, 북마크의
  *   글도 새 글이 된다. 색인이 끝날 때까지 목차는 다시 `pending`이고, 하던 검색은 취소된다.
  *
- * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다(고정 창으로 나눈
- * 책은 `fresh`로 시작하는 것이고, 색인이 끝나도 그대로다). 검색은 두 조각으로 나뉜 문단을 이어서 보지 않고,
- * 자모가 나뉜 글은 검색어만 합친다.
+ * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다(`unsplit`을 켜면
+ * Rust처럼 나눈다. 고정 창으로 나눈 책은 `fresh`로 시작하는 것이고, 색인이 끝나도 그대로다). 검색은 두 조각으로
+ * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
  */
 export class MockReader {
   /** 책마다 저장된 위치(바이트). */
@@ -552,6 +609,11 @@ export class MockReader {
   }
 
   segment(session: number, from: number, direction: Direction): Segment | null {
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit) {
+      const segment = unsplit[direction](from);
+      return segment && this.#remember(session, segment);
+    }
     const { segments } = this.#textOf(session);
     const found =
       direction === 'next'
@@ -567,6 +629,12 @@ export class MockReader {
 
   seek(session: number, to: SeekTo): SegmentAt {
     const text = this.#textOf(session);
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit && (typeof to === 'string' || 'byte' in to)) {
+      if (to === 'end') return this.#placeUnsplit(session, unsplit.prev(Infinity)!, Infinity);
+      const byte = to === 'start' ? 0 : to.byte;
+      return this.#placeUnsplit(session, unsplit.at(byte), byte);
+    }
     if (to === 'start') return this.#place(text, 0);
     if (to === 'end') return this.#place(text, Infinity);
     if ('byte' in to) return this.#place(text, to.byte);
@@ -648,7 +716,7 @@ export class MockReader {
   /** 저장하고 원본 바이트를 돌려준다. */
   save(session: number, at: ViewPos): number {
     const reading = this.#reading(session);
-    const byte = this.#textOf(session).byte(at);
+    const byte = this.#byteOf(session, at);
     if (byte === null) throw fail('invalid_input');
     reading.byte = byte;
     reading.unsaved = byte;
@@ -659,7 +727,10 @@ export class MockReader {
   /** `segment`에서 시작하는 조각 안의 자리. */
   places(session: number, segment: number, bytes: number[]): ViewPos[] {
     const text = this.#textOf(session);
-    const found = text.segments.find(({ start }) => start === segment);
+    const sent = this.#reading(session).sent ?? [];
+    const found = [...sent, ...text.segments].find(
+      ({ start, end }) => start === segment && bytes.every((byte) => byte <= end),
+    );
     if (!found || bytes.some((byte) => byte < found.start || byte > found.end)) {
       throw fail('invalid_input');
     }
@@ -672,9 +743,11 @@ export class MockReader {
   addBookmark(session: number, at: ViewPos): Bookmark {
     const { book } = this.#reading(session);
     const text = this.#textOf(session);
-    const byte = text.byte(at);
+    const byte = this.#byteOf(session, at);
     if (byte === null) throw fail('invalid_input');
-    return this.mark(book, byte, text.snippet(at));
+    const whole = text.byte(at) === byte;
+    const { segment, para, ch } = text.place(byte);
+    return this.mark(book, byte, text.snippet(whole ? at : { seg: segment.start, para, ch }));
   }
 
   /** 고를 수 있는 인코딩마다 첫 세 줄. */
@@ -710,8 +783,12 @@ export class MockReader {
       this.#indexed = false;
       if (found.search) found.search.cancelled = true;
       found.unsaved = found.byte;
+      // 옛 글의 조각으로는 새 글의 자리를 찾을 수 없다.
+      found.sent = undefined;
     }
     this.#write(found);
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit) return this.#placeUnsplit(session, unsplit.at(found.byte), found.byte);
     return this.#place(this.#textOf(session), found.byte);
   }
 
@@ -828,6 +905,27 @@ export class MockReader {
     this.bookmarks.delete(from);
   }
 
+  /** 장을 모르고 나누는 중이면 나누는 것. */
+  #unsplitOf(session: number): ReturnType<typeof unsplit> | null {
+    if (this.#indexed || !this.#options.unsplit) return null;
+    return unsplit(this.#textOf(session));
+  }
+
+  #remember(session: number, segment: Segment): Segment {
+    const reading = this.#reading(session);
+    reading.sent = [segment, ...(reading.sent ?? [])];
+    return segment;
+  }
+
+  #placeUnsplit(session: number, segment: Segment, byte: number): SegmentAt {
+    return this.#textOf(session).placeIn(this.#remember(session, segment), byte);
+  }
+
+  #byteOf(session: number, at: ViewPos): number | null {
+    const text = this.#textOf(session);
+    return text.byte(at, this.#reading(session).sent ?? []) ?? text.byte(at);
+  }
+
   #sent(segment: Segment): Segment {
     return this.#indexed ? segment : { ...segment, chapter: null };
   }
@@ -879,7 +977,10 @@ export class MockReader {
       version,
     });
     this.#write(this.#sessions.get(session)!);
-    const start = this.#place(text, unsaved ?? saved);
+    const from = unsaved ?? saved;
+    const start = this.#unsplitOf(session)
+      ? this.#placeUnsplit(session, this.#unsplitOf(session)!.at(from), from)
+      : this.#place(text, from);
     return {
       session,
       book,
@@ -889,7 +990,7 @@ export class MockReader {
       // 목에서는 책을 틀리게 감지했을 때만 의심한다.
       ...(!picked.encoding && reading.encoding !== 'UTF-8' && { suspect: true }),
       start,
-      byte: text.byte({ seg: start.segment.start, para: start.para, ch: start.ch })!,
+      byte: this.#byteOf(session, { seg: start.segment.start, para: start.para, ch: start.ch })!,
       size: this.#book.size,
     };
   }
