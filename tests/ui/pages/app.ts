@@ -116,7 +116,8 @@ import { themeFromUrl } from './theme-param';
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
 // &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
 // ?info={…}            앱 정보(JSON). 적지 않은 값은 목의 것이다
-// &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
+// &info_waits          시험이 창에 info-go 이벤트를 보낼 때까지 앱 정보 대화 상자에 주지 않는다
+// &app_info_again=<코드>  앱 정보 대화 상자에 처음 한 번 실패한다
 // &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
 // &notices_waits      시험이 창에 notices-go 이벤트를 보낼 때마다 기다리던 고지를 준다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
@@ -316,7 +317,9 @@ async function addFolder(progress: Channel<FolderProgress>) {
 mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
-      if (started && params.has('info_ms')) await wait('info_ms');
+      if (started && params.has('info_waits')) {
+        await new Promise((resolve) => addEventListener('info-go', resolve, { once: true }));
+      }
       if (started) failOnce('app_info_again');
       started = true;
       return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };

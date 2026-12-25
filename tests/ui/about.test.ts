@@ -6,6 +6,9 @@ import { expect, settled, test } from './screens';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
   JSON.parse((await page.locator('html').getAttribute('data-calls')) ?? '[]') as unknown[];
+/** 목이 기다리던 답을 주게 한다. */
+const send = (page: Page, name: 'info-go' | 'notices-go') =>
+  page.evaluate((name) => dispatchEvent(new Event(name)), name);
 const about = (page: Page) => page.getByRole('dialog', { name: '앱 정보' });
 const notices = (page: Page) => page.getByRole('dialog', { name: '라이선스 고지' });
 const region = (page: Page) => page.getByRole('region', { name: '라이선스 고지' });
@@ -71,14 +74,18 @@ test.describe('앱 정보', () => {
   });
 
   test('늦게 온 정보도 보이고, 기다리다 닫아도 된다', async ({ page }) => {
-    await openAbout(page, { info_ms: '400' });
+    await openAbout(page, { info_waits: '' });
     await expect(about(page).getByText('버전 확인 중')).toBeVisible();
+    await send(page, 'info-go');
     await expect(about(page).getByRole('definition')).toHaveText(['9.8.7', '120.0.0.0']);
     await page.keyboard.press('Escape');
     await button(page, '앱 정보').click();
+    await expect(about(page).getByText('버전 확인 중')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(about(page)).toHaveCount(0);
-    await page.waitForTimeout(500);
+    // 닫은 뒤에 온 정보가 오류를 내지 않는지 본다.
+    await send(page, 'info-go');
+    await page.waitForTimeout(100);
   });
 
   test('키보드로 열고 Esc로 닫으면 연 단추로 돌아오고 시트는 남는다', async ({ page }) => {
@@ -167,17 +174,23 @@ test.describe('라이선스 고지', () => {
 
   test('초점이 있는 글에 2px 강조색 표시가 보인다', async ({ page }) => {
     await openNotices(page, { settings: '{"theme.name":"light","theme.follow_os":false}' });
+    // 글이 오기 전에는 글 영역이 Tab으로 멈추지 않아, Shift+Tab이 초점을 문서 밖으로 보낸다(#200).
+    await expect(region(page)).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(notices(page).getByRole('button', { name: '닫기' })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(region(page)).toBeFocused();
     await expect(region(page)).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');
   });
 
   test('읽지 못하면 알리고, 다시 시도하면 글에 초점이 간다', async ({ page }) => {
-    await openNotices(page, { app_notices: 'internal', notices_ms: '200' });
+    await openNotices(page, { app_notices: 'internal', notices_waits: '' });
     await expect(page.getByText('라이선스 고지를 불러오는 중입니다.')).toBeVisible();
+    await send(page, 'notices-go');
     await expect(page.getByText('라이선스 고지를 불러오지 못했습니다.')).toBeVisible();
     await button(page, '다시 시도').click();
+    await expect(page.getByText('라이선스 고지를 불러오는 중입니다.')).toBeVisible();
+    await send(page, 'notices-go');
     await expect(region(page)).toContainText('등대 묶음 1 ');
     await expect(region(page)).toBeFocused();
     await expect(button(page, '다시 시도')).toHaveCount(0);
@@ -185,10 +198,13 @@ test.describe('라이선스 고지', () => {
   });
 
   test('불러오는 중에 닫았다가 다시 열 수 있다', async ({ page }) => {
-    await openNotices(page, { notices_ms: '300' });
+    await openNotices(page, { notices_waits: '' });
+    await expect(page.getByText('라이선스 고지를 불러오는 중입니다.')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(notices(page)).toHaveCount(0);
     await button(page, '라이선스 고지').click();
+    await expect(page.getByText('라이선스 고지를 불러오는 중입니다.')).toBeVisible();
+    await send(page, 'notices-go');
     await expect(region(page)).toContainText('등대 묶음 1 ');
   });
 
@@ -222,7 +238,7 @@ test.describe('라이선스 고지의 초점', () => {
     notices(page).getByRole('status').getByText('라이선스 고지를 불러오지 못했습니다.');
   const close = (page: Page) => notices(page).getByRole('button', { name: '닫기' });
   const opener = (page: Page) => button(page, '라이선스 고지');
-  const arrive = (page: Page) => page.evaluate(() => dispatchEvent(new Event('notices-go')));
+  const arrive = (page: Page) => send(page, 'notices-go');
 
   /** 글 영역이 초점을 받을 때마다 그때 글이 들어 있었는지 적는다. */
   const watchRegion = (page: Page) =>
