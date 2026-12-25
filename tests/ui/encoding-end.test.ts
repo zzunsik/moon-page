@@ -122,12 +122,13 @@ async function together(page: Page, key: string, first: 'key' | 'index') {
   await settled(page);
 }
 
-/** 책을 닫고 다시 연다. 저장한 자리와 다시 열린 화면의 글이다. */
-async function reopen(page: Page) {
+/** 책을 닫고 다시 연다. 저장한 자리와 다시 열린 화면의 글이다. `closed`는 닫힌 동안 할 일이다. */
+async function reopen(page: Page, closed: () => Promise<unknown> = async () => {}) {
   await page.keyboard.press('Control+w');
   await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-reads', /\["close"\]\]$/);
   const byte = await savedByte(page);
+  await closed();
   await send(page, 'app-event', { type: 'open_requested', book: BOOK });
   await expect(page.locator('[data-seg]').first()).toBeAttached();
   await settled(page);
@@ -285,6 +286,88 @@ for (const [name, width, settings] of views) {
       const opened = await reopen(page);
       expect(opened.byte).toBe(START);
       expect(opened.text).toContain(here);
+    });
+  });
+}
+
+/** 쪽의 경계가 한 가지 배치에서만 맞는 것이 아닌지 보려고 줄 높이를 둘로 한다. 목차가 와도 경계가 그대로인 높이도 많다(1.6, 2 등). */
+for (const lineHeight of [1.85, 1.5]) {
+  test.describe(`줄 높이 ${lineHeight}`, () => {
+    test.use({ viewport: { width: 1500, height: 720 } });
+    test.beforeEach(() => test.setTimeout(180_000));
+
+    for (const [name, , view] of views) {
+      const settings: Partial<Settings> = { ...view, 'typo.line_height': lineHeight };
+      /** 목차가 오기 전에 끝으로 간 화면. 페이지 모드에서는 쪽의 경계가 견줄 것과 달라야 뜻이 있다. */
+      const expectEarlyEnd = async (page: Page, expected: string) => {
+        const text = await shownText(page);
+        expect(text.endsWith(lastWords), '목차가 오기 전에도 책의 끝이 보인다').toBe(true);
+        if (name === '페이지') expect(text, '쪽의 경계가 다르다').not.toBe(expected);
+      };
+
+      test(`책의 끝으로 가고 목차가 오기 전에 떠나도 다시 열면 마지막 쪽이다: ${name}`, async ({
+        page,
+      }) => {
+        const { text: expected } = await pressedAfter(page, 'Control+End', settings);
+        await chooseEncoding(page, settings);
+        await changeText(page);
+        await press(page, 'Control+End');
+        await expectEarlyEnd(page, expected);
+        // 끝으로 와서 떠난 자리는 마지막 쪽 안이면 된다. 바이트가 아니라 열린 쪽을 견준다.
+        const opened = await reopen(page, () => send(page, 'book-event', indexReady));
+        expect(opened.text).toBe(expected);
+      });
+
+      test(`책의 끝으로 가는 답보다 목차가 먼저 와도 마지막 쪽이다: ${name}`, async ({ page }) => {
+        const expected = await pressedAfter(page, 'Control+End', settings);
+        await chooseEncoding(page, settings);
+        await changeText(page);
+        const before = await shownText(page);
+        await send(page, 'seek-hold');
+        await press(page, 'Control+End');
+        await bringIndex(page);
+        expect(await shownText(page), '아직 답이 오지 않았다').toBe(before);
+        await send(page, 'seek-go');
+        await settled(page);
+        expect(await shownText(page), '떠나기 전에도 마지막 쪽이 보인다').toBe(expected.text);
+        expect(await reopen(page)).toEqual(expected);
+      });
+    }
+
+    test('장의 끝으로 간 뒤 굴리고 멈추기 전에 목차가 와도 굴린 자리를 지킨다', async ({
+      page,
+    }) => {
+      const settings: Partial<Settings> = {
+        'reader.mode': 'scroll',
+        'typo.line_height': lineHeight,
+      };
+      /**
+       * 장의 끝에서 위로 굴린다. `index`면 앱이 스크롤을 들은 바로 뒤에 목차를 보낸다. 앱이 자리를 알리려고
+       * 기다리는 타이머보다 늘 먼저다.
+       */
+      const scrolled = async (index: boolean) => {
+        await chooseEncoding(page, settings);
+        await page.keyboard.press('End');
+        await changeText(page);
+        const end = await shownText(page);
+        await page.evaluate(
+          ([detail, index]) => {
+            const scroller = document.querySelector('.scroller')!;
+            const bring = () => dispatchEvent(new CustomEvent('book-event', { detail }));
+            if (index) scroller.addEventListener('scroll', bring, { once: true });
+            scroller.scrollTop -= 300;
+          },
+          [indexReady, index] as const,
+        );
+        await settled(page);
+        const text = await shownText(page);
+        expect(text, '굴려서 다른 글이 보인다').not.toBe(end);
+        return { text, byte: await savedByte(page) };
+      };
+      const expected = await scrolled(false);
+      const seen = await scrolled(true);
+      expect(seen).toEqual(expected);
+      expect((await reopen(page)).byte).toBe(expected.byte);
     });
   });
 }
