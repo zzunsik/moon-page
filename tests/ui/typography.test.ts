@@ -159,7 +159,11 @@ for (const mode of ['page', 'scroll'] as const) {
         // 넘긴 화면의 첫 글자. 스크롤이 멈춘 것으로 보기 전이라 아직 저장되지 않았다.
         const { left } = document.querySelector('.view, .column')!.getBoundingClientRect();
         const { top } = document.querySelector('.view, .scroller')!.getBoundingClientRect();
-        const caret = document.caretPositionFromPoint(left + 30, top + 18)!;
+        const caretAt = (y: number) => document.caretPositionFromPoint(left + 30, y)!;
+        let caret = caretAt(top + 18);
+        // 앱처럼 위가 2px 넘게 잘린 줄은 건너뛴다. 얼마나 잘리는지는 OS마다 다르다(#176).
+        const line = caret.getClientRect()!;
+        if (line.top < top - 2) caret = caretAt(line.bottom + 18);
         const paragraph = caret.offsetNode.parentElement!.closest<HTMLElement>('[data-p]')!;
         const before = document.createRange();
         before.setStart(paragraph, 0);

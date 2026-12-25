@@ -112,6 +112,7 @@
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
     settledContent()?.leave();
+    book.keepEnd();
     view.lastBook = book.id;
   });
 
@@ -128,6 +129,7 @@
           segments: () => settledContent()?.shownSegments() ?? [],
         },
         flush: () => settledContent()?.leave(),
+        paged: () => mode === 'page',
       }),
   );
   onDestroy(() => book.close());
@@ -765,7 +767,7 @@
             />
           {/if}
         {/snippet}
-        {#key book.jumps}
+        {#key `${book.jumps} ${book.refits}`}
           <!-- 카드 쪽이 나와도 본문은 그 자리에 두어 돌아오면 그대로 보인다. -->
           <div class={['content', { passed: nextPage }]} inert={!!nextPage}>
             <Content
