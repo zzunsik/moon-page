@@ -21,6 +21,7 @@ const firstSeen = (page: Page) =>
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     const range = document.createRange();
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph.closest('.clip') ?? paragraph).visibility === 'hidden')
         continue;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
@@ -442,6 +443,7 @@ const firstOnScreen = (page: Page) =>
     const range = document.createRange();
     let blank: string | null = null;
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph.closest('.clip') ?? paragraph).visibility === 'hidden')
         continue;
       const { b } = paragraph.dataset;

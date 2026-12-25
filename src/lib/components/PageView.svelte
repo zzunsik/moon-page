@@ -1,6 +1,6 @@
 <!--
-  페이지 모드(docs/architecture.md 4.2절). 앞뒤 조각을 보이지 않게 미리 배치해 두고, 조각을 넘길 때는
-  보이는 것만 바꾼다.
+  페이지 모드(docs/architecture.md 4.2절). 앞뒤 조각을 틀 밖에 미리 배치해 두고, 조각을 넘길 때는 보이는
+  것만 바꾼다. 화면 읽기 프로그램은 틀 밖의 글도 이어서 읽는다.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -59,6 +59,8 @@
   let heading: Direction = 'next';
   /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 남은 쪽은 나중에 부른 것이 넘긴다. */
   let turns = 0;
+  /** 화면 읽기 프로그램이 읽는 곳을 한 번이라도 따라갔는지. */
+  let followed = $state(false);
   let alive = true;
   let view: HTMLElement;
 
@@ -140,7 +142,11 @@
     if (before === current) return;
     leaving = before;
     const pushed = push(before, -beforePage * step);
-    pushed.onfinish = () => (leaving = null);
+    // 끝난 직후에 또 넘기면 앞선 움직임의 알림이 새로 밀기 시작한 뒤에 온다.
+    const mine = turns;
+    pushed.onfinish = () => {
+      if (mine === turns) leaving = null;
+    };
   }
 
   /**
@@ -216,11 +222,16 @@
     const segment = around[direction];
     if (!segment) return false;
     page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
-    around = direction === 'next' ? { prev: current } : { next: current };
+    enter(segment);
+    return true;
+  }
+
+  /** 앞이나 뒤의 조각으로 넘어간다. */
+  function enter(segment: Segment) {
+    around = segment === around.next ? { prev: current } : { next: current };
     current = segment;
     loading = {};
     prefetch();
-    return true;
   }
 
   function report(byReader = true) {
@@ -250,6 +261,9 @@
    */
   const roomFor = (at: number) => Math.ceil((at * step) / 100) * 100;
 
+  /** 틀의 왼쪽에 오는 쪽. 앞뒤 조각은 한 쪽 밖에 둔다. 틀 안에 두면 읽어도 스크롤이 오지 않는다. */
+  const pageIn = (segment: Segment) => (segment === current ? page : -1);
+
   const scrolledTo = (room: number) => (clip: HTMLElement) => {
     clip.scrollLeft = room;
   };
@@ -270,22 +284,26 @@
   }
 
   /**
-   * 화면 읽기 프로그램이 읽는 글을 보이려고 스크롤했다. 스크롤은 되돌리고 그 글이 있는 쪽을 편다. 읽는
-   * 곳은 이렇게만 알 수 있다. 키, 초점, 선택은 앱에 오지 않는다(#151).
+   * 화면 읽기 프로그램이 읽는 글을 보이려고 스크롤했다. 스크롤은 되돌리고 그 글이 있는 쪽을 편다. 앞뒤
+   * 조각의 글이면 그 조각으로 넘어간다. 읽는 곳은 이렇게만 알 수 있다. 키, 초점, 선택은 앱에 오지
+   * 않는다(#151).
    */
-  function onscroll({ currentTarget }: Event) {
-    const clip = currentTarget as HTMLElement;
+  function onscroll(segment: Segment, clip: HTMLElement) {
     // 화면에서 뺀 뒤에도 올 수 있다.
-    if (!alive || !clip.contains(articleOf(current))) return;
-    const moved = clip.scrollLeft - roomFor(page);
+    if (!alive || !shown.includes(segment)) return;
+    const at = pageIn(segment);
+    const room = roomFor(Math.max(0, at));
+    const moved = clip.scrollLeft - room;
     if (Math.abs(moved) <= 1) return;
-    const to = pageRead(articleOf(current), page * step + moved + box.width / 2);
-    clip.scrollLeft = roomFor(page);
-    if (to === page) return;
+    followed = true;
+    const to = pageRead(articleOf(segment), at * step + moved + box.width / 2);
+    clip.scrollLeft = room;
+    if (to === at) return;
     // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
     turns += 1;
     rest = 0;
     stopSliding();
+    if (segment !== current) enter(segment);
     page = to;
     report();
   }
@@ -334,18 +352,27 @@
 
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
-    {const at = $derived(segment === current ? page : 0)}
+    {const at = $derived(pageIn(segment))}
+    {const room = $derived(roomFor(Math.max(0, at)))}
     <div
-      class={['clip', { hidden: segment !== current, leaving: segment === leaving }]}
-      {onscroll}
-      {@attach scrolledTo(roomFor(at))}
+      class={[
+        'clip',
+        {
+          hidden: segment !== current,
+          before: segment === around.prev,
+          silent: segment === around.prev && !followed,
+          leaving: segment === leaving,
+        },
+      ]}
+      onscroll={({ currentTarget }) => onscroll(segment, currentTarget)}
+      {@attach scrolledTo(room)}
     >
       <article
         data-seg={segment.start}
         style:column-count={spread.columns}
         style:column-gap="{spread.gap}px"
-        style:left="{roomFor(at)}px"
-        style:transform="translateX({segment === current ? -page * step : 0}px)"
+        style:left="{room}px"
+        style:transform="translateX({-at * step}px)"
       >
         <Article {segment} />
       </article>
@@ -382,16 +409,29 @@
   }
 
   /*
-    글에도 직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로
-    두기도 한다.
+    화면 읽기 프로그램이 장을 넘어 이어 읽게 앞뒤 조각을 숨기지 않는다(#151). 틀 밖에 있어 보이지 않는다.
+    마우스와 글자 선택에는 걸리지 않게 한다. article만 숨기고 문단을 보이게 두면, 그 장으로 넘어갔을 때
+    NVDA가 가운데 문단을 건너뛴다.
   */
-  .hidden:not(.leaving),
-  .hidden:not(.leaving) article {
+  .hidden:not(.leaving) {
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /*
+    앞 조각은 바로 앞의 문단만, 읽는 곳을 한 번 따라간 뒤부터 읽힌다. 읽기 프로그램은 책을 열면 글의 맨
+    위에서 시작한다. 그때 앞 조각이 있으면 첫 ↓에 앞 장으로 가서 읽던 자리를 잃는다.
+  */
+  .silent:not(.leaving) :global([data-p]),
+  .before:not(.leaving) :global([data-p]:not(:last-child)) {
     visibility: hidden;
   }
 
   article {
     position: relative;
+    /*
+      직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로 두기도 한다.
+    */
     visibility: visible;
     height: 100%;
     column-fill: auto;
