@@ -32,6 +32,7 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test:web": "vitest run",
     "test:ui": "playwright test",
+    "test:ui:windows": "playwright test --config playwright.windows.config.ts",
     "test:ui:shots": "node scripts/ui-shots.mjs",
     "ui:update-shots": "node scripts/ui-shots.mjs --update",
     "test:smoke": "node scripts/smoke.mjs",

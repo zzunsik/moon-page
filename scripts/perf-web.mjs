@@ -1,4 +1,5 @@
-// 읽기 화면의 쪽 넘김과 스크롤을 잰다(docs/architecture.md 13장). 통과·실패를 판정하지 않고 값만 찍는다.
+// 읽기 화면의 쪽 넘김과 스크롤을 잰다(docs/architecture.md 13장). 빠르기는 판정하지 않고 값만 찍는다.
+// 재지 못한 값이 있으면 모두 찍은 뒤 실패한다(#185).
 // 화면 시험용 페이지(지어낸 책, 조각 하나가 약 43,000자)를 배포와 같은 설정으로 빌드해 쓴다.
 //
 //   npm run perf:web
@@ -6,13 +7,16 @@
 // PERF_CHANNEL=msedge처럼 주면 설치된 브라우저로 잰다. 포트는 UI_TEST_PORT를 따른다.
 import { chromium } from '@playwright/test';
 import { build, preview } from 'vite';
-import { describe, describeFrames, scrollDown, turnPages } from './perf-stats.mjs';
+import { describe, describeFrames, missing, scrollDown, turnPages } from './perf-stats.mjs';
 
 const configFile = 'tests/ui/vite.config.ts';
 /** 앱 창의 기본 크기(src-tauri/tauri.conf.json). */
 const usual = { width: 960, height: 720 };
 /** 서랍이 본문을 덮지 않고 비키는 창. 덮인 동안에는 이동 키를 듣지 않아 쪽이 넘어가지 않는다(#76). */
 const beside = { width: 1200, height: 720 };
+
+/** 재지 못한 것의 이름. @type {string[]} */
+const unmeasured = [];
 
 /** @param {import('@playwright/test').Page} page */
 async function noteSearches(page) {
@@ -24,8 +28,9 @@ async function noteSearches(page) {
 /** @param {import('@playwright/test').Page} page @param {string} when */
 async function turn(page, when) {
   const { inside, across } = await page.evaluate(turnPages, Infinity);
-  console.log(describe(`${when}쪽 넘김, 장 안`, inside));
-  console.log(describe(`${when}쪽 넘김, 장 경계`, across));
+  const measured = { [`${when}쪽 넘김, 장 안`]: inside, [`${when}쪽 넘김, 장 경계`]: across };
+  for (const [name, values] of Object.entries(measured)) console.log(describe(name, values));
+  unmeasured.push(...missing(measured));
   await noteSearches(page);
 }
 
@@ -33,6 +38,7 @@ async function turn(page, when) {
 async function scroll(page, when) {
   const frames = await page.evaluate(scrollDown, Infinity);
   for (const line of describeFrames(when, frames)) console.log(line);
+  unmeasured.push(...missing({ [`${when}스크롤 프레임`]: frames }));
   await noteSearches(page);
 }
 
@@ -83,4 +89,9 @@ try {
 } finally {
   await browser.close();
   await server.close();
+}
+
+if (unmeasured.length > 0) {
+  console.error(`재지 못한 값이 있습니다: ${unmeasured.join(', ')}`);
+  process.exitCode = 1;
 }

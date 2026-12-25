@@ -15,6 +15,15 @@ export function describe(name, values) {
 }
 
 /**
+ * 꼭 재야 하는데 비어 있는 것의 이름. 재지 못한 것을 통과로 보지 않게 한다(#185).
+ *
+ * @param {Record<string, unknown[]>} measured 이름과 잰 값
+ */
+export function missing(measured) {
+  return Object.keys(measured).filter((name) => measured[name].length === 0);
+}
+
+/**
  * 스크롤 프레임을 알릴 줄. 33ms를 넘은 프레임(NF-PERF-07)은 멈춘 까닭을 가르게 메인 스레드의 긴 작업
  * 시간도 적는다. 긴 작업이 없는데 멈췄으면 그리는 쪽(래스터, 합성)이나 다른 프로세스 때문이다.
  *

@@ -5,7 +5,7 @@ name: CI
 on:
   pull_request:
     # 기본(opened, synchronize, reopened)에 더해 본문·라벨이 바뀌어도 test-guard를 다시 돌린다.
-    # 이때는 같은 커밋의 rust·web·ui·ui-shots·app-build·perf·smoke 결과를 다시 쓰고 건너뛴다(build-plan).
+    # 이때는 같은 커밋의 rust·web·ui·ui-windows·ui-shots·app-build·perf·smoke 결과를 다시 쓰고 건너뛴다(build-plan).
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [develop, main]
@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 빌드·테스트 job(rust, web, ui, ui-shots, app-build, perf, smoke)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이
-  # 그대로이므로 같은 head 커밋에서 일곱 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
+  # 빌드·테스트 job(rust, web, ui, ui-windows, ui-shots, app-build, perf, smoke)을 돌릴지 정한다. 본문 수정과 라벨 변경은 커밋이
+  # 그대로이므로 같은 head 커밋에서 여덟 job이 모두 끝난(성공이나 실패) 이전 run이 있으면 그 결과를 다시 쓴다.
   build-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -56,12 +56,12 @@ jobs:
           for id in $runs; do
             reused=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '
               [.jobs[] | {name: (.name | sub(" [(].*$"; "")), conclusion}
-                | select(.name | IN("rust", "web", "ui", "ui-shots", "app-build", "perf", "smoke"))]
+                | select(.name | IN("rust", "web", "ui", "ui-windows", "ui-shots", "app-build", "perf", "smoke"))]
               | group_by(.name)
               | map(select(all(.conclusion == "success" or .conclusion == "failure"))
                 | {(.[0].name): (if all(.conclusion == "success") then "success" else "failure" end)})
               | add // {}') || continue
-            if [ "$(echo "$reused" | jq 'length')" = 7 ]; then
+            if [ "$(echo "$reused" | jq 'length')" = 8 ]; then
               echo "같은 커밋 $HEAD_SHA 의 결과 $reused 를 다시 씁니다: https://github.com/$REPO/actions/runs/$id"
               { echo "run-build=false"; echo "reused=$(echo "$reused" | jq -c .)"; } >> "$GITHUB_OUTPUT"
               exit 0
@@ -240,6 +240,41 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: error
+
+  # 화면 시험 가운데 Windows에서 달라질 수 있는 것을 러너에 깔린 Edge로 돌린다(#185). WebView2와 엔진이 같다.
+  # 뺄 파일은 playwright.windows.config.ts에 있다. 묶음은 ui와 같은 방법으로 나눈다.
+  ui-windows:
+    needs: build-plan
+    if: needs.build-plan.outputs.run-build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 의존성(lockfile 고정)
+        run: npm ci
+
+      - name: 화면 시험(Edge)
+        run: npm run test:ui:windows -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: 실패한 화면 올리기
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-windows-results-${{ matrix.shard }}
           path: test-results/
           if-no-files-found: error
 
@@ -539,12 +574,12 @@ jobs:
   # 머지 판단용 단일 검사. job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build-plan, rust, web, ui, ui-shots, app-build, perf, smoke, smoke-issue, test-guard]
+    needs: [build-plan, rust, web, ui, ui-windows, ui-shots, app-build, perf, smoke, smoke-issue, test-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: 모든 CI job 성공 확인
-        # rust·web·ui·ui-shots·app-build·perf·smoke는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
+        # rust·web·ui·ui-windows·ui-shots·app-build·perf·smoke는 build-plan이 같은 커밋의 결과를 다시 쓰기로 했을 때만 건너뛰어도 되고, 그 결과를 따른다.
         env:
           NEEDS: ${{ toJSON(needs) }}
           RUN_BUILD: ${{ needs.build-plan.outputs.run-build }}
@@ -556,7 +591,7 @@ jobs:
           for job in $(echo "$NEEDS" | jq -r 'keys[]'); do
             result=$(echo "$NEEDS" | jq -r --arg j "$job" '.[$j].result')
             case "$job" in
-              rust|web|ui|ui-shots|app-build|perf|smoke)
+              rust|web|ui|ui-windows|ui-shots|app-build|perf|smoke)
                 if [ "$result" = skipped ] && [ "$RUN_BUILD" = false ]; then
                   result=$(echo "$reused" | jq -r --arg j "$job" '.[$j] // "missing"')
                   echo "$job: 같은 커밋의 이전 결과 $result"
