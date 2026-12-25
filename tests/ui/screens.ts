@@ -358,6 +358,22 @@ export const themeCases = screens.flatMap((screen) =>
 
 export const cases = [...themeCases, ...contrastCases];
 
+/**
+ * 부른 글꼴로 다시 배치되고 미끄러지던 패널이 제자리에 설 때까지 기다린다. 그 전에 누르거나 쓰면 스크롤이
+ * 그때그때 다르다(#188). 누르려는 단추가 움직이면 Playwright는 다른 자리로 스크롤해 다시 누르고, 스크롤한
+ * 뒤에 글이 다시 놓이면 브라우저가 스크롤을 옮긴다.
+ */
+async function steady(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    do {
+      await document.fonts.ready;
+      // 화면이 막 바뀌었으면 새 글꼴은 다음에 배치할 때 부른다. 그 배치가 끝난 뒤에 다시 본다.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    } while (document.fonts.status === 'loading');
+  });
+  await settled(page);
+}
+
 export async function openScreen(
   page: Page,
   screen: Screen,
@@ -370,9 +386,11 @@ export async function openScreen(
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  await steady(page);
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
     await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+    await steady(page);
   }
   if ('dialog' in screen) {
     await page.keyboard.press(screen.dialog);
@@ -391,25 +409,28 @@ export async function openScreen(
         ? page.getByText(screen.shows)
         : page.getByRole('heading', { name: 'opens' in screen ? screen.opens : '보기 설정' }),
     ).toBeVisible();
+    await steady(page);
   }
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
     await expect(page.getByText(screen.result)).toBeVisible();
     // 시트의 글자가 커지면 다른 줄이 마우스 아래로 온다.
     if (screen.name === 'settings-fonts') await page.mouse.move(0, 0);
+    await steady(page);
   }
   if ('clicks' in screen) {
     for (const [role, name] of screen.clicks) {
       await page.getByRole(role, { name, exact: true }).click();
+      await steady(page);
     }
   }
   if ('turn' in screen) await page.keyboard.press(screen.turn);
   if ('until' in screen) await expect(page.getByText(screen.until)).toBeVisible();
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
-  await page.evaluate(async (percent) => {
+  await page.evaluate((percent) => {
     document.documentElement.style.fontSize = `${percent}%`;
-    await document.fonts.ready;
   }, scale);
+  await steady(page);
 }
 
 /**
