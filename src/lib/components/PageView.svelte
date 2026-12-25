@@ -255,6 +255,21 @@
   };
 
   /**
+   * 화면 읽기 프로그램이 읽는 문단이 시작하는 쪽. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다.
+   * `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   */
+  function pageRead(article: HTMLElement, middle: number): number {
+    const { left } = article.getBoundingClientRect();
+    const read = [...article.querySelectorAll('[data-p]')].find((paragraph) => {
+      const rect = paragraph.getBoundingClientRect();
+      return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
+    });
+    if (read) return pageOf(article, read.getClientRects()[0]);
+    // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
+    return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
+  }
+
+  /**
    * 화면 읽기 프로그램이 읽는 글을 보이려고 스크롤했다. 스크롤은 되돌리고 그 글이 있는 쪽을 편다. 읽는
    * 곳은 이렇게만 알 수 있다. 키, 초점, 선택은 앱에 오지 않는다(#151).
    */
@@ -264,12 +279,7 @@
     if (!alive || !clip.contains(articleOf(current))) return;
     const moved = clip.scrollLeft - roomFor(page);
     if (Math.abs(moved) <= 1) return;
-    const last = pagesOf(articleOf(current)) - 1;
-    // 끝까지 스크롤했으면 읽는 글이 가운데에 오지 못했을 수 있다.
-    const atEnd = moved > 0 && clip.scrollLeft + clip.clientWidth >= clip.scrollWidth - 1;
-    // 읽는 글의 가운데가 화면 가운데에 온다. 두 쪽에 걸친 글이면 두 쪽의 사이라, 글이 시작하는 앞 쪽으로 친다.
-    const middle = page * step + moved + box.width / 2;
-    const to = atEnd ? last : Math.min(Math.max(0, Math.floor(middle / step)), last);
+    const to = pageRead(articleOf(current), page * step + moved + box.width / 2);
     clip.scrollLeft = roomFor(page);
     if (to === page) return;
     // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
@@ -339,7 +349,6 @@
       >
         <Article {segment} />
       </article>
-      <div class="room" style:left="{roomFor(at)}px"></div>
     </div>
   {/each}
 </div>
@@ -358,12 +367,18 @@
     inset: 0;
   }
 
-  /* 마지막 쪽이 덜 차도 편 쪽만큼 스크롤할 수 있게 한다. */
-  .room {
+  /*
+    마지막 쪽의 글도 화면 가운데까지 스크롤되게 한다. 못 하면 어느 문단을 읽는지 가를 수 없다(#151). 보통
+    글로 찬 조각의 열 배가 넘게 길게 두어 쪽마다 바꾸지 않는다(#169). 한 글자짜리 문단만 상한까지
+    이어지는 식이면 조각이 더 길 수 있다. 요소로 두면 빈 칸이 읽히고 골라진다.
+  */
+  .clip::after {
     position: absolute;
     top: 0;
-    width: 100%;
+    left: 0;
+    width: 4000000px;
     height: 1px;
+    content: '';
   }
 
   /*
