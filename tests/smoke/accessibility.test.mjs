@@ -385,6 +385,9 @@ describe('Windows의 대비 테마, 화면 배율, 텍스트 크기', { skip: !c
     display.setResolution([1920, 1080]);
     display.setTextSize(200);
     app = await launchApp();
+    // 드라이버는 앱의 화면을 불러오기 전의 빈 문서에도 붙는다. 이때 배율은 이미 2인데 웹뷰의 크기는 아직 창에
+    // 맞지 않아 956×516으로 나온다(#207). 앱의 화면이 나온 뒤에 잰다.
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000, '첫 화면이 나오지 않았다');
     const size = () =>
       app.driver.executeScript(
         'return [devicePixelRatio, innerWidth, innerHeight, getComputedStyle(document.documentElement).fontSize]',

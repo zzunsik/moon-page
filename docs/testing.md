@@ -13,12 +13,13 @@
 | 웹 단위 테스트 | `npm run test:web` | `vitest run` |
 | scripts 자체 테스트 | `npm run test:scripts` | `node --test "scripts/*.test.mjs"` |
 | 화면 시험 | `npm run test:ui` | Playwright. 처음에 `npx playwright install --only-shell chromium` |
+| 화면 시험(Edge) | `npm run test:ui:windows` | Windows에서만. 깔린 Edge로 돌린다. `npm run check`에는 없다 |
 | 스크린샷 비교 | `npm run test:ui:shots` | Docker 필요. `scripts/ui-shots.mjs` |
 | 실제 앱 연기 시험 | `npm run test:smoke` | Windows·Linux. tauri-driver 필요. `scripts/smoke.mjs` |
 | 설치 시험 | `npm run test:installer` | 실제로 설치하고 지우므로 CI의 Windows에서만 돈다(`installer.yml`). 먼저 `npm run build:installer`. `npm run check`에는 없다 |
 
 - Rust 벤치: `npm run perf:rust`. 하나만 돌리려면 `cargo bench -p moon-text --bench reading`. `npm run check`에는 들어가지 않는다. 결과는 `docs/perf/<날짜>.md`에 조건과 함께 적는다(docs/architecture.md 9절).
-- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 `ci.yml`에는 들어가지 않고, 시간으로 단언하지 않는다. 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
+- 화면 측정: `npm run perf:web`. 지어낸 책으로 쪽 넘김과 스크롤 프레임을 잰다. `npm run check`와 `ci.yml`에는 들어가지 않고, 시간으로 단언하지 않는다. 꼭 재야 하는 값이 비면 실패한다(#185). 결과를 적는 곳은 Rust 벤치와 같다(`scripts/perf-web.mjs`).
 - 실제 앱 측정: `npm run perf:app`. Windows에서만 돈다. 아래 "성능"에 있다.
 - 테스트 하나만: `cargo nextest run -p moon-page <이름 일부>`, `npx vitest run src/App.test.ts`, `node --test scripts/test-guard.test.mjs`.
 - cargo-nextest는 따로 깔아야 한다(README "준비물").
@@ -74,6 +75,24 @@
 - 휠을 굴리자마자 누른 키는 스크롤하기 전의 자리를 본다. 브라우저가 휠의 스크롤을 다음 프레임에야 페이지에 알리기 때문이다. 어느 것이 먼저 올지는 그때그때 달라, 휠의 스크롤을 막아 두었다가 키를 처리한 바로 뒤에 옮겨서 본다(`many-chapters.test.ts`의 `wheelThenKey`, #175). 긴 제목이 섞인 긴 목차는 `?book=many_names`로 연다.
 - 키로 스크롤한 뒤 또 키를 누르려면 `scrollend`를 기다린다. 앞 키의 스크롤이 끝나는 순간에 온 키는 Chromium이 버린다(`about.test.ts`의 `scrollBy`, #76).
 
+### Windows의 Edge로 돌리는 시험
+
+앱은 Windows의 WebView2에서 돌고, CI의 `ui` job은 Linux의 Chromium에서 돈다. 글꼴 높이처럼 Windows에서만 다른 것을 `ui-windows` job이 본다(#185).
+
+- 넣을 파일이 아니라 뺄 파일을 `playwright.windows.config.ts`에 까닭과 함께 적는다. 새 시험 파일은 적지 않아도 돈다. 글꼴 높이, 긴 목록, 키보드 이동, 읽던 자리를 보는 파일은 빼지 않는다.
+- Edge에서 조건을 만들 수 없는 시험 하나(배율 150%의 소수 px 창)만 따로 뺀다. 실패하는 시험을 여기에 더하지 않는다.
+- 두 OS에서 도는 시험에 OS마다 다른 기대값을 두지 않는다.
+- Edge는 페이지마다 `/favicon.ico`를 찾는다. 404면 콘솔 오류가 되므로 시험용 서버가 빈 답을 준다(`tests/ui/vite.config.ts`).
+- Edge는 headless에서도 창에 제목 줄과 주소창이 있다. 창의 크기는 `scaled.ts`의 `resizeWindow`로만 바꾼다. 대화 상자의 끝에서 Tab을 누르면 초점이 창의 도구 막대로 나가므로, 초점이 온 것을 본 뒤에 누른다.
+
+### 느려짐 기준
+
+`many-rows.test.ts`가 장 5,000개인 목차, 검색 결과 10,000개, 책 1,000권인 서재를 본다. 시간은 러너마다 달라 견주지 않는다. `cost.ts`의 `costOf`로 동작 하나에 든 배치 횟수, 배치한 화면의 객체 수, 스타일을 다시 계산한 요소 수를 센다(#185).
+
+- 줄이 많은 화면이나 목록의 동작을 더하면 여기에도 더한다. 상한은 지금 값이 아니라 줄마다 일할 때의 값과 견줘 정한다.
+- 줄을 모두 만드는 목차에서는 스타일 수를 견주지 않는다. 글꼴이 언제 오는지에 따라 같은 코드에서도 세 배까지 달라졌다.
+- 상한을 넘으면 상한을 올리기 전에 줄마다 하는 일이 생겼는지 본다.
+
 ### 스크린샷이 늘 같게 그려지는 조건
 
 같은 코드의 그림이 가끔 달라졌다(#99, #188). 원인마다 조건을 하나씩 고정한다.
@@ -99,6 +118,7 @@
 - 앱은 임시 데이터 폴더로 띄운다(`MOON_PAGE_DATA_DIR`, 개발 빌드만). 실제 데이터 폴더에 파일을 만들거나 고치지 않는다. 폴더를 미리 채우거나 다시 켤 때는 `makeDataDir`로 만들어 `launchApp`에 넘긴다.
 - WebView2의 데이터 폴더는 `launchApp`이 켤 때마다 새로 만들고 닫을 때 지운다. `RUNNER_TEMP`가 있으면 그 아래에, 없으면 OS의 임시 폴더에 둔다. GitHub 러너의 C:에 두면 디스크가 느린 때에 첫 화면이 15초를 넘기도 했다(#145). 지우지 못하면 알리기만 하고 시험은 실패하지 않는다. `launchApp`을 거치지 않고 직접 띄운 앱은 앱의 기본 폴더(docs/architecture.md 6.6절의 `EBWebView`)를 쓴다.
 - 앱은 하나만 뜬다. `launchApp`은 앞에 띄운 앱이 끝나기를 기다린다. 개발하던 앱이 떠 있으면 닫고 돌린다.
+- `launchApp`은 앱의 화면이 나오기를 기다리지 않는다. 막 돌아온 때에는 드라이버가 빈 문서(`about:blank`)에 붙어 있고 웹뷰의 크기도 창과 다를 수 있다. 앱의 요소가 나온 뒤에 잰다(#207).
 - 드라이버는 4444와 4445 포트를 쓴다. msedgedriver는 tauri-driver보다 늦게 끝나므로, 앱을 닫을 때 앱과 두 드라이버의 프로세스가 모두 끝나기를 기다린다(`launch.mjs`의 `stop`). 다른 작업의 msedgedriver가 떠 있으면 이름만 보고 구별하지 못해 앱을 닫을 때마다 실패한다. 그 작업을 끝내고 돌린다.
 - 실패 문구로 원인을 가른다. "드라이버를 띄우지 못했습니다"는 앱을 띄우기 전의 실패이고, "드라이버는 떴지만 앱을 열지 못했습니다"는 그 뒤의 실패다.
 - 로그에 `connect failed: 10055`가 있고 "드라이버는 떴지만 앱을 열지 못했습니다: … unable to connect to renderer"로 실패하면 앱의 문제가 아니다. Windows 11과 Server 2025에서 msedgedriver의 소켓에 자동 할당된 포트가 65535번이면 연결이 실패한다. CI는 `smoke` job에서 이 포트를 자동 할당 범위에서 뺀다. 내 PC의 설정은 바꾸지 않으므로 로컬에서는 드물게 날 수 있다. msedgedriver 161부터는 고쳐져 있어, 그 버전이 되면 `ci.yml`의 단계와 이 항목을 지운다(#112).

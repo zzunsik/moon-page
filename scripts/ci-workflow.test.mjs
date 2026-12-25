@@ -362,6 +362,48 @@ describe('화면 시험을 나눠 돌린다(#144)', () => {
   });
 });
 
+describe('화면 시험을 Windows의 Edge로도 돌린다(#185)', () => {
+  const config = read('playwright.windows.config.ts');
+  const job = all['ui-windows'];
+
+  test('Windows 러너에서 Edge로 돌고, 묶음이 빠지지 않으며 하나가 실패해도 나머지가 끝까지 돈다', () => {
+    assert.equal(
+      scripts['test:ui:windows'],
+      `${scripts['test:ui']} --config playwright.windows.config.ts`,
+    );
+    assert.match(config, /channel: 'msedge'/);
+    assert.match(job, /^ {4}runs-on: windows-latest$/m);
+    const list = /^ {6}fail-fast: false\n {6}matrix:\n {8}shard: \[([\d, ]+)\]\n {4}\w/m.exec(
+      job,
+    )?.[1];
+    assert.ok(list, 'matrix에는 shard만 둔다. job-total이 묶음 수와 같아야 한다');
+    const shards = list.split(', ').map(Number);
+    assert.deepEqual(
+      shards,
+      shards.map((_, i) => i + 1),
+    );
+    assert.deepEqual(runCommands(job), [
+      'npm ci',
+      'npm run test:ui:windows -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}',
+    ]);
+  });
+
+  test('돌리지 않는 파일은 이름을 하나씩 적고, 모두 있는 파일이다', () => {
+    const [, list] = /const linuxOnly = \[\n([\s\S]*?)\n\];/.exec(config);
+    const files = list
+      .split('\n')
+      .map((line) => /^ {2}'([\w-]+\.test\.ts)', \/\/ \S/.exec(line)?.[1]);
+    for (const file of files) {
+      assert.ok(file, `파일 이름과 까닭을 한 줄씩 적는다:\n${list}`);
+      assert.ok(existsSync(new URL(`tests/ui/${file}`, root)), `${file}이 없습니다`);
+    }
+    assert.match(config, /testIgnore: linuxOnly,/);
+    // 시험 하나씩 빼는 것은 Edge에서 만들 수 없는 조건 하나뿐이다.
+    assert.doesNotMatch(config, /testMatch|grep:/);
+    assert.match(config, /const impossible = \/화면 배율 150% 너비가 소수 px인 창에서도\/;/);
+  });
+});
+
 /**
  * ci.yml의 판정 단계를 GitHub처럼 `bash -e`로 돌린다. 입력은 env로 받고 결과는 GITHUB_OUTPUT에 쓴다.
  * @param {string} before 앞에 둘 셸 코드(gh 흉내)
@@ -395,12 +437,17 @@ describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', () 
   const finished = (changes = {}) => ({
     ...{ 'build-plan': 'success', rust: 'success', web: 'success' },
     ...{ 'ui (1)': 'success', 'ui (2)': 'success', 'ui (3)': 'success', 'ui-shots': 'success' },
+    ...{ 'ui-windows (1)': 'success', 'ui-windows (2)': 'success' },
+    ...{ 'ui-windows (3)': 'success', 'ui-windows (4)': 'success' },
     ...{ 'app-build (windows-latest)': 'success', perf: 'success', smoke: 'success' },
     ...{ 'smoke-issue': 'skipped', 'test-guard': 'success', 'ci-passed': 'success' },
     ...changes,
   });
   const success = Object.fromEntries(
-    ['rust', 'web', 'ui', 'ui-shots', 'app-build', 'perf', 'smoke'].map((job) => [job, 'success']),
+    ['rust', 'web', 'ui', 'ui-windows', 'ui-shots', 'app-build', 'perf', 'smoke'].map((job) => [
+      job,
+      'success',
+    ]),
   );
 
   /** PR 본문을 고쳤을 때 앞선 실행들(새것부터)을 보고 정한 것. */
