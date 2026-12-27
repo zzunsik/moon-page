@@ -127,7 +127,7 @@ const effects: Record<Action, Effect> = {
   close: {
     before: async (page) => {
       await page.keyboard.press('Enter');
-      await expect(button(page, '서재')).toBeFocused();
+      await expect(page.getByRole('toolbar', { name: '도구 막대' })).toBeFocused();
     },
     done: async (page) => (await page.getByRole('toolbar').count()) === 0,
   },
@@ -384,6 +384,8 @@ test.describe('단축키 목록', () => {
   test('막대와 서랍에서 열어도 닫으면 있던 곳으로 돌아온다', async ({ page }) => {
     await openBook(page, 'short');
     await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await expect(button(page, '서재')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(button(page, '목차')).toBeFocused();
     await page.keyboard.press('F1');

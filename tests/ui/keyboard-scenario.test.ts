@@ -100,6 +100,8 @@ for (const [name, width, height, settings] of [
 
     // 막대와 목차: 막대 → 서랍 → 본문 차례로 돈다.
     await page.keyboard.press('Enter');
+    await expect(page.getByRole('toolbar', { name: '도구 막대' })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
     await expect(button(page, '서재')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
