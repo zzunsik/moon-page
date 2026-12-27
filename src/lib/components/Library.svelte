@@ -3,7 +3,6 @@
   import { tick } from 'svelte';
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
-  import { appInfo } from '../ipc/commands';
   import { markLibrary } from '../perf';
   import { lastBookOpenedLate, lastBookWritten } from '../reader/book.svelte';
   import { files } from '../state/files.svelte';
@@ -38,7 +37,6 @@
   let { covering, panelOpen = $bindable(), pickingBooks = $bindable() }: Props = $props();
 
   const id = $props.id();
-  const info = appInfo();
   const sorts = (['recent', 'title', 'added'] as const).map((value) => ({
     value,
     label: text(`library.sort.${value}`),
@@ -377,18 +375,6 @@
     {:else}
       <div class="empty"><p>{text('library.loading')}</p></div>
     {/if}
-    <footer>
-      <span>{text('app.name')}</span>
-      <span class="version" aria-live="polite">
-        {#await info}
-          {text('start.version.loading')}
-        {:then { version }}
-          {text('start.version.ready', { version })}
-        {:catch}
-          {text('start.version.failed')}
-        {/await}
-      </span>
-    </footer>
   </main>
 </div>
 
@@ -533,12 +519,5 @@
     border: 1px dashed var(--muted);
     border-radius: var(--radius-control);
     font-size: var(--ui-md);
-  }
-
-  footer {
-    margin-top: var(--space-32);
-    color: var(--muted);
-    font-size: var(--ui-sm);
-    text-align: center;
   }
 </style>
