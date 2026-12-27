@@ -51,8 +51,12 @@ describe('실제 앱', () => {
   });
 
   test('앱 정보의 버전이 Cargo.toml의 버전과 같다', async () => {
-    const click = async (locator) =>
-      (await app.driver.wait(until.elementLocated(locator), 15_000)).click();
+    const click = async (locator) => {
+      const control = await app.driver.wait(until.elementLocated(locator), 15_000);
+      // 시트의 바닥에 붙은 줄이 덮지 않게 가운데로 올린다.
+      await app.driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
+      await control.click();
+    };
     await click(By.css(`button[aria-label="${text('settings.open')}"]`));
     await click(By.xpath(`//button[normalize-space()='${text('about.title')}']`));
     const name = `dt[normalize-space()='${text('app.name')}']`;
