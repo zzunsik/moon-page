@@ -196,6 +196,15 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     assert.deepEqual(read, expected);
   });
 
+  test('Enter로 부른 막대는 이름이 있고 초점을 받는다', async () => {
+    await press(app.driver, Key.ENTER);
+    const { only } = await screen(({ role, focused }) => role === 'toolbar' && focused);
+    assert.equal(only('toolbar', text('reader.toolbar')).focused, true);
+    await press(app.driver, Key.ENTER);
+    const bar = async () => (await app.driver.findElements(By.css('[role="toolbar"]'))).length;
+    await app.driver.wait(async () => (await bar()) === 0, 5_000, '막대가 닫히지 않았다');
+  });
+
   test('검색은 찾은 수를 알리고 결과의 차례를 읽는다', async () => {
     await press(app.driver, 'f', true);
     await screen(({ role, focused }) => role === 'textbox' && focused);

@@ -166,10 +166,14 @@ test.describe('도구 막대 숨기기', () => {
     await stays(page, '포인터');
 
     await page.keyboard.press('Enter');
-    await expect(button(page, '서재')).toBeFocused();
+    await expect(bar(page)).toBeFocused();
     await page.mouse.move(480, 400);
     await page.clock.runFor(60_000);
-    await stays(page, '초점');
+    await stays(page, '막대의 초점');
+    await page.keyboard.press('Tab');
+    await expect(button(page, '서재')).toBeFocused();
+    await page.clock.runFor(60_000);
+    await stays(page, '단추의 초점');
 
     // 초점이 막대를 나가면 그때부터 잰다.
     await page.keyboard.press('Tab');
@@ -216,7 +220,7 @@ test.describe('도구 막대 숨기기', () => {
   test('막대에서 Enter는 본문의 키가 아니라 초점이 있는 단추를 누른다', async ({ page }) => {
     await openBook(page, 'short');
     await page.keyboard.press('Enter');
-    await expect(button(page, '서재')).toBeFocused();
+    await expect(bar(page)).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await expect(button(page, '전체 화면')).toBeFocused();
     await page.keyboard.press('ArrowLeft');
