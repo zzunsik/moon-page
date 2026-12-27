@@ -282,16 +282,17 @@ for (const [name, width, settings] of views) {
     test.use({ viewport: { width, height: 720 } });
 
     for (const [how, jump] of Object.entries(jumps)) {
-      test(`7a ${how}로 끝을 보고 원래 자리로 돌아오면 "다 읽음"이 아니다`, async ({ page }) => {
-        await jumpToEnd(page, settings, jump);
-        await page.keyboard.press('Enter');
-        await button(page, '원래 자리로').click();
-        await expect.poll(() => percent(page)).toBeLessThan(50);
-        const left = await percent(page);
-        await toLibrary(page);
-        await expectUnfinished(page);
-        await expect(status(page)).toHaveText(`${left}% · 오늘`);
-      });
+      // Ctrl+End는 돌아올 자리를 남기지 않는다. 앞으로 옮기는 것은 아래에서 본다.
+      if (how !== 'Ctrl+End')
+        test(`7a ${how}로 끝을 보고 원래 자리로 돌아오면 "다 읽음"이 아니다`, async ({ page }) => {
+          await jumpToEnd(page, settings, jump);
+          await page.keyboard.press('Alt+ArrowLeft');
+          await expect.poll(() => percent(page)).toBeLessThan(50);
+          const left = await percent(page);
+          await toLibrary(page);
+          await expectUnfinished(page);
+          await expect(status(page)).toHaveText(`${left}% · 오늘`);
+        });
 
       test(`7b ${how}로 끝에 간 채로 책을 닫으면 "다 읽음"이다`, async ({ page }) => {
         await jumpToEnd(page, settings, jump);
