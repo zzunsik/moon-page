@@ -4,7 +4,7 @@ import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../src/lib/ipc/types/ViewPos';
 import { contrast } from '../../src/lib/theme/contrast';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 type Read =
   ['open', number] | ['close'] | ['close_ready'] | ['choose', number | null] | ['save', ViewPos];
@@ -548,7 +548,7 @@ test('서재로 나가자마자 창을 닫아도 앞의 책이 닫힌 뒤에 답
 
 test('서재에서 창을 닫으면 바로 답한다', async ({ page }) => {
   await page.goto('/app.html');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await sendApp(page, { type: 'close_requested' });
   await expect.poll(() => reads(page)).toEqual([['close_ready']]);
 });
@@ -590,7 +590,7 @@ test('서재로 나가면 마지막 위치를 저장한 뒤 닫는다', async ({
   await page.keyboard.press('PageDown');
   await page.keyboard.press('Control+w');
 
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))
     .toEqual(['open', 'save', 'close']);
@@ -645,7 +645,7 @@ test('어느 책인지 확인하지 못하면 위치가 저장되지 않는다�
   await send(page, { type: 'position_not_saved' });
   await expect(band).toHaveCount(1);
   await page.keyboard.press('Control+w');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect(band).toHaveCount(0);
 });
 
@@ -786,7 +786,7 @@ test('후보에서 고른 책을 열고, 그만두면 서재로 돌아간다', a
   await page.goto('/app.html?book=short&choose');
   await expect(page.getByRole('radio')).toHaveCount(3);
   await page.keyboard.press('Escape');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect.poll(() => reads(page)).toEqual([['open', 1], ['close']]);
 });
 
@@ -835,7 +835,7 @@ test('고른 책을 여는 동안 나가면 그 세션도 닫는다', async ({ p
   await page.getByRole('button', { name: '이어 읽기' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Control+w');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))
@@ -964,7 +964,7 @@ test('글자를 200%로 키운 최소 창에서도 후보 대화 상자의 단�
 test('열지 못하면 서재에서 알린다', async ({ page }) => {
   await page.goto('/app.html?book=short&reader_open=file_locked');
   await expect(page.getByText('다른 프로그램이 파일을 쓰고 있습니다.')).toBeVisible();
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 });
 
 test('다음 조각을 읽지 못하면 넘길 때 알리고, 다시 시도하면 넘어간다', async ({ page }) => {

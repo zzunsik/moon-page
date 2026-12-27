@@ -2,19 +2,19 @@ import { test as base, expect, type Page } from '@playwright/test';
 
 /** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
 export const screens = [
-  { name: 'start', path: '/app.html', ready: '버전 9.8.7' },
+  { name: 'start', path: '/app.html', ready: '아직 서재에 책이 없습니다' },
   { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
   { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
   { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
   { name: 'update-question', path: '/app.html?ask_update', ready: '업데이트 확인을 할까요?' },
   { name: 'update-band', path: '/app.html?update=9.9.0', ready: '새로운 9.9.0 버전이 있습니다.' },
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
-  { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
+  { name: 'settings', path: '/app.html', ready: '아직 서재에 책이 없습니다', press: '설정' },
   // 시트가 창보다 길면 안에서 스크롤돼 아래쪽이 그림에서 잘린다. 다 들어가는 높이로 본다.
   {
     name: 'settings-pairs',
     path: '/app.html?pairs',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     height: 2220,
   },
@@ -22,7 +22,7 @@ export const screens = [
   {
     name: 'settings-fonts',
     path: '/app.html?fonts=2&font_import=font_too_large&settings={"typo.font":{"user":1}}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '글꼴 파일 불러오기(ttf, otf)',
     result: '글꼴 파일이 너무 큽니다.',
@@ -32,7 +32,7 @@ export const screens = [
   {
     name: 'about',
     path: '/app.html?info={"notices_available":true}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '120.0.0.0',
@@ -40,7 +40,7 @@ export const screens = [
   {
     name: 'about-dev',
     path: '/app.html',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '설치 파일로 설치한 앱에만',
@@ -48,7 +48,7 @@ export const screens = [
   {
     name: 'notices',
     path: '/app.html?info={"notices_available":true}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '120.0.0.0',
@@ -284,7 +284,7 @@ export const screens = [
   {
     name: 'folder-added',
     path: `/app.html?folder=${encodeURIComponent('{"existing":3,"unreadable":1,"fresh":12,"deep":true}')}`,
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '폴더 추가',
     shows: '8단계보다 깊은 폴더는 건너뛰었습니다.',
   },
@@ -466,6 +466,12 @@ export const settled = (page: Page) =>
       await Promise.allSettled(moving.map((each) => each.finished));
     }
   });
+
+/** 서재가 뜨고 책 목록도 올 때까지 기다린다. 위에 대화 상자가 떠 있어도 된다. */
+export async function libraryShown(page: Page): Promise<void> {
+  await expect(page.locator('h1').filter({ hasText: /^서재$/ })).toBeVisible();
+  await expect(page.getByText('서재를 불러오는 중입니다.')).toHaveCount(0);
+}
 
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
 export const test = base.extend<{ noErrors: void }>({
