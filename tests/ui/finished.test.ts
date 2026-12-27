@@ -351,6 +351,108 @@ for (const [name, width, settings] of views) {
   });
 }
 
+/** 둘째 장을 읽다가 목차에서 마지막 장으로 건너뛴다. 끝은 아직 보이지 않고, 서랍은 열려 있다. */
+async function jumpToLastChapter(page: Page, settings: Setup) {
+  await open(page, 'short', short.toc.items[1].byte, settings);
+  expect(await atEnd(page, 'short')).toBe(false);
+  await page.keyboard.press('Control+t');
+  await page.locator('aside ol').getByRole('button', { name: '제3화 3번째 정류장' }).click();
+  await expect.poll(() => percent(page)).toBeGreaterThan(60);
+  await expect.poll(async () => (await visible(page)).text.slice(0, 3)).toBe('제3화');
+  expect(await atEnd(page, 'short'), '건너뛴 화면에 끝이 없다').toBe(false);
+}
+
+const small: Setup = { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.margin': 'narrow' };
+interface Reveal {
+  name: string;
+  size: [number, number];
+  settings: Setup;
+  /** 넘기지 않고 배치만 바꿔 끝을 보이게 한다. */
+  reveal: (page: Page) => Promise<void>;
+  /** 배치를 되돌려 끝을 다시 감춘다. */
+  hide: (page: Page) => Promise<void>;
+}
+const reveals: Reveal[] = [
+  {
+    name: '서랍을 닫아, 두 단',
+    size: [1300, 1000],
+    settings: { ...twoColumns, 'typo.size': 14 },
+    reveal: closeDrawer,
+    hide: async (page) => {
+      await page.keyboard.press('Control+t');
+      await expect(page.locator('aside')).toBeVisible();
+    },
+  },
+  ...views.flatMap(([name, width, settings]): Reveal[] => [
+    {
+      name: `창을 키워, ${name}`,
+      size: [width, 720],
+      settings: { ...settings, 'typo.size': 14 },
+      reveal: async (page) => {
+        await closeDrawer(page);
+        expect(await atEnd(page, 'short')).toBe(false);
+        await page.setViewportSize({ width, height: 2600 });
+      },
+      hide: (page) => page.setViewportSize({ width, height: 720 }),
+    },
+    {
+      name: `글자를 줄여, ${name}`,
+      size: [width, 1400],
+      settings: { ...settings, 'typo.size': 32 },
+      reveal: async (page) => {
+        await closeDrawer(page);
+        expect(await atEnd(page, 'short')).toBe(false);
+        await change(page, small);
+      },
+      hide: (page) => change(page, { 'typo.size': 32 }),
+    },
+  ]),
+];
+
+for (const { name, size, settings, reveal, hide } of reveals) {
+  test.describe(`건너뛴 뒤 끝이 보이게 됨: ${name}`, () => {
+    test.use({ viewport: { width: size[0], height: size[1] } });
+
+    test.beforeEach(async ({ page }) => {
+      await jumpToLastChapter(page, settings);
+      await reveal(page);
+      await expect.poll(() => atEnd(page, 'short')).toBe(true);
+      await expect.poll(() => percent(page)).toBe(100);
+    });
+
+    test('7a 원래 자리로 돌아와 닫으면 "다 읽음"이 아니다', async ({ page }) => {
+      await page.keyboard.press('Alt+ArrowLeft');
+      await expect.poll(async () => (await visible(page)).text.slice(0, 3)).toBe('제2화');
+      expect(await atEnd(page, 'short'), '돌아온 화면에 끝이 없다').toBe(false);
+      await expect.poll(() => percent(page)).toBe(33);
+      await toLibrary(page);
+      await expect(status(page)).toHaveText('33% · 오늘');
+      await expectUnfinished(page);
+    });
+
+    test('7b 끝이 보이는 채로 닫으면 "다 읽음"이다', async ({ page }) => {
+      await toLibrary(page);
+      await expectFinished(page);
+    });
+
+    test('7c 끝이 다시 가린 뒤 이어 읽어 끝에 닿으면 "다 읽음"이 남는다', async ({ page }) => {
+      await hide(page);
+      await expect.poll(() => atEnd(page, 'short')).toBe(false);
+      await expect.poll(() => percent(page)).toBeLessThanOrEqual(99);
+      await closeDrawer(page);
+      // 서랍은 닫으면 끝이 도로 보인다. 앞 쪽부터 읽는다.
+      if (await atEnd(page, 'short')) await page.keyboard.press('PageUp');
+      await expect.poll(() => atEnd(page, 'short')).toBe(false);
+      expect(await readToEnd(page, 'short', settings)).toBeGreaterThan(0);
+      await expect.poll(() => percent(page)).toBe(100);
+      await page.keyboard.press('Control+Home');
+      await expect.poll(() => percent(page)).toBe(0);
+      await toLibrary(page);
+      await expectFinished(page);
+    });
+  });
+}
+
 /** 스크롤 모드에서 마지막 줄의 아래쪽이 화면 아래로 `hidden`px 가리게 둔다. */
 const hideLastLine = (page: Page, hidden: number) =>
   page.evaluate((hidden) => {
