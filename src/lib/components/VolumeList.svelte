@@ -162,7 +162,7 @@
 
 <ul
   bind:this={list}
-  class:dragging={dragged}
+  class={{ dragging: dragged }}
   aria-labelledby={labelledby}
   onpointermove={(event) => void drag(event)}
   onpointerup={drop}
@@ -170,18 +170,17 @@
   onlostpointercapture={lost}
 >
   {#each shown as volume, index (volume.item.book)}
-    {@const { item, file_name: name } = volume}
-    {@const lifted = dragged?.book === item.book}
+    {const { item, file_name: name } = $derived(volume)}
+    {const lifted = $derived(dragged?.book === item.book)}
     <!-- 줄 안의 단추에 초점이 있을 때 온 키를 받는다. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <li
       data-volume={item.book}
-      class:slot={lifted}
+      class={{ slot: lifted }}
       onkeydown={(event) => onkeydown(event, item.book)}
     >
       <div
-        class="row"
-        class:lifted
+        class={['row', { lifted }]}
         style:transform={lifted ? `translateY(${dragged!.offset}px)` : undefined}
       >
         <!-- 키보드로는 Alt+↑/↓와 단추로 옮긴다. -->
@@ -200,7 +199,7 @@
           >
             {name}
           </button>
-          <small id="{labelledby}-{item.book}" class:missing={item.missing}>
+          <small id="{labelledby}-{item.book}" class={{ missing: item.missing }}>
             {item.missing ? text('library.status.missing') : volumeStatus(volume)}
           </small>
           {#if item.missing}

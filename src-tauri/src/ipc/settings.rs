@@ -197,7 +197,7 @@ mod tests {
             reader_columns: store::Columns::Two,
             typo_font: store::Font::User(7),
             typo_margin: store::Margin::Wide,
-            typo_align: store::Align::Left,
+            typo_align: store::Align::Justify,
             theme_name: store::Theme::Custom,
             theme_custom: Some(store::CustomTheme {
                 background: "#102030".to_owned(),

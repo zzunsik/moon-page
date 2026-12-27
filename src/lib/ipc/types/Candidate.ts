@@ -19,4 +19,8 @@ size: number | null,
 /**
  * 유닉스 밀리초.
  */
-last_opened_at: number | null, };
+last_opened_at: number | null, 
+/**
+ * 다 읽은 적이 있을 때만 있다.
+ */
+finished?: boolean, };

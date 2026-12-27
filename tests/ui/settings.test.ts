@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 // docs/DESIGN.md 3.1절의 --bg와 --fg, 3.4절의 처음 사용자 색
 const light = 'rgb(251, 248, 241)';
@@ -20,7 +20,7 @@ const opener = (page: Page) => page.getByRole('button', { name: '설정', exact:
 async function start(page: Page, settings: object = {}, query: Record<string, string> = {}) {
   const params = new URLSearchParams({ settings: JSON.stringify(settings), ...query });
   await page.goto(`/app.html?${params}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 async function openSheet(page: Page, settings: object = {}, query: Record<string, string> = {}) {
@@ -225,7 +225,7 @@ test.describe('키보드', () => {
 
     const order = [await focused(page)];
     const rings = [await page.locator(':focus').evaluate((e) => getComputedStyle(e).outline)];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 25; i++) {
       await page.keyboard.press('Tab');
       order.push(await focused(page));
       // 라디오는 투명하고, 포커스 표시는 그것을 감싼 타일에 그린다.
@@ -257,15 +257,16 @@ test.describe('키보드', () => {
       '최대 줄 길이',
       '여백',
       '문단 간격',
-      '양쪽',
+      '왼쪽',
       '첫 줄 들여쓰기',
       '넘김 애니메이션',
       '업데이트 확인',
+      '단축키 보기',
       '데이터 폴더 열기',
       '앱 정보',
       '기본값으로 되돌리기',
     ]);
-    expect(rings).toEqual(Array(21).fill('2px solid rgb(154, 74, 46)'));
+    expect(rings).toEqual(Array(22).fill('2px solid rgb(154, 74, 46)'));
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { name: '보기 설정' })).toBeHidden();

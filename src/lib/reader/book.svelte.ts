@@ -9,6 +9,7 @@ import {
   readerOpen,
   readerSavePosition,
   readerSeek,
+  readerSeenEnd,
   readerSegment,
   readerSetEncoding,
   readerSetUnwrap,
@@ -26,6 +27,7 @@ import type { SegmentAt } from '../ipc/types/SegmentAt';
 import type { TocItem } from '../ipc/types/TocItem';
 import type { TocKind } from '../ipc/types/TocKind';
 import type { ViewPos } from '../ipc/types/ViewPos';
+import { progressOf } from '../reading-status';
 import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
@@ -47,6 +49,8 @@ interface Options {
   screen: Screen;
   /** 자리를 옮기거나 글을 다시 만들기 전에, 화면이 아직 알리지 않은 자리를 알리게 한다. */
   flush: () => void;
+  /** 페이지 모드인지. 조각을 다르게 나누면 쪽의 경계도 달라진다. */
+  paged: () => boolean;
 }
 
 /** 책의 목차. 장이 거의 없는 책이면 글자 수로 나눈 부분이다. */
@@ -59,6 +63,8 @@ export interface Contents {
 let previous: Promise<void> = Promise.resolve();
 /** 앞의 책에서 읽은 것이 저장소에 다 들어간 때. 읽지 못하고 닫은 책은 기다리지 않는다. */
 let written: Promise<void> = Promise.resolve();
+/** 다 열리기 전에 닫은 책이 그 뒤에 열렸는지. 열렸으면 서재의 차례와 읽은 때가 바뀐다. */
+let openedLate: Promise<boolean> = Promise.resolve(false);
 /** 지금 열린 책의 위치를 보내는 것. */
 let currentSaver: PositionSaver | null = null;
 
@@ -74,12 +80,27 @@ export async function lastBookWritten(): Promise<void> {
   await written;
 }
 
+/** 닫은 책이 닫은 뒤에 열렸으면 참이다. 한 번만 알린다. */
+export async function lastBookOpenedLate(): Promise<boolean> {
+  const late = openedLate;
+  openedLate = Promise.resolve(false);
+  return late;
+}
+
 /** 열린 책과 닫는 중인 책의 위치, 북마크, 고른 인코딩을 Rust에 다 보낼 때까지 기다린다. */
 export async function positionsSent(): Promise<void> {
   await currentSaver?.finish();
   await currentBookmarks?.finish();
   await currentBook?.changesSent();
   await written;
+}
+
+/** 한 곳에 와서 다른 곳으로 건너뛸 때까지. */
+interface Visit {
+  /** 건너뛰어 왔고, 거기서 넘기거나 스크롤해 책의 끝에 닿은 적이 없다. */
+  jumped: boolean;
+  /** 앞서 알린 화면에 책의 마지막 글이 보였는지. 아직 알리지 않았으면 `null`이다. */
+  atEnd: boolean | null;
 }
 
 /** 글을 다시 만드는 일 하나. */
@@ -89,6 +110,26 @@ interface Change {
   send: () => Promise<SegmentAt>;
   apply: () => void;
   retry: () => void;
+}
+
+function isSamePlace(a: SegmentAt, b: SegmentAt | null): boolean {
+  return a.segment.start === b?.segment.start && a.para === b.para && a.ch === b.ch;
+}
+
+/** 두 조각을 배치하면 쪽이 똑같이 나뉘는지. 제목은 본문과 모양이 다르다. */
+function isLaidOutSame(a: Segment, b: Segment): boolean {
+  return (
+    a.start === b.start &&
+    a.end === b.end &&
+    a.paragraphs.every(({ heading }, i) => heading === b.paragraphs[i]?.heading)
+  );
+}
+
+/** 그 자리의 원본 바이트. 문단의 처음은 정확하고, 문단 안에서는 글자 수의 비율로 어림한다. */
+function byteNear({ segment, para, ch }: SegmentAt): number {
+  const { b, t } = segment.paragraphs[para];
+  const end = segment.paragraphs[para + 1]?.b ?? segment.end;
+  return b + Math.floor(((end - b) * ch) / Math.max(1, t.length));
 }
 
 /** 읽기 화면에 열린 책. 화면 하나에 한 번만 쓴다. */
@@ -103,6 +144,8 @@ export class OpenBook {
   at = $state.raw<SegmentAt | null>(null);
   /** 화면이 아니라 여기서 자리를 옮긴 횟수. 바뀌면 화면을 `at`에서 새로 그린다. */
   jumps = $state(0);
+  /** 옮기지 않고 같은 끝을 새 조각으로 다시 편 횟수. 바뀌면 본문만 새로 그린다. */
+  refits = $state(0);
   /** 작품에서 이 책 다음의 파일. 책의 끝에 닿아야 묻는다. */
   next = $state.raw<NextFile | null>(null);
   /**
@@ -123,8 +166,10 @@ export class OpenBook {
   /** 인코딩을 고르지 않았고 글자가 깨져 보일 것 같다. */
   suspect = $state(false);
 
+  /** 책의 마지막 글이 화면에 보이는지. */
+  atEnd = $state(false);
   /** 읽은 만큼. 장 색인이 끝나기 전에도 안다. */
-  readonly progress = $derived(this.ready?.size ? this.byte / this.ready.size : 0);
+  readonly progress = $derived(progressOf(this.byte, this.ready?.size ?? 0, this.atEnd));
   /** 지금 읽는 장의 번호. 모르거나 첫 장보다 앞이면 `null`이다. */
   readonly chapter = $derived(
     typeof this.toc === 'object' ? chapterAt(this.toc.items, this.byte) : null,
@@ -163,6 +208,8 @@ export class OpenBook {
   readonly #saver = new PositionSaver(
     async (at) => {
       const byte = await readerSavePosition(this.#session!, at);
+      // 마지막 쪽에서 끝이 아닌 %가 잠깐 보이지 않게 함께 바꾼다.
+      await this.#ended;
       if (at !== this.#landed) this.byte = byte;
     },
     (reason) => alerts.show(reason, { background: true }),
@@ -173,6 +220,8 @@ export class OpenBook {
   /** 지금 읽는 책. 다른 책을 골랐거나 합쳤으면 열라고 한 책이 아니다. */
   #book: number;
   #session: number | null = null;
+  /** Rust가 책을 열어 서재에 적었는지. 화면에 보이기 전에 닫았을 수 있다. */
+  #opened = false;
   #closed = false;
   #askedNext = false;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
@@ -189,14 +238,33 @@ export class OpenBook {
    * 않는다. 바꾸면 진행률이 끝까지 갔다가 되돌아온다(#41).
    */
   #landed: ViewPos | null = null;
+  /**
+   * 장 색인이 끝나기 전에 끝으로 왔으면 그때 받은 조각. 색인이 끝나면 장에서 나눠 쪽의 경계가 달라진다. 이
+   * 조각에서 센 마지막 쪽의 첫 글자로 다시 열면 그 앞 쪽이 나올 수 있다. 장의 끝이면 장 뒤의 빈 줄을 지나
+   * 다음 장의 제목까지 왔을 수도 있다(#183).
+   */
+  #earlyEnd: Segment | null = null;
+  /** 마지막으로 알린 화면에 책의 마지막 글이 보이는지. */
+  #ended: Promise<boolean> = Promise.resolve(false);
+  /** 지금 보는 곳에 어떻게 왔는지. 건너뛸 때마다 새로 만든다. */
+  #visit: Visit = { jumped: false, atEnd: null };
+  /**
+   * 건너뛰어 와서 책의 끝을 보는 중이면 그 끝. 결말만 보고 돌아갈 수 있어, 그대로 떠날 때만 다 읽은 것으로
+   * 적는다.
+   */
+  #peeked: number | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
   /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
   #changing: Promise<unknown> | null = null;
   /** 지금 인코딩을 적는 중이면 끝날 때. 뒤에 고른 것을 덮지 않게 기다린다. */
   #keeping: Promise<unknown> | null = null;
-  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했으면 저장한다. */
+  /** 바꾸는 동안 화면이 알린 자리. 바꾸지 못했거나 그동안 책을 떠나면 저장한다. */
   #missed: SegmentAt | null = null;
+  /** 바꾸는 동안 가려고 한 곳. `goes`는 몇 번째로 옮긴 것인지다. 책을 떠나면 `#missed`보다 먼저 쓴다. */
+  #awaited: { goes: number; to: SeekTo } | null = null;
+  /** 책이나 앱을 닫으려고 고른 것을 다 보내기를 기다린다. */
+  #leaving = false;
   /** 목차를 물은 횟수. 옛 글의 목차가 늦게 오면 버린다. */
   #tocs = 0;
   /**
@@ -235,6 +303,7 @@ export class OpenBook {
         this.#options.resume,
       );
       this.#session = result.session;
+      this.#opened = result.type === 'ready';
       if (this.#closed) return;
       if (result.type === 'ready') this.#start(result);
       else this.#ask(result.candidates, result.candidates[0]?.book ?? null);
@@ -254,6 +323,7 @@ export class OpenBook {
       const ready = await readerChoose(this.#session!, pick);
       // 고르면 세션이 새로 생기고 앞의 번호는 없어진다.
       this.#session = ready.session;
+      this.#opened = true;
       if (!this.#closed) this.#start(ready);
     } catch (reason) {
       // 파일이 바뀌었으면 후보도 다시 찾아야 한다. 나머지는 세션이 그대로라 다시 고를 수 있다.
@@ -262,7 +332,7 @@ export class OpenBook {
       // 나중에 띄운 대화 상자가 위에 온다.
       await tick();
       const retry = () => this.choose(pick);
-      alerts.show(reason, { on: { retry, relocate: () => void files.pick() } });
+      alerts.show(reason, { ofBook: true, on: { retry, relocate: () => void files.pick() } });
     }
   }
 
@@ -295,6 +365,48 @@ export class OpenBook {
     }
     if (byReader) this.#arrived = null;
     this.#place(at);
+  }
+
+  /**
+   * 화면에 마지막 글자까지 보이는 조각의 끝을 알린다. 없으면 `null`이다. 책의 마지막 글이면 다 읽은 것이다.
+   * 자리를 옮기지 않고 창이나 글자 크기만 바뀌어도 부른다. `byReader`는 독자가 넘기거나 스크롤해 왔다는
+   * 뜻이다.
+   */
+  seen(end: number | null, byReader: boolean): void {
+    if (this.#closed || !this.ready) return;
+    const visit = this.#visit;
+    // 앞의 답이 와야 건너뛴 뒤에 읽어서 왔는지 안다.
+    const ended = this.#ended.then(() => this.#isEnd(end, byReader, visit));
+    this.#ended = ended;
+    void ended.then(async (atEnd) => {
+      // 끝에서 돌아오면 새 자리의 %와 함께 바꾼다.
+      if (!atEnd) await this.#saver.finish();
+      if (ended === this.#ended) this.atEnd = atEnd;
+    });
+  }
+
+  async #isEnd(end: number | null, byReader: boolean, visit: Visit): Promise<boolean> {
+    // 창이나 글자 크기, 서랍 때문에 끝이 보이게 된 것은 읽어서 온 것이 아니다.
+    const hasRead = !visit.jumped || (byReader && visit.atEnd === false);
+    let isEnd: boolean;
+    try {
+      isEnd = end !== null && (await readerSeenEnd(this.#session!, end, hasRead));
+    } catch {
+      // 까닭은 Rust가 로그에 남겼고, 파일이 바뀐 것은 따로 알린다. 다음에 볼 때 다시 묻는다.
+      return false;
+    }
+    if (isEnd && hasRead) visit.jumped = false;
+    visit.atEnd = isEnd;
+    if (visit === this.#visit) this.#peeked = isEnd && visit.jumped ? end : null;
+    return isEnd;
+  }
+
+  /** 책의 끝으로 건너뛰어 와서 그대로 떠나면 다 읽은 것으로 적는다. */
+  async #finishPeeked(): Promise<void> {
+    await this.#ended;
+    const end = this.#peeked;
+    this.#peeked = null;
+    if (end !== null) await readerSeenEnd(this.#session!, end, true).catch(() => {});
   }
 
   #place(at: SegmentAt): ViewPos {
@@ -350,10 +462,12 @@ export class OpenBook {
     this.#finding = options.found ? mine : null;
     try {
       if (this.#changing) {
-        await this.#changing;
         // 장의 번호는 옛 목차의 것이다.
         if (typeof to === 'object') to = { byte: heading };
+        this.#awaited = { goes: mine, to };
+        await this.#changing;
       }
+      const indexed = typeof this.toc === 'object';
       const at = await readerSeek(this.#session!, to);
       if (options.far && !this.#closed && mine === this.#goes) {
         this.#options.flush();
@@ -371,8 +485,14 @@ export class OpenBook {
       const toEnd = this.landing === 'end';
       this.#landed = toEnd ? place : null;
       this.#arrived = toEnd ? heading : null;
+      this.#earlyEnd = toEnd && !indexed ? at.segment : null;
+      // `atEnd`는 새 화면이 알린 뒤에 바뀐다. 먼저 내리면 마지막 화면 안에서 옮길 때 %가 깜박인다.
       if (!toEnd) this.byte = heading;
+      this.#visit = { jumped: true, atEnd: null };
+      this.#peeked = null;
       this.jumps += 1;
+      // 기다리는 동안 색인이 끝났을 수 있다.
+      if (typeof this.toc === 'object') void this.#refitEnd();
       return at;
     } catch (reason) {
       if (mine === this.#goes) this.#heading = null;
@@ -383,6 +503,44 @@ export class OpenBook {
       this.failed(reason, retry);
       return null;
     }
+  }
+
+  /**
+   * 색인 전에 끝으로 와서 그대로 있으면, 장에서 나눈 조각으로 같은 끝을 다시 편다. 스크롤 모드에서 책의 끝은
+   * 그대로 둔다. 마지막 화면에 장 제목이 있으면 위 여백 때문에 저장한 자리가 한 줄쯤 다를 수 있지만, 다시 열면
+   * 같은 화면이 나온다.
+   */
+  async #refitEnd(): Promise<void> {
+    const early = this.#earlyEnd;
+    const end = this.#arrived;
+    if (!early || end === null) return;
+    const ofBook = end === this.ready!.size;
+    if (ofBook && !this.#options.paged()) return;
+    try {
+      const at = await readerSeek(this.#session!, ofBook ? 'end' : { byte: end });
+      if (this.#closed || this.#changing || this.#heading !== null) return;
+      // 강조한 검색 결과를 화면에서 밀어내지 않는다.
+      if (this.found) return;
+      // 기다리는 동안 독자가 움직였으면 그 자리를 지킨다. 스크롤은 멈춘 뒤에 알리므로 먼저 알리게 한다.
+      this.#options.flush();
+      if (early !== this.#earlyEnd || this.#arrived === null) return;
+      this.#earlyEnd = null;
+      if (isLaidOutSame(at.segment, early)) return;
+      this.#landed = this.#place(at);
+      this.landing = 'end';
+      this.refits += 1;
+    } catch {
+      // 보던 쪽은 그대로 읽을 수 있다. 책을 떠날 때 `keepEnd`가 끝을 저장한다.
+    }
+  }
+
+  /**
+   * 색인이 끝나기 전에 책의 끝으로 와서 그대로 떠나면, 쪽의 첫 글자 대신 책의 끝을 저장한다. 다시 열 때 조각이
+   * 어떻게 나뉘어도 마지막 쪽이 나온다. 떠나기 바로 전에 부른다.
+   */
+  keepEnd(): void {
+    if (!this.#earlyEnd || !this.#landed || this.#changing || !this.#options.paged()) return;
+    if (this.#arrived === this.ready!.size) this.#saver.save(this.#landed);
   }
 
   /** 고를 수 있는 인코딩과 첫 몇 줄. */
@@ -455,6 +613,7 @@ export class OpenBook {
       const at = await sent;
       this.#changing = null;
       apply();
+      if (this.#closed || this.#leaving) await this.#saveMissed(true);
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
@@ -468,19 +627,48 @@ export class OpenBook {
       return true;
     } catch (reason) {
       this.#changing = null;
-      if (this.#missed) this.moved(this.#missed);
+      if (this.#closed || this.#leaving) await this.#saveMissed(false);
+      else if (this.#missed) this.moved(this.#missed);
       this.failed(reason, retry);
       return false;
     } finally {
       this.#missed = null;
+      this.#awaited = null;
     }
   }
 
-  /** 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
+  /** 바꾸는 동안 옮긴 자리를 떠나기 전에 저장한다. 닫는 쪽이 이 저장까지 기다린다. */
+  async #saveMissed(changed: boolean): Promise<void> {
+    const saving = this.#savePlace(changed).catch(() => {
+      // 떠나는 중이라 알릴 화면이 없다. 바꾸기 전에 저장한 자리가 남는다.
+    });
+    this.#changing = saving;
+    await saving;
+    this.#changing = null;
+  }
+
+  async #savePlace(changed: boolean): Promise<void> {
+    const at = this.#missed;
+    let place: SegmentAt;
+    if (this.#awaited?.goes === this.#goes) {
+      place = await readerSeek(this.#session!, this.#awaited.to);
+    } else if (!at || isSamePlace(at, this.at)) {
+      return;
+    } else {
+      // 바꿨으면 옛 글에서 넘긴 자리를 새 글에서 찾는다.
+      place = changed ? await readerSeek(this.#session!, { byte: byteNear(at) }) : at;
+    }
+    this.#saver.save({ seg: place.segment.start, para: place.para, ch: place.ch });
+    await this.#saver.finish();
+  }
+
+  /** 책이나 앱을 닫기 전에, 고른 것을 Rust에 다 보낼 때까지 기다린다. 닫은 세션에는 쓸 수 없다. */
   async changesSent(): Promise<void> {
+    this.#leaving = true;
     // 이어서 고른 것은 앞의 것이 끝나면 바로 시작한다.
     while (this.#changing) await this.#changing;
     await this.#keeping;
+    await this.#finishPeeked();
   }
 
   /** 글을 다시 만드는 중이다. 지금 보이는 자리에 북마크를 넣을 수 없다. */
@@ -531,7 +719,7 @@ export class OpenBook {
   /** 읽는 중에 난 오류를 알린다. */
   failed(reason: unknown, retry: () => void): void {
     if (this.#closed) return;
-    alerts.show(reason, { on: { retry, reopen: this.#reopen } });
+    alerts.show(reason, { ofBook: true, on: { retry, reopen: this.#reopen } });
   }
 
   /** 마지막 위치를 저장하고 닫는다. 화면이 사라질 때 부른다. */
@@ -553,6 +741,7 @@ export class OpenBook {
       await readerClose(this.#session).catch(() => {});
     });
     if (this.ready) written = previous;
+    else openedLate = previous.then(() => this.#opened);
   }
 
   #start(ready: ReadyBook): void {
@@ -574,7 +763,9 @@ export class OpenBook {
     try {
       const toc = await readerToc(this.#session!);
       if (mine !== this.#tocs) return;
-      if (toc.type === 'ready') this.toc = { kind: toc.kind, items: toc.items };
+      if (toc.type !== 'ready') return;
+      this.toc = { kind: toc.kind, items: toc.items };
+      void this.#refitEnd();
     } catch {
       // 까닭은 Rust가 로그에 남겼다. 읽는 데는 지장이 없다.
       if (mine === this.#tocs) this.#tocFailed();
@@ -591,7 +782,7 @@ export class OpenBook {
     const reopen = this.#reopen;
     // 옮긴 파일을 다시 고르면 앞부분이 같은 책을 찾아 읽던 곳에서 열린다.
     const relocate = () => void files.pick();
-    alerts.show(reason, { on: { retry: reopen, reopen, relocate } });
+    alerts.show(reason, { ofBook: true, on: { retry: reopen, reopen, relocate } });
   }
 
   #handle(event: BookEvent): void {
@@ -628,7 +819,10 @@ export class OpenBook {
         return;
       case 'file_changed':
         this.#tocFailed();
-        alerts.show({ code: 'file_changed', retry: false }, { on: { reopen: this.#reopen } });
+        alerts.show(
+          { code: 'file_changed', retry: false },
+          { ofBook: true, on: { reopen: this.#reopen } },
+        );
         return;
       case 'position_not_saved':
         this.#dismissNotSaved = alerts.showPositionNotSaved(this.#reopen);

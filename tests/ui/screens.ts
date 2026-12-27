@@ -2,19 +2,19 @@ import { test as base, expect, type Page } from '@playwright/test';
 
 /** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
 export const screens = [
-  { name: 'start', path: '/app.html', ready: '버전 9.8.7' },
+  { name: 'start', path: '/app.html', ready: '아직 서재에 책이 없습니다' },
   { name: 'components', path: '/components.html', ready: '첫 줄 들여쓰기' },
   { name: 'error-dialog', path: '/app.html?error=file_locked', ready: '다시 시도하세요.' },
   { name: 'recovered-band', path: '/app.html?recovered', ready: '예기치 않게 종료되었습니다.' },
   { name: 'update-question', path: '/app.html?ask_update', ready: '업데이트 확인을 할까요?' },
   { name: 'update-band', path: '/app.html?update=9.9.0', ready: '새로운 9.9.0 버전이 있습니다.' },
   // 설정 시트. 뒤의 것은 OS 따르기의 짝과 사용자 색까지 펼친 모습이다.
-  { name: 'settings', path: '/app.html', ready: '버전 9.8.7', press: '설정' },
+  { name: 'settings', path: '/app.html', ready: '아직 서재에 책이 없습니다', press: '설정' },
   // 시트가 창보다 길면 안에서 스크롤돼 아래쪽이 그림에서 잘린다. 다 들어가는 높이로 본다.
   {
     name: 'settings-pairs',
     path: '/app.html?pairs',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     height: 2220,
   },
@@ -22,7 +22,7 @@ export const screens = [
   {
     name: 'settings-fonts',
     path: '/app.html?fonts=2&font_import=font_too_large&settings={"typo.font":{"user":1}}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '글꼴 파일 불러오기(ttf, otf)',
     result: '글꼴 파일이 너무 큽니다.',
@@ -32,7 +32,7 @@ export const screens = [
   {
     name: 'about',
     path: '/app.html?info={"notices_available":true}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '120.0.0.0',
@@ -40,7 +40,7 @@ export const screens = [
   {
     name: 'about-dev',
     path: '/app.html',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '설치 파일로 설치한 앱에만',
@@ -48,7 +48,7 @@ export const screens = [
   {
     name: 'notices',
     path: '/app.html?info={"notices_available":true}',
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '설정',
     then: '앱 정보',
     result: '120.0.0.0',
@@ -58,6 +58,15 @@ export const screens = [
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
   { name: 'library-missing', path: '/app.html?library=6&missing', ready: '모든 책' },
+  // Windows의 "텍스트 크기" 200%에서 최소 창(800×600)과 기본 창(960×720)의 안쪽 크기다(#131).
+  {
+    name: 'library-400',
+    path: '/app.html?library=6&recovered',
+    ready: '모든 책',
+    width: 400,
+    height: 300,
+  },
+  { name: 'library-480', path: '/app.html?library=6', ready: '모든 책', width: 480, height: 360 },
   {
     name: 'book-info',
     path: '/app.html?library=6',
@@ -275,7 +284,7 @@ export const screens = [
   {
     name: 'folder-added',
     path: `/app.html?folder=${encodeURIComponent('{"existing":3,"unreadable":1,"fresh":12,"deep":true}')}`,
-    ready: '버전 9.8.7',
+    ready: '아직 서재에 책이 없습니다',
     press: '폴더 추가',
     shows: '8단계보다 깊은 폴더는 건너뛰었습니다.',
   },
@@ -286,10 +295,59 @@ export const screens = [
   },
 ] as const;
 
+/**
+ * 100칸을 넘어 화면 근처의 칸만 그리는 서재(#132). 모양은 library와 같아 스크린샷은 찍지 않고, 글과 초점 표시,
+ * 누르는 대상, 처음 배치를 본다.
+ */
+export const partialLibrary = {
+  name: 'library-partial',
+  path: '/app.html?library=120&varied',
+  ready: '모든 책',
+} as const;
+export const allScreens = [...screens, partialLibrary] as const;
+type Screen = (typeof allScreens)[number];
+
 export const themes = ['light', 'dark', 'sepia'] as const;
 export const textScales = [100, 200] as const;
 
-export const cases = screens.flatMap((screen) =>
+/**
+ * Windows 대비 테마의 스크린샷과 axe 검사까지 하는 화면(NF-A11Y-09). 컨트롤과 골랐다는 표시가 종류마다
+ * 한 번은 나온다. 나머지 화면도 글과 초점이 보이는지는 contrast.test.ts가 본다.
+ */
+const contrastScreens: readonly Screen['name'][] = [
+  'components',
+  'error-dialog',
+  'settings',
+  'library',
+  'book-info',
+  'work-info',
+  'work-pick',
+  'next-file-page',
+  'reader-page',
+  'reader-bar',
+  'reader-toc',
+  'reader-search',
+  'reader-edition',
+  'shortcuts',
+  'folder-adding',
+];
+
+/** 밝은 대비 테마와 어두운 대비 테마. 브라우저가 흉내 내는 시스템 색을 쓴다. */
+export const allContrastCases = allScreens.flatMap((screen) =>
+  (['light', 'dark'] as const).map((colorScheme) => ({
+    screen: screen.name,
+    name: `${screen.name}-contrast-${colorScheme}`,
+    open: async (page: Page) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      await openScreen(page, screen, { theme: colorScheme });
+    },
+  })),
+);
+export const contrastCases = allContrastCases.filter(({ screen }) =>
+  contrastScreens.includes(screen),
+);
+
+export const themeCases = screens.flatMap((screen) =>
   themes.flatMap((theme) =>
     textScales.map((scale) => ({
       name: `${screen.name}-${theme}-${scale}`,
@@ -298,9 +356,27 @@ export const cases = screens.flatMap((screen) =>
   ),
 );
 
+export const cases = [...themeCases, ...contrastCases];
+
+/**
+ * 부른 글꼴로 다시 배치되고 미끄러지던 패널이 제자리에 설 때까지 기다린다. 그 전에 누르거나 쓰면 스크롤이
+ * 그때그때 다르다(#188). 누르려는 단추가 움직이면 Playwright는 다른 자리로 스크롤해 다시 누르고, 스크롤한
+ * 뒤에 글이 다시 놓이면 브라우저가 스크롤을 옮긴다.
+ */
+async function steady(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    do {
+      await document.fonts.ready;
+      // 화면이 막 바뀌었으면 새 글꼴은 다음에 배치할 때 부른다. 그 배치가 끝난 뒤에 다시 본다.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    } while (document.fonts.status === 'loading');
+  });
+  await settled(page);
+}
+
 export async function openScreen(
   page: Page,
-  screen: (typeof screens)[number],
+  screen: Screen,
   { theme, scale = 100 }: { theme?: (typeof themes)[number]; scale?: number } = {},
 ): Promise<void> {
   if ('height' in screen) {
@@ -310,9 +386,11 @@ export async function openScreen(
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  await steady(page);
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
     await expect(page.getByRole('toolbar', { includeHidden: true })).toBeVisible();
+    await steady(page);
   }
   if ('dialog' in screen) {
     await page.keyboard.press(screen.dialog);
@@ -331,25 +409,28 @@ export async function openScreen(
         ? page.getByText(screen.shows)
         : page.getByRole('heading', { name: 'opens' in screen ? screen.opens : '보기 설정' }),
     ).toBeVisible();
+    await steady(page);
   }
   if ('then' in screen) {
     await page.getByRole('button', { name: screen.then, exact: true }).click();
     await expect(page.getByText(screen.result)).toBeVisible();
     // 시트의 글자가 커지면 다른 줄이 마우스 아래로 온다.
     if (screen.name === 'settings-fonts') await page.mouse.move(0, 0);
+    await steady(page);
   }
   if ('clicks' in screen) {
     for (const [role, name] of screen.clicks) {
       await page.getByRole(role, { name, exact: true }).click();
+      await steady(page);
     }
   }
   if ('turn' in screen) await page.keyboard.press(screen.turn);
   if ('until' in screen) await expect(page.getByText(screen.until)).toBeVisible();
   // UI 글자는 rem이라 루트 글자 크기를 바꾸면 글자만 커진다(docs/DESIGN.md 4.3절).
-  await page.evaluate(async (percent) => {
+  await page.evaluate((percent) => {
     document.documentElement.style.fontSize = `${percent}%`;
-    await document.fonts.ready;
   }, scale);
+  await steady(page);
 }
 
 /**
@@ -367,6 +448,29 @@ export async function layOutAgain(page: Page): Promise<void> {
     style.fontSize = size;
     await painted();
   });
+}
+
+/** 미끄러져 들어오는 막대와 서랍이 제자리에 설 때까지 기다린다. 끝없이 도는 것은 기다리지 않는다. */
+export const settled = (page: Page) =>
+  page.evaluate(async () => {
+    for (;;) {
+      // Svelte는 0ms 애니메이션이 끝난 뒤에 미끄러지는 애니메이션을 만든다. 다음 프레임에 다시 본다(#76).
+      await new Promise((done) => requestAnimationFrame(done));
+      const moving = document
+        .getAnimations()
+        .filter(
+          (each) =>
+            each.playState !== 'finished' && each.effect?.getComputedTiming().endTime !== Infinity,
+        );
+      if (moving.length === 0) return;
+      await Promise.allSettled(moving.map((each) => each.finished));
+    }
+  });
+
+/** 서재가 뜨고 책 목록도 올 때까지 기다린다. 위에 대화 상자가 떠 있어도 된다. */
+export async function libraryShown(page: Page): Promise<void> {
+  await expect(page.locator('h1').filter({ hasText: /^서재$/ })).toBeVisible();
+  await expect(page.getByText('서재를 불러오는 중입니다.')).toHaveCount(0);
 }
 
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */

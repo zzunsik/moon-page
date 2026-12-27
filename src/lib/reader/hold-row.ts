@@ -11,15 +11,12 @@ export function scrolledAway(scroller: HTMLElement, placed: number): boolean {
 
 /**
  * 서랍의 목록을 열 때 `rowNow()`의 줄을 가운데에 두고 초점을 준다. 글자나 창의 크기가 바뀌면 줄의 높이도
- * 바뀌므로, 독자가 자리를 옮기기 전까지는 다시 가운데에 맞춘다. 돌려준 함수를 부르면 그만둔다.
+ * 바뀌므로, 독자가 자리를 옮기기 전까지는 다시 가운데에 맞춘다. `release`를 부르면 그만둔다.
  *
  * 브라우저의 스크롤 보정에 맡기면 그때그때 다른 자리에 멈춘다(#108). 그동안은 보정을 꺼 둔다. 켜 두면
  * 보정이 옮긴 자리를 독자가 옮긴 것과 구분할 수 없다.
  */
-export function holdRow(
-  list: HTMLElement,
-  rowNow: () => HTMLElement | null | undefined,
-): () => void {
+export function holdRow(list: HTMLElement, rowNow: () => HTMLElement | null | undefined) {
   const panel = list.closest('aside')!;
   const scroller = list.closest<HTMLElement>('.content')!;
   let row = rowNow();
@@ -53,6 +50,20 @@ export function holdRow(
     holding.abort();
     scroller.style.overflowAnchor = '';
   };
+  /**
+   * `change`로 줄의 높이가 바뀌어도 맨 위에 보이던 줄을 그 자리에 둔다. 브라우저의 보정은 이때 빠지기도 한다.
+   * 지키는 동안에도 다시 가운데에 맞출 때까지 미루지 않는다. 방금 굴린 휠이 그 전에 오면 맞추지 않고 그만둔다.
+   */
+  const keepView = (change: () => void) => {
+    const { top } = scroller.getBoundingClientRect();
+    const seen = [...list.children].find((each) => each.getBoundingClientRect().bottom > top);
+    const was = seen?.getBoundingClientRect().top ?? 0;
+    const before = scroller.scrollTop;
+    change();
+    if (seen) scroller.scrollTop += seen.getBoundingClientRect().top - was;
+    // 목록이 짧아져 브라우저가 끝으로 당긴 만큼도 들어간다. 독자가 옮긴 것이 아니다.
+    placed += scroller.scrollTop - before;
+  };
   // 화면 읽기 프로그램은 키나 휠 없이 초점과 스크롤을 옮긴다. 무엇으로 옮겼는지가 아니라 옮겨졌는지를 본다.
   const check = () => {
     if (left()) release();
@@ -65,5 +76,5 @@ export function holdRow(
   if (!panel.contains(document.activeElement)) row?.focus({ preventScroll: true });
   observer.observe(list);
   observer.observe(panel);
-  return release;
+  return { release, keepView };
 }

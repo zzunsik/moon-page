@@ -31,6 +31,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reader_seek",
     "reader_toc",
     "reader_save_position",
+    "reader_seen_end",
     "reader_next_file",
     "reader_places",
     "reader_encoding_preview",
@@ -46,4 +47,5 @@ pub const COMMAND_NAMES: &[&str] = &[
     "font_remove",
     "font_bytes",
     "window_set_fullscreen",
+    "window_show_page",
 ];

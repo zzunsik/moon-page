@@ -81,6 +81,13 @@
     text-align: center;
   }
 
+  /* 낮은 창에서는 자리를 카드에 준다. 초점을 받은 단추가 창 아래로 밀려나지 않는다(NF-A11Y-11). */
+  @media (max-height: 340px) {
+    .mark {
+      display: none;
+    }
+  }
+
   section {
     padding: var(--space-16) var(--space-20);
     border: 1px solid var(--line);

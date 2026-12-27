@@ -173,13 +173,18 @@ for (const key of ['F3', 'Shift+F3']) {
               .dispatchEvent(
                 new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
               );
-          const sliding = () =>
-            document.querySelector('.view')!.getAnimations({ subtree: true }).length;
+          const sliding = () => document.querySelector('.view')!.getAnimations({ subtree: true });
           press({ key: 'PageDown', code: 'PageDown' });
-          while (sliding() === 0) await new Promise((resolve) => setTimeout(resolve));
-          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-          const moving = sliding();
+          while (sliding().length === 0) await new Promise((resolve) => setTimeout(resolve));
+          // 시간을 재어 기다리면 부하가 클 때 다 밀린 뒤에 누르게 된다. 그만큼 밀린 데서 세우고 누른다(#176).
+          const slides = sliding();
+          for (const slide of slides) {
+            slide.pause();
+            slide.currentTime = wait;
+          }
+          const moving = sliding().length;
           press({ key: 'F3', code: 'F3', shiftKey });
+          for (const slide of slides) if (slide.playState === 'paused') slide.play();
           return moving;
         },
         { wait, shiftKey: key !== 'F3' },
@@ -202,9 +207,9 @@ test('결과로 옮긴 바로 뒤에 굴린 휠은 그 쪽에서부터 넘긴다
   await expect.poll(() => highlighted(page)).toEqual(once('붉은 실'));
   const found = await spot(page);
   await page.mouse.move(800, 400);
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -100);
   await expect.poll(() => spot(page)).not.toBe(found);
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 100);
   await expect.poll(() => spot(page)).toBe(found);
   expect(await highlighted(page)).toEqual(once('붉은 실'));
 });

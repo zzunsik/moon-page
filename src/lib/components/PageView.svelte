@@ -1,9 +1,9 @@
 <!--
-  페이지 모드(docs/architecture.md 4.2절). 앞뒤 조각을 보이지 않게 미리 배치해 두고, 조각을 넘길 때는
-  보이는 것만 바꾼다.
+  페이지 모드(docs/architecture.md 4.2절). 앞뒤 조각을 틀 밖에 미리 배치해 두고, 조각을 넘길 때는 보이는
+  것만 바꾼다. 화면 읽기 프로그램은 틀 밖의 글도 이어서 읽는다.
 -->
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -16,7 +16,8 @@
     type TurnOptions,
   } from '../reader/layout';
   import { getFound } from '../reader/found';
-  import { firstPlace, rectAt, type Place } from '../reader/places';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
+  import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
   interface Props {
@@ -32,12 +33,18 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 쪽의 첫 글자를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
+    /**
+     * 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. `byReader`는 독자가
+     * 넘겨서 온 것이다.
+     */
+    onseen: (end: number | null, byReader: boolean) => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, typo, slide, load, onmove, onpast, onerror }: Props = $props();
+  let { start, landing, box, spread, typo, slide, load, onmove, onseen, onpast, onerror }: Props =
+    $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -46,6 +53,8 @@
   let around = $state.raw<Around>({});
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
+  /** `leaving`을 밀어내는 움직임. */
+  let pushing: Animation | null = null;
   let page = $state(0);
   /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘기거나 검색 결과를 고를 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
@@ -58,6 +67,8 @@
   let heading: Direction = 'next';
   /** 넘기기를 부른 횟수. 조각을 기다리는 동안 또 넘기면 남은 쪽은 나중에 부른 것이 넘긴다. */
   let turns = 0;
+  /** 화면 읽기 프로그램이 읽는 곳을 한 번이라도 따라갔는지. */
+  let followed = $state(false);
   let alive = true;
   let view: HTMLElement;
 
@@ -80,6 +91,14 @@
     const article = articleOf(current);
     const rect = rectAt(article, anchor);
     if (rect) page = Math.min(pageOf(article, rect), pagesOf(article) - 1);
+    look(false);
+  }
+
+  /** 편 쪽에 조각의 마지막 글자까지 보이는지 알린다. */
+  function look(byReader: boolean) {
+    const article = articleOf(current);
+    const rect = around.next ? null : lastRect(article);
+    onseen(rect && pageOf(article, rect) <= page ? current.end : null, byReader);
   }
 
   $effect(() => {
@@ -117,6 +136,8 @@
     if (untrack(() => landing) === 'end')
       untrack(() => void tick().then(() => alive && report(false)));
   });
+  // 글꼴이 늦게 오면 쪽이 달라진다.
+  onMount(() => onFontsArrive(settle));
   onDestroy(() => (alive = false));
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
@@ -137,7 +158,12 @@
     if (before === current) return;
     leaving = before;
     const pushed = push(before, -beforePage * step);
-    pushed.onfinish = () => (leaving = null);
+    pushing = pushed;
+    // 끝난 직후에 또 넘기면 앞선 움직임의 알림이 새로 밀기 시작한 뒤에 온다. 넘기기 하나가 조각을 기다리며
+    // 두 번 밀기도 하므로 `turns`로는 가르지 못한다.
+    pushed.onfinish = () => {
+      if (pushed === pushing) leaving = null;
+    };
   }
 
   /**
@@ -174,6 +200,8 @@
     // 움직이는 채로 쪽을 바꾸면, 멈춘 뒤에 글자의 자리를 재도 움직이던 때의 것이 나온다(Chromium).
     stopSliding();
     while (rest > 0) {
+      // 글꼴이 와서 쪽이 달라졌으면 먼저 맞춘다. 앞서 센 쪽 번호로 넘기면 다른 쪽이 나온다(#173).
+      catchUpFonts();
       const seen = { segment: current, page };
       if (turnOne(direction)) {
         before = seen;
@@ -211,19 +239,26 @@
     const segment = around[direction];
     if (!segment) return false;
     page = direction === 'next' ? 0 : pagesOf(articleOf(segment)) - 1;
-    around = direction === 'next' ? { prev: current } : { next: current };
-    current = segment;
-    loading = {};
-    prefetch();
+    enter(segment);
     return true;
   }
 
-  function report(byReader = true) {
+  /** 앞이나 뒤의 조각으로 넘어간다. */
+  function enter(segment: Segment) {
+    around = segment === around.next ? { prev: current } : { next: current };
+    current = segment;
+    loading = {};
+    prefetch();
+  }
+
+  /** `turned`가 거짓이면 쪽은 그대로인데 자리만 알리는 것이다. */
+  function report(byReader = true, turned = byReader) {
     const found = top();
     if (!found) return;
     anchor = { para: found.para, ch: found.ch };
     reported = found;
     onmove(found, byReader);
+    look(turned);
   }
 
   /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
@@ -235,6 +270,61 @@
       (rect) => pageOf(article, rect) > page,
     );
     return found && { segment: current, ...found.place };
+  }
+
+  /**
+   * 편 쪽이 `at`일 때 스크롤해 두는 거리. 앞 쪽의 글도 스크롤로 닿게 한다. 글을 그만큼 오른쪽에 두어 보이는
+   * 것은 그대로다. 브라우저는 스크롤을 화면의 픽셀에 맞추므로, 화면 배율이 몇 %든 나누어떨어지게 올린다.
+   * CSS 변수로 넘기지 않고 요소마다 `left`를 적는다. 변수는 문단이 모두 물려받아, 넘길 때마다 조각 전체의
+   * 스타일을 다시 계산하고 메모리가 는다(#169).
+   */
+  const roomFor = (at: number) => Math.ceil((at * step) / 100) * 100;
+
+  /** 틀의 왼쪽에 오는 쪽. 앞뒤 조각은 한 쪽 밖에 둔다. 틀 안에 두면 읽어도 스크롤이 오지 않는다. */
+  const pageIn = (segment: Segment) => (segment === current ? page : -1);
+
+  const scrolledTo = (room: number) => (clip: HTMLElement) => {
+    clip.scrollLeft = room;
+  };
+
+  /**
+   * 화면 읽기 프로그램이 읽는 문단이 시작하는 쪽. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다.
+   * `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   */
+  function pageRead(article: HTMLElement, middle: number): number {
+    const { left } = article.getBoundingClientRect();
+    const read = [...article.querySelectorAll('[data-p]')].find((paragraph) => {
+      const rect = paragraph.getBoundingClientRect();
+      return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
+    });
+    if (read) return pageOf(article, read.getClientRects()[0]);
+    // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
+    return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
+  }
+
+  /**
+   * 화면 읽기 프로그램이 읽는 글을 보이려고 스크롤했다. 스크롤은 되돌리고 그 글이 있는 쪽을 편다. 앞뒤
+   * 조각의 글이면 그 조각으로 넘어간다. 읽는 곳은 이렇게만 알 수 있다. 키, 초점, 선택은 앱에 오지
+   * 않는다(#151).
+   */
+  function onscroll(segment: Segment, clip: HTMLElement) {
+    // 화면에서 뺀 뒤에도 올 수 있다.
+    if (!alive || !shown.includes(segment)) return;
+    const at = pageIn(segment);
+    const room = roomFor(Math.max(0, at));
+    const moved = clip.scrollLeft - room;
+    if (Math.abs(moved) <= 1) return;
+    followed = true;
+    const to = pageRead(articleOf(segment), at * step + moved + box.width / 2);
+    clip.scrollLeft = room;
+    if (to === at) return;
+    // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
+    turns += 1;
+    rest = 0;
+    stopSliding();
+    if (segment !== current) enter(segment);
+    page = to;
+    report();
   }
 
   /** 지금 화면에 걸친 조각. */
@@ -250,7 +340,7 @@
    * 쪽이 나오게 편 쪽을 알린다.
    */
   export function leave(): void {
-    if (!shows(reported)) report();
+    if (!shows(reported)) report(true, false);
   }
 
   /** 지금 조각에서 그 자리. 없으면 `null`이다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */
@@ -279,22 +369,31 @@
   });
 </script>
 
-<svelte:document
-  {@attach () => {
-    // 글꼴이 늦게 오면 쪽이 달라진다.
-    document.fonts.addEventListener('loadingdone', settle);
-    return () => document.fonts.removeEventListener('loadingdone', settle);
-  }}
-/>
-
 <div class="view" bind:this={view} style:width="{box.width}px" style:height="{box.height}px">
   {#each shown as segment (segment.start)}
-    <div class="clip" class:hidden={segment !== current} class:leaving={segment === leaving}>
+    {const at = $derived(pageIn(segment))}
+    {const room = $derived(roomFor(Math.max(0, at)))}
+    <!-- 틀은 접근성 트리에 넣지 않는다. 숨길 때마다 빠지고 들어가면 글이 새로 붙은 것이 된다. -->
+    <div
+      role="none"
+      class={[
+        'clip',
+        {
+          hidden: segment !== current,
+          before: segment === around.prev,
+          silent: segment === around.prev && !followed,
+          leaving: segment === leaving,
+        },
+      ]}
+      onscroll={({ currentTarget }) => onscroll(segment, currentTarget)}
+      {@attach scrolledTo(room)}
+    >
       <article
         data-seg={segment.start}
         style:column-count={spread.columns}
         style:column-gap="{spread.gap}px"
-        style:transform="translateX({segment === current ? -page * step : 0}px)"
+        style:left="{room}px"
+        style:transform="translateX({-at * step}px)"
       >
         <Article {segment} />
       </article>
@@ -317,15 +416,52 @@
   }
 
   /*
-    글에도 직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로
-    두기도 한다.
+    마지막 쪽의 글도 화면 가운데까지 스크롤되게 한다. 못 하면 어느 문단을 읽는지 가를 수 없다(#151). 보통
+    글로 찬 조각의 열 배가 넘게 길게 두어 쪽마다 바꾸지 않는다(#169). 한 글자짜리 문단만 상한까지
+    이어지는 식이면 조각이 더 길 수 있다. 요소로 두면 빈 칸이 읽히고 골라진다.
   */
-  .hidden:not(.leaving),
-  .hidden:not(.leaving) article {
+  .clip::after {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 4000000px;
+    height: 1px;
+    content: '';
+  }
+
+  /*
+    화면 읽기 프로그램이 장을 넘어 이어 읽게 앞뒤 조각을 숨기지 않는다(#151). 틀 밖에 있어 보이지 않는다.
+    마우스와 글자 선택에는 걸리지 않게 한다. article만 숨기고 문단을 보이게 두면, 그 장으로 넘어갔을 때
+    NVDA가 가운데 문단을 건너뛴다.
+  */
+  .hidden:not(.leaving) {
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /*
+    앞 조각은 마지막 열 문단만, 읽는 곳을 한 번 따라간 뒤부터 읽힌다. 읽기 프로그램은 책을 열면 글의 맨
+    위에서 시작한다. 그때 앞 조각이 있으면 첫 ↓에 앞 장으로 가서 읽던 자리를 잃는다. 한 문단만 두면, ↑를
+    빠르게 눌러 넘어갈 때 나머지가 NVDA에 닿기 전에 다음 ↑가 와서 책 제목으로 튄다.
+  */
+  .silent:not(.leaving) :global([data-p]),
+  .before:not(.leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
+    visibility: hidden;
+  }
+
+  /*
+    앞 조각은 틀도 숨긴다. 보이면 글을 끌어 고르다 여백에 닿았을 때 Chromium이 가장 가까운 글로 앞 조각을
+    골라, 선택이 지금 장의 처음까지 뒤집힌다. article은 따로 보이게 두므로 위에서 남긴 문단은 읽힌다.
+  */
+  .before:not(.leaving) {
     visibility: hidden;
   }
 
   article {
+    position: relative;
+    /*
+      직접 적는다. 물려받게만 두면, 움직이던 글을 숨겼다가 다시 보일 때 Chromium이 숨긴 채로 두기도 한다.
+    */
     visibility: visible;
     height: 100%;
     column-fill: auto;

@@ -1,5 +1,6 @@
 //! moon-page 앱의 Tauri 층. IPC 명령과 앱 수명 주기만 둔다.
 
+mod backdrop;
 mod closing;
 mod commands;
 mod files;
@@ -95,6 +96,7 @@ pub fn run() {
             commands::reader::reader_seek,
             commands::reader::reader_toc,
             commands::reader::reader_save_position,
+            commands::reader::reader_seen_end,
             commands::reader::reader_next_file,
             commands::reader::reader_places,
             commands::reader::reader_encoding_preview,
@@ -109,7 +111,8 @@ pub fn run() {
             commands::font::font_list,
             commands::font::font_remove,
             commands::font::font_bytes,
-            commands::window::window_set_fullscreen
+            commands::window::window_set_fullscreen,
+            commands::window::window_show_page
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -127,9 +130,7 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             // 저장소를 다 닫은 뒤에 정상 종료를 남긴다.
             if let Some(books) = app.try_state::<Arc<Books>>() {
-                // 창 상태보다 읽던 위치가 먼저다. 쓰지 못한 것은 저장소가 로그에 남겼다.
-                let _ = books.flush();
-                window_state::save(app);
+                library::save_position_then(&books, || window_state::save(app));
                 library::close(&books);
             }
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {

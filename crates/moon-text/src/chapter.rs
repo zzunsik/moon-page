@@ -79,6 +79,7 @@ pub struct Toc {
     pub entries: Vec<Entry>,
 }
 
+// 규칙을 더하거나 첫머리를 바꾸면 `may_be_title`도 고친다. 거기서 걸러진 줄은 여기까지 오지 않는다.
 // regex 크레이트에는 look-around가 없다. 단위 뒤의 경계는 글자를 소비하는 그룹으로 쓴다.
 static RULES: LazyLock<[(Rule, Regex); 5]> = LazyLock::new(|| {
     [
@@ -105,6 +106,32 @@ static RULES: LazyLock<[(Rule, Regex); 5]> = LazyLock::new(|| {
     ]
     .map(|(rule, pattern)| (rule, Regex::new(pattern).expect("내장 규칙은 올바른 정규식이다")))
 });
+
+/// [`RULES`]가 잡는 줄의 첫머리 가운데 한글인 것. 규칙을 더하면 여기도 더한다.
+const HANGUL_STARTS: [&str; 10] = [
+    "제",
+    "프롤로그",
+    "에필로그",
+    "외전",
+    "번외",
+    "후기",
+    "작가의",
+    "서장",
+    "종장",
+    "막간",
+];
+
+/// 규칙에 맞을 수 있는 첫머리인지 본다. 거짓이면 어느 규칙에도 맞지 않는다. `line`은 앞 빈칸을 뺀 줄이다.
+///
+/// 색인은 모든 줄이 제목인지 본다. 본문 줄까지 정규식에 넣으면 색인 시간의 대부분이 거기에 든다(#182).
+fn may_be_title(line: &str) -> bool {
+    line.chars().next().map(halfwidth).is_some_and(|first| {
+        matches!(
+            first,
+            '0'..='9' | '[' | '【' | '〈' | '<' | '《' | '(' | 'E' | 'e' | 'C' | 'c' | 'P'
+        )
+    }) || HANGUL_STARTS.iter().any(|start| line.starts_with(start))
+}
 
 /// 본문 문장처럼 끝나는 줄: `…다.`, `…요.`, `…까?`
 static SENTENCE_END: LazyLock<Regex> = LazyLock::new(|| {
@@ -160,7 +187,7 @@ fn labelled(line: &str) -> Option<(Heading, String)> {
 /// [`labelled`]와 같지만 끝 표시(`20화 완`)도 돌려준다.
 fn title_shape(line: &str) -> Option<(Heading, String)> {
     let line = line.trim();
-    if line.is_empty() || line.chars().nth(MAX_HEADING_CHARS).is_some() {
+    if !may_be_title(line) || line.chars().nth(MAX_HEADING_CHARS).is_some() {
         return None;
     }
     let line = halfwidth_line(line);

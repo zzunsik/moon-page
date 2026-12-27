@@ -60,14 +60,41 @@ test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', asy
   ]);
 });
 
-test('책 1,000권을 그린다', async ({ page }) => {
-  await page.goto('/app.html?library=1000');
-
+test('책 1,000권에 Tab으로 모두 닿는다', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/app.html?library=1000&settings={"library.sort":"added"}');
   await expect(page.getByText('1,000권')).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveCount(1000);
-  const last = page.getByRole('listitem').last();
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport();
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  // 초점이 있는 칸의 번호와 제목, 그 단추가 창 안에 다 보이는지를 다음 Tab을 누를 때 적는다.
+  await page.evaluate(() => {
+    const log: [number, string, boolean][] = [];
+    Object.assign(globalThis, { focusLog: log });
+    addEventListener('keydown', () => {
+      const element = document.activeElement!;
+      if (!element.matches('li .open')) return;
+      const { top, bottom } = element.getBoundingClientRect();
+      const at = Number(element.closest('li')!.getAttribute('aria-posinset'));
+      const title = element.querySelector('.title:not(.cover *)')!.textContent;
+      log.push([at, title, Math.round(top) >= 0 && Math.round(bottom) <= innerHeight]);
+    });
+  });
+  const log = () =>
+    page.evaluate(() => (globalThis as unknown as { focusLog: unknown[] }).focusLog);
+
+  // 책마다 여는 단추와 정보 단추가 있고, 파일이 없는 책은 "다시 찾기"도 있다.
+  // 누르고 있는 것처럼 보낸다. 한 번씩 떼면 두 배로 걸린다.
+  for (let i = 0; i < 2001; i++) await page.keyboard.down('Tab');
+  await page.keyboard.up('Tab');
+
+  await expect.poll(async () => (await log()).length).toBe(1000);
+  const shelf = ['겨울 바다의 편지', '유리 정원', '별을 세는 밤'];
+  const last = ['달빛 정류장', '바람이 머무는 언덕'];
+  const titles = [
+    ...Array.from({ length: 994 }, (_, i) => `지어낸 이야기 ${994 - i}`),
+    ...[...shelf, '아주 오래된 등대와 그 등대를 지키던 사람들의 긴 이야기', ...last],
+  ];
+  expect(await log()).toEqual(titles.map((title, i) => [i + 1, title, true]));
+  await expect(button(page, '바람이 머무는 언덕 책 정보')).toBeFocused();
 });
 
 test('서재를 열고 Enter를 누르면 마지막으로 읽은 책을 이어 읽는다', async ({ page }) => {
@@ -326,8 +353,10 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
-  await expect(cover).toHaveCSS('outline', '2px solid rgb(154, 74, 46)');
-  await expect(cover).toHaveCSS('outline-offset', '6px');
+  // 길이는 물리 픽셀로 떨어지게 내린다. PC의 배율이 125%이면 2px은 1.6px, 6px은 5.6px이다.
+  // devicePixelRatio는 시험 설정대로 1이라 계산에 쓸 수 없다.
+  await expect(cover).toHaveCSS('outline', /^(2|1\.\d+)px solid rgb\(154, 74, 46\)$/);
+  await expect(cover).toHaveCSS('outline-offset', /^(6|5\.\d+)px$/);
   await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 책 정보')).toBeFocused();
 });
@@ -363,6 +392,8 @@ test('설정 시트가 창보다 길면 서재를 내리지 않고 시트 안에
   await page.setViewportSize({ width: 960, height: 600 });
   await page.goto('/app.html?library=1000&pairs');
   await button(page, '설정').click();
+  // 내린 뒤에 글꼴이 오면 머리가 한 줄 줄고, 앱은 보던 칸을 제자리에 두려고 그만큼 덜 내린다(#176).
+  await page.evaluate(() => document.fonts.ready);
   // 가장 작은 창에서 글자를 200%로 키우면 시트가 창보다 길다. 머리가 지나가면 시트가 창 높이를 다 쓴다.
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%';
@@ -383,7 +414,12 @@ const placeOfPanel = (page: Page) =>
   page.evaluate(() => {
     const { top, bottom } = document.querySelector('aside')!.getBoundingClientRect();
     // 창 위에 붙으면 -0이 되기도 한다.
-    return { top: Math.round(top) + 0, bottom: Math.round(bottom), scrollY };
+    return {
+      top: Math.round(top) + 0,
+      bottom: Math.round(bottom),
+      // 배율에 따라 물리 픽셀에 맞추느라 소수가 된다.
+      scrollY: Math.round(scrollY),
+    };
   });
 
 for (const [width, height] of [
@@ -585,6 +621,8 @@ test('띠가 창을 거의 다 차지해도 패널을 쓸 수 있는 높이는 �
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto('/app.html?library=6&recovered&ask_update&update=9.9.0');
   await expect(button(page, '확인하지 않기')).toBeVisible();
+  // 글꼴이 오기 전에는 머리가 더 높아 닫기 단추가 창 밖에 놓인다. 초점을 주면 문서가 내려가 남는 곳이 달라진다(#176).
+  await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   await button(page, '설정').click();
 

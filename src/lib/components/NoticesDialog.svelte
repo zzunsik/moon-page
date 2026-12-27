@@ -1,6 +1,6 @@
 <!-- 라이선스 고지. 글자 그대로 보이고 HTML로 해석하지 않는다(docs/architecture.md 3.3절). -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { appNotices } from '../ipc/commands';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
@@ -21,26 +21,44 @@
 
   async function load() {
     status = 'loading';
-    // 다시 시도 단추가 사라지므로 초점을 글로 옮긴다. 바로 방향키로 읽을 수 있다.
-    body.focus();
+    // 다시 시도 단추가 사라져도 초점이 남게 대화 상자에 둔다. 빈 글에 미리 두면 글이 온 뒤에
+    // 다시 초점을 줘도 이벤트가 나지 않아, 화면 읽기 프로그램이 글로 가지 않는다(#192).
+    dialog.focus();
     try {
       notices = await appNotices();
       status = 'ready';
     } catch {
       status = 'failed';
+      return;
     }
+    await tick();
+    // 바로 방향키로 읽을 수 있게 글로 옮긴다. 기다리는 동안 사용자가 옮긴 초점은 빼앗지 않는다.
+    if (document.activeElement === dialog) body.focus();
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} data-theme={activeTheme.base} aria-labelledby="{id}-title">
+<dialog
+  bind:this={dialog}
+  {onclose}
+  tabindex="-1"
+  data-theme={activeTheme.base}
+  aria-labelledby="{id}-title"
+  aria-describedby="{id}-status"
+>
   <div class="frame">
     <h2 id="{id}-title">{text('about.notices')}</h2>
-    <p class="status" role="status">
+    <p id="{id}-status" class="status" role="status">
       {#if status !== 'ready'}{text(`notices.${status}`)}{/if}
     </p>
-    <!-- 초점을 받아야 키보드로 스크롤한다. -->
+    <!-- 초점을 받아야 키보드로 스크롤한다. 읽을 글이 없는 동안에는 받지 않는다. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div bind:this={body} class="body" role="region" aria-labelledby="{id}-title" tabindex="0">
+    <div
+      bind:this={body}
+      class="body"
+      role="region"
+      aria-labelledby="{id}-title"
+      tabindex={status === 'ready' ? 0 : undefined}
+    >
       {notices}
     </div>
     <footer>
@@ -64,6 +82,11 @@
     background: var(--panel);
     box-shadow: var(--shadow);
     color: var(--fg);
+  }
+
+  /* 바깥의 가림막 위에서는 대비가 3:1이 안 된다. 테두리 안쪽의 --panel 위에 그린다(DESIGN.md 11.1절). */
+  dialog:focus-visible {
+    outline-offset: -4px;
   }
 
   dialog::backdrop {

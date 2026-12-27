@@ -9,8 +9,14 @@ import {
   mockRelocate,
   mockRemove,
   mockUpdateMeta,
+  variedBooks,
 } from '../../../src/lib/ipc/mock/library';
-import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
+import {
+  finishedCandidates,
+  manyCandidates,
+  mockCandidates,
+  MockReader,
+} from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import {
   mockAddToWork,
@@ -47,6 +53,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
+// &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다. 기다리면 <html data-settings-waits>가 있다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
@@ -56,38 +63,45 @@ import { themeFromUrl } from './theme-param';
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
 // &update_check=<코드>  답한 뒤의 확인이 처음 한 번 그 오류로 실패한다
+// &update_ms=<밀리초>   그 확인이 늦게 끝난다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
-// &marks=<바이트,…>   책 1에 미리 넣어 둔 북마크
+// &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
-// &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &choose[=many|finished]  어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이고, finished면 다 읽은 책이 있다
 // &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
 // &detected=<이름>     인코딩을 이것으로 틀리게 감지했다. 책은 UTF-8이다
 // &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
 // &rewrite_ms=<밀리초>  바꾼 뒤 북마크의 글을 늦게 고친다
 // &index_ms=<밀리초>  바꾼 뒤 장 색인을 늦게 끝낸다. &indexing이면 시험이 알릴 때까지 끝나지 않는다
+// &index_waits         바꾼 뒤의 장 색인이 시험이 index_ready를 보낼 때까지 끝나지 않는다. 처음의 색인은 끝나 있다
+// &change_waits        시험이 창에 change-go 이벤트를 보낼 때까지 인코딩과 줄 잇기를 바꾸지 않는다
+// seek-hold 이벤트를 보내면 다음에 옮기는 명령의 답을, seek-go 이벤트를 보낼 때까지 붙잡는다
+// &unsplit             색인이 끝나기 전에는 Rust처럼 장을 모르고 나눠, 끝난 뒤와 조각의 경계가 다르다
 // &reader_encoding_preview=<코드>, &reader_set_encoding=<코드>, &reader_set_unwrap=<코드>  처음 한 번 실패한다
 // &guide               첫 실행 안내를 아직 보지 않았다. 한 번 보이면 같은 창에서 다시 켜도 보이지 않는다
 // &unconfirmed        identity 알림이 올 때까지 어느 책의 파일인지 모른다
 // &book_event={…}     책을 연 응답보다 먼저 오는 알림(JSON)
 // &slow=<밀리초>       조각을 늦게 준다
 // &hold                시험이 창에 segment-go 이벤트를 보낼 때까지 조각을 주지 않는다. 한 번에 하나씩 준다
+// &open_ms=<밀리초>    책을 늦게 연다
 // &choose_ms=<밀리초>, &save_ms=<밀리초>  고른 책을 늦게 열고, 위치를 늦게 저장한다
 // &search_waits=<번째>  그 번째 검색 묶음부터, 시험이 창에 search-go를 보낼 때까지 멈춘다
 // &search_ms=<밀리초>  검색 묶음마다 그만큼 기다린다
 // &search_start=<코드>  처음 한 번 그 오류로 검색하지 못한다
 // &search_late         첫 검색 요청이, 시험이 창에 search-arrive를 보낼 때 도착한다
 // ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
-// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션, 다 읽은 책은
 // <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
 // 넘긴다
 // replace-file 이벤트를 보내면 원본이 다른 내용으로 바뀐 것으로 본다. fail-open 이벤트를 보내면(detail이
 // 코드) 다음에 책을 열 때 그 오류로 실패한다
 // change-settings 이벤트를 보내면(detail이 바꿀 설정) 시트에서 바꾼 것처럼 적용한다
 // ?library=<권 수>     서재에 책이 있다. 적지 않으면 빈 서재다
+// &varied              읽는 중인 책과 파일이 없는 책이 많아 격자의 줄마다 높이가 다르다
 // &shape=<모양>        서재에서 여는 책의 모양. 적지 않으면 한 쪽짜리다
 // &missing             이어 읽을 책의 파일이 없다
 // &works               책 7, 8, 9를 묶은 작품도 있다
@@ -96,9 +110,11 @@ import { themeFromUrl } from './theme-param';
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
 // &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
 // &work_reorder=<코드>, &reader_next_file=<코드>  그 명령이 처음 한 번 실패한다
+// &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
+// &pick_waits         시험이 창에 pick-go 이벤트를 보낼 때까지 파일 열기 대화상자가 떠 있다
 // ?folder={…}          폴더 추가에서 고른 폴더(MockFolder의 JSON). 적지 않으면 빈 폴더다
 // &folder_waits=<번째>  그 번째 진행 알림부터, 시험이 창에 folder-go를 보내거나 취소할 때까지 멈춘다
 // &folder_breaks=<코드>  첫 진행 알림 뒤에 그 오류로 끝난다
@@ -106,9 +122,12 @@ import { themeFromUrl } from './theme-param';
 // ?reader_open=<코드>, ?reader_choose=<코드>  처음 한 번 그 오류로 열지 못한다
 // &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
 // ?info={…}            앱 정보(JSON). 적지 않은 값은 목의 것이다
-// &info_ms=<밀리초>, &app_info_again=<코드>  앱 정보 대화 상자에 늦게 주거나, 처음 한 번 실패한다
-// &notices_ms=<밀리초>, &app_notices=<코드>  고지를 늦게 주거나, 처음 한 번 실패한다
+// &info_waits          시험이 창에 info-go 이벤트를 보낼 때까지 앱 정보 대화 상자에 주지 않는다
+// ?app_info=<코드>     앱 정보를 읽지 못한다
+// &app_notices=<코드>  고지를 처음 한 번 읽지 못한다
+// &notices_waits      시험이 창에 notices-go 이벤트를 보낼 때마다 기다리던 고지를 준다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
+// 첫 화면을 그렸다고 알리면(window_show_page) 그때의 테마를 <html data-page-shown>에 적는다
 // 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
@@ -145,8 +164,6 @@ function failIfAsked(command: string) {
   if (code) throw { code, retry: retryable.includes(code) };
 }
 
-/** 시작 화면이 버전을 물었는지. 그다음에 묻는 것은 앱 정보 대화 상자다. */
-let started = false;
 const calls: unknown[] = [];
 const record = (...call: unknown[]) => {
   calls.push(call);
@@ -159,20 +176,26 @@ const failOnce = (name: string) => {
   if (code) throw { code, retry: retryable.includes(code) };
 };
 
-const choices = params.get('choose') === 'many' ? manyCandidates : mockCandidates;
+const choices =
+  { many: manyCandidates, finished: finishedCandidates }[params.get('choose') ?? ''] ??
+  mockCandidates;
 const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'lighthouse', {
   at: Number(params.get('at') ?? 0),
   candidates: params.has('choose') ? choices : null,
   unconfirmed: params.has('unconfirmed'),
   indexing: params.has('indexing'),
+  unsplit: params.has('unsplit'),
   detected: params.get('detected') ?? undefined,
 });
-for (const byte of params.get('marks')?.split(',') ?? []) reader.mark(1, Number(byte));
+for (const byte of params.get('marks')?.split(',') ?? []) {
+  reader.mark(Number(params.get('open') ?? 1), Number(byte));
+}
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
   const shelf = {
     positions: Object.fromEntries(reader.positions),
     sessions: reader.sessions,
+    finished: [...reader.finished],
     overrides: Object.fromEntries(reader.overrides),
     bookmarks: Object.fromEntries(
       [...reader.bookmarks].map(([book, marks]) => [book, marks.map(({ byte }) => byte)]),
@@ -208,6 +231,11 @@ addEventListener('book-event', (event) => {
   sendBookEvent((event as CustomEvent<BookEvent>).detail);
 });
 
+let holdSeek = false;
+addEventListener('seek-hold', () => {
+  holdSeek = true;
+});
+
 addEventListener('recover', () => {
   params.delete('reader_segment');
 });
@@ -217,7 +245,11 @@ addEventListener('fail-open', (event) => {
   params.set('reader_open', (event as CustomEvent<string>).detail);
 });
 
-let books = manyBooks(Number(params.get('library')));
+const shelve = params.has('varied') ? variedBooks : manyBooks;
+let books = shelve(Number(params.get('library')));
+/** 시작할 때 온 알림. Rust는 책을 서재에 넣은 뒤에 알리므로 목록에는 처음부터 있다. */
+const startEvent = JSON.parse(params.get('event') ?? 'null') as AppEvent | null;
+if (startEvent?.type === 'files_added') books = shelve(books.length + startEvent.added);
 if (params.has('missing')) books = books.map((book) => ({ ...book, missing: book.book === 2 }));
 let works: MockWork[] = [];
 if (params.has('works')) {
@@ -233,6 +265,7 @@ async function changeWorks(cmd: string, args: unknown, change: () => MockWork[])
   works = change();
 }
 for (const { book, progress } of books) {
+  if (progress === 1) reader.finished.add(book);
   if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
 }
 if (params.has('at')) reader.positions.delete(Number(params.get('open')));
@@ -246,11 +279,12 @@ const readNow = (book: number) => {
     each.book === book ? { ...each, last_opened_at: Date.now() } : each,
   );
 };
+/** Rust처럼 다 읽은 책만 1이다. */
+const progressOf = (book: number) =>
+  reader.finished.has(book) ? 1 : Math.min(0.99, (reader.positions.get(book) ?? 0) / reader.size);
 const shelved = () =>
   books.map((each) =>
-    opened.has(each.book)
-      ? { ...each, progress: (reader.positions.get(each.book) ?? 0) / reader.size }
-      : each,
+    opened.has(each.book) ? { ...each, progress: progressOf(each.book) } : each,
   );
 
 /** 검색 묶음을 보내기 전에 기다린다. */
@@ -285,20 +319,24 @@ async function addFolder(progress: Channel<FolderProgress>) {
     }
     step = walk.next(cancelled);
   }
-  books = manyBooks(books.length + step.value.added);
+  books = shelve(books.length + step.value.added);
   return step.value;
 }
 
 mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
-      if (started && params.has('info_ms')) await wait('info_ms');
-      if (started) failOnce('app_info_again');
-      started = true;
+      if (params.has('info_waits')) {
+        await new Promise((resolve) => addEventListener('info-go', resolve, { once: true }));
+      }
+      failIfAsked(cmd);
       return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };
     case 'app_notices':
       record(cmd);
-      await wait('notices_ms');
+      // 부르자마자 듣는다. "불러오는 중"이 보이자마자 보낸 이벤트도 놓치지 않는다.
+      if (params.has('notices_waits')) {
+        await new Promise((resolve) => addEventListener('notices-go', resolve, { once: true }));
+      }
       failOnce(cmd);
       return mockNotices;
     case 'app_open_data_folder':
@@ -307,22 +345,30 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_subscribe': {
       const { events } = args as { events: Channel<AppEvent> };
-      if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
-      if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
-      const version = params.get('update');
-      if (version) events.onmessage({ type: 'update_available', version });
-      const send = (event: AppEvent) => {
-        // 넣은 책은 서재 목록에도 들어 있다.
-        if (event.type === 'files_added') books = manyBooks(books.length + event.added);
-        events.onmessage(event);
+      // Rust가 채널로 보내는 것처럼 부른 쪽의 일이 끝난 뒤에 온다.
+      const later = new MessageChannel();
+      later.port1.onmessage = () => {
+        later.port1.close();
+        if (params.has('recovered')) events.onmessage({ type: 'recovered_from_crash' });
+        if (params.has('ask_update')) events.onmessage({ type: 'ask_update_check' });
+        const version = params.get('update');
+        if (version) events.onmessage({ type: 'update_available', version });
+        if (startEvent) events.onmessage(startEvent);
       };
-      const event = params.get('event');
-      if (event) send(JSON.parse(event) as AppEvent);
-      addEventListener('app-event', (sent) => send((sent as CustomEvent<AppEvent>).detail));
+      later.port2.postMessage(null);
+      addEventListener('app-event', (sent) => {
+        const event = (sent as CustomEvent<AppEvent>).detail;
+        // 넣은 책은 서재 목록에도 들어 있다.
+        if (event.type === 'files_added') books = shelve(books.length + event.added);
+        events.onmessage(event);
+      });
       return null;
     }
     case 'library_pick_files':
       record(cmd);
+      if (params.has('pick_waits')) {
+        await new Promise((resolve) => addEventListener('pick-go', resolve, { once: true }));
+      }
       failOnce('pick');
       return null;
     case 'library_add_folder':
@@ -335,6 +381,7 @@ mockIPC(async (cmd, args) => {
       return null;
     case 'app_update_check_now':
       record(cmd);
+      await wait('update_ms');
       failOnce('update_check');
       return mockUpdateStatus;
     case 'app_open_external':
@@ -342,6 +389,10 @@ mockIPC(async (cmd, args) => {
       failOnce(cmd);
       return null;
     case 'settings_get':
+      if (params.has('settings_waits')) {
+        document.documentElement.dataset.settingsWaits = '';
+        await new Promise((resolve) => addEventListener('settings-go', resolve, { once: true }));
+      }
       failIfAsked(cmd);
       return stored;
     case 'settings_set': {
@@ -380,6 +431,9 @@ mockIPC(async (cmd, args) => {
       return Uint8Array.from(atob(file.default.split(',')[1]), (char) => char.charCodeAt(0)).buffer;
     }
     case 'library_list':
+      if (params.has('library_waits')) {
+        await new Promise((resolve) => addEventListener('library-go', resolve, { once: true }));
+      }
       failOnce(cmd);
       return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
     case 'library_relocate': {
@@ -394,6 +448,7 @@ mockIPC(async (cmd, args) => {
       const { book, deleteHistory } = args as { book: number; deleteHistory: boolean };
       books = mockRemove(books, book);
       works = mockRemoveVolume(works, book, deleteHistory);
+      if (deleteHistory) reader.finished.delete(book);
       return null;
     }
     case 'work_create': {
@@ -440,6 +495,7 @@ mockIPC(async (cmd, args) => {
         resume?: number | null;
       };
       record(cmd, book);
+      if (params.has('open_ms')) await wait('open_ms');
       failOnce(cmd);
       if (books.some((each) => each.book === book && each.missing)) {
         throw { code: 'file_not_found', retry: false };
@@ -477,7 +533,13 @@ mockIPC(async (cmd, args) => {
     }
     case 'reader_seek': {
       const { session, to } = args as { session: number; to: SeekTo };
-      return reader.seek(session, to);
+      // 답은 물은 때의 것이다. 붙잡힌 동안 색인이 끝나도 바뀌지 않는다.
+      const at = reader.seek(session, to);
+      if (holdSeek) {
+        holdSeek = false;
+        await new Promise((resolve) => addEventListener('seek-go', resolve, { once: true }));
+      }
+      return at;
     }
     case 'reader_toc':
       return reader.toc((args as { session: number }).session);
@@ -518,6 +580,12 @@ mockIPC(async (cmd, args) => {
       recordRead('save', at);
       return byte;
     }
+    case 'reader_seen_end': {
+      const { session, end, finish } = args as { session: number; end: number; finish: boolean };
+      const isLast = reader.seenEnd(session, end, finish);
+      recordShelf();
+      return isLast;
+    }
     case 'reader_places': {
       const { session, segment, bytes } = args as {
         session: number;
@@ -539,6 +607,9 @@ mockIPC(async (cmd, args) => {
         unwrap: boolean;
       };
       record(cmd, args);
+      if (params.has('change_waits')) {
+        await new Promise((resolve) => addEventListener('change-go', resolve, { once: true }));
+      }
       await wait('change_ms');
       failOnce(cmd);
       const at =
@@ -548,7 +619,8 @@ mockIPC(async (cmd, args) => {
       recordShelf();
       void rewriteBookmarks();
       const toc = reader.toc(session);
-      if (toc.type === 'pending' && !params.has('indexing')) {
+      const waits = params.has('indexing') || params.has('index_waits');
+      if (toc.type === 'pending' && !waits) {
         const done = () => sendBookEvent({ type: 'index_ready', toc_kind: 'chapters' });
         void wait('index_ms').then(done);
       }
@@ -579,6 +651,10 @@ mockIPC(async (cmd, args) => {
     case 'window_set_fullscreen':
       record(cmd, (args as { on: boolean }).on);
       failOnce(cmd);
+      return null;
+    case 'window_show_page':
+      // 테마를 정하기 전에 알리면 빈 문자열이다.
+      document.documentElement.dataset.pageShown = document.documentElement.dataset.theme ?? '';
       return null;
     case 'app_close_ready':
       recordRead('close_ready');

@@ -386,6 +386,17 @@ describe('스크립트 실행', () => {
     });
   }
 
+  for (const [name, change] of [
+    ['cargo tree', ({ put }) => put('tree', 'process.exit(101);\n')],
+    ['git ls-files', ({ dir }) => rmSync(join(dir, '.git'), { recursive: true })],
+  ]) {
+    test(`${name}가 실패하면 통과시키지 않고 2로 끝난다`, () => {
+      const { status, stderr } = run(change);
+      assert.equal(status, 2, stderr);
+      assert.ok(stderr.includes(`${name} 실행에 실패했습니다.`), stderr);
+    });
+  }
+
   test('지우고 스테이징하지 않은 파일은 건너뛴다', () => {
     const result = run(({ dir }) => rmSync(join(dir, 'src/main.ts')));
     assert.deepEqual(result, { status: 0, stderr: '' });

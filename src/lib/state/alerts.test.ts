@@ -33,6 +33,18 @@ describe('alerts', () => {
     expect(titles(alerts.dialogs)).toEqual(['예상하지 못한 문제가 생겼습니다.']);
   });
 
+  it('새 책을 열면 띄운 것과 책의 오류만 치우고, 아직 보이지 않은 다른 오류는 남긴다', () => {
+    alerts.show({ code: 'not_text', retry: false });
+    alerts.show({ code: 'file_locked', retry: true }, { ofBook: true });
+    alerts.show({ code: 'db_corrupt', retry: false });
+    // 화면은 맨 앞의 것만 띄운다.
+    alerts.dialogs[0].isClosed = () => false;
+
+    alerts.clearForBook();
+
+    expect(titles(alerts.dialogs)).toEqual(['저장된 데이터가 손상되었습니다.']);
+  });
+
   it('주 단추는 부른 쪽이 할 일을 넘긴 때만 보인다', () => {
     const relocate = vi.fn();
     alerts.show({ code: 'file_not_found', retry: false }, { on: { relocate } });

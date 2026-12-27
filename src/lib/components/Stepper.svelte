@@ -17,7 +17,7 @@
 
 <!-- 끝 값에서 disabled로 끄면 누르던 단추가 초점을 잃는다. -->
 {#snippet step(name: string, sign: string, to: number)}
-  {@const off = to < min || to > max}
+  {const off = $derived(to < min || to > max)}
   <button
     type="button"
     aria-label={name}
@@ -77,6 +77,19 @@
   button[aria-disabled='true'] {
     background: transparent;
     opacity: 0.45;
+  }
+
+  /* 끝 값에서도 초점은 받는다. 초점 표시는 흐려지지 않게 글자만 흐리게 한다(NF-A11Y-04). */
+  button[aria-disabled='true']:focus-visible {
+    color: color-mix(in srgb, var(--fg) 45%, transparent);
+    opacity: 1;
+  }
+
+  /* 대비 테마가 위의 색을 보통 글자색으로 바꾼다. */
+  @media (forced-colors: active) {
+    button[aria-disabled='true']:focus-visible {
+      color: GrayText;
+    }
   }
 
   output {

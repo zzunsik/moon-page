@@ -1,7 +1,11 @@
 // 휠과 클릭으로 넘기기, 넘김 애니메이션(#31).
 import type { Page } from '@playwright/test';
 import { lastSaved, openBook, press, shows, spot, visible } from './reading';
+import { scaledTest } from './scaled';
 import { expect, test } from './screens';
+
+// 마우스는 page.mouse.wheel(0, 100)으로 굴린다. 기본 설정(3줄)의 한 칸이다. DevTools는 거리와 상관없이
+// wheelDelta를 120으로 보내므로 120을 넘기면 두 값이 같은 정밀 터치패드가 된다(#140).
 
 const settled = (page: Page) => page.waitForTimeout(450);
 
@@ -19,8 +23,8 @@ const swipe = (page: Page, deltas: number[]) =>
   page.evaluate(async (deltas) => {
     const target = document.querySelector('main')!;
     for (const deltaY of deltas) {
-      // 웹뷰는 터치패드의 wheelDelta를 움직인 거리의 -3배로 준다.
-      const wheel = { deltaY, wheelDeltaY: -3 * deltaY, bubbles: true, cancelable: true };
+      // 정밀 터치패드의 wheelDelta는 움직인 거리와 같다(#140).
+      const wheel = { deltaY, wheelDeltaY: -deltaY, bubbles: true, cancelable: true };
       target.dispatchEvent(new WheelEvent('wheel', wheel));
       await new Promise((resolve) => setTimeout(resolve, 16));
     }
@@ -40,14 +44,14 @@ test.describe('휠', () => {
 
   test('한 칸마다 한 쪽씩 넘기고 되돌아온다', async ({ page }) => {
     const start = await visible(page);
-    await page.mouse.wheel(0, 120);
+    await page.mouse.wheel(0, 100);
     await expect.poll(() => pageNumber(page)).toBe(1);
-    await page.mouse.wheel(0, -120);
+    await page.mouse.wheel(0, -100);
     await expect.poll(() => visible(page)).toEqual(start);
   });
 
   test('빠르게 여러 칸을 굴리면 굴린 만큼 넘긴다', async ({ page }) => {
-    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 120);
+    for (let i = 0; i < 3; i += 1) await page.mouse.wheel(0, 100);
     await expect.poll(() => pageNumber(page)).toBe(3);
     await settled(page);
     expect(await pageNumber(page)).toBe(3);
@@ -100,11 +104,11 @@ test.describe('기다리지 않고 굴린 휠', () => {
             }),
           ),
         );
-      await roll(10, 120);
+      await roll(10, 100);
       await settled(page);
       expect(spots.indexOf(await spot(page))).toBe(10);
       expect(await shows(page, (await lastSaved(page))!)).toBe(true);
-      await roll(7, -120);
+      await roll(7, -100);
       await settled(page);
       expect(spots.indexOf(await spot(page))).toBe(3);
     });
@@ -228,7 +232,9 @@ test.describe('기다리지 않고 굴린 휠', () => {
 for (const [name, deltas, turned] of [
   ['세게 밀어 길게 이어지는 관성', [4, 18, 47, 96, 120, ...inertia(110, 70)], 1],
   ['천천히 끌기', Array(60).fill(4), 1],
-  ['첫 값이 마우스 한 칸과 같은 관성', [40, ...inertia(90, 60)], 1],
+  ['첫 값이 마우스 한 칸과 같은 관성', [120, ...inertia(90, 60)], 1],
+  ['첫 값이 마우스 두 칸과 같은 관성', [240, ...inertia(100, 60)], 1],
+  ['마우스 한 칸과 같은 값이 이어지는 관성', [120, 120, ...inertia(90, 60)], 1],
   ['살짝 스치기', [2, 5, 6, 4, 2, 1], 0],
   ['끝에서 손가락이 조금 되돌아온 것', [10, 40, 60, 30, 10, -2, -3, -1, ...inertia(30, 30)], 1],
 ] as [string, number[], number][]) {
@@ -251,11 +257,32 @@ test('터치패드로 쉬었다 다시 밀면 또 넘기고, 반대로 밀면 �
   expect(await pageNumber(page)).toBe(2);
 });
 
+scaledTest('배율 125%에서 휠을 "한 화면씩"으로 두어도 한 칸에 한 쪽이다', async ({ page }) => {
+  await openBook(page, 'short');
+  const roll = (...notches: number[]) =>
+    page.evaluate((notches) => {
+      for (const count of notches) {
+        // 이 설정에서는 값이 배율로 나뉘어 온다. deltaMode 2는 쪽 단위라는 뜻이다(#140).
+        const wheel = { deltaY: 0.8 * count, wheelDeltaY: -96 * count, deltaMode: 2 };
+        const init = { ...wheel, bubbles: true, cancelable: true };
+        document.querySelector('main')!.dispatchEvent(new WheelEvent('wheel', init));
+      }
+    }, notches);
+  await roll(1);
+  await expect.poll(() => pageNumber(page)).toBe(1);
+  await roll(1, 1);
+  await expect.poll(() => pageNumber(page)).toBe(3);
+  await roll(-2);
+  await expect.poll(() => pageNumber(page)).toBe(1);
+  await settled(page);
+  expect(await pageNumber(page)).toBe(1);
+});
+
 test('Ctrl+휠과 옆으로 미는 휠로는 넘기지 않는다', async ({ page }) => {
   await openBook(page, 'short');
   await page.mouse.move(480, 400);
   await page.keyboard.down('Control');
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 100);
   await page.keyboard.up('Control');
   await page.mouse.wheel(120, 0);
   await settled(page);
@@ -452,6 +479,52 @@ test.describe('넘김 애니메이션', () => {
     expect((await turnAndLook(page, 'PageDown')).map(({ moved }) => moved)).toEqual([-width - 48]);
   });
 
+  test('조각을 넘을 때 미는 동안 앞 쪽의 글도 보인다', async ({ page }) => {
+    await openBook(page, 'tiny', { 'reader.turn_animation': true });
+    await expect(page.locator('.clip')).toHaveCount(2);
+    /** 화면에 그려진 문단. 숨긴 글은 `elementsFromPoint`에 나오지 않는다. */
+    const drawn = () =>
+      page.locator('.view').evaluate((view) => {
+        const { left, top, width, height } = view.getBoundingClientRect();
+        const found = new Set<string>();
+        for (let x = 5; x < width; x += 20) {
+          for (let y = 5; y < height; y += 10) {
+            for (const element of document.elementsFromPoint(left + x, top + y)) {
+              const paragraph = element.closest<HTMLElement>('[data-p]');
+              const segment = element.closest<HTMLElement>('[data-seg]');
+              if (paragraph) found.add(`${segment!.dataset.seg}:${paragraph.dataset.p}`);
+            }
+          }
+        }
+        return [...found].sort();
+      });
+    for (const key of ['PageDown', 'PageUp']) {
+      const before = await drawn();
+      expect(before.length).toBeGreaterThan(0);
+      // 두 쪽이 함께 보이는 데서 멈춘다.
+      await page.evaluate(async (key) => {
+        const init = { key, bubbles: true, cancelable: true };
+        document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+        while (document.getAnimations().length === 0) await new Promise((done) => setTimeout(done));
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getTiming().duration) / 4;
+        }
+      }, key);
+      const during = await drawn();
+      await page.evaluate(() => document.getAnimations().forEach((each) => each.play()));
+      await visibleAfter(page);
+      const after = await drawn();
+      expect(
+        after.filter((each) => before.includes(each)),
+        key,
+      ).toEqual([]);
+      const from = (shown: string[]) => during.filter((each) => shown.includes(each)).length;
+      expect(from(before), `${key}: 앞 쪽`).toBeGreaterThan(0);
+      expect(from(after), `${key}: 넘긴 쪽`).toBeGreaterThan(0);
+    }
+  });
+
   /** 움직임이 끝난 뒤에 보이는 글. */
   async function visibleAfter(page: Page) {
     await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
@@ -485,14 +558,40 @@ test.describe('넘김 애니메이션', () => {
           document
             .querySelector('main')!
             .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        // 마우스에 닿지 않게 해 둔 글도 화면에 그려지는지 본다.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('.clip, .clip * { pointer-events: auto !important; }');
+        document.adoptedStyleSheets.push(sheet);
+        const view = document.querySelector('.view')!.getBoundingClientRect();
+        /** 화면에 글이 비치는 조각. 불투명한 바탕에 덮인 것은 뺀다. */
+        const drawn = () => {
+          const found = new Set<Element>();
+          for (let x = 10; x < view.width; x += 150) {
+            for (let y = 8; y < view.height; y += 60) {
+              for (const each of document.elementsFromPoint(view.left + x, view.top + y)) {
+                if (each.closest('[data-p]') && each.checkVisibility({ opacityProperty: true }))
+                  found.add(each.closest('.clip')!);
+                if (/^rgb\(/.test(getComputedStyle(each).backgroundColor)) break;
+              }
+            }
+          }
+          return found;
+        };
         const wrong: string[] = [];
         for (let turn = 0; turn < 160; turn += 1) {
           press(turn % 16 < 9 ? 'PageDown' : 'PageUp');
           await wait((turn * 37) % 170);
+          const seen = drawn();
           for (const clip of document.querySelectorAll('.clip')) {
             const shown = !clip.classList.contains('hidden') || clip.classList.contains('leaving');
             const { visibility } = getComputedStyle(clip.querySelector('[data-p]')!);
-            if ((visibility === 'visible') !== shown) wrong.push(`${turn}: ${visibility}`);
+            if (shown && visibility !== 'visible') wrong.push(`${turn}: ${visibility}`);
+            if (!shown && seen.has(clip)) wrong.push(`${turn}: 숨은 조각이 비친다`);
+          }
+          // 다 움직였으면 편 쪽의 글이 그려져 있다.
+          if (document.getAnimations().length === 0) {
+            const current = document.querySelector('.clip:not(.hidden)')!;
+            if (!seen.has(current)) wrong.push(`${turn}: 편 쪽의 글이 없다`);
           }
           // 저장한 자리는 움직임이 끝난 뒤의 쪽에 있어야 한다. 움직이는 만큼은 빼고 본다.
           const saved = JSON.parse(document.documentElement.dataset.reads!).at(-1);

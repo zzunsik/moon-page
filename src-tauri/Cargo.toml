@@ -45,7 +45,7 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [target.'cfg(windows)'.dependencies]
 # 문제 보고서의 Windows 빌드 번호. tao와 wry가 이미 쓰는 크레이트다(MIT OR Apache-2.0).
-windows-version = "0.1.7"
+windows-version = "0.101.0"
 
 [dev-dependencies]
 # 시험이 서재에 책을 넣는다.

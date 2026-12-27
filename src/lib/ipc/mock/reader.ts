@@ -40,7 +40,16 @@ interface Shape {
   title?: (chapter: number) => string;
   /** 장 제목이 없어 글자 수로 나눈 책. */
   parts?: boolean;
+  /** 처음 연 책처럼 장이 아니라 고정 창으로 나눈다. */
+  windows?: boolean;
+  /** 장 제목을 한 줄씩 적은 목차가 앞에 붙는다. 색인 전에는 목차의 줄도 제목으로 준다. */
+  contents?: boolean;
+  /** 장 몇 개마다 장 제목 바로 위에 부 제목이 붙는다. */
+  sections?: number;
 }
+
+const longTitle = (chapter: number) =>
+  `제${chapter + 1}화 ${chapter === 1 ? 'moonlight'.repeat(20) : '막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 기다리며 나눈 이야기 '.repeat(4).trim()}`;
 
 const shapes = {
   /** 장 셋. 한 장이 몇 쪽이다. */
@@ -57,6 +66,14 @@ const shapes = {
   serial: { chapters: 40, paragraphs: 6, long: false },
   /** 장이 수천 개다. */
   many: { chapters: 5000, paragraphs: 1, long: false },
+  /** `many`와 같지만 세 장마다 하나는 이름이 길어 여러 줄이 된다. */
+  many_names: {
+    chapters: 5000,
+    paragraphs: 1,
+    long: false,
+    title: (chapter) =>
+      chapter % 3 === 0 ? longTitle(chapter) : `제${chapter + 1}화 ${chapter + 1}번째 정류장`,
+  },
   /** 장을 찾지 못했다. */
   parts: { chapters: 3, paragraphs: 24, long: false, parts: true },
   /** 장 이름이 아주 길다. 둘째는 띄어쓰기도 없다. */
@@ -64,9 +81,27 @@ const shapes = {
     chapters: 3,
     paragraphs: 24,
     long: false,
-    title: (chapter) =>
-      `제${chapter + 1}화 ${chapter === 1 ? 'moonlight'.repeat(20) : '막차를 놓친 사람들이 비 내리는 정류장에서 새벽까지 기다리며 나눈 이야기 '.repeat(4).trim()}`,
+    title: longTitle,
   },
+  /** 처음 연 책. 조각 하나에 장이 여럿이라 제목이 쪽 중간에 온다. `&indexing`과 함께 연다. */
+  fresh: { chapters: 5, paragraphs: 40, long: false, windows: true },
+  /** `fresh`와 같지만 장이 짧다. */
+  fresh_short: { chapters: 200, paragraphs: 3, long: false, windows: true },
+  /** `fresh`와 같지만 장이 짧고 많다. 장 이름은 한 줄에 다 들어가지 않는다(Rust가 제목으로 보는 40자 안). */
+  fresh_many: {
+    chapters: 500,
+    paragraphs: 4,
+    long: false,
+    windows: true,
+    title: (chapter) =>
+      `제${chapter + 1}화 막차를 놓친 사람이 비 내리는 정류장에서 새벽까지 나눈 이야기`,
+  },
+  /** `fresh`와 같지만 앞의 목차가 한 쪽을 넘는다. */
+  fresh_contents: { chapters: 30, paragraphs: 3, long: false, windows: true, contents: true },
+  /** `fresh`와 같지만 다섯 장마다 부 제목이 붙는다. */
+  fresh_sections: { chapters: 150, paragraphs: 3, long: false, windows: true, sections: 5 },
+  /** `fresh`와 같지만 장 이름이 아주 길다. Rust는 40자가 넘는 줄을 제목으로 보지 않아 실제로는 이보다 짧다. */
+  fresh_names: { chapters: 4, paragraphs: 5, long: false, windows: true, title: longTitle },
 } satisfies Record<string, Shape>;
 
 /** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
@@ -122,13 +157,14 @@ function write(shape: Shape, how?: string): Segment[] {
   const segments: Segment[] = [];
   let at = 0;
   let turn = 0;
-  const add = (chapter: number, texts: string[], { heading = false, continued = false } = {}) => {
+  /** 앞의 `headings`개가 제목이다. */
+  const add = (chapter: number, texts: string[], { headings = 0, continued = false } = {}) => {
     const start = at;
-    const all = how ? hollow(texts, how, segments.length, heading) : texts;
+    const all = how ? hollow(texts, how, segments.length, headings > 0) : texts;
     const paragraphs = all.map((t, i): Paragraph => {
       const b = at;
       at += bytes(t) + BLANK;
-      return heading && i === 0 ? { b, t, heading } : { b, t };
+      return i < headings ? { b, t, heading: true } : { b, t };
     });
     segments.push({ start, end: at, chapter, ...(continued && { continued }), paragraphs });
   };
@@ -139,8 +175,14 @@ function write(shape: Shape, how?: string): Segment[] {
       return `${sentences[(turn * 7) % sentences.length]} ${turn}번째 밤이었다.`;
     }).join(' ');
 
+  const titleOf = (chapter: number) =>
+    shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
+  if (shape.contents) {
+    const titles = Array.from({ length: shape.chapters }, (_, chapter) => titleOf(chapter));
+    add(0, titles, { headings: titles.length });
+  }
   for (let chapter = 0; chapter < shape.chapters; chapter += 1) {
-    const title = shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
+    const title = titleOf(chapter);
     if (shape.parts) {
       add(
         chapter,
@@ -148,16 +190,95 @@ function write(shape: Shape, how?: string): Segment[] {
       );
     } else if (shape.long && chapter === 1) {
       add(chapter, [title, `${paragraph(60)} ${'moonlight'.repeat(30)} ${paragraph(20)}`], {
-        heading: true,
+        headings: 1,
       });
       add(chapter, [paragraph(40), paragraph(2)], { continued: true });
     } else {
       const body = Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1));
-      add(chapter, [title, ...body], { heading: true });
+      const section =
+        shape.sections && chapter % shape.sections === 0
+          ? [`제${chapter / shape.sections + 1}부 긴 겨울`]
+          : [];
+      add(chapter, [...section, title, ...body], { headings: section.length + 1 });
     }
     at += shape.gap ?? 0;
   }
-  return segments;
+  return shape.windows ? inWindows(segments) : segments;
+}
+
+/** 조각 하나의 상한(글자 수). Rust의 `MAX_CHARS`(crates/moon-text/src/segment.rs)와 같다. */
+const MAX_CHARS = 43_000;
+
+/** 장마다 나눈 글을 이어 상한을 넘지 않는 고정 창으로 다시 나눈다. */
+function inWindows(chapters: Segment[]): Segment[] {
+  const windows: Segment[] = [];
+  let chars = Infinity;
+  for (const paragraph of chapters.flatMap(({ paragraphs }) => paragraphs)) {
+    const length = paragraph.t.length + BLANK;
+    const { b } = paragraph;
+    if (chars + length > MAX_CHARS) {
+      windows.push({ start: b, end: b, chapter: null, paragraphs: [] });
+      chars = 0;
+    }
+    const last = windows.at(-1)!;
+    last.paragraphs.push(paragraph);
+    last.end = b + bytes(paragraph.t) + BLANK;
+    chars += length;
+  }
+  return windows;
+}
+
+/**
+ * 장을 모를 때 나누는 조각. Rust의 `Segments`(crates/moon-text/src/segment.rs)를 목차 없이 부른 것과 같다.
+ * 문단 경계에서만 나눈다.
+ */
+function unsplit({ segments, size }: ReturnType<typeof mockBook>) {
+  const all = segments.flatMap(({ paragraphs }) => paragraphs);
+  const length = ({ t }: Paragraph) => t.length + BLANK;
+  /** 첫 문단 `from`부터 끝 문단 `to` 앞까지. */
+  const cut = (from: number, to: number): Segment => ({
+    start: from === 0 ? 0 : all[from].b,
+    end: all[to]?.b ?? size,
+    chapter: null,
+    paragraphs: all.slice(from, to),
+  });
+  /** `from`에서 시작하는 조각이 끝나는 문단. */
+  const endAfter = (from: number): number => {
+    let to = from + 1;
+    for (let chars = length(all[from]); to < all.length; to += 1) {
+      chars += length(all[to]);
+      if (chars > MAX_CHARS) break;
+    }
+    return to;
+  };
+  /** `to`에서 끝나는 조각이 `limit`자를 넘지 않고 시작하는 문단. */
+  const startBefore = (to: number, limit: number): number => {
+    let from = to;
+    for (let chars = 0; from > 0; from -= 1) {
+      chars += length(all[from - 1]);
+      if (chars > limit) break;
+    }
+    return from;
+  };
+  return {
+    /** `byte`가 든 조각. */
+    at(byte: number): Segment {
+      const next = all.findIndex(({ b }) => b > byte);
+      const holds = Math.max(0, (next < 0 ? all.length : next) - 1);
+      const whole = endAfter(0) === all.length;
+      const from = whole ? 0 : startBefore(holds, MAX_CHARS / 2);
+      return cut(from, endAfter(from));
+    },
+    next(from: number): Segment | null {
+      const first = all.findIndex(({ b }) => b >= from);
+      return first < 0 ? null : cut(first, endAfter(first));
+    },
+    prev(from: number): Segment | null {
+      const next = all.findIndex(({ b }) => b >= from);
+      const to = next < 0 ? all.length : next;
+      return to === 0 ? null : cut(startBefore(to, MAX_CHARS), to);
+    },
+  };
 }
 
 function single([title, ...texts]: string[]): Segment[] {
@@ -313,9 +434,9 @@ export function mockBook(name: string, { encoding = 'UTF-8', unwrap = true }: Re
     placeIn,
     /** 원본의 크기(바이트). */
     size: segments[segments.length - 1].end,
-    /** 자리의 원본 바이트. 없는 자리면 `null`이다. */
-    byte: ({ seg, para, ch }: ViewPos): number | null => {
-      const paragraph = segments.find(({ start }) => start === seg)?.paragraphs[para];
+    /** 자리의 원본 바이트. 없는 자리면 `null`이다. 책과 다르게 나눈 조각이면 `among`에 넘긴다. */
+    byte: ({ seg, para, ch }: ViewPos, among: readonly Segment[] = segments): number | null => {
+      const paragraph = among.find(({ start }) => start === seg)?.paragraphs[para];
       if (!paragraph || ch > paragraph.t.length) return null;
       return paragraph.b + startOf(paragraph, ch);
     },
@@ -335,10 +456,14 @@ interface Session {
   /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
   confirmed: boolean;
   unsaved: number | null;
+  /** 책을 다 읽었고 아직 쓰지 않았다. */
+  finished: boolean;
   /** 다시 열기 전의 세션. */
   resume: number | null;
   /** 열었을 때의 파일. */
   version: number;
+  /** 장을 모를 때 보낸 조각. 색인이 끝난 뒤에도 화면은 이 조각의 자리를 저장한다. */
+  sent?: Segment[];
   /** 도는 검색. 하나만 돈다. */
   search?: Search;
   /** 받은 검색 가운데 가장 나중에 누른 것의 순번. */
@@ -355,6 +480,7 @@ interface Left {
   session: number;
   book: number;
   byte: number | null;
+  finished: boolean;
   chosen: Reading;
   version: number;
 }
@@ -368,6 +494,8 @@ interface ReaderOptions {
   unconfirmed?: boolean;
   /** `index_ready` 알림이 올 때까지 장 색인을 만드는 중으로 둔다. */
   indexing?: boolean;
+  /** 색인이 끝나기 전에는 Rust처럼 장을 모르고 나눈다. 색인이 끝나면 조각의 경계가 달라진다. */
+  unsplit?: boolean;
   /** 감지한 인코딩. 책은 UTF-8이라 다른 것이면 깨져 보인다. */
   detected?: string;
 }
@@ -385,13 +513,15 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 색인이 끝나기 전에는 목차가 `pending`이고, 장으로 가면 `index_pending`이다. 조각에도 장 번호가 없다.
  * - 북마크는 바이트 차례로 두고, 같은 바이트에 또 더하면 있던 것을 준다. 처음 연 책을 합치면(F-1) 북마크도
  *   옮기고, 후보에서 잘못 고른 책이면(F-2) 그 책에 둔다.
+ * - 다 읽은 책도 위치처럼 확인한 뒤에 적는다. 새 판으로 밝혀지면 앞에 적은 것을 지운다.
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
  *   더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 취소로 끝낸다.
  *
  * - 고른 인코딩과 줄 잇기는 위치처럼 책을 확인한 뒤에 책에 쓴다. 바꾸면 읽던 바이트에서 다시 보이고, 북마크의
  *   글도 새 글이 된다. 색인이 끝날 때까지 목차는 다시 `pending`이고, 하던 검색은 취소된다.
  *
- * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다. 검색은 두 조각으로
+ * 다른 점: 위치를 0.5초 모으지 않고 바로 쓰고, 색인이 끝나기 전에도 조각을 장에서 나눈다(`unsplit`을 켜면
+ * Rust처럼 나눈다. 고정 창으로 나눈 책은 `fresh`로 시작하는 것이고, 색인이 끝나도 그대로다). 검색은 두 조각으로
  * 나뉜 문단을 이어서 보지 않고, 자모가 나뉜 글은 검색어만 합친다.
  */
 export class MockReader {
@@ -401,6 +531,8 @@ export class MockReader {
   readonly bookmarks = new Map<number, Bookmark[]>();
   /** 책마다 고른 것. */
   readonly overrides = new Map<number, Reading>();
+  /** 다 읽은 책. */
+  readonly finished = new Set<number>();
   #lastBookmark = 0;
   /** 읽는 방법을 바꾸고 북마크의 글을 아직 고치지 않은 책. */
   readonly #stale = new Set<number>();
@@ -425,8 +557,9 @@ export class MockReader {
     this.#book = mockBook(shape);
     this.#options = options;
     this.#indexed = !options.indexing;
-    for (const { book, byte } of options.candidates ?? []) {
+    for (const { book, byte, finished } of options.candidates ?? []) {
       if (byte !== null) this.positions.set(book, byte);
+      if (finished) this.finished.add(book);
     }
   }
 
@@ -458,6 +591,7 @@ export class MockReader {
         choosing: candidates,
         confirmed: false,
         unsaved: null,
+        finished: false,
         resume,
         version: this.#version,
       });
@@ -483,6 +617,11 @@ export class MockReader {
   }
 
   segment(session: number, from: number, direction: Direction): Segment | null {
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit) {
+      const segment = unsplit[direction](from);
+      return segment && this.#remember(session, segment);
+    }
     const { segments } = this.#textOf(session);
     const found =
       direction === 'next'
@@ -498,6 +637,12 @@ export class MockReader {
 
   seek(session: number, to: SeekTo): SegmentAt {
     const text = this.#textOf(session);
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit && (typeof to === 'string' || 'byte' in to)) {
+      if (to === 'end') return this.#placeUnsplit(session, unsplit.prev(Infinity)!, Infinity);
+      const byte = to === 'start' ? 0 : to.byte;
+      return this.#placeUnsplit(session, unsplit.at(byte), byte);
+    }
     if (to === 'start') return this.#place(text, 0);
     if (to === 'end') return this.#place(text, Infinity);
     if ('byte' in to) return this.#place(text, to.byte);
@@ -579,7 +724,7 @@ export class MockReader {
   /** 저장하고 원본 바이트를 돌려준다. */
   save(session: number, at: ViewPos): number {
     const reading = this.#reading(session);
-    const byte = this.#textOf(session).byte(at);
+    const byte = this.#byteOf(session, at);
     if (byte === null) throw fail('invalid_input');
     reading.byte = byte;
     reading.unsaved = byte;
@@ -587,10 +732,25 @@ export class MockReader {
     return byte;
   }
 
+  /** `end` 뒤에 글이 없으면 참이다. `finish`면 그때 다 읽은 것으로 적는다. */
+  seenEnd(session: number, end: number, finish: boolean): boolean {
+    const reading = this.#reading(session);
+    if (reading.version !== this.#version) throw fail('file_changed');
+    const isLast = !this.#textOf(session).segments.some((segment) => segment.end > end);
+    if (isLast && finish) {
+      reading.finished = true;
+      this.#write(reading);
+    }
+    return isLast;
+  }
+
   /** `segment`에서 시작하는 조각 안의 자리. */
   places(session: number, segment: number, bytes: number[]): ViewPos[] {
     const text = this.#textOf(session);
-    const found = text.segments.find(({ start }) => start === segment);
+    const sent = this.#reading(session).sent ?? [];
+    const found = [...sent, ...text.segments].find(
+      ({ start, end }) => start === segment && bytes.every((byte) => byte <= end),
+    );
     if (!found || bytes.some((byte) => byte < found.start || byte > found.end)) {
       throw fail('invalid_input');
     }
@@ -603,9 +763,11 @@ export class MockReader {
   addBookmark(session: number, at: ViewPos): Bookmark {
     const { book } = this.#reading(session);
     const text = this.#textOf(session);
-    const byte = text.byte(at);
+    const byte = this.#byteOf(session, at);
     if (byte === null) throw fail('invalid_input');
-    return this.mark(book, byte, text.snippet(at));
+    const whole = text.byte(at) === byte;
+    const { segment, para, ch } = text.place(byte);
+    return this.mark(book, byte, text.snippet(whole ? at : { seg: segment.start, para, ch }));
   }
 
   /** 고를 수 있는 인코딩마다 첫 세 줄. */
@@ -641,8 +803,12 @@ export class MockReader {
       this.#indexed = false;
       if (found.search) found.search.cancelled = true;
       found.unsaved = found.byte;
+      // 옛 글의 조각으로는 새 글의 자리를 찾을 수 없다.
+      found.sent = undefined;
     }
     this.#write(found);
+    const unsplit = this.#unsplitOf(session);
+    if (unsplit) return this.#placeUnsplit(session, unsplit.at(found.byte), found.byte);
     return this.#place(this.#textOf(session), found.byte);
   }
 
@@ -706,9 +872,9 @@ export class MockReader {
     this.#sessions.delete(session);
     if (closed?.search) closed.search.cancelled = true;
     const chose = Object.keys(closed?.chosen ?? {}).length > 0;
-    if (closed && !closed.confirmed && (closed.unsaved !== null || chose)) {
-      const { book, unsaved: byte, chosen, version } = closed;
-      this.#left = { session, book, byte, chosen, version };
+    if (closed && !closed.confirmed && (closed.unsaved !== null || closed.finished || chose)) {
+      const { book, unsaved: byte, finished, chosen, version } = closed;
+      this.#left = { session, book, byte, finished, chosen, version };
     }
   }
 
@@ -722,6 +888,8 @@ export class MockReader {
       session.unsaved = null;
       this.#mergeBookmarks(session.book, event.book);
     }
+    // 다 읽은 것은 옛 판이다.
+    if (event.kind === 'new_edition') this.finished.delete(event.book);
     session.book = event.book;
     session.confirmed = true;
     this.#known.add(event.book);
@@ -759,6 +927,27 @@ export class MockReader {
     this.bookmarks.delete(from);
   }
 
+  /** 장을 모르고 나누는 중이면 나누는 것. */
+  #unsplitOf(session: number): ReturnType<typeof unsplit> | null {
+    if (this.#indexed || !this.#options.unsplit) return null;
+    return unsplit(this.#textOf(session));
+  }
+
+  #remember(session: number, segment: Segment): Segment {
+    const reading = this.#reading(session);
+    reading.sent = [segment, ...(reading.sent ?? [])];
+    return segment;
+  }
+
+  #placeUnsplit(session: number, segment: Segment, byte: number): SegmentAt {
+    return this.#textOf(session).placeIn(this.#remember(session, segment), byte);
+  }
+
+  #byteOf(session: number, at: ViewPos): number | null {
+    const text = this.#textOf(session);
+    return text.byte(at, this.#reading(session).sent ?? []) ?? text.byte(at);
+  }
+
   #sent(segment: Segment): Segment {
     return this.#indexed ? segment : { ...segment, chapter: null };
   }
@@ -772,6 +961,8 @@ export class MockReader {
     if (!session.confirmed) return;
     if (session.unsaved !== null) this.positions.set(session.book, session.unsaved);
     session.unsaved = null;
+    if (session.finished) this.finished.add(session.book);
+    session.finished = false;
     if (Object.keys(session.chosen).length === 0) return;
     this.overrides.set(session.book, { ...this.overrides.get(session.book), ...session.chosen });
     session.chosen = {};
@@ -806,11 +997,15 @@ export class MockReader {
       choosing: null,
       confirmed,
       unsaved,
+      finished: !!left && same && left.finished,
       resume: null,
       version,
     });
     this.#write(this.#sessions.get(session)!);
-    const start = this.#place(text, unsaved ?? saved);
+    const from = unsaved ?? saved;
+    const start = this.#unsplitOf(session)
+      ? this.#placeUnsplit(session, this.#unsplitOf(session)!.at(from), from)
+      : this.#place(text, from);
     return {
       session,
       book,
@@ -820,7 +1015,7 @@ export class MockReader {
       // 목에서는 책을 틀리게 감지했을 때만 의심한다.
       ...(!picked.encoding && reading.encoding !== 'UTF-8' && { suspect: true }),
       start,
-      byte: text.byte({ seg: start.segment.start, para: start.para, ch: start.ch })!,
+      byte: this.#byteOf(session, { seg: start.segment.start, para: start.para, ch: start.ch })!,
       size: this.#book.size,
     };
   }
@@ -852,6 +1047,12 @@ export const mockCandidates: Candidate[] = [
     size: null,
     last_opened_at: null,
   },
+];
+
+/** 다 읽은 책과, 자리가 파일의 끝이지만 다 읽지 않은 책. */
+export const finishedCandidates: Candidate[] = [
+  { ...mockCandidates[0], byte: 420, finished: true },
+  { ...mockCandidates[0], book: 8, title: '달빛 정류장(개정판)', byte: 1000 },
 ];
 
 /** 후보 스무 권. 제목이 길고, 띄어쓰기 없는 것도 있다. */

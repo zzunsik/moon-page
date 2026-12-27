@@ -8,13 +8,15 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
@@ -27,6 +29,7 @@ import {
   launchApp,
   makeDataDir,
   removeDataDir,
+  removeWebviewDir,
   runningProcesses,
   waitForFreePorts,
   waitForNoApp,
@@ -47,12 +50,26 @@ describe('실제 앱', () => {
     assert.equal(await heading.getText(), text('library.title'));
   });
 
-  test('IPC로 받은 버전이 Cargo.toml의 버전과 같다', async () => {
-    const line = await app.driver.findElement(By.css('.version'));
-    await app.driver.wait(
-      until.elementTextIs(line, text('start.version.ready', { version })),
-      15_000,
-    );
+  test('앱 정보의 버전이 Cargo.toml의 버전과 같다', async () => {
+    const click = async (locator) => {
+      const control = await app.driver.wait(until.elementLocated(locator), 15_000);
+      // 시트의 바닥에 붙은 줄이 덮지 않게 가운데로 올린다.
+      await app.driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
+      await control.click();
+    };
+    await click(By.css(`button[aria-label="${text('settings.open')}"]`));
+    await click(By.xpath(`//button[normalize-space()='${text('about.title')}']`));
+    const name = `dt[normalize-space()='${text('app.name')}']`;
+    const shown = By.xpath(`//dialog[@open]//${name}/following-sibling::dd[1]`);
+    const value = await app.driver.wait(until.elementLocated(shown), 15_000, '버전이 없다');
+    assert.equal(await value.getText(), version);
+
+    // 뒤의 시험은 서재에서 시작한다. 대화 상자, 시트 순으로 닫는다.
+    for (const css of ['dialog[open]', 'aside']) {
+      await app.driver.actions().sendKeys(Key.ESCAPE).perform();
+      const left = async () => (await app.driver.findElements(By.css(css))).length;
+      await app.driver.wait(async () => (await left()) === 0, 5_000, `닫히지 않았다: ${css}`);
+    }
   });
 
   // `perf`를 켜지 않은 빌드다. 배포 빌드도 같은 기능으로 만든다(docs/architecture.md 9장).
@@ -71,6 +88,12 @@ describe('실제 앱', () => {
         .then((fonts) => done(fonts.map(([font]) => font?.status ?? '없음')), (e) => done(String(e)));
     `);
     assert.deepEqual(loaded, ['loaded', 'loaded']);
+  });
+
+  test('다 뜬 시작 화면을 찍는다', async () => {
+    const empty = await app.driver.wait(until.elementLocated(By.css('main h2')), 15_000);
+    await app.driver.wait(until.elementTextIs(empty, text('library.empty.title')), 15_000);
+    await app.capture('start');
   });
 });
 
@@ -95,6 +118,63 @@ describe('앱과 드라이버를 띄우고 닫는 도구', () => {
     }
     assert.equal(await waitForFreePorts(300), undefined);
   });
+
+  test(
+    'WebView2 데이터는 켤 때마다 새 폴더에 두고 닫으면 그 폴더만 지운다',
+    { skip: process.platform !== 'win32' },
+    async () => {
+      const parent = process.env.RUNNER_TEMP || tmpdir();
+      const dataDir = makeDataDir();
+      const neighbor = mkdtempSync(join(parent, 'moon-page-webview-'));
+      const used = [];
+      try {
+        for (let i = 0; i < 2; i++) {
+          const app = await launchApp(dataDir);
+          try {
+            used.push(app.webviewDir);
+            assert.deepEqual(readdirSync(app.webviewDir), ['EBWebView'], 'WebView2가 쓰지 않았다');
+          } finally {
+            await app.close();
+          }
+        }
+        assert.deepEqual(used.map(dirname), [parent, parent]);
+        assert.notEqual(used[0], used[1]);
+        assert.deepEqual(used.filter(existsSync), [], '닫은 뒤에도 남았다');
+        assert.ok(existsSync(neighbor), '만들지 않은 폴더를 지웠다');
+      } finally {
+        removeDataDir(neighbor);
+        removeDataDir(dataDir);
+      }
+    },
+  );
+
+  test(
+    '다른 프로세스가 쥔 WebView2 데이터 폴더는 지우지 못해도 알리기만 한다',
+    { skip: process.platform !== 'win32' },
+    async (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'moon-page-webview-'));
+      // Windows는 어떤 프로세스의 작업 폴더인 폴더를 지우지 못한다.
+      const holder = spawn(
+        process.execPath,
+        ['-e', `console.log('held'); setInterval(() => {}, 1_000);`],
+        { cwd: dir },
+      );
+      const released = once(holder, 'exit');
+      const told = t.mock.method(console, 'error', () => {});
+      try {
+        await once(holder.stdout, 'data');
+        assert.doesNotThrow(() => removeWebviewDir(dir));
+        assert.ok(existsSync(dir), '쥐고 있는데 지워졌다');
+        assert.equal(told.mock.callCount(), 1);
+        assert.match(told.mock.calls[0].arguments[0], /WebView2 데이터 폴더를 지우지 못했습니다/);
+      } finally {
+        holder.kill();
+        await released;
+      }
+      removeWebviewDir(dir);
+      assert.ok(!existsSync(dir), '놓았는데 지우지 못했다');
+    },
+  );
 });
 
 describe('지난 실행이 비정상 종료된 실제 앱', () => {

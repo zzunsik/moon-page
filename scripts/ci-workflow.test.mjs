@@ -3,10 +3,15 @@
 // - 모든 job이 ci-passed의 needs에 있다
 // - 외부 액션은 커밋 SHA로 고정하고, pull_request_target을 쓰지 않고, 기본 권한은 contents: read다
 // - 출력을 tee로 넘기는 run은 shell: bash(pipefail)로 돈다(#54)
+// - 화면 시험의 묶음이 하나라도 성공하지 않으면 ci-passed가 통과하지 않는다(#144)
+// - windows-input.yml이 앱이나 그 시험을 바꾼 PR에서 돌고, 돈 시험이 0개면 실패한다(#66)
 // 실행: node --test scripts/ci-workflow.test.mjs
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { IMAGE } from './ui-shots.mjs';
 
@@ -115,8 +120,9 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
     }
   });
 
-  test('ui job은 화면 시험과 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
-    assert.deepEqual(npmRuns('ui'), ['test:ui', 'test:ui:shots']);
+  test('ui job은 화면 시험을, ui-shots job은 스크린샷 비교를, smoke job은 연기 시험을 부른다', () => {
+    assert.deepEqual(npmRuns('ui'), ['test:ui']);
+    assert.deepEqual(npmRuns('ui-shots'), ['test:ui:shots']);
     assert.deepEqual(npmRuns('smoke'), ['test:smoke:ci']);
     assert.equal(scripts['test:smoke:ci'], `${scripts['test:smoke']} --no-build`);
   });
@@ -173,7 +179,7 @@ describe('검사 명령이 로컬과 CI에서 같다', () => {
       assert.ok(m, `CI 열 형식이 다릅니다: ${r[2]}`);
       return [m[1], m[2]];
     });
-    const actualCi = ['rust', 'web', 'ui', 'smoke'].flatMap((job) =>
+    const actualCi = ['rust', 'web', 'ui', 'ui-shots', 'smoke'].flatMap((job) =>
       npmRuns(job)
         .filter((n) => !CI_ONLY.includes(n))
         .map((n) => [job, n]),
@@ -326,6 +332,241 @@ describe('tee가 앞 명령의 실패를 가리지 않는다', () => {
   });
 });
 
+describe('화면 시험을 나눠 돌린다(#144)', () => {
+  test('묶음 번호가 1부터 빠짐없이 이어지고, 묶음 하나가 실패해도 나머지가 끝까지 돈다', () => {
+    const [, strategy] = /^ {4}strategy:\n((?: {6}.*\n)+)/m.exec(all.ui);
+    const [, list] =
+      /^ {6}fail-fast: false\n {6}matrix:\n {8}shard: \[([\d, ]+)\]\n$/.exec(strategy) ?? [];
+    assert.ok(list, `matrix에는 shard만 둔다. job-total이 묶음 수와 같아야 한다:\n${strategy}`);
+    const shards = list.split(', ').map(Number);
+    assert.deepEqual(
+      shards,
+      shards.map((_, i) => i + 1),
+    );
+    const command = 'npm run test:ui -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}';
+    assert.ok(runCommands(all.ui).includes(command));
+  });
+
+  test('스크린샷을 찍는 이미지 안에서 돌고, 브라우저나 글꼴을 따로 받지 않는다', () => {
+    const image = /^ {4}container:\n {6}image: (.*)$/m.exec(all.ui)?.[1];
+    assert.equal(image, IMAGE, 'ci.yml의 ui와 scripts/ui-shots.mjs의 이미지가 다릅니다');
+    for (const job of ['ui', 'ui-shots']) {
+      assert.doesNotMatch(runCommands(all[job]).join('\n'), /playwright install|apt/);
+    }
+  });
+
+  test('실패한 화면을 올리는 아티팩트의 이름이 묶음마다 다르다', () => {
+    const artifact = (job) => /^ {10}name: (.*)$/m.exec(all[job].split('upload-artifact@')[1])[1];
+    assert.equal(artifact('ui'), 'ui-results-${{ matrix.shard }}');
+    assert.equal(artifact('ui-shots'), 'ui-results');
+  });
+});
+
+describe('화면 시험을 Windows의 Edge로도 돌린다(#185)', () => {
+  const config = read('playwright.windows.config.ts');
+  const job = all['ui-windows'];
+
+  test('Windows 러너에서 Edge로 돌고, 묶음이 빠지지 않으며 하나가 실패해도 나머지가 끝까지 돈다', () => {
+    assert.equal(
+      scripts['test:ui:windows'],
+      `${scripts['test:ui']} --config playwright.windows.config.ts`,
+    );
+    assert.match(config, /channel: 'msedge'/);
+    assert.match(job, /^ {4}runs-on: windows-latest$/m);
+    const list = /^ {6}fail-fast: false\n {6}matrix:\n {8}shard: \[([\d, ]+)\]\n {4}\w/m.exec(
+      job,
+    )?.[1];
+    assert.ok(list, 'matrix에는 shard만 둔다. job-total이 묶음 수와 같아야 한다');
+    const shards = list.split(', ').map(Number);
+    assert.deepEqual(
+      shards,
+      shards.map((_, i) => i + 1),
+    );
+    assert.deepEqual(runCommands(job), [
+      'npm ci',
+      'npm run test:ui:windows -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}',
+    ]);
+  });
+
+  test('돌리지 않는 파일은 이름을 하나씩 적고, 모두 있는 파일이다', () => {
+    const [, list] = /const linuxOnly = \[\n([\s\S]*?)\n\];/.exec(config);
+    const files = list
+      .split('\n')
+      .map((line) => /^ {2}'([\w-]+\.test\.ts)', \/\/ \S/.exec(line)?.[1]);
+    for (const file of files) {
+      assert.ok(file, `파일 이름과 까닭을 한 줄씩 적는다:\n${list}`);
+      assert.ok(existsSync(new URL(`tests/ui/${file}`, root)), `${file}이 없습니다`);
+    }
+    assert.match(config, /testIgnore: linuxOnly,/);
+    // 시험 하나씩 빼는 것은 Edge에서 만들 수 없는 조건 하나뿐이다.
+    assert.doesNotMatch(config, /testMatch|grep:/);
+    assert.match(config, /const impossible = \/화면 배율 150% 너비가 소수 px인 창에서도\/;/);
+  });
+});
+
+/**
+ * ci.yml의 판정 단계를 GitHub처럼 `bash -e`로 돌린다. 입력은 env로 받고 결과는 GITHUB_OUTPUT에 쓴다.
+ * @param {string} before 앞에 둘 셸 코드(gh 흉내)
+ */
+function runStep(job, env, before = '') {
+  const folder = mkdtempSync(join(tmpdir(), 'moon-page-ci-'));
+  try {
+    const output = join(folder, 'output');
+    writeFileSync(output, '');
+    const { status, stdout, stderr } = spawnSync(
+      'bash',
+      ['-e', '-c', [before, ...runCommands(all[job])].join('\n')],
+      { env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8' },
+    );
+    return { status, log: stdout + stderr, output: readFileSync(output, 'utf8') };
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+// 두 단계는 CI의 Linux에서만 돌므로 Windows에서는 시험하지 않는다(CI의 perf job 포함).
+// bash나 jq가 없는 PC에서도 건너뛰지만, CI의 Linux(web job)에서는 건너뛰지 않고 실패한다.
+const onWindows = process.platform === 'win32';
+const hasShell = !onWindows && spawnSync('bash', ['-c', 'jq --version']).status === 0;
+// describe에 주면 묶음 하나로 세어, 건너뛴 시험의 수가 단계 요약에 0으로 나온다.
+const skip =
+  (onWindows && 'Linux에서만 도는 단계입니다. CI의 web job이 시험합니다.') ||
+  (!hasShell && !process.env.CI && 'bash나 jq가 없습니다. CI의 web job이 시험합니다.');
+
+describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', () => {
+  /** 모두 성공한 실행의 job과 결론. changes로 일부를 바꾼다. undefined면 그 job이 없던 실행이다. */
+  const finished = (changes = {}) => ({
+    ...{ 'build-plan': 'success', rust: 'success', web: 'success' },
+    ...{ 'ui (1)': 'success', 'ui (2)': 'success', 'ui (3)': 'success', 'ui-shots': 'success' },
+    ...{ 'ui-windows (1)': 'success', 'ui-windows (2)': 'success' },
+    ...{ 'ui-windows (3)': 'success', 'ui-windows (4)': 'success' },
+    ...{ 'app-build (windows-latest)': 'success', perf: 'success', smoke: 'success' },
+    ...{ 'smoke-issue': 'skipped', 'test-guard': 'success', 'ci-passed': 'success' },
+    ...changes,
+  });
+  const success = Object.fromEntries(
+    ['rust', 'web', 'ui', 'ui-windows', 'ui-shots', 'app-build', 'perf', 'smoke'].map((job) => [
+      job,
+      'success',
+    ]),
+  );
+
+  /** PR 본문을 고쳤을 때 앞선 실행들(새것부터)을 보고 정한 것. */
+  function plan(...runs) {
+    const jobs = runs.map((run) => ({
+      jobs: Object.entries(run)
+        .filter(([, conclusion]) => conclusion !== undefined)
+        .map(([name, conclusion]) => ({ name, conclusion })),
+    }));
+    // gh api <주소> --jq <식>만 흉내 낸다. 실행 번호는 runs의 순서다.
+    const gh = `gh() {
+      case "$2" in
+        */workflows/ci.yml/runs\\?*) echo "$RUNS" ;;
+        *) id="\${2#*/actions/runs/}"; echo "$JOBS" | jq ".[\${id%%/*}]" ;;
+      esac | jq -rc "$4"
+    }`;
+    const { status, log, output } = runStep(
+      'build-plan',
+      {
+        ...{ EVENT: 'pull_request', ACTION: 'edited', BASE_CHANGED: 'false' },
+        ...{ REPO: 'o/r', HEAD_SHA: 'abc', RUN_ID: '99' },
+        RUNS: JSON.stringify({ workflow_runs: runs.map((_, id) => ({ id })) }),
+        JOBS: JSON.stringify(jobs),
+      },
+      gh,
+    );
+    assert.equal(status, 0, log);
+    const { 'run-build': build, reused } = Object.fromEntries(
+      output
+        .trim()
+        .split('\n')
+        .map((line) => /^([^=]+)=(.*)$/.exec(line).slice(1)),
+    );
+    return build === 'true' ? '새로 돌림' : JSON.parse(reused);
+  }
+
+  test('모두 성공한 실행이 있으면 그 결과를 다시 쓴다', { skip }, () => {
+    assert.deepEqual(plan(finished()), success);
+  });
+
+  test('묶음 하나가 실패했으면 실패로 다시 쓴다', { skip }, () => {
+    assert.deepEqual(plan(finished({ 'ui (2)': 'failure' })), { ...success, ui: 'failure' });
+  });
+
+  test(
+    '묶음 하나라도 취소되거나 건너뛰었으면 나머지가 성공이어도 다시 쓰지 않는다',
+    { skip },
+    () => {
+      for (const conclusion of ['cancelled', 'skipped', 'timed_out', null]) {
+        assert.equal(
+          plan(finished({ 'ui (2)': conclusion })),
+          '새로 돌림',
+          `ui (2): ${conclusion}`,
+        );
+      }
+      const both = finished({ 'ui (1)': 'failure', 'ui (2)': 'cancelled' });
+      assert.equal(plan(both), '새로 돌림', '하나는 실패, 하나는 취소');
+    },
+  );
+
+  test('빠진 job이 있으면 다시 쓰지 않는다', { skip }, () => {
+    assert.equal(plan(finished({ 'ui-shots': undefined })), '새로 돌림');
+    assert.equal(plan(finished({ rust: 'cancelled' })), '새로 돌림');
+    assert.equal(plan(), '새로 돌림');
+  });
+
+  test('새 실행이 취소됐으면 그 앞의 끝난 실행을 본다', { skip }, () => {
+    const cancelled = finished({ 'ui (3)': 'cancelled' });
+    assert.deepEqual(plan(cancelled, finished({ web: 'failure' })), { ...success, web: 'failure' });
+  });
+});
+
+describe('ci-passed는 성공하지 않은 job을 통과로 보지 않는다', () => {
+  const needs = /needs:\s*\[([^\]]*)\]/.exec(all['ci-passed'])[1].split(', ');
+  const reusable = needs.filter((job) => /outputs\.run-build == 'true'/.test(all[job]));
+
+  /** 모두 성공했을 때의 결과에서 changes만 바꿔 판정한다. */
+  function passes(changes, { runBuild = 'true', reused = '' } = {}) {
+    const results = needs.map((job) => [job, { result: changes[job] ?? 'success' }]);
+    const { status, log } = runStep('ci-passed', {
+      NEEDS: JSON.stringify(Object.fromEntries(results)),
+      RUN_BUILD: runBuild,
+      REUSED: reused && JSON.stringify(reused),
+    });
+    assert.ok(status === 0 || log.includes('성공하지 않은 job이 있습니다.'), log);
+    return status === 0;
+  }
+
+  test('모두 성공하면 통과한다. smoke-issue는 할 일이 없으면 건너뛴다', { skip }, () => {
+    assert.equal(passes({}), true);
+    assert.equal(passes({ 'smoke-issue': 'skipped' }), true);
+  });
+
+  test('어느 job이든 실패, 취소, 건너뜀이면 실패한다', { skip }, () => {
+    for (const job of needs) {
+      for (const result of ['failure', 'cancelled', 'skipped']) {
+        if (job === 'smoke-issue' && result === 'skipped') continue;
+        assert.equal(passes({ [job]: result }), false, `${job}: ${result}`);
+      }
+    }
+  });
+
+  test('다시 쓰기로 해 건너뛴 job은 이전 결과를 따른다', { skip }, () => {
+    const skipped = Object.fromEntries(reusable.map((job) => [job, 'skipped']));
+    const reused = Object.fromEntries(reusable.map((job) => [job, 'success']));
+    assert.equal(passes(skipped, { runBuild: 'false', reused }), true);
+    for (const job of reusable) {
+      const failed = { ...reused, [job]: 'failure' };
+      assert.equal(passes(skipped, { runBuild: 'false', reused: failed }), false, `${job} 실패`);
+      const missing = { ...reused, [job]: undefined };
+      assert.equal(passes(skipped, { runBuild: 'false', reused: missing }), false, `${job} 없음`);
+    }
+    // 다시 쓰기로 했어도 이번에 취소된 job은 이전 결과로 덮지 않는다.
+    assert.equal(passes({ ...skipped, ui: 'cancelled' }, { runBuild: 'false', reused }), false);
+    // 새로 돌리기로 했으면 건너뛴 job을 이전 결과로 덮지 않는다.
+    assert.equal(passes({ ui: 'skipped' }, { runBuild: 'true', reused }), false);
+  });
+});
+
 describe('참고 측정 워크플로(perf.yml)', () => {
   const perf = read('.github/workflows/perf.yml');
 
@@ -451,6 +692,82 @@ describe('릴리스 워크플로(release.yml, installer.yml)', () => {
     const runs = runCommands(code(installer)).filter((command) => command.startsWith('npm run'));
     assert.deepEqual(runs, ['npm run build:installer', 'npm run test:installer']);
     assert.ok(installer.indexOf('test:installer') < installer.indexOf('upload-artifact@'));
+  });
+});
+
+describe('실제 입력 시험 워크플로(windows-input.yml)', () => {
+  const input = read('.github/workflows/windows-input.yml');
+  const paths = [
+    .../^ {4}paths:\n((?: {6}- .*\n)+)/m
+      .exec(input.replace(/^\s*#.*\n/gm, ''))[1]
+      .matchAll(/- (.*)/g),
+  ].map((m) => m[1]);
+  const listed = (path) =>
+    paths.some((p) => p === path || (p.endsWith('/**') && path.startsWith(p.slice(0, -2))));
+
+  test('앱에 들어가는 폴더와 파일을 바꾼 PR에서 돈다', () => {
+    const missing = [
+      ...['src/**', 'src-tauri/**', 'crates/**', 'public/**', 'index.html'],
+      ...['vite.config.ts', 'svelte.config.js', 'tsconfig.json', '.cargo/**'],
+      ...['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'],
+      ...['package.json', 'package-lock.json', '.npmrc', '.nvmrc'],
+      '.github/workflows/windows-input.yml',
+    ].filter((path) => !paths.includes(path));
+    assert.deepEqual(missing, [], 'windows-input.yml의 paths에 없다');
+    const excluded = paths.filter((path) => /^['"]?!/.test(path));
+    assert.deepEqual(excluded, [], '빼는 규칙이 있으면 앱 코드가 빠질 수 있다');
+  });
+
+  test('돌리는 시험과 그 시험이 가져오는 파일을 바꾼 PR에서 돈다', () => {
+    const files = scripts['test:smoke:input'].match(/tests\/smoke\/\S+/g);
+    assert.equal(files.length, 3);
+    for (const file of files) {
+      if (!file.endsWith('.mjs')) continue; // 앱 코드는 위의 폴더에 든다
+      for (const [, name] of read(file).matchAll(/from '(\.[^']+)'/g)) {
+        const path = new URL(name, `file:///${file}`).pathname.slice(1);
+        if (!files.includes(path)) files.push(path);
+      }
+    }
+    const missing = files.filter((path) => !listed(path));
+    assert.deepEqual(missing, [], 'windows-input.yml의 paths에 없다');
+  });
+
+  test('목록의 파일이 저장소에 있다', () => {
+    const gone = paths.filter((path) => !existsSync(new URL(path.replace(/\*\*$/, ''), root)));
+    assert.deepEqual(gone, []);
+  });
+
+  test('돈 시험이 0개면 실패한다', { skip }, () => {
+    assert.match(input, /^ {4}defaults:\n {6}run:\n {8}shell: bash\n/m);
+    const [run] = runCommands(input).filter((c) => c.startsWith('npm run test:smoke:input'));
+    assert.equal(run, 'npm run test:smoke:input 2>&1 | tee "$RUNNER_TEMP/input-test.log"');
+    const step = input.split(/^ {6}- name: 시험 결과\n/m)[1];
+    assert.match(step, /^ {8}if: success\(\) \|\| failure\(\)\n/);
+
+    /** 시험이 `log`를 찍었을 때 결과 단계의 종료 코드와 요약. */
+    const result = (log) => {
+      const folder = mkdtempSync(join(tmpdir(), 'moon-page-ci-'));
+      try {
+        if (log !== undefined) writeFileSync(join(folder, 'input-test.log'), log);
+        const summary = join(folder, 'summary');
+        const script = ['powershell() { echo Windows; }', ...runCommands(step)].join('\n');
+        const { status } = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+          env: { PATH: process.env.PATH, RUNNER_TEMP: folder, GITHUB_STEP_SUMMARY: summary },
+        });
+        return [status, readFileSync(summary, 'utf8')];
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    };
+    const log = (tests, pass, fail, skipped) =>
+      `✔ F1\nℹ tests ${tests}\nℹ suites 3\nℹ pass ${pass}\nℹ fail ${fail}\nℹ skipped ${skipped}\n`;
+    const [status, summary] = result(log(17, 17, 0, 0));
+    assert.equal(status, 0);
+    assert.match(summary, /시험 17개, 통과 17개, 실패 0개, 건너뜀 0개/);
+    assert.equal(result(log(17, 16, 1, 0))[0], 0, '실패는 시험 단계가 알린다');
+    assert.equal(result(log(0, 0, 0, 0))[0], 1, '묶음을 모두 건너뛰었다');
+    assert.equal(result(log(17, 0, 0, 17))[0], 1, '시험을 모두 건너뛰었다');
+    assert.equal(result()[0], 1, '시험이 돌지 않았다');
   });
 });
 

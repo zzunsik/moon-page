@@ -34,7 +34,9 @@ for (const [colorScheme, background] of [
   ['light', light],
   ['dark', dark],
 ] as const) {
-  test(`스크립트가 돌기 전 첫 바탕색도 OS를 따른다: ${colorScheme}`, async ({ page }) => {
+  test(`스크립트가 돌기 전에는 바탕을 비워 창에 칠한 색이 보인다: ${colorScheme}`, async ({
+    page,
+  }) => {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route('**/*.js', async (route) => {
@@ -46,8 +48,9 @@ for (const [colorScheme, background] of [
     await page.goto(components.path, { waitUntil: 'commit' });
 
     const html = page.locator('html');
-    await expect(html).toHaveCSS('background-color', background);
-    await expect(html).toHaveCSS('color-scheme', colorScheme);
+    await expect(html).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // 어둡게면 브라우저가 칠한 색 대신 자기의 어두운 색을 그린다.
+    await expect(html).toHaveCSS('color-scheme', 'light');
     expect(await html.getAttribute('data-theme'), '스크립트가 아직 돌지 않았다').toBeNull();
 
     release();

@@ -8,7 +8,6 @@
 export const ko = {
   'app.name': 'Moon Page',
   'start.version.loading': '버전 확인 중',
-  'start.version.ready': '버전 {version}',
   'start.version.failed': '버전을 불러오지 못했습니다.',
 
   'library.title': '서재',
@@ -25,6 +24,7 @@ export const ko = {
   'library.status.new': '새 책',
   'library.status.done': '다 읽음',
   'library.status.reading': '{percent}% · {when}',
+  'library.status.done_at': '다 읽음 · {when}',
   'library.status.missing': '파일을 찾을 수 없음',
   'library.read_at': '{when}에 읽음',
   'library.relocate': '다시 찾기',
@@ -213,6 +213,7 @@ export const ko = {
   'settings.unwrap': '끊긴 줄 이어 붙이기',
   'settings.app': '앱',
   'settings.update': '업데이트 확인',
+  'settings.shortcuts': '단축키 보기',
   'settings.data_folder.note': '데이터를 복사해 두려면 앱을 닫고 이 폴더를 통째로 복사하세요.',
 
   'about.title': '앱 정보',
@@ -300,8 +301,8 @@ export const ko = {
   'keys.prev_result': '이전 결과',
   'keys.bookmark': '북마크 추가',
   'keys.bookmarks': '북마크 목록',
-  'keys.open_bar': '도구 막대 열기',
-  'keys.close': '닫기',
+  'keys.open_bar': '도구 막대 열고 닫기',
+  'keys.close': '열린 것 닫기',
   'keys.settings': '설정',
   'keys.open_files': '파일 열기',
   'keys.library': '책 닫고 서재로',

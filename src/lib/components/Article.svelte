@@ -27,12 +27,12 @@
 <!-- 글자 위치를 세므로 요소 사이에 빈칸을 넣지 않는다. -->
 {#each segment.paragraphs as { b, t, heading }, i (i)}
   {#if heading}
-    {@const parts = splitNumber(t)}
+    {const parts = $derived(splitNumber(t))}
     <h2 data-b={b} data-p={i}>
       {#if parts}<span class="number">{parts[0]}</span>{parts[1]}{:else}{t}{/if}
     </h2>
   {:else}
-    <p data-b={b} data-p={i} class:continued={i === 0 && segment.continued}>{t}</p>
+    <p data-b={b} data-p={i} class={{ continued: i === 0 && segment.continued }}>{t}</p>
   {/if}
 {/each}
 
@@ -53,9 +53,21 @@
   h2 {
     margin: 1.2em 0 1.8em;
     break-after: avoid;
+    /*
+      줄 사이에서 쪽이 나뉘지 않게 한다. break-inside: avoid로 하면 제목이 이어질 때 Chromium이
+      break-after와 함께 저버려, 제목이 갈라지거나 본문과 떨어진다(#128). 제목 둘과 본문 첫 줄이
+      한 쪽에 들어가지 않으면 갈라지거나 떨어진다.
+    */
+    orphans: 99;
+    widows: 99;
     font-size: 1.3em;
     font-weight: 600;
     text-align: center;
+  }
+
+  /* 목차처럼 제목이 이어지면 제목 사이에서 쪽을 나눈다. 마지막 둘(부 제목과 장 제목)은 본문과 붙는다. */
+  h2:has(+ h2 + h2) {
+    break-after: auto;
   }
 
   h2:first-child {
@@ -76,6 +88,7 @@
 
   .number {
     display: block;
+    break-after: avoid;
     margin-bottom: 0.2em;
     color: var(--muted);
     font-size: 0.62em;

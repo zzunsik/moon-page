@@ -8,7 +8,7 @@
   let { label, checked = $bindable(), disabled = false }: Props = $props();
 </script>
 
-<label class:disabled>
+<label class={{ disabled }}>
   <span>{label}</span>
   <input type="checkbox" role="switch" bind:checked {disabled} />
 </label>

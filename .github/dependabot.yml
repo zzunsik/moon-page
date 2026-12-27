@@ -23,6 +23,11 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    # TypeScript 7은 typescript-eslint가 지원하지 않아 묶음 PR의 검사가 모두 실패한다(#165).
+    # 지금 지원 범위는 `<6.1.0`이다. `npm view typescript-eslint peerDependencies`의 typescript에 7이 들어가면 이 항목을 지운다.
+    ignore:
+      - dependency-name: typescript
+        versions: [">=7"]
 
   # 커밋 SHA로 고정한 액션은 SHA와 같은 줄의 버전 주석을 함께 올린다.
   - package-ecosystem: github-actions

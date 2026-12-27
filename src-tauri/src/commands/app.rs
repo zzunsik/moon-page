@@ -42,10 +42,14 @@ pub async fn app_notices(app: AppHandle) -> Result<String, AppError> {
 
 /// 읽어서 확인하지 않는다. Tauri는 없는 파일을 달라고 하면 `index.html`을 준다.
 fn has_notices(app: &AppHandle) -> bool {
-    let assets = app.asset_resolver();
-    assets
+    app.asset_resolver()
         .iter()
-        .any(|(name, _)| name.trim_start_matches('/') == NOTICES)
+        .any(|(name, _)| is_notices(&name))
+}
+
+/// 앱에 든 파일의 이름은 `/`로 시작한다.
+fn is_notices(asset: &str) -> bool {
+    asset.trim_start_matches('/') == NOTICES
 }
 
 /// 앱이 보내는 알림을 받기 시작한다.
@@ -196,7 +200,7 @@ mod tests {
 
     use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::{hand_over, open_folder, subscribe};
+    use super::{hand_over, is_notices, open_folder, subscribe};
     use crate::ipc::{ErrorCode, ExternalPage, ProblemReport};
     use crate::lifecycle::Lifecycle;
 
@@ -233,6 +237,20 @@ mod tests {
             events_after_start(dir.path()).is_empty(),
             "실행 표시 파일이 없었다"
         );
+    }
+
+    /// 이 판정이 틀리면 설치한 앱에서 고지 단추가 사라진다. 개발 빌드에는 고지가 없어 화면 시험으로는
+    /// 보지 못한다.
+    #[test]
+    fn notices_are_found_by_the_name_the_bundle_gives() {
+        assert!(is_notices("/licenses/third-party.txt"));
+        for other in [
+            "/index.html",
+            "/licenses/MaruBuri-OFL.txt",
+            "/assets/licenses/third-party.txt",
+        ] {
+            assert!(!is_notices(other), "{other}");
+        }
     }
 
     #[test]

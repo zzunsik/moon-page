@@ -107,6 +107,23 @@ pub async fn reader_save_position(
     .await
 }
 
+/// `end`에서 끝나는 조각의 마지막 글자까지 보였다. 책의 마지막 글이면 `true`고, `finish`면 다 읽은 것으로
+/// 적는다.
+#[tauri::command]
+pub async fn reader_seen_end(
+    app: AppHandle,
+    session: u64,
+    end: u64,
+    finish: bool,
+) -> Result<bool, AppError> {
+    with_books(app, move |books, _| {
+        books
+            .seen_end(SessionId(session), end, finish)
+            .map_err(|error| log_failure("책의 끝인지 보지 못했다", error.into()))
+    })
+    .await
+}
+
 /// 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다.
 #[tauri::command]
 pub async fn reader_next_file(app: AppHandle, session: u64) -> Result<Option<NextFile>, AppError> {
@@ -619,6 +636,33 @@ mod tests {
         // "비가 "는 7바이트다.
         assert_eq!(saved.unwrap(), (72_i64, "왔다.".to_owned()));
         assert!(app.library.with(|_| Ok(())).is_err(), "저장소를 닫는다");
+    }
+
+    #[test]
+    fn rest_is_saved_only_after_the_position() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        let (opened, received) = app.open(1);
+        assert!(opened.is_ok());
+        events_until(&received, "index_ready");
+        let at: ViewPos = serde_json::from_value(json!({ "seg": 0, "para": 3, "ch": 3 })).unwrap();
+        let saved_rest = || {
+            app.books
+                .save_position(SessionId(1), at.seg, at.place())
+                .unwrap();
+            let mut saved = false;
+            library::save_position_then(&app.books, || saved = true);
+            saved
+        };
+
+        app.sql(
+            "CREATE TRIGGER refuse BEFORE UPDATE ON reading_position
+             BEGIN SELECT RAISE(ABORT, ''); END;",
+        );
+        assert!(!saved_rest(), "위치를 쓰지 못했다");
+
+        app.sql("DROP TRIGGER refuse;");
+        assert!(saved_rest(), "위치를 썼다");
     }
 
     /// 화면이 누른 차례대로 매기는 검색의 순번.

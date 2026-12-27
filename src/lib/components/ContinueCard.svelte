@@ -31,6 +31,7 @@
   const read = $derived.by(() => {
     if (item.last_opened_at === null) return '';
     const when = text('library.read_at', { when: timeText(item.last_opened_at) });
+    if (percent === 100) return text('library.status.done_at', { when });
     return percent === null ? when : text('library.status.reading', { percent, when });
   });
 </script>

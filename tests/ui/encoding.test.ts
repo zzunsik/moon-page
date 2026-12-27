@@ -50,6 +50,7 @@ const visible = (page: Page, length = Infinity) =>
     const range = document.createRange();
     let text = '';
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph).visibility === 'hidden') continue;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
@@ -254,6 +255,11 @@ test('장을 다시 찾는 동안에도 읽을 수 있고, 다 찾으면 목차�
   await expect(page.locator('aside')).toContainText('부분 3개');
   await pick(page, '유니코드(UTF-8)');
   await expect(page.locator('aside')).toContainText('목차를 만드는 중입니다.');
+  // 배너가 사라져 본문이 커지면 쪽이 다시 나뉜다. 그 전에 누르면 넘긴 쪽이 아니라 앞의 쪽이 보인다.
+  await expect(banner(page)).toHaveCount(0);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   await body(page).focus();
   await page.keyboard.press('PageDown');
   await expect.poll(() => savedByte(page)).toBeGreaterThan(0);
@@ -456,6 +462,97 @@ test('두 번 누르기의 둘째가 늦게 뜬 대화 상자나 다시 나온 �
   await expect(dialog(page)).toBeVisible();
   expect(await calls(page)).toEqual([['reader_encoding_preview']]);
 });
+
+for (const mode of ['page', 'scroll'] as const) {
+  for (const what of ['인코딩', '줄 잇기']) {
+    for (const how of ['서재로 나가면', '창을 닫으면']) {
+      test(`${what} 바꾸는 동안 넘기고 ${how} 넘긴 자리가 남는다: ${mode}`, async ({ page }) => {
+        // 바꾸는 동안 넘겨야 한다. 부하가 크면 넘기는 데만 0.6초가 넘는다(#176).
+        const query = `short&at=5000&change_ms=3000&library=3&open=1`;
+        const open = async () => {
+          await openBook(page, what === '인코딩' ? `${query}&detected=GBK` : query, {
+            'reader.mode': mode,
+          });
+          if (what === '줄 잇기') await page.keyboard.press('Control+,');
+        };
+        const turn = async () => {
+          await body(page).focus();
+          for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
+        };
+        const leave = async () => {
+          if (how === '서재로 나가면') await page.keyboard.press('Control+w');
+          else await send(page, 'app-event', { type: 'close_requested' });
+          await expect
+            .poll(() => page.evaluate(() => document.documentElement.dataset.reads))
+            .toContain(how === '서재로 나가면' ? '"close"' : '"close_ready"');
+        };
+        // 바꾸지 않고 똑같이 넘겼을 때 저장하는 자리다.
+        await open();
+        await turn();
+        await leave();
+        const expected = await savedByte(page);
+        expect(expected).toBeGreaterThan(5500);
+
+        await open();
+        if (what === '인코딩') await pick(page, '유니코드(UTF-8)');
+        else await unwrap(page).click();
+        const sent = what === '인코딩' ? 'reader_set_encoding' : 'reader_set_unwrap';
+        await expect.poll(async () => (await calls(page)).at(-1)?.[0]).toBe(sent);
+        await turn();
+        expect(await chosen(page), '아직 바꾸는 중이다').toEqual({});
+        await leave();
+        expect(await chosen(page)).toEqual(
+          what === '인코딩' ? { encoding: 'UTF-8' } : { unwrap: false },
+        );
+        // 옛 글의 글자가 몇 바이트였는지는 이제 알 수 없어 문단 안에서는 어림한다.
+        expect(Math.abs((await savedByte(page)) - expected)).toBeLessThan(60);
+      });
+    }
+  }
+}
+
+for (const how of ['서재로 나가면', '창을 닫으면']) {
+  for (const [what, query, keys] of [
+    ['바꾸는 동안 책의 끝으로 가다가', '', ['Control+End']],
+    [
+      '바꾸지 못했는데 그 전에 넘기고',
+      '&reader_set_encoding=io',
+      ['PageDown', 'PageDown', 'PageDown'],
+    ],
+  ] as const) {
+    test(`${what} ${how} 옮긴 자리가 남는다`, async ({ page }) => {
+      const move = async () => {
+        await body(page).focus();
+        for (const key of keys) await page.keyboard.press(key);
+      };
+      const leave = async () => {
+        if (how === '서재로 나가면') await page.keyboard.press('Control+w');
+        else await send(page, 'app-event', { type: 'close_requested' });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.dataset.reads))
+          .toContain(how === '서재로 나가면' ? '"close"' : '"close_ready"');
+      };
+      // 바꾸지 못하면 깨진 글과 배너가 그대로라 그 화면에서 넘긴 것과 견준다.
+      await openBook(page, `short&at=5000&library=3&open=1${query && '&detected=GBK'}`);
+      await move();
+      await page.waitForTimeout(200);
+      await leave();
+      const expected = await savedByte(page);
+      expect(expected).toBeGreaterThan(5500);
+
+      await openBook(page, `short&at=5000&change_ms=3000&library=3&open=1&detected=GBK${query}`);
+      await pick(page, '유니코드(UTF-8)');
+      await expect.poll(async () => (await calls(page)).at(-1)?.[0]).toBe('reader_set_encoding');
+      await move();
+      expect(await chosen(page), '아직 바꾸는 중이다').toEqual({});
+      await leave();
+      expect(await chosen(page)).toEqual(query ? {} : { encoding: 'UTF-8' });
+      // 끝으로 가다가 떠나면 마지막 글자를, 다 가면 그 쪽 맨 위의 글자를 적는다. 어느 쪽이든 마지막 쪽이다.
+      if (query) expect(await savedByte(page)).toBe(expected);
+      else expect(await savedByte(page)).toBeGreaterThanOrEqual(expected);
+    });
+  }
+}
 
 for (const how of ['서재로 나가면', '창을 닫으면']) {
   test(`고르자마자 ${how} 고른 것이 다 저장된 뒤에 닫는다`, async ({ page }) => {

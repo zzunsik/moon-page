@@ -26,6 +26,19 @@ export class SettingsState {
     }
   }
 
+  /** Rust가 설정을 스스로 바꿨을 때 다시 읽는다. 앞의 저장이 끝난 뒤에 읽는다. 실패하면 알린다. */
+  reload(): Promise<void> {
+    const read = this.#last.then(async () => {
+      try {
+        this.#accept(await settingsGet());
+      } catch (reason) {
+        alerts.show(reason);
+      }
+    });
+    this.#last = read;
+    return read;
+  }
+
   /** 저장하지 않고 화면에만 보인다. 색을 끌어서 고르는 동안 쓴다. */
   preview(change: Partial<Settings>): void {
     this.#previewed = { ...this.#previewed, ...change };

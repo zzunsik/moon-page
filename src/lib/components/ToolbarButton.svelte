@@ -57,4 +57,14 @@
     background: var(--hover);
     color: var(--accent);
   }
+
+  /* 대비 테마에는 옅은 바탕이 없다. 켜진 단추를 고른 것으로 칠한다. */
+  @media (forced-colors: active) {
+    button[aria-expanded='true'],
+    button[aria-pressed='true'] {
+      background: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
+  }
 </style>

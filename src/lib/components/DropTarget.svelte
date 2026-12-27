@@ -3,16 +3,16 @@
   import { text } from '../strings/ko';
 </script>
 
-<div class="target">
+<!-- 떠 있는 오류 창보다 위에 보이게 최상위 층에 그린다. -->
+<div class="target" popover="manual" {@attach (target) => target.showPopover()}>
   <p>{text('files.drop')}</p>
 </div>
 
 <style>
   .target {
-    position: fixed;
-    z-index: 3;
-    inset: 0;
     display: flex;
+    width: 100%;
+    height: 100%;
     box-sizing: border-box;
     align-items: center;
     justify-content: center;

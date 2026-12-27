@@ -35,6 +35,7 @@ const inLibrary = (page: Page) => page.getByRole('heading', { name: '서재', ex
 const reading = async (page: Page) => {
   await expect(page.locator('[data-seg]').first()).toBeAttached();
 };
+const bar = (page: Page) => page.getByRole('toolbar', { name: '도구 막대' });
 const dialogs = (page: Page) => page.locator('dialog[open]').count();
 const panels = (page: Page) => page.locator('aside').count();
 
@@ -42,15 +43,20 @@ const cases: Record<string, Case> = {
   '본문에서 도구 막대': {
     path: '/app.html?library=6&book=short&open=2',
     reach: reading,
-    lands: (page) => button(page, '서재'),
-    done: (page) => inLibrary(page).count(),
-    then: (page) => expect(inLibrary(page)).toBeVisible(),
+    lands: bar,
+    done: async (page) => [await bar(page).count(), await inLibrary(page).count()],
+    then: async (page) => {
+      await expect(bar(page)).toHaveCount(0);
+      await expect(inLibrary(page)).toHaveCount(0);
+    },
   },
   '[서재]에서 이어 읽기': {
     path: '/app.html?library=6&book=short&open=2',
     reach: async (page) => {
       await reading(page);
       await page.keyboard.press('Enter');
+      await expect(bar(page)).toBeFocused();
+      await page.keyboard.press('ArrowRight');
       await expect(button(page, '서재')).toBeFocused();
     },
     lands: (page) => button(page, '이어 읽기'),
@@ -165,7 +171,7 @@ test('화면 읽기 프로그램처럼 click만 와도 누른 것이다', async 
   await page.goto('/app.html?library=6&book=short&open=2');
   await reading(page);
   await page.keyboard.down('Enter');
-  await expect(button(page, '서재')).toBeFocused();
+  await expect(bar(page)).toBeFocused();
   await page.keyboard.down('Enter');
   await button(page, '서재').evaluate((element: HTMLElement) => element.click());
   await expect(inLibrary(page)).toBeVisible();
@@ -214,4 +220,8 @@ test('글자 크기와 결과 옮기기 단추는 누르고 있으면 이어서 
   await page.waitForTimeout(200);
   const rows = page.locator('aside [aria-current="true"]');
   await expect(rows).toHaveCount(1);
+  await expect(page.locator('aside li:has([aria-current="true"])')).toHaveAttribute(
+    'aria-posinset',
+    '3',
+  );
 });

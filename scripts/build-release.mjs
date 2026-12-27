@@ -279,7 +279,7 @@ export function renderNotices({ rust, web, fonts, copied, toolchain, cli, folder
     ...stdNotices(copied, toolchain).map(block),
     ...crates.blocks.map(block),
     '설치 프로그램(NSIS)\n',
-    '고치지 않고 씁니다. 소스는 출처에 적은 저장소의 그 커밋에서 받을 수 있습니다.\n',
+    'NSIS와 플러그인은 고치지 않고 씁니다. 소스는 출처에 적은 저장소의 그 커밋에서 받을 수 있습니다.\n',
     ...installerNotices(copied, cli).map(block),
   ].join('\n');
   check(folderProblems([...crates.folders, ...folders], omitted, notices));

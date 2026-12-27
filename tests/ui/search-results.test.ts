@@ -292,6 +292,27 @@ test('창이 잠깐 아주 작아졌다 돌아와도 독자가 보던 자리는 
   expect(await top(page)).toBe(before);
 });
 
+for (const name of ['휠', '초점 없이 스크롤만']) {
+  test(`결과를 고르지 않고 목록을 옮겨도 크기가 바뀐 뒤 보던 줄이 그대로다: ${name}`, async ({
+    page,
+  }) => {
+    await find(page, 'full');
+    const number = await moves[name](page);
+    expect(number).toBeGreaterThan(50);
+    for (const size of ['200%', '100%', '150%', '100%']) {
+      await textSize(page, size);
+      // 줄이 목록 위쪽에 걸쳐 있으면 다 보이는 첫 줄은 하나까지 달라진다.
+      expect(Math.abs((await firstVisible(page)) - number), size).toBeLessThanOrEqual(1);
+    }
+    // 새로 찾으면 처음부터 보인다.
+    await field(page).fill('정류장');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/개를 찾았습니다\.$/)).toBeVisible();
+    await settle(page);
+    expect(await top(page)).toBe(0);
+  });
+}
+
 test('고른 결과가 없거나 새로 찾으면 처음부터 보인다', async ({ page }) => {
   await find(page, 'short');
   await closeAndOpen(page);

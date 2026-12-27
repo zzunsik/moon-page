@@ -34,6 +34,7 @@
     "allow-reader-seek",
     "allow-reader-toc",
     "allow-reader-save-position",
+    "allow-reader-seen-end",
     "allow-reader-next-file",
     "allow-reader-places",
     "allow-reader-encoding-preview",
@@ -48,6 +49,7 @@
     "allow-font-list",
     "allow-font-remove",
     "allow-font-bytes",
-    "allow-window-set-fullscreen"
+    "allow-window-set-fullscreen",
+    "allow-window-show-page"
   ]
 }

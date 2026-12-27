@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describe, describeFrames, percentile } from './perf-stats.mjs';
+import { describe, describeFrames, missing, percentile } from './perf-stats.mjs';
 
 test('백분위는 잰 값 가운데 하나다', () => {
   const values = [30, 10, 20, 40];
@@ -13,6 +13,11 @@ test('백분위는 잰 값 가운데 하나다', () => {
 
 test('값이 없으면 숫자를 지어내지 않는다', () => {
   assert.equal(describe('쪽 넘김', []), '쪽 넘김: 잰 값이 없다');
+});
+
+test('잰 값이 비어 있는 것의 이름만 모은다', () => {
+  assert.deepEqual(missing({ '장 안': [12.5], '장 경계': [], 스크롤: [] }), ['장 경계', '스크롤']);
+  assert.deepEqual(missing({ '장 안': [0] }), []);
 });
 
 test('33ms를 넘은 프레임만 세고 가장 긴 것부터 긴 작업과 함께 적는다', () => {

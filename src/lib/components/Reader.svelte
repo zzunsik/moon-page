@@ -17,6 +17,7 @@
   import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import {
     defaultTypo,
     margins,
@@ -99,9 +100,19 @@
   /** 포인터를 움직인 횟수. 바뀌면 막대를 숨길 때까지를 다시 잰다. */
   let pointerMoves = $state(0);
 
+  /**
+   * 왔지만 아직 알리지 않은 글꼴에 자리를 맞춘 본문. 지금 자리를 묻거나 저장할 때는 `content` 대신 이것을 쓴다.
+   * 맞추기 전에 물으면 글이 다시 놓이며 밀려온 다른 글을 읽던 자리로 안다(#177).
+   */
+  function settledContent() {
+    catchUpFonts();
+    return content;
+  }
+
   // 어느 길로 나가든 아직 알리지 않은 위치를 먼저 저장한다.
   view.beforeLeave(() => {
-    content?.leave();
+    settledContent()?.leave();
+    book.keepEnd();
     view.lastBook = book.id;
   });
 
@@ -113,11 +124,12 @@
         reopen: view.reopen,
         leave: view.showLibrary,
         screen: {
-          shows: (at, whole) => content?.shows(at, whole) ?? false,
-          top: () => content?.top() ?? null,
-          segments: () => content?.shownSegments() ?? [],
+          shows: (at, whole) => settledContent()?.shows(at, whole) ?? false,
+          top: () => settledContent()?.top() ?? null,
+          segments: () => settledContent()?.shownSegments() ?? [],
         },
-        flush: () => content?.leave(),
+        flush: () => settledContent()?.leave(),
+        paged: () => mode === 'page',
       }),
   );
   onDestroy(() => book.close());
@@ -245,12 +257,8 @@
     untrack(() => void book.bookmarks.check());
   });
 
-  $effect(() => {
-    // 글꼴이 늦게 오면 쪽이 달라진다.
-    const check = () => void book.bookmarks.check();
-    document.fonts.addEventListener('loadingdone', check);
-    return () => document.fonts.removeEventListener('loadingdone', check);
-  });
+  // 글꼴이 늦게 오면 쪽이 달라진다. 자리를 맞출 때마다 함께 보지 않으면 화면에 없는 북마크를 지운다.
+  $effect(() => onFontsArrive(() => void book.bookmarks.check()));
 
   // 책이 처음 열리면 한 번 묻는다. 앱을 통틀어 한 번만 그렇다는 답이 온다.
   $effect(() => {
@@ -404,7 +412,8 @@
   /** 배너가 사라져 초점을 잃었으면 본문의 키가 되게 한다. */
   async function leaveBand() {
     await tick();
-    if (document.activeElement === document.body) focusBody();
+    // 바꾸는 동안 책을 떠났으면 본문이 없다.
+    if (main && document.activeElement === document.body) focusBody();
   }
 
   function keepEncoding() {
@@ -484,10 +493,13 @@
     if (turned) turn(turned.direction, turned.pages);
   }
 
+  const toolbar = '[role="toolbar"]';
+
+  /** 첫 단추가 아니라 막대에 초점을 둔다. 이어서 누른 Enter가 [서재]를 누르지 않고 막대를 닫는다. */
   async function enterBar() {
     openBar();
     await tick();
-    bar?.querySelector('button')?.focus();
+    bar?.querySelector<HTMLElement>(toolbar)?.focus();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -535,6 +547,8 @@
     const plain = !event.ctrlKey && !event.altKey;
     if (move && !(plain && belongsToControl(target, event.key))) {
       event.preventDefault();
+      // 패널에 가린 본문을 모르는 사이에 옮기지 않는다.
+      if (covered) return;
       turns += 1;
       if (move === 'back') void goBack();
       else {
@@ -544,9 +558,13 @@
       return;
     }
     if (action === 'open_bar') {
-      if (belongsToControl(target, event.key)) return;
+      const onBar = target instanceof Element && target.matches(toolbar);
+      if (!onBar && belongsToControl(target, event.key)) return;
       event.preventDefault();
-      if (!event.repeat) void enterBar();
+      if (event.repeat) return;
+      if (!onBar) void enterBar();
+      // Esc처럼 패널이 막대보다 먼저 닫힌다.
+      else if (panel === null) closeBar();
       return;
     }
     const direction = turnKey(event);
@@ -555,7 +573,7 @@
       direction === 'prev' &&
       target instanceof Element &&
       target.closest('[data-next-file], [data-suspect]') !== null;
-    if (!direction || !content) return;
+    if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
     turns += 1;
@@ -575,7 +593,7 @@
   }
 
   function changeMode() {
-    content?.leave();
+    settledContent()?.leave();
     const change = { 'reader.mode': mode === 'page' ? 'scroll' : 'page' } as const;
     // 저장을 기다리지 않고 바로 바꾼다.
     settings.preview(change);
@@ -743,11 +761,11 @@
       style:--paragraph-gap="{typo['typo.paragraph_spacing']}em"
     >
       {#if book.ready && book.at && height > 0}
-        {@const Content = mode === 'page' ? PageView : ScrollView}
+        {const Content = $derived(mode === 'page' ? PageView : ScrollView)}
         <h1>{book.ready.title}</h1>
         {#snippet tail()}
           {#if book.next}
-            {@const { book: next } = book.next}
+            {const { book: next } = $derived(book.next)}
             <NextFileCard
               next={book.next}
               width={box.width}
@@ -756,9 +774,9 @@
             />
           {/if}
         {/snippet}
-        {#key book.jumps}
+        {#key `${book.jumps} ${book.refits}`}
           <!-- 카드 쪽이 나와도 본문은 그 자리에 두어 돌아오면 그대로 보인다. -->
-          <div class="content" class:passed={nextPage} inert={!!nextPage}>
+          <div class={['content', { passed: nextPage }]} inert={!!nextPage}>
             <Content
               bind:this={content}
               start={book.at}
@@ -771,6 +789,7 @@
               label={text('reader.body')}
               load={(from, direction) => book.segment(from, direction)}
               onmove={(at, byReader) => book.moved(at, byReader)}
+              onseen={(end, byReader) => book.seen(end, byReader)}
               onend={() => void book.loadNext()}
               onpast={() => void past()}
               tail={book.next ? tail : undefined}

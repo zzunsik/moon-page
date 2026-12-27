@@ -6,45 +6,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { By, Key, until } from 'selenium-webdriver';
+import { inWindow } from './app-window.mjs';
 import { powershell } from './connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
 
 const windows = process.platform === 'win32';
 const ci = Boolean(process.env.CI) && windows;
-
-/**
- * Win32 함수를 `$native`로, 앱의 창을 `$window`로 쓴다. MainWindowHandle은 앱의 창이 최소화됐거나 아직 숨어 있으면
- * tao가 이벤트를 받으려고 만든 창을 준다. 그래서 창의 클래스로 찾는다.
- */
-const inWindow = (script, env) =>
-  powershell(
-    `$ErrorActionPreference = 'Stop'
-    $native = Add-Type -Name Native -Namespace Moon -PassThru -MemberDefinition '
-      [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
-      [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
-      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
-      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
-      public static IntPtr Find(int process) {
-        IntPtr window = IntPtr.Zero;
-        while ((window = FindWindowEx(IntPtr.Zero, window, "Tauri Window", null)) != IntPtr.Zero) {
-          int owner;
-          GetWindowThreadProcessId(window, out owner);
-          if (owner == process) break;
-        }
-        return window;
-      }
-      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
-      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-      [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
-      [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
-      [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-      [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
-      [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
-      [DllImport("user32.dll", EntryPoint = "SystemParametersInfo", SetLastError = true)] public static extern bool GetSystemParameter(uint action, uint param, out int value, uint flags);' | Where-Object Name -eq 'Native'
-    $window = $native::Find([int](Get-Process moon-page -ErrorAction SilentlyContinue).Id)
-    ${script}`,
-    env,
-  );
 
 /** 창의 자리(왼쪽, 위, 오른쪽, 아래)와 최대화했는지, 화면의 크기. */
 function windowState() {
@@ -261,6 +228,8 @@ describe('실제 앱의 창 상태 기억', { skip: !windows }, () => {
     assert.ok(l >= 0 && t >= 0, `화면 안이 아니다: ${rect}`);
     assert.ok(r - l < first.rect[2] - first.rect[0] && b > t, `크기가 다르다: ${rect}`);
     await close();
+    // 옮겨서 띄운 것은 사용자가 바꾼 것이 아니다. 모니터를 다시 꽂으면 저장한 자리로 돌아가야 한다.
+    assert.deepEqual(JSON.parse(stored()), state);
 
     stored('{"x":');
     const opened = await start();

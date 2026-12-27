@@ -53,7 +53,7 @@
     <p class="note" id="{id}-note">{text('encoding.note')}</p>
     <div class="rows" role="radiogroup" aria-labelledby="{id}-title">
       {#each previews as { encoding, lines }, i (encoding)}
-        <label class:on={picked === encoding}>
+        <label class={{ on: picked === encoding }}>
           <input
             type="radio"
             name="{id}-encoding"

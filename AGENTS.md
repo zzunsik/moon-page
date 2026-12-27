@@ -147,8 +147,10 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 설정은 `.github/dependabot.yml`에 있다. cargo, npm, github-actions를 주 1회 확인하고 생태계마다 PR 하나에 모은다. 커밋 접두어는 `chore`다.
 - 보안 업데이트 PR은 이 묶음에 들어가지 않고 따로 온다.
 - Tauri는 Rust 크레이트와 npm 패키지의 부 버전이 다르면 `tauri build`가 실패한다. 부 버전이 오르는 주에는 cargo PR과 npm PR의 `app-build`가 각각 실패할 수 있다. 이때는 두 쪽을 한 PR에서 함께 올린다.
-- Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
-- Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전은 이 설정이 올리지 않는다. 사람이 올린다.
+- 의존성을 올린 PR이 라이선스 고지 검사(`npm run build:release`)에서 막히면 [docs/release.md](docs/release.md) "라이선스 고지"의 순서대로 고친다.
+- Playwright는 npm 패키지와 스크린샷 이미지(`scripts/ui-shots.mjs`의 `IMAGE`, `ci.yml`의 `ui`에 적은 이미지)의 버전이 같아야 한다. npm PR이 Playwright를 올리면 `web`이 실패하므로 같은 PR에서 두 곳의 이미지 태그와 다이제스트를 고친다. 그림이 달라지면 기준 이미지도 다시 만든다.
+- TypeScript 7은 `typescript-eslint`가 지원할 때까지 건너뛴다. 까닭과 다시 풀 조건은 `.github/dependabot.yml`에 있다(#165).
+- Rust 툴체인(`rust-toolchain.toml`), Node(`.nvmrc`), CI의 cargo-nextest 버전, NVDA를 모는 도구(`tests/smoke/nvda/package.json`)는 이 설정이 올리지 않는다. 사람이 올린다.
 
 ### Actions
 
@@ -165,18 +167,18 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 검사 명령은 `npm run check` 하나다. 처음에는 `npm ci`로 의존성을 받는다(이때 `prepare`가 git 훅도 켠다. 아래 "식별 정보 스캔"). 순서대로 돌고 하나라도 실패하면 멈춘다.
 
-| 단계                                                                              | npm 스크립트      | CI job·단계                       |
-| --------------------------------------------------------------------------------- | ----------------- | --------------------------------- |
-| `cargo fmt --all --check`                                                         | `fmt:check`       | `rust`: `npm run fmt:check`       |
-| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`          | `rust`: `npm run clippy`          |
-| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`    |
-| `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types` |
-| `node scripts/security-check.mjs`                                                 | `check:security`  | `rust`: `npm run check:security`  |
-| eslint, prettier --check, svelte-check, vitest, vite build, 글꼴 라이선스         | `check:web`       | `web`: `npm run check:web`        |
-| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`     |
-| 화면 시험: axe-core, 키보드, 테마, 글꼴(`playwright test`)                        | `test:ui`         | `ui`: `npm run test:ui`           |
-| 스크린샷 비교(`node scripts/ui-shots.mjs`)                                        | `test:ui:shots`   | `ui`: `npm run test:ui:shots`     |
-| 실제 앱 연기 시험(`node scripts/smoke.mjs`)                                       | `test:smoke`      | `smoke`: `npm run test:smoke:ci`  |
+| 단계                                                                              | npm 스크립트      | CI job·단계                         |
+| --------------------------------------------------------------------------------- | ----------------- | ----------------------------------- |
+| `cargo fmt --all --check`                                                         | `fmt:check`       | `rust`: `npm run fmt:check`         |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`                  | `clippy`          | `rust`: `npm run clippy`            |
+| `cargo nextest run`(재시도 끔)과 `cargo test --doc`                               | `test:rust`       | `rust`: `npm run test:rust:ci`      |
+| `node scripts/ipc-types-check.mjs`                                                | `check:ipc-types` | `rust`: `npm run check:ipc-types`   |
+| `node scripts/security-check.mjs`                                                 | `check:security`  | `rust`: `npm run check:security`    |
+| eslint, prettier --check, svelte-check, vitest, vite build, 글꼴 라이선스         | `check:web`       | `web`: `npm run check:web`          |
+| `scripts/*.test.mjs`(test-guard, 식별 정보 스캔·pre-push 훅, CI 설정 자체 테스트) | `test:scripts`    | `web`: `npm run test:scripts`       |
+| 화면 시험: axe-core, 키보드, 테마, 글꼴(`playwright test`)                        | `test:ui`         | `ui`: `npm run test:ui`             |
+| 스크린샷 비교(`node scripts/ui-shots.mjs`)                                        | `test:ui:shots`   | `ui-shots`: `npm run test:ui:shots` |
+| 실제 앱 연기 시험(`node scripts/smoke.mjs`)                                       | `test:smoke`      | `smoke`: `npm run test:smoke:ci`    |
 
 - CI의 `test:rust:ci`는 `test:rust`에 nextest `--profile ci`만 더한 것이다(fail-fast 끔, 느린 테스트 시간 제한, JUnit 출력). 둘 다 `--retries 0`을 넘긴다. 프로필의 `retries = 0`만으로는 `NEXTEST_RETRIES` 환경 변수나 테스트별 overrides가 재시도를 다시 켤 수 있다.
 - `test:scripts`는 Windows에서도 돈다. 표에는 `web`만 적었고, `perf` job이 벤치 뒤에 같은 명령을 부른다.
@@ -193,13 +195,15 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 | job           | 러너                      | 하는 일                                                                                                                        |
 | ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `build-plan`  | Linux                     | PR 본문·라벨만 바뀐 이벤트면 같은 커밋의 `rust`·`web`·`ui`·`app-build`·`perf`·`smoke` 결과를 다시 쓰기로 정한다                |
+| `build-plan`  | Linux                     | PR 본문·라벨만 바뀌었으면 같은 커밋의 `rust`부터 `smoke`까지 여덟 job의 결과를 다시 쓰기로 정한다                              |
 | `rust`        | Windows                   | fmt, clippy, nextest(`--profile ci --retries 0`), doctest, 보안 경계. 테스트 수를 단계 요약에 남기고, nextest 0개면 실패       |
 | `web`         | Linux                     | `npm ci` 뒤 `check:web`, `test:scripts`, 라이선스 고지(`build:release`). vitest·scripts 테스트 수를 남기고 0개면 실패          |
-| `ui`          | Linux                     | 화면 시험과 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                 |
+| `ui`          | Linux                     | 화면 시험을 세 묶음으로 나눠 동시에 돌린다. 실패한 묶음은 추적과 보고서를 `ui-results-<묶음 번호>` 아티팩트로 올린다           |
+| `ui-windows`  | Windows                   | Windows에서 달라질 수 있는 화면 시험을 Edge로 돌린다(docs/testing.md). 네 묶음으로 나눈다                                      |
+| `ui-shots`    | Linux                     | 스크린샷 비교. 실패하면 실제·차이 이미지와 보고서를 `ui-results` 아티팩트로 올린다                                             |
 | `app-build`   | Windows(지원 OS 매트릭스) | `npm run tauri build -- --debug --no-bundle`                                                                                   |
 | `perf`        | Windows                   | `npm run perf:check`. Rust 벤치가 기준값의 5배를 넘게 느려지면 실패한다(docs/testing.md "성능"). 이어서 `test:scripts`         |
-| `smoke`       | Windows                   | `app-build`가 만든 앱을 tauri-driver로 띄워 `tests/smoke/`를 돌린다. 시험 결과와 Windows 버전을 단계 요약에 남긴다             |
+| `smoke`       | Windows                   | `app-build` 앱으로 `tests/smoke/`를 돌린다(NVDA 포함). 결과와 Windows 버전을 요약에, 화면을 `smoke-screens` 아티팩트에 남긴다  |
 | `smoke-issue` | Linux                     | develop push에서 `smoke`가 통과하지 못하면 이슈를 연다. 같은 이슈가 열려 있으면 댓글을 단다. `issues: write`는 이 job에만 준다 |
 | `test-guard`  | Linux                     | PR에서 기존 테스트를 지우거나 약하게 바꿨는지 판정(아래 "테스트")                                                              |
 | `ci-passed`   | Linux                     | 위 job을 모두 모은 머지 판단용 검사                                                                                            |
@@ -210,8 +214,12 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - `.github/workflows/perf.yml`은 실제 앱과 화면을 재는 참고 측정이다. 손으로 돌리거나 측정 도구를 바꾼 PR에서만 돌고 머지 판단에 쓰지 않는다.
 - `test-guard`는 PR에 변경 기록 조각이 있는지도 본다(아래 "릴리스").
 - `.github/workflows/installer.yml`은 설치 파일을 만들어 설치부터 지우기까지 시험한다. 설치 파일이 달라질 수 있는 PR과 릴리스에서만 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
+- `.github/workflows/windows-input.yml`은 실제 키보드와 마우스, 한국어 입력기로 앱을 써 본다(docs/testing.md "실제 앱 연기 시험"). 앱(`src/`, `src-tauri/`, `crates/`, 빌드 설정과 의존성)이나 `tests/smoke/`를 고친 PR에서 돌고 `ci-passed`에 들어가지 않는다. 이 검사가 돈 PR은 성공한 것을 보고 머지한다.
 - `.github/workflows/release.yml`은 `v*` 태그에서만 돈다(아래 "릴리스").
 - Rust 빌드 결과는 캐시하지만 테스트는 매번 돈다.
+- `ui`나 `ui-windows`의 묶음 하나가 10분을 넘기 시작하면 `ci.yml`의 `shard`에 번호를 더해 더 나눈다. 시간 제한을 늘리거나 시험을 빼지 않는다. 취소된 묶음이 있는 실행은 `build-plan`이 다시 쓰지 않는다.
+- `ui-windows`는 `npm run check`에 없다. 같은 시험을 `test:ui`가 이미 돌리고, Edge와 Windows가 있어야 한다.
+- `ui`는 스크린샷을 찍는 이미지 안에서 돈다. Playwright를 올리면 `scripts/ui-shots.mjs`의 `IMAGE`와 `ci.yml`의 `ui`에 적은 이미지를 함께 고친다. 다르면 `scripts/ci-workflow.test.mjs`가 실패한다.
 - 연기 시험은 릴리스 전에 반드시 통과해야 한다(NF-TEST-01). `smoke`가 `ci-passed`에 들어 있으므로 `release.yml`은 태그 커밋의 `ci-passed`를 확인한다.
 - `smoke-issue`가 연 이슈는 공개된다. 본문에는 커밋과 실행 주소만 적고 로그를 옮기지 않는다.
 
@@ -304,7 +312,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 - 화면을 새로 만들면 `tests/ui/screens.ts`에 더한다. 그러면 테마 3종 × 글자 100%·200%의 스크린샷 비교와 axe 검사가 함께 돈다. 화면마다 키보드 이동 시험을 쓴다.
 - 기준 이미지(`tests/ui/baseline/`)
   - 화면을 일부러 바꾼 PR에서만 `npm run ui:update-shots`로 다시 만든다. Docker가 필요하다.
-  - Docker를 쓸 수 없으면 PR을 올려 `ui` job을 실패시키고 `ui-results` 아티팩트의 `-actual.png`를 쓴다.
+  - Docker를 쓸 수 없으면 PR을 올려 `ui-shots` job을 실패시키고 `ui-results` 아티팩트의 `-actual.png`를 쓴다.
   - 다른 방법으로 찍은 이미지는 넣지 않는다. 글꼴이 OS마다 다르게 그려진다.
   - 바뀐 이미지를 모두 열어 본 뒤 화면 변경과 같은 커밋에 넣는다.
   - 기존 이미지를 바꾸면 PR 본문에 `테스트 기대값 변경: <사유>`를 적는다(test-guard).

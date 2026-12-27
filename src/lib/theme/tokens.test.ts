@@ -45,8 +45,3 @@ it.each(['light', 'dark', 'sepia'])('%s 색 토큰이 DESIGN.md 3.1절 표와 �
   expect(Object.keys(expected)).toHaveLength(11);
   expect(cssTokens(`[data-theme='${theme}']`)).toEqual(expected);
 });
-
-it('스크립트가 돌기 전 첫 그림의 어둡게 색이 어둡게 테마와 같다', () => {
-  const firstPaint = '@media (prefers-color-scheme: dark) {\n  :root:not([data-theme])';
-  expect(cssTokens(firstPaint)).toEqual(cssTokens("[data-theme='dark']"));
-});

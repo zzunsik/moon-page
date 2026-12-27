@@ -1,6 +1,6 @@
 <!-- 스크롤 모드(docs/architecture.md 4.3절). 조각을 세로로 잇고, 화면에서 먼 것은 뺀다. -->
 <script lang="ts">
-  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -12,7 +12,8 @@
     type Scroll,
     type Size,
   } from '../reader/layout';
-  import { firstPlace, rectAt } from '../reader/places';
+  import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
+  import { firstPlace, lastRect, rectAt } from '../reader/places';
   import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
 
@@ -30,6 +31,11 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 화면의 맨 위를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
+    /**
+     * 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. `byReader`는 독자가
+     * 스크롤해서 온 것이다.
+     */
+    onseen: (end: number | null, byReader: boolean) => void;
     /** 책의 끝까지 붙였다. */
     onend: () => void;
     /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
@@ -48,6 +54,7 @@
     label,
     load,
     onmove,
+    onseen,
     onend,
     onpast,
     tail,
@@ -117,8 +124,10 @@
   function fontsLoaded() {
     flush();
     pin();
+    void fill();
   }
 
+  onMount(() => onFontsArrive(fontsLoaded));
   onDestroy(() => {
     alive = false;
     clearTimeout(still);
@@ -164,12 +173,17 @@
         }
       }
     } catch (reason) {
-      if (alive) onerror(reason, () => void fill());
+      if (!alive) return;
+      onerror(reason, () => void fill());
+      if (still === undefined) look(false);
       return;
     } finally {
       filling = false;
     }
-    if (alive && atEnd) report();
+    if (!alive) return;
+    if (atEnd) report();
+    // 붙인 글까지 다 보일 수 있다. 스크롤하는 중이면 멈춘 뒤에 `report`가 본다.
+    else if (still === undefined) look(false);
   }
 
   async function trim() {
@@ -184,13 +198,16 @@
   function onscroll() {
     // 화면에서 뺀 뒤에도 올 수 있다.
     if (!alive) return;
+    // 늦게 온 글꼴로 글이 다시 놓이며 브라우저가 옮긴 것이면 자리를 다시 맞춘다. 독자가 움직인 것이 아니다.
+    catchUpFonts();
     if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
     pinned = null;
-    void fill();
     if (still === undefined) moving = performance.now();
     clearTimeout(still);
     if (performance.now() - moving >= MOVING_MS) report();
     else still = setTimeout(report, STILL_MS);
+    // 알릴 것이 있음을 먼저 적는다. 아니면 옛 자리의 %가 잠깐 보인다.
+    void fill();
   }
 
   /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸거나 글을 다시 배치하기 전에 부른다. */
@@ -201,6 +218,16 @@
   /** 이 화면을 떠나기 전에 부른다. 끝으로 와서 위쪽 글을 기다리던 중이면 지금 보이는 자리를 알린다. */
   export function leave(): void {
     if (still !== undefined || atEnd) report();
+    else look(false);
+  }
+
+  /** 붙인 글의 마지막 줄까지 다 보이는지 알린다. */
+  function look(byReader: boolean) {
+    const last = segments.at(-1)!;
+    const article = articleOf(last);
+    const rect = article && lastRect(article);
+    const { bottom } = scroller.getBoundingClientRect();
+    onseen(rect && rect.bottom <= bottom + OVERHANG ? last.end : null, byReader);
   }
 
   function report() {
@@ -211,6 +238,7 @@
     if (!found) return;
     anchor = found;
     onmove(found, pinned === null);
+    look(pinned === null);
   }
 
   /**
@@ -241,6 +269,8 @@
 
   /** 휠과 클릭으로는 넘기지 않으므로 늘 한 화면씩이다. */
   export const turn: (direction: Direction, options?: TurnOptions) => void = (direction) => {
+    // 넘긴 뒤에 맞추면 넘기기 전의 자리로 되돌아간다.
+    catchUpFonts();
     if (direction === 'next' && ended.next && isAtBottom(scroller)) return onpast();
     const step = screenStep(scroller.clientHeight, line);
     const before = scroller.scrollTop;
@@ -265,14 +295,6 @@
     return rect.bottom > top && rect.top < bottom;
   }
 </script>
-
-<svelte:document
-  {@attach () => {
-    // 글꼴이 늦게 오면 줄이 달라진다.
-    document.fonts.addEventListener('loadingdone', fontsLoaded);
-    return () => document.fonts.removeEventListener('loadingdone', fontsLoaded);
-  }}
-/>
 
 <!-- 키보드로도 스크롤하게 초점을 받는다(WCAG 2.1.1). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

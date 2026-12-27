@@ -83,6 +83,7 @@ function entry(work: MockWork, items: LibraryItem[], removed: number): LibraryIt
   }));
   const sum = (volumes: Volume[]) => volumes.reduce((total, { size }) => total + size!, 0);
   const { progress } = items[current];
+  const finished = items.at(-1)!.progress === 1;
   const read = sum(volumes.slice(0, current)) + (progress ?? 0) * volumes[current].size!;
   return {
     ...items[current],
@@ -90,7 +91,7 @@ function entry(work: MockWork, items: LibraryItem[], removed: number): LibraryIt
       work: work.work,
       title: work.title,
       position: current + 1,
-      progress: progress === null ? null : read / sum(volumes),
+      progress: finished ? 1 : progress === null ? null : Math.min(0.99, read / sum(volumes)),
       volumes,
       removed,
     },

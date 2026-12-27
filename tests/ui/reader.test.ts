@@ -4,7 +4,7 @@ import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../src/lib/ipc/types/ViewPos';
 import { contrast } from '../../src/lib/theme/contrast';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 type Read =
   ['open', number] | ['close'] | ['close_ready'] | ['choose', number | null] | ['save', ViewPos];
@@ -39,14 +39,20 @@ const send = (page: Page, detail: unknown) =>
 const sendApp = (page: Page, detail: AppEvent | { type: 'close_requested' }) =>
   page.evaluate((detail) => dispatchEvent(new CustomEvent('app-event', { detail })), detail);
 
-/** 화면에 온전히 보이는 글자를 차례대로 이은 것과, 위아래나 옆이 잘린 글자. */
+/**
+ * 화면에 보이는 글자를 차례대로 이은 것(`text`)과, 위아래나 옆이 잘린 글자(`cut`). `read`는 읽는 줄부터의
+ * 글이다. 앱처럼 위가 2px 넘게 잘린 줄은 읽는 줄로 치지 않는다. 얼마나 잘리는지는 글꼴의 글자 상자 높이에
+ * 따르고, 그 높이는 OS마다 다르다(#176).
+ */
 const visible = (page: Page) =>
   page.evaluate(() => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     let text = '';
+    let read = '';
     const cut: string[] = [];
     const range = document.createRange();
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph).visibility === 'hidden') continue;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
@@ -60,6 +66,7 @@ const visible = (page: Page) =>
           if (middle < view.left || middle > view.right) continue;
           if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
           text += node.data[i];
+          if (rect.top >= view.top - 2) read += node.data[i];
           const inside =
             rect.top >= view.top - 1 &&
             rect.bottom <= view.bottom + 1 &&
@@ -69,7 +76,7 @@ const visible = (page: Page) =>
         }
       }
     }
-    return { text, cut: cut.join('') };
+    return { text, read, cut: cut.join('') };
   });
 
 /** 책에 한 번만 나오는 글과 그 원본 위치. 문장은 되풀이되므로 번호가 든 곳을 쓴다. */
@@ -93,6 +100,8 @@ const spot = (page: Page) =>
     .evaluate((article: HTMLElement) => `${article.dataset.seg} ${article.style.transform}`);
 
 const first = async (page: Page, length = 12) => (await visible(page)).text.slice(0, length);
+/** 읽는 줄부터 `length`자. 시험이 아무 데나 스크롤해 맨 윗줄이 잘렸을 때만 쓴다. 앱이 줄을 맞춘 뒤에는 쓰지 않는다. */
+const firstRead = async (page: Page, length = 12) => (await visible(page)).read.slice(0, length);
 
 for (const shape of ['short', 'long', 'tiny']) {
   for (const size of [19, 32]) {
@@ -136,11 +145,22 @@ for (const shape of ['short', 'long', 'tiny']) {
 
 test('조각을 기다리는 동안 반대로 넘기면 나중에 누른 쪽으로 간다', async ({ page }) => {
   const third = mockBook('tiny').segments[2].start;
-  await openBook(page, `tiny&slow=300&at=${third}`);
+  await openBook(page, `tiny&hold&at=${third}`);
   await page.keyboard.press('PageDown');
   await page.keyboard.press('PageUp');
-  await expect.poll(() => first(page, 3)).toBe('제2화');
-  await page.waitForTimeout(700);
+  // 두 키를 모두 누른 뒤에 조각을 준다.
+  const arrive = () => page.evaluate(() => dispatchEvent(new Event('segment-go')));
+  await expect
+    .poll(async () => {
+      await arrive();
+      return first(page, 3);
+    })
+    .toBe('제2화');
+  // 조각이 더 와도 더 넘어가지 않는다.
+  for (let i = 0; i < 5; i += 1) {
+    await arrive();
+    await page.waitForTimeout(50);
+  }
   expect(await first(page, 3)).toBe('제2화');
 });
 
@@ -192,7 +212,8 @@ const showsSaved = async (page: Page) => {
   return page.evaluate(({ seg, para, ch }) => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     const paragraph = document.querySelector<HTMLElement>(`[data-seg="${seg}"] [data-p="${para}"]`);
-    if (!paragraph || getComputedStyle(paragraph).visibility === 'hidden') return false;
+    if (!paragraph || paragraph.closest('.clip.hidden:not(.leaving)')) return false;
+    if (getComputedStyle(paragraph).visibility === 'hidden') return false;
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
     let rest = ch;
     while (walker.nextNode()) {
@@ -261,7 +282,7 @@ for (const mode of ['page', 'scroll'] as const) {
     for (const change of [
       { 'typo.size': 30 },
       { 'typo.margin': 'wide', 'typo.paragraph_spacing': 1.5 },
-      { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.align': 'left' },
+      { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.align': 'justify' },
     ]) {
       await page.evaluate(
         (detail) => dispatchEvent(new CustomEvent('change-settings', { detail })),
@@ -462,7 +483,7 @@ for (const [name, change, changed] of [
       element.scrollTop = 900;
       await scrolled;
     });
-    const start = await first(page);
+    const start = await firstRead(page);
     const before = await scroller.evaluate(changed);
     expect(await lastSaved(page), '아직 알리지 않았다').toBeUndefined();
 
@@ -483,8 +504,9 @@ test('스크롤하는 중에 글꼴이 늦게 와도 보던 줄이 맨 위에 �
     element.scrollTop = 900;
     await scrolled;
   });
-  const start = await first(page);
+  const start = await firstRead(page);
   await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+  // 여기서도 잘린 줄을 건너뛰면 앞 줄이 삐져나오게 놓여도 모른다.
   expect(await first(page)).toBe(start);
 });
 
@@ -526,7 +548,7 @@ test('서재로 나가자마자 창을 닫아도 앞의 책이 닫힌 뒤에 답
 
 test('서재에서 창을 닫으면 바로 답한다', async ({ page }) => {
   await page.goto('/app.html');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await sendApp(page, { type: 'close_requested' });
   await expect.poll(() => reads(page)).toEqual([['close_ready']]);
 });
@@ -568,7 +590,7 @@ test('서재로 나가면 마지막 위치를 저장한 뒤 닫는다', async ({
   await page.keyboard.press('PageDown');
   await page.keyboard.press('Control+w');
 
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))
     .toEqual(['open', 'save', 'close']);
@@ -623,7 +645,7 @@ test('어느 책인지 확인하지 못하면 위치가 저장되지 않는다�
   await send(page, { type: 'position_not_saved' });
   await expect(band).toHaveCount(1);
   await page.keyboard.press('Control+w');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect(band).toHaveCount(0);
 });
 
@@ -656,6 +678,20 @@ for (const mode of ['page', 'scroll'] as const) {
     expect((await shelf(page)).positions[1], '확인한 뒤').toBe(byte);
   });
 }
+
+test('고른 책을 확인하지 못한 채 다시 열면 처음 누른 책이 아니라 고른 책을 연다', async ({
+  page,
+}) => {
+  await page.goto('/app.html?book=short&choose&unconfirmed');
+  await page.getByRole('radio', { name: /개정판/ }).check();
+  await page.getByRole('button', { name: '이어 읽기' }).click();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await send(page, { type: 'position_not_saved' });
+  await page.getByRole('button', { name: '다시 열기' }).click();
+  await expect
+    .poll(async () => (await reads(page)).filter(([name]) => name !== 'save'))
+    .toEqual([['open', 1], ['choose', 8], ['close'], ['open', 8]]);
+});
 
 test('확인하지 못한 책의 내용이 바뀌었으면 저장된 곳에서 다시 연다', async ({ page }) => {
   const { at } = landmark(1, 12);
@@ -750,7 +786,7 @@ test('후보에서 고른 책을 열고, 그만두면 서재로 돌아간다', a
   await page.goto('/app.html?book=short&choose');
   await expect(page.getByRole('radio')).toHaveCount(3);
   await page.keyboard.press('Escape');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect.poll(() => reads(page)).toEqual([['open', 1], ['close']]);
 });
 
@@ -799,7 +835,7 @@ test('고른 책을 여는 동안 나가면 그 세션도 닫는다', async ({ p
   await page.getByRole('button', { name: '이어 읽기' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Control+w');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))
@@ -928,7 +964,7 @@ test('글자를 200%로 키운 최소 창에서도 후보 대화 상자의 단�
 test('열지 못하면 서재에서 알린다', async ({ page }) => {
   await page.goto('/app.html?book=short&reader_open=file_locked');
   await expect(page.getByText('다른 프로그램이 파일을 쓰고 있습니다.')).toBeVisible();
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 });
 
 test('다음 조각을 읽지 못하면 넘길 때 알리고, 다시 시도하면 넘어간다', async ({ page }) => {

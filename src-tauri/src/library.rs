@@ -115,6 +115,17 @@ impl Databases for SharedLibrary {
     }
 }
 
+/// 앱을 끝낼 때 읽던 위치를 쓰고, 다 썼으면 `save_rest`를 부른다.
+///
+/// 다른 프로그램이 DB를 잠그고 있으면 쓸 때마다 5초씩 기다린다. 위치도 쓰지 못한 때에 덜 중요한 것까지
+/// 쓰려고 하면 끄는 시간만 길어진다.
+pub fn save_position_then(books: &Books, save_rest: impl FnOnce()) {
+    // 쓰지 못한 것은 저장소가 로그에 남겼다. 닫을 때 한 번 더 쓴다.
+    if books.flush().is_ok() {
+        save_rest();
+    }
+}
+
 /// 앱을 끝낼 때 읽던 위치를 쓰고 저장소를 닫는다.
 pub fn close(books: &Books) {
     // 쓰지 못한 것은 저장소가 로그에 남겼다.

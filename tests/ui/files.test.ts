@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { ErrorCode } from '../../src/lib/ipc/types/ErrorCode';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -11,7 +11,7 @@ const sentence = (page: Page) => page.getByText('바람이 불자 등대의 불�
 
 async function open(page: Page, query = '') {
   await page.goto(`/app.html?${query}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 /** Rust가 보낸 것처럼 알림을 보낸다. */
@@ -182,7 +182,127 @@ test('파일을 끄는 동안에만 놓을 곳을 표시한다', async ({ page }
   await expect(target).toHaveCount(0);
 });
 
+test('다른 책도 열지 못하면 나중 책의 오류로 바뀌고, 다시 시도하면 그 책을 연다', async ({
+  page,
+}) => {
+  await open(page, 'reader_open=file_locked');
+  await send(page, { type: 'open_requested', book: 7 });
+  await expect(button(page, '다시 시도')).toBeFocused();
+
+  await page.evaluate(() => dispatchEvent(new CustomEvent('fail-open', { detail: 'file_locked' })));
+  await send(page, { type: 'open_requested', book: 8 });
+  await expect.poll(() => calls(page)).toHaveLength(2);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(button(page, '다시 시도')).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(sentence(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await calls(page)).toEqual([
+    ['reader_open', 7],
+    ['reader_open', 8],
+    ['reader_open', 8],
+  ]);
+});
+
+for (const [how, first, openNext] of [
+  ['다른 파일을 열어', 'not_text', (page: Page) => send(page, { type: 'open_requested', book: 8 })],
+  ['다시 시도를 눌러', 'file_locked', (page: Page) => button(page, '다시 시도').click()],
+] as const) {
+  test(`${how} 책이 열려도 아직 보이지 않은 오류는 이어서 알린다`, async ({ page }) => {
+    await open(page, first === 'file_locked' ? 'reader_open=file_locked' : '');
+    if (first === 'file_locked') await send(page, { type: 'open_requested', book: 7 });
+    else await send(page, { type: 'open_failed', error: { code: first, retry: false } });
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await send(page, { type: 'open_failed', error: { code: 'db_corrupt', retry: false } });
+    await openNext(page);
+
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog).toHaveAccessibleName('저장된 데이터가 손상되었습니다.');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(sentence(page)).toBeVisible();
+  });
+}
+
+test('오류 창이 떠 있어도 놓을 곳이 그 위에 보이고, 놓은 책은 오류 창을 닫고 열린다', async ({
+  page,
+}) => {
+  const target = page.getByText('놓으면 서재에 넣습니다.');
+  /** 문구가 있는 곳의 그림. 둥근 모서리는 뒤가 비쳐 뺀다. */
+  const drawn = async () => {
+    await expect(target).toBeVisible();
+    // 글꼴이 오기 전에는 대체 글꼴로 그려 너비가 다르다(#76).
+    await page.evaluate(() => document.fonts.ready);
+    const { x, y, width, height } = (await target.boundingBox())!;
+    const clip = { x: x + 16, y: y + 8, width: width - 32, height: height - 16 };
+    return (await page.screenshot({ clip })).toString('base64');
+  };
+  await open(page);
+  await send(page, { type: 'file_drag', over: true });
+  const alone = await drawn();
+  await send(page, { type: 'file_drag', over: false });
+
+  await send(page, { type: 'open_failed', error: { code: 'not_text', retry: false } });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await send(page, { type: 'file_drag', over: true });
+  expect(await drawn()).toBe(alone);
+
+  await send(page, { type: 'file_drag', over: false });
+  await send(page, { type: 'open_requested', book: 7 });
+  await expect(sentence(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('결과 띠는 키보드로 닫을 수 있고 Tab 순서가 화면 순서와 같다', async ({ page }) => {
+  await open(page);
+  await send(page, { type: 'files_added', added: 2, existing: 0, failed: 0 });
+  await expect(page.getByText('2권을 넣었습니다.')).toBeVisible();
+  // 넣은 책이 서재에 보인 뒤라야 막대의 단추가 다 나온다.
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  const order = [
+    button(page, '닫기'),
+    page.getByRole('combobox', { name: '정렬' }),
+    button(page, '파일 열기'),
+  ];
+  for (const next of order) {
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
+  await button(page, '닫기').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('2권을 넣었습니다.')).toHaveCount(0);
+});
+
 test.describe('파일 열기 대화상자', () => {
+  test('떠 있는 동안에는 겹쳐 띄우지 않고, 닫으면 다시 띄울 수 있다', async ({ page }) => {
+    await open(page, 'pick_waits');
+    await page.keyboard.press('Control+o');
+    await page.keyboard.press('Control+o');
+    await button(page, '파일 열기').click();
+    expect(await calls(page)).toEqual([['library_pick_files']]);
+
+    await page.evaluate(() => dispatchEvent(new CustomEvent('pick-go')));
+    await page.keyboard.press('Control+o');
+    await expect.poll(() => calls(page)).toHaveLength(2);
+  });
+
+  test('Ctrl+O를 누르고 있어도 한 번만 띄운다', async ({ page }) => {
+    await open(page);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 4; i += 1) {
+      await page.keyboard.down('o');
+      // 대화상자가 바로 닫혀도 되풀이된 키로는 다시 띄우지 않는다.
+      await page.waitForTimeout(50);
+    }
+    await page.keyboard.up('o');
+    expect(await calls(page)).toEqual([['library_pick_files']]);
+    await page.keyboard.press('o');
+    await page.keyboard.up('Control');
+    await expect.poll(() => calls(page)).toHaveLength(2);
+  });
+
   test('Ctrl+O와 단추로 띄우고, 닫으면 아무것도 알리지 않는다', async ({ page }) => {
     await open(page, 'pick=cancelled');
     await page.keyboard.press('Control+o');
@@ -214,7 +334,7 @@ test.describe('파일 열기 대화상자', () => {
 
   test('오류 대화 상자가 떠 있으면 띄우지 않는다', async ({ page }) => {
     await open(page, 'error=not_text');
-    // 버전 문구가 대화 상자보다 먼저 보일 수 있다.
+    // 서재가 대화 상자보다 먼저 보일 수 있다.
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Control+o');
     await page.keyboard.press('Escape');

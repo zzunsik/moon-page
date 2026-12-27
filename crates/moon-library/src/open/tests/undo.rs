@@ -123,6 +123,34 @@ fn left_work_after_an_inherited_seat_names_the_opened_file() {
     assert_eq!(world.volumes(work).0, ["가 앞", "가 뒤"]);
 }
 
+/// 자리를 이은 책은 작품에서 마지막으로 읽은 책도 됐다. 자리를 내놓으면 앞에 읽던 책으로 돌아간다.
+#[test]
+fn work_gets_its_last_read_book_back_after_a_wrong_choice() {
+    for removed_meanwhile in [false, true] {
+        let (world, [moon, star, fresh]) = fresh_with_two_candidates();
+        world.work_around("다", moon);
+        let (work, sides) = world.work_around("가", fresh);
+        let (_, reading) = world.open(sides[0]);
+        reading.identity();
+        let held = world.hold_jobs();
+        let (session, _, events) = world.open_choosing(fresh);
+        world.choose(session, Pick::Book(star));
+        if removed_meanwhile {
+            world.store(|store| store.remove(sides[0], true));
+        }
+        drop(held);
+
+        events.finish();
+
+        let expected = (!removed_meanwhile).then(|| "가 앞".to_owned());
+        assert_eq!(
+            world.volumes(work).1,
+            expected,
+            "그사이 지움: {removed_meanwhile}"
+        );
+    }
+}
+
 #[test]
 fn seat_in_the_same_work_as_the_wrong_choice_goes_to_the_real_book() {
     let (world, [_, star, fresh]) = fresh_with_two_candidates();

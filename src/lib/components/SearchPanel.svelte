@@ -80,7 +80,7 @@
     />
     <Button type="submit">{text('search.start')}</Button>
   </form>
-  <div class="status" class:empty={search.status === 'idle'}>
+  <div class={['status', { empty: search.status === 'idle' }]}>
     <!-- 개수는 자주 바뀌어, 찾는 동안에는 화면 읽기 프로그램이 읽는 글에 넣지 않는다. -->
     <p>
       <span role="status">{status}</span>

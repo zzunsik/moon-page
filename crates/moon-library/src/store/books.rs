@@ -104,6 +104,8 @@ pub struct Candidate {
     pub size: Option<u64>,
     /// 유닉스 밀리초.
     pub last_opened_at: Option<i64>,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
 }
 
 /// 같은 파일이 이미 다른 작품에 있어 작품에서 한 권이 빠졌다. 화면이 사용자에게 알린다.
@@ -190,6 +192,8 @@ struct OpenedSeat {
     order: i64,
     /// O의 제목.
     title: Redacted<String>,
+    /// O를 열기 전에 이 작품에서 마지막으로 읽은 책.
+    last_book: Option<i64>,
     /// S가 작품에 없어 이 자리를 이었다.
     taken: bool,
     /// O가 빠지며 작품이 풀렸을 때 혼자 남은 책과 그 차례.
@@ -349,6 +353,15 @@ impl Store {
         if self.has_book(book)? {
             write_position(&self.conn, book, position, None)?;
         }
+        Ok(())
+    }
+
+    /// 다 읽은 것으로 적는다. 처음 다 읽은 때를 남긴다. 그사이 서재에서 없어진 책이면 아무것도 하지 않는다.
+    pub(crate) fn finish(&self, book: BookId) -> Result<(), StoreError> {
+        self.conn.execute(
+            &format!("UPDATE book SET finished_at = {NOW} WHERE id = ?1 AND finished_at IS NULL"),
+            [book.0],
+        )?;
         Ok(())
     }
 
@@ -594,8 +607,9 @@ pub(super) fn identify(tx: &Connection, hashed: &Hashed<'_>) -> Result<Identifie
                 "DELETE FROM book_path WHERE book_id = ?1 AND id <> ?2",
                 [book.0, hashed.file.0],
             )?;
+            // 다 읽은 것은 옛 판이다. 새 판에는 뒤에 글이 더 있을 수 있다.
             tx.execute(
-                "UPDATE book SET file_id = ?2, aux_hash = ?3 WHERE id = ?1",
+                "UPDATE book SET file_id = ?2, aux_hash = ?3, finished_at = NULL WHERE id = ?1",
                 params![book.0, full, hashed.aux.as_bytes()],
             )?;
             Identified::NewEdition
@@ -761,7 +775,8 @@ fn files_of(conn: &Connection, book: BookId) -> Result<Vec<BookFile>, StoreError
 /// 보조 해시가 같은 책. 서재에서 숨긴 책도 든다. 최근에 읽은 것부터다.
 fn candidates(conn: &Connection, aux: &Digest) -> Result<Vec<Candidate>, StoreError> {
     let mut statement = conn.prepare(
-        "SELECT book.id, title, author, path, byte, size, last_opened_at
+        "SELECT book.id, title, author, path, byte, size, last_opened_at,
+                finished_at IS NOT NULL
          FROM book
          LEFT JOIN book_path ON book_path.book_id = book.id AND is_primary = 1
          LEFT JOIN reading_position ON reading_position.book_id = book.id
@@ -781,6 +796,7 @@ fn candidates(conn: &Connection, aux: &Digest) -> Result<Vec<Candidate>, StoreEr
             byte: row.get(4)?,
             size: row.get(5)?,
             last_opened_at: row.get(6)?,
+            finished: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -948,7 +964,8 @@ fn hand_over_work(
 /// 곧 지울 O의 자리. 작품에 없으면 `None`이다.
 fn opened_seat(tx: &Connection, opened: BookId) -> Result<Option<OpenedSeat>, StoreError> {
     let seat = tx.query_row(
-        "SELECT work.id, work.title, work.created_at, coalesce(work_order, 1), book.title
+        "SELECT work.id, work.title, work.created_at, coalesce(work_order, 1), book.title,
+             work.last_book_id
          FROM book JOIN work ON work.id = work_id WHERE book.id = ?1",
         [opened.0],
         |row| {
@@ -958,6 +975,7 @@ fn opened_seat(tx: &Connection, opened: BookId) -> Result<Option<OpenedSeat>, St
                 created_at: row.get(2)?,
                 order: row.get(3)?,
                 title: Redacted::new(row.get(4)?),
+                last_book: row.get(5)?,
                 taken: false,
                 rest: None,
             })
@@ -1003,10 +1021,7 @@ fn return_seat(
             "UPDATE book SET work_id = NULL, work_order = NULL WHERE id = ?1",
             [book.0],
         )?;
-        tx.execute(
-            "UPDATE work SET last_book_id = NULL WHERE id = ?1 AND last_book_id = ?2",
-            [work.0, book.0],
-        )?;
+        restore_last_book(tx, book, work, seat.last_book)?;
     }
     if let Some((kept_in, kept_in_title)) = work_of(tx, into)? {
         works::dissolve_if_too_small(tx, work)?;
@@ -1136,11 +1151,24 @@ fn restore(tx: &Connection, book: BookId, before: &Before) -> Result<(), StoreEr
          AND NOT EXISTS (SELECT 1 FROM book_path WHERE book_id = ?1 AND is_primary = 1)",
         params![book.0, before.primary.map(|file| file.0)],
     )?;
+    if let Some((work, _)) = work_of(tx, book)? {
+        restore_last_book(tx, book, work, before.work_last_book)?;
+    }
+    Ok(())
+}
+
+/// `work`에서 마지막으로 읽은 책이 `book`이면 앞의 책으로 되돌린다. 그 책이 그사이 지워졌거나 이 작품에
+/// 없으면 비운다.
+fn restore_last_book(
+    tx: &Connection,
+    book: BookId,
+    work: WorkId,
+    before: Option<i64>,
+) -> Result<(), StoreError> {
     tx.execute(
-        // 그 책이 그사이 지워졌거나 이 작품에 없으면 비운다.
-        "UPDATE work SET last_book_id = (SELECT id FROM book WHERE id = ?2 AND work_id = work.id)
-         WHERE id = (SELECT work_id FROM book WHERE id = ?1) AND last_book_id = ?1",
-        params![book.0, before.work_last_book],
+        "UPDATE work SET last_book_id = (SELECT id FROM book WHERE id = ?3 AND work_id = work.id)
+         WHERE id = ?2 AND last_book_id = ?1",
+        params![book.0, work.0, before],
     )?;
     Ok(())
 }

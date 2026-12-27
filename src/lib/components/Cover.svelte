@@ -16,7 +16,7 @@
   const hue = $derived(Math.round(book * 137.5) % 360);
 </script>
 
-<div class="cover {size}" class:faded style:--h={hue} aria-hidden="true">
+<div class={['cover', size, { faded }]} style:--h={hue} aria-hidden="true">
   <span class="title">{title}</span>
   {#if author}<span class="author">{author}</span>{/if}
 </div>

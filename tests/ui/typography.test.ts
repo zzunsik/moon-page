@@ -57,7 +57,8 @@ const shows = (page: Page, at: ViewPos) =>
   page.evaluate(({ seg, para, ch }) => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     const paragraph = document.querySelector(`[data-seg="${seg}"] [data-p="${para}"]`);
-    if (!paragraph || getComputedStyle(paragraph).visibility === 'hidden') return false;
+    if (!paragraph || paragraph.closest('.clip.hidden:not(.leaving)')) return false;
+    if (getComputedStyle(paragraph).visibility === 'hidden') return false;
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
     let rest = ch;
     while (walker.nextNode()) {
@@ -104,7 +105,7 @@ const steps: Partial<Settings>[] = [
   { 'typo.paragraph_spacing': 1.5 },
   { 'typo.margin': 'wide' },
   { 'typo.max_line': 30 },
-  { 'typo.align': 'left' },
+  { 'typo.align': 'justify' },
   { 'typo.indent': false },
   { 'typo.size': 14 },
   { 'typo.line_height': 1.4 },
@@ -159,7 +160,11 @@ for (const mode of ['page', 'scroll'] as const) {
         // 넘긴 화면의 첫 글자. 스크롤이 멈춘 것으로 보기 전이라 아직 저장되지 않았다.
         const { left } = document.querySelector('.view, .column')!.getBoundingClientRect();
         const { top } = document.querySelector('.view, .scroller')!.getBoundingClientRect();
-        const caret = document.caretPositionFromPoint(left + 30, top + 18)!;
+        const caretAt = (y: number) => document.caretPositionFromPoint(left + 30, y)!;
+        let caret = caretAt(top + 18);
+        // 앱처럼 위가 2px 넘게 잘린 줄은 건너뛴다. 얼마나 잘리는지는 OS마다 다르다(#176).
+        const line = caret.getClientRect()!;
+        if (line.top < top - 2) caret = caretAt(line.bottom + 18);
         const paragraph = caret.offsetNode.parentElement!.closest<HTMLElement>('[data-p]')!;
         const before = document.createRange();
         before.setStart(paragraph, 0);
@@ -326,6 +331,45 @@ test.describe('사용자 글꼴', () => {
     expect(await saved(page)).toBeNull();
   });
 
+  test('쓰던 글꼴을 다시 불러왔는데 거절되면 목록에서 빠지고 기본 글꼴이 골라진다', async ({
+    page,
+  }) => {
+    await openSheet(page, { 'typo.font': { user: 1 } }, { fonts: '1', font_garbage: '' });
+    await expect(unusable(page)).toBeVisible();
+    await importButton(page).click();
+
+    await expect(page.getByText('이 글꼴 파일은 쓸 수 없습니다.')).toBeVisible();
+    await expect(font(page, '프리텐다드 굵게')).toHaveCount(0);
+    await expect(font(page, '마루 부리')).toBeChecked();
+    // 고른 글꼴이 이제 없으니 그 글꼴의 알림도 없다.
+    await expect(unusable(page)).toHaveCount(0);
+  });
+
+  test('결과가 오기 전에 시트를 닫아도 다시 열면 거절한 까닭이 보이고, 본 뒤에는 지운다', async ({
+    page,
+  }) => {
+    await openSheet(page, {}, { font_garbage: '', font_ms: '300' });
+    const reason = page.getByText('이 글꼴 파일은 쓸 수 없습니다.');
+    const opener = page.getByRole('button', { name: '설정', exact: true });
+    await importButton(page).click();
+    await page.keyboard.press('Escape');
+    await expect(importButton(page)).toHaveCount(0);
+    // 아직 불러오는 중이면 다시 열어도 또 고를 수 없다.
+    await opener.click();
+    await expect(importButton(page)).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).toHaveAttribute('data-calls', /font_remove/);
+
+    await opener.click();
+    await expect(reason).toBeVisible();
+    await expect(importButton(page)).toHaveAttribute('aria-disabled', 'false');
+    await page.keyboard.press('Escape');
+    await expect(reason).toHaveCount(0);
+    await opener.click();
+    await expect(importButton(page)).toBeVisible();
+    await expect(reason).toHaveCount(0);
+  });
+
   for (const [how, more] of [
     ['복사본이 없어졌으면', { font_bytes: 'font_invalid' }],
     ['웹뷰가 받지 않으면', { font_garbage: '' }],
@@ -444,7 +488,7 @@ test('설정을 바꾸면 본문의 계산된 스타일이 바로 바뀐다', as
     size: '19px',
     line: '35.15px',
     gap: '0px',
-    align: 'justify',
+    align: 'left',
     indent: '19px',
     width: 38 * 19,
   });
@@ -457,8 +501,8 @@ test('설정을 바꾸면 본문의 계산된 스타일이 바로 바뀐다', as
   await expect.poll(look).toMatchObject({ width: 600 });
   await change(page, { 'typo.paragraph_spacing': 1.5 });
   await expect.poll(look).toMatchObject({ gap: '30px' });
-  await change(page, { 'typo.align': 'left' }, { 'typo.indent': false });
-  await expect.poll(look).toMatchObject({ align: 'left', indent: '0px' });
+  await change(page, { 'typo.align': 'justify' }, { 'typo.indent': false });
+  await expect.poll(look).toMatchObject({ align: 'justify', indent: '0px' });
   await change(page, { 'typo.font': 'malgun_gothic' });
   await expect.poll(() => family(paragraph(page))).toContain('Malgun Gothic');
 });
@@ -474,7 +518,7 @@ test('시트의 컨트롤마다 그 설정 하나를 저장한다', async ({ pag
     [{ 'typo.max_line': 39 }, () => slider('최대 줄 길이').press('ArrowRight')],
     [{ 'typo.margin': 'narrow' }, () => slider('여백').press('Home')],
     [{ 'typo.paragraph_spacing': 0.25 }, () => slider('문단 간격').press('ArrowRight')],
-    [{ 'typo.align': 'left' }, () => page.getByRole('radio', { name: '왼쪽' }).check()],
+    [{ 'typo.align': 'justify' }, () => page.getByRole('radio', { name: '양쪽' }).check()],
     [
       { 'typo.indent': false },
       () => page.getByRole('switch', { name: '첫 줄 들여쓰기' }).press('Space'),
@@ -494,7 +538,7 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
   await openSheet(page, {
     ...largest,
     'typo.font': 'malgun_gothic',
-    'typo.align': 'left',
+    'typo.align': 'justify',
     'typo.indent': false,
     'reader.mode': 'scroll',
     'reader.columns': '2',
@@ -510,7 +554,7 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
     '보통',
   );
   await expect(page.getByRole('slider', { name: '문단 간격' })).toHaveValue('0');
-  await expect(page.getByRole('radio', { name: '양쪽' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '왼쪽' })).toBeChecked();
   await expect(page.getByRole('switch', { name: '첫 줄 들여쓰기' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '자동' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '스크롤' })).toBeChecked();

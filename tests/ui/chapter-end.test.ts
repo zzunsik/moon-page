@@ -169,7 +169,42 @@ for (const [name, width, settings] of views) {
       const byte = await page.evaluate(
         () => JSON.parse(document.documentElement.dataset.shelf!).positions[1] as number,
       );
-      expect(seen[1]).toBe(Math.round((byte / size) * 100));
+      // 책의 마지막 글이 보이면 자리와 상관없이 100%다(#221).
+      const expected = key === 'Control+End' ? 100 : Math.round((byte / size) * 100);
+      expect(seen[1]).toBe(expected);
     });
   }
+}
+
+/** `brief`의 끝으로 가서 다 자리 잡을 때까지 기다린다. */
+async function toBookEnd(page: Page, settings: Partial<Settings>) {
+  const { start: seg, paragraphs } = mockBook('brief').segments.at(-1)!;
+  const para = paragraphs.length - 1;
+  const shown = () => shows(page, { seg, para, ch: paragraphs[para].t.length - 1 });
+  await openBook(page, 'brief&slow=100&save_ms=50', settings);
+  await settled(page);
+  await page.keyboard.press('Control+End');
+  await expect.poll(shown).toBe(true);
+  await settled(page);
+  await expect(page.locator('main > p')).toContainText('100%');
+  return shown;
+}
+
+for (const [name, width, settings] of views) {
+  test(`책의 끝이 보이는 화면 안에서 목차로 건너뛰면 100%에서 바뀌지 않는다: ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const shown = await toBookEnd(page, settings);
+    const percents = await watchPercent(page);
+    await page.keyboard.press('Control+t');
+    await page.locator('aside ol').getByRole('button', { name: '제12화 12번째 정류장' }).click();
+    if (await page.locator('aside').count()) await page.keyboard.press('Escape');
+    await expect(page.locator('aside')).toHaveCount(0);
+    await settled(page);
+    // 늦게 바뀌는 것까지 본다.
+    await page.waitForTimeout(600);
+    expect(await shown()).toBe(true);
+    expect(await percents()).toEqual([100]);
+  });
 }

@@ -165,6 +165,8 @@ impl<D: Databases> Reader<D> {
                     reading.chosen = chosen.or(reading.chosen);
                 }
                 let same = format == reading.format && unwrap == reading.unwrap();
+                // 저장된 것과 다르게 읽는 동안 넣은 북마크의 글은 이 세션의 옛 글이다.
+                rewrites |= reading.confirmed && !same;
                 reading.overrides = overrides;
                 if same {
                     reading.remember(segment.clone(), format);

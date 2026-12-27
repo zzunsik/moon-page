@@ -35,7 +35,8 @@ pub struct LibraryItem {
     pub book: BookId,
     pub title: Redacted<String>,
     pub author: Option<Redacted<String>>,
-    /// 파일 크기에 견준 읽던 위치. 0~1이다. 위치가 없거나 크기를 모르면 `None`이다.
+    /// 다 읽은 적이 있으면 1이다. 아니면 파일 크기에 견준 읽던 위치고 1보다 작다. 위치가 없거나 크기를
+    /// 모르면 `None`이다.
     pub progress: Option<f64>,
     /// 유닉스 밀리초. 읽은 적이 없으면 `None`이다.
     pub last_opened_at: Option<i64>,
@@ -109,15 +110,24 @@ impl LibraryItem {
     }
 }
 
+/// 다 읽지 않은 책과 작품의 진행률. 위치가 끝에 가까워도 1이 되지 않는다.
+pub(super) fn unfinished(read: u64, size: u64) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let progress = read as f64 / size as f64;
+    progress.min(0.99)
+}
+
 /// 책 하나의 칸과, 확인한 파일의 크기.
 pub(super) fn item_of(row: ShelfRow) -> (LibraryItem, Option<u64>) {
     let found = first_found(&row.paths);
     let size = row.size.or(found.flatten()).filter(|size| *size > 0);
-    #[allow(clippy::cast_precision_loss)]
-    let progress = row
-        .byte
-        .zip(size)
-        .map(|(byte, size)| (byte as f64 / size as f64).min(1.0));
+    let progress = if row.finished {
+        Some(1.0)
+    } else {
+        row.byte
+            .zip(size)
+            .map(|(byte, size)| unfinished(byte, size))
+    };
     let item = LibraryItem {
         book: row.book,
         title: row.title,

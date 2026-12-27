@@ -166,10 +166,14 @@ test.describe('도구 막대 숨기기', () => {
     await stays(page, '포인터');
 
     await page.keyboard.press('Enter');
-    await expect(button(page, '서재')).toBeFocused();
+    await expect(bar(page)).toBeFocused();
     await page.mouse.move(480, 400);
     await page.clock.runFor(60_000);
-    await stays(page, '초점');
+    await stays(page, '막대의 초점');
+    await page.keyboard.press('Tab');
+    await expect(button(page, '서재')).toBeFocused();
+    await page.clock.runFor(60_000);
+    await stays(page, '단추의 초점');
 
     // 초점이 막대를 나가면 그때부터 잰다.
     await page.keyboard.press('Tab');
@@ -216,7 +220,7 @@ test.describe('도구 막대 숨기기', () => {
   test('막대에서 Enter는 본문의 키가 아니라 초점이 있는 단추를 누른다', async ({ page }) => {
     await openBook(page, 'short');
     await page.keyboard.press('Enter');
-    await expect(button(page, '서재')).toBeFocused();
+    await expect(bar(page)).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await expect(button(page, '전체 화면')).toBeFocused();
     await page.keyboard.press('ArrowLeft');
@@ -686,4 +690,76 @@ test('움직임을 줄이면 막대와 서랍이 바로 나온다', async ({ pag
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openBook(page, 'short');
   expect(await running(), '줄이지 않으면 움직인다').toBeGreaterThan(0);
+});
+
+test.describe('패널이 본문을 덮은 작은 창', () => {
+  test.use({ viewport: { width: 800, height: 600 } });
+
+  for (const [panel, open] of [
+    ['서랍', 'Control+t'],
+    ['설정 시트', 'Control+,'],
+  ]) {
+    test(`${panel}: 덮고 있는 동안에는 이동 키가 본문을 옮기지 않는다`, async ({ page }) => {
+      const saves = () =>
+        page.evaluate(
+          () =>
+            (JSON.parse(document.documentElement.dataset.reads ?? '[]') as [string, unknown][])
+              .filter(([name]) => name === 'save')
+              .at(-1)?.[1],
+        );
+      await page.goto('/app.html?book=short&at=9000');
+      await expect(page.locator('[data-seg]').first()).toBeAttached();
+      await page.evaluate(() => document.fonts.ready);
+      // 뒤로 갈 곳을 만들고 가운데 장에서 본다.
+      await page.keyboard.press('Control+t');
+      await page.locator('aside').getByRole('button', { name: '2번째 정류장' }).click();
+      await expect(page.locator('aside')).toHaveCount(0);
+      await page.keyboard.press('PageDown');
+      await page.waitForTimeout(100);
+      const before = await saves();
+      expect(before).toBeDefined();
+
+      await page.keyboard.press(open);
+      await expect(page.locator('aside')).toBeVisible();
+      for (const key of [
+        'Control+End',
+        'Control+Home',
+        'Control+PageDown',
+        'Control+PageUp',
+        'Alt+ArrowLeft',
+        'PageDown',
+        'PageUp',
+      ]) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(80);
+        expect(await saves(), key).toEqual(before);
+      }
+      // 닫으면 다시 듣는다.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('aside')).toHaveCount(0);
+      await page.keyboard.press('Control+End');
+      await expect.poll(saves).not.toEqual(before);
+    });
+  }
+
+  // 가림막을 누르면 초점이 패널 밖으로 나간다. 패널 안의 컨트롤이 키를 받아 주지 않는다.
+  test('가림막을 누른 뒤에도 쪽 넘김 키가 본문을 옮기지 않는다', async ({ page }) => {
+    await page.goto('/app.html?book=short&at=9000');
+    await expect(page.locator('[data-seg]').first()).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    await page.keyboard.press('Control+t');
+    await expect(page.locator('aside')).toBeVisible();
+    const start = await layout(page);
+    await page.mouse.click(790, 500);
+    expect(await page.evaluate(() => document.activeElement!.closest('aside'))).toBeNull();
+    for (const key of ['PageDown', 'Space', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(80);
+      expect(await layout(page), key).toEqual(start);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('aside')).toHaveCount(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => layout(page)).not.toEqual(start);
+  });
 });

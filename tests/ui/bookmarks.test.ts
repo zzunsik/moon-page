@@ -3,8 +3,12 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { resizeWindow, scaledTest } from './scaled';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
+// 추적이 동작마다 화면을 떠내면 보이지 않는 장 5,000개까지 모두 배치한다. 0.04초에 여는 목차가 17초 걸린다(#176).
+const trace = { mode: 'retain-on-failure', snapshots: false } as const;
+test.use({ trace });
+scaledTest.use({ trace });
 // 서랍이 본문을 덮지 않고 비키는 너비다.
 test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -153,7 +157,7 @@ test('저장이 끝나기 전에 쪽을 넘기거나 서재로 나가도 누른 
   const here = await savedByte(page);
   await page.keyboard.press('Control+b');
   await page.keyboard.press('Control+w');
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await expect.poll(() => saved(page)).toEqual([0, here]);
 
   await send(page, 'app-event', { type: 'open_requested', book: 1 });
@@ -396,6 +400,39 @@ test.describe('한 번 누르면 하나만 지운다', () => {
     await page.clock.runFor(1000);
     expect(await saved(page)).toEqual(bytes.slice(1));
   });
+
+  for (const [name, down, up] of [
+    ['마우스', (page: Page) => page.mouse.down(), (page: Page) => page.mouse.up()],
+    [
+      'Space',
+      (page: Page) => page.keyboard.down('Space'),
+      (page: Page) => page.keyboard.up('Space'),
+    ],
+  ] as const) {
+    test(`줄이 바뀐 지 얼마 안 돼 누르기 시작했으면 늦게 떼어도 듣지 않는다: ${name}`, async ({
+      page,
+    }) => {
+      const at = await openList(page);
+      await page.mouse.move(...at);
+      const press = async (held: number) => {
+        await down(page);
+        await page.clock.runFor(held);
+        await up(page);
+      };
+      await press(0);
+      await expect(rows(page)).toHaveCount(4);
+      await page.clock.runFor(300);
+      await press(400);
+      // 지웠다면 목록이 바뀔 때까지 기다린다.
+      await page.clock.runFor(100);
+      expect(await saved(page)).toEqual(bytes.slice(1));
+
+      await rest(page);
+      await press(400);
+      await expect(rows(page)).toHaveCount(3);
+      expect(await saved(page)).toEqual(bytes.slice(2));
+    });
+  }
 
   test('두 번 누르는 시간을 길게 정한 PC에서도 두 번 누르기는 하나만 지운다', async ({ page }) => {
     const [x, y] = await openList(page);
