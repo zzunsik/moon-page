@@ -46,7 +46,7 @@ const shown = (driver) =>
     return [...document.querySelectorAll('main [data-p]')]
       .filter((each) => {
         const { left, right, top, bottom } = each.getBoundingClientRect();
-        return each.checkVisibility({ visibilityProperty: true })
+        return !each.closest('.clip.hidden') && each.checkVisibility({ visibilityProperty: true })
           && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
       })
       .map((each) => parseInt(each.textContent, 10))
@@ -161,16 +161,29 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     assert.equal(current.focused, true);
   });
 
-  // 처음 연 짧은 책은 한 덩어리로 그린다. 목차로 옮기면 그 장만 그리고 앞뒤 장은 숨긴 채 미리 만든다.
-  test('목차에서 고른 장만 읽히고 보이지 않는 앞뒤 장은 읽히지 않는다', async () => {
+  // 처음 연 짧은 책은 한 덩어리로 그린다. 목차로 옮기면 그 장만 보이고 앞뒤 장은 보이지 않게 미리 만든다.
+  // 다음 장은 이어 읽게 읽히고, 앞 장은 읽는 곳을 따라가기 전까지 읽히지 않는다(#151).
+  test('목차에서 고른 장에 이어 다음 장이 읽히고, 화면에는 고른 장만 보인다', async () => {
     const chapter = By.xpath(`//button[contains(normalize-space(), '닫힌 창')]`);
     await (await app.driver.findElement(chapter)).click();
     const pieces = () =>
       app.driver.executeScript(`return document.querySelectorAll('main article').length`);
     await app.driver.wait(async () => (await pieces()) === 3, 15_000, '앞뒤 장이 준비되지 않았다');
+    // 본문 칸의 어디를 짚어도 고른 장의 글이다.
+    const seen = await app.driver.executeScript(`
+      const { left, top, width, height } = document.querySelector('.view').getBoundingClientRect();
+      const found = new Set();
+      for (let x = 5; x < width; x += 20) {
+        for (let y = 5; y < height; y += 10) {
+          const article = document.elementFromPoint(left + x, top + y)?.closest('article');
+          if (article) found.add(article.querySelector('h2').textContent);
+        }
+      }
+      return [...found];`);
+    assert.deepEqual(seen, [chapters[1]]);
     // 장마다 같은 문단이 있다. 지금 장의 이름은 화면 아래 줄에도 있어 제목만 센다. 트리는 화면보다 늦게 바뀌기도 한다.
     const texts = paragraphs('정류장');
-    const expected = [chapters[1], ...texts];
+    const expected = [chapters[1], ...texts, chapters[2], ...texts];
     let read;
     const same = () => {
       read = readElements()

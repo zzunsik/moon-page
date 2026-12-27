@@ -57,7 +57,8 @@ const shows = (page: Page, at: ViewPos) =>
   page.evaluate(({ seg, para, ch }) => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     const paragraph = document.querySelector(`[data-seg="${seg}"] [data-p="${para}"]`);
-    if (!paragraph || getComputedStyle(paragraph).visibility === 'hidden') return false;
+    if (!paragraph || paragraph.closest('.clip.hidden:not(.leaving)')) return false;
+    if (getComputedStyle(paragraph).visibility === 'hidden') return false;
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
     let rest = ch;
     while (walker.nextNode()) {

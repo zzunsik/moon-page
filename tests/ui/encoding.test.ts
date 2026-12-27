@@ -50,6 +50,7 @@ const visible = (page: Page, length = Infinity) =>
     const range = document.createRange();
     let text = '';
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph).visibility === 'hidden') continue;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {

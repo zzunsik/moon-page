@@ -52,6 +52,7 @@ const visible = (page: Page) =>
     const cut: string[] = [];
     const range = document.createRange();
     for (const paragraph of document.querySelectorAll<HTMLElement>('[data-p]')) {
+      if (paragraph.closest('.clip.hidden:not(.leaving)')) continue;
       if (getComputedStyle(paragraph).visibility === 'hidden') continue;
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
@@ -211,7 +212,8 @@ const showsSaved = async (page: Page) => {
   return page.evaluate(({ seg, para, ch }) => {
     const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
     const paragraph = document.querySelector<HTMLElement>(`[data-seg="${seg}"] [data-p="${para}"]`);
-    if (!paragraph || getComputedStyle(paragraph).visibility === 'hidden') return false;
+    if (!paragraph || paragraph.closest('.clip.hidden:not(.leaving)')) return false;
+    if (getComputedStyle(paragraph).visibility === 'hidden') return false;
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
     let rest = ch;
     while (walker.nextNode()) {

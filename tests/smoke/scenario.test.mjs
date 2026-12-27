@@ -64,7 +64,7 @@ const shown = (driver) =>
     return [...document.querySelectorAll('main [data-p]')]
       .filter((each) => {
         const { left, right, top, bottom } = each.getBoundingClientRect();
-        return each.checkVisibility({ visibilityProperty: true })
+        return !each.closest('.clip.hidden') && each.checkVisibility({ visibilityProperty: true })
           && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
       })
       .map((each) => parseInt(each.textContent, 10))
