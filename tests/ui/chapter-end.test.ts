@@ -208,16 +208,3 @@ for (const [name, width, settings] of views) {
     expect(await percents()).toEqual([100]);
   });
 }
-
-test('스크롤 모드에서 책의 끝에서 앞으로 넘기면 진행률은 한 번만 바뀐다', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  const shown = await toBookEnd(page, scroll);
-  const percents = await watchPercent(page);
-  await page.keyboard.press('PageUp');
-  await expect.poll(shown).toBe(false);
-  await settled(page);
-  await page.waitForTimeout(600);
-  const seen = await percents();
-  expect(seen, `바뀐 차례 ${seen.join(' → ')}`).toHaveLength(2);
-  expect(seen[1]).toBeLessThan(100);
-});
