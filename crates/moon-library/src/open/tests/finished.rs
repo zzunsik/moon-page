@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -208,6 +208,58 @@ fn finish_waits_until_the_book_is_confirmed_row_10() {
     world.reader.flush().unwrap();
 
     assert!(world.shown_finished(book));
+}
+
+/// 확인하기 전에 끝까지 읽고 닫은 책을 그 세션에 이어 다시 연다. 다시 연 뒤에는 끝을 알리지 않는다.
+#[test]
+fn finish_continues_when_the_unconfirmed_session_is_reopened_row_10() {
+    let world = World::new();
+    let book = world.add("달.txt", &story("달", "하나"));
+    let held = world.hold_jobs();
+    let (first, _events) = world.open(book);
+    assert!(world.see_the_end(&first, true));
+    world.reader.close(first.session);
+
+    let reopen = |last: &Ready| {
+        let (sender, received) = mpsc::channel();
+        let opened = world
+            .reader
+            .reopen(&world.jobs, book, last.session, move |event| {
+                let _ = sender.send(event);
+            });
+        match opened.unwrap() {
+            Opened::Ready(ready) => (*ready, Events(received)),
+            Opened::Choose { .. } => panic!("후보를 물었다"),
+        }
+    };
+    let (second, _events) = reopen(&first);
+    world.reader.close(second.session);
+    let (third, events) = reopen(&second);
+    assert!(!world.shown_finished(book), "확인하기 전에 썼다");
+
+    drop(held);
+    assert_eq!(events.identity(), Identity::Same { book });
+    world.reader.close(third.session);
+    assert!(world.shown_finished(book));
+}
+
+#[test]
+fn reading_to_the_end_again_keeps_the_first_time() {
+    let world = World::new();
+    let (book, _) = world.known_story("달");
+    let finished_at = || -> Option<i64> {
+        world.sql(|conn| {
+            let sql = "SELECT finished_at FROM book WHERE id = ?1";
+            conn.query_row(sql, [book.0], |row| row.get(0)).unwrap()
+        })
+    };
+    world.read_through(book);
+    assert!(finished_at().is_some());
+    world.run("UPDATE book SET finished_at = 6");
+
+    world.read_through(book);
+
+    assert_eq!(finished_at(), Some(6));
 }
 
 #[test]

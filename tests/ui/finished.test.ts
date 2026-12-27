@@ -351,6 +351,10 @@ for (const [name, width, settings] of views) {
   });
 }
 
+/** 그 장의 첫 글자가 보인다. 스크롤 모드에서는 앞 장의 끝줄이 위에 조금 걸칠 수 있다. */
+const startShown = (page: Page, chapter: number) =>
+  shows(page, { seg: short.segments[chapter].start, para: 0, ch: 0 });
+
 /** 둘째 장을 읽다가 목차에서 마지막 장으로 건너뛴다. 끝은 아직 보이지 않고, 서랍은 열려 있다. */
 async function jumpToLastChapter(page: Page, settings: Setup) {
   await open(page, 'short', short.toc.items[1].byte, settings);
@@ -358,7 +362,7 @@ async function jumpToLastChapter(page: Page, settings: Setup) {
   await page.keyboard.press('Control+t');
   await page.locator('aside ol').getByRole('button', { name: '제3화 3번째 정류장' }).click();
   await expect.poll(() => percent(page)).toBeGreaterThan(60);
-  await expect.poll(async () => (await visible(page)).text.slice(0, 3)).toBe('제3화');
+  await expect.poll(() => startShown(page, 2)).toBe(true);
   expect(await atEnd(page, 'short'), '건너뛴 화면에 끝이 없다').toBe(false);
 }
 
@@ -422,7 +426,7 @@ for (const { name, size, settings, reveal, hide } of reveals) {
 
     test('7a 원래 자리로 돌아와 닫으면 "다 읽음"이 아니다', async ({ page }) => {
       await page.keyboard.press('Alt+ArrowLeft');
-      await expect.poll(async () => (await visible(page)).text.slice(0, 3)).toBe('제2화');
+      await expect.poll(() => startShown(page, 1)).toBe(true);
       expect(await atEnd(page, 'short'), '돌아온 화면에 끝이 없다').toBe(false);
       await expect.poll(() => percent(page)).toBe(33);
       await toLibrary(page);
