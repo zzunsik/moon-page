@@ -351,13 +351,18 @@ const paragraphsOf = (chapters: number[], { segments } = book) =>
   );
 const lastOf = (chapter: number, { segments } = book) => segments[chapter].paragraphs.length - 1;
 
+/** 앞 장에서 미리 읽히는 문단의 수. 끝에서부터 센다. */
+const AHEAD = 10;
 /**
- * 읽는 곳을 따라간 뒤 `chapter`를 펴고 있을 때 읽히는 문단. 앞 장은 ↑로 넘어갈 마지막 문단만 읽힌다. 다 읽히면
+ * 읽는 곳을 따라간 뒤 `chapter`를 펴고 있을 때 읽히는 문단. 앞 장은 ↑로 넘어갈 마지막 문단들만 읽힌다. 다 읽히면
  * Ctrl+Home이 앞 장의 처음으로 간다.
  */
-const readableIn = (chapter: number) => [
-  ...(chapter > 0 ? [`${chapter - 1}:${lastOf(chapter - 1)}`] : []),
-  ...paragraphsOf([chapter, chapter + 1].filter((each) => each < book.segments.length)),
+const readableIn = (chapter: number, text = book) => [
+  ...(chapter > 0 ? paragraphsOf([chapter - 1], text).slice(-AHEAD) : []),
+  ...paragraphsOf(
+    [chapter, chapter + 1].filter((each) => each < text.segments.length),
+    text,
+  ),
 ];
 
 /** 읽기 프로그램이 받는 본문의 문단을 읽는 차례대로 적은 것. Chromium의 접근성 트리에서 읽는다. */
@@ -556,7 +561,7 @@ test.describe('장을 넘어 읽기', () => {
     });
   }
 
-  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장의 마지막 문단도 읽힌다', async ({
+  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장의 마지막 10문단도 읽힌다', async ({
     page,
   }) => {
     await openMiddle(page);
@@ -565,10 +570,27 @@ test.describe('장을 넘어 읽기', () => {
     await page.waitForTimeout(500);
     expect(await readable(page)).toEqual(paragraphsOf([1, 2]));
     await followInMiddle(page, 14);
+    expect(lastOf(0) + 1, '앞 장의 문단 수').toBeGreaterThan(AHEAD);
     await expect.poll(() => readable(page)).toEqual(readableIn(1));
     // 앞 장의 다른 문단은 나중에도 미리 읽히지 않는다.
     await page.waitForTimeout(500);
     expect(await readable(page)).toEqual(readableIn(1));
+    // 미리 읽히는 첫 문단으로 바로 가도 그 쪽이 펴진다.
+    const first: At = [0, lastOf(0) - AHEAD + 1];
+    await readAt(page, first);
+    await opensAt(page, first);
+    await followed(page, 0);
+  });
+
+  test('앞 장이 10문단보다 짧으면 읽는 곳을 따라간 뒤에 앞 장이 다 읽힌다', async ({ page }) => {
+    const brief = mockBook('brief');
+    expect(lastOf(1, brief) + 1, '앞 장의 문단 수').toBeLessThan(AHEAD);
+    await openBook(page, `brief&at=${brief.segments[1].start}`);
+    await expect(page.locator('[data-seg]')).toHaveCount(3);
+    expect(await readable(page, brief)).toEqual(paragraphsOf([1, 2], brief));
+    await readAt(page, [2, 0], brief);
+    await expect.poll(() => partShown(page, [2, 0], brief)).toBe(true);
+    await expect.poll(() => readable(page, brief)).toEqual(paragraphsOf([1, 2, 3], brief));
   });
 
   for (const animated of [false, true]) {
@@ -1069,3 +1091,182 @@ test.describe('읽는 곳을 따라가는 것이 다른 일과 겹쳐도', () =>
     }
   });
 });
+
+/**
+ * 본문의 문단마다, 접근성 트리에서 그 문단을 담은 노드를 안쪽부터 적은 것. 노드의 번호도 적어, 같은 모양으로 새로
+ * 만든 것도 다른 것으로 본다.
+ */
+async function holders(page: Page): Promise<Record<string, string[]>> {
+  const client = await page.context().newCDPSession(page);
+  const { root } = await client.send('DOM.getDocument', { depth: -1 });
+  const { nodes } = await client.send('Accessibility.getFullAXTree');
+  await client.detach();
+  const names = new Map<number, string>();
+  const visit = (node: typeof root, segment = '') => {
+    const attribute = (name: string) => {
+      const at = node.attributes?.indexOf(name) ?? -1;
+      return at < 0 ? undefined : node.attributes![at + 1];
+    };
+    segment = attribute('data-seg') ?? segment;
+    const para = attribute('data-p');
+    if (para !== undefined) {
+      const chapter = book.segments.findIndex(({ start }) => String(start) === segment);
+      names.set(node.backendNodeId, `${chapter}:${para}`);
+    }
+    for (const child of node.children ?? []) visit(child, segment);
+  };
+  visit(root);
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const found: Record<string, string[]> = {};
+  for (const node of nodes) {
+    const name = names.get(node.backendDOMNodeId ?? -1);
+    if (!name || node.ignored) continue;
+    const chain: string[] = [];
+    for (let at: typeof node | undefined = node; at; at = byId.get(at.parentId ?? '')) {
+      if (!at.ignored) chain.push(`${at.role?.value} ${at.nodeId}`);
+    }
+    found[name] = chain;
+  }
+  return found;
+}
+
+for (const { name, to } of [
+  { name: '앞 장으로 돌아가도', to: [0, lastOf(0)] },
+  { name: '다음 장으로 넘어가도', to: [2, 0] },
+] as const) {
+  test(`${name} 접근성 트리에서 문단을 담은 노드는 그대로다`, async ({ page }) => {
+    // 담은 노드가 바뀌거나 새로 끼면 읽기 프로그램은 글이 새로 붙은 것으로 알고 문단을 건너뛴다.
+    await openMiddle(page);
+    await followInMiddle(page, 14);
+    await expect.poll(() => readable(page)).toEqual(readableIn(1));
+    const before = await holders(page);
+    await readAt(page, to);
+    await opensAt(page, to);
+    await expect.poll(() => readable(page)).toEqual(readableIn(to[0]));
+    const after = await holders(page);
+
+    const both = Object.keys(before).filter((paragraph) => paragraph in after);
+    expect(both).toContain(to.join(':'));
+    expect(both).toContain(`1:${lastOf(1)}`);
+    const only = (all: Record<string, string[]>) =>
+      Object.fromEntries(both.map((paragraph) => [paragraph, all[paragraph]]));
+    expect(only(after)).toEqual(only(before));
+  });
+}
+
+for (const { name, more, held } of [
+  { name: '끝난 직후에 또 넘길 때', more: '', held: false },
+  { name: '넘기기 하나가 조각을 기다리며 여러 번 밀 때', more: '&hold', held: true },
+] as const) {
+  test(`움직임이 끝났다는 알림이 늦어도 밀려나는 장은 다 나갈 때까지 보이고 그 뒤에는 읽히지 않는다: ${name}`, async ({
+    page,
+  }) => {
+    const brief = mockBook('brief');
+    // 바쁜 PC에서처럼 알림을 60ms 늦춘다. 알림을 받는 세 가지 방법에 모두 건다.
+    await page.addInitScript(() => {
+      const LATE = 60;
+      const late = (run: () => void) =>
+        setTimeout(() => {
+          const moving = document.getAnimations().some(({ playState }) => playState === 'running');
+          const { dataset } = document.documentElement;
+          if (moving) dataset.overlaps = String(Number(dataset.overlaps ?? 0) + 1);
+          run();
+        }, LATE);
+      const { prototype } = Animation;
+      const onfinish = Object.getOwnPropertyDescriptor(prototype, 'onfinish')!;
+      Object.defineProperty(prototype, 'onfinish', {
+        ...onfinish,
+        set(this: Animation, listener: Animation['onfinish']) {
+          onfinish.set!.call(
+            this,
+            listener && ((event: AnimationPlaybackEvent) => late(() => listener.call(this, event))),
+          );
+        },
+      });
+      const finished = Object.getOwnPropertyDescriptor(prototype, 'finished')!;
+      Object.defineProperty(prototype, 'finished', {
+        ...finished,
+        get(this: Animation) {
+          return (finished.get!.call(this) as Promise<Animation>).then(
+            (animation) => new Promise((done) => late(() => done(animation))),
+          );
+        },
+      });
+      const add = prototype.addEventListener;
+      prototype.addEventListener = function (
+        this: Animation,
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) {
+        const heard = (event: Event) =>
+          late(() =>
+            typeof listener === 'function'
+              ? listener.call(this, event)
+              : listener.handleEvent(event),
+          );
+        add.call(this, type, type === 'finish' ? heard : listener, options);
+      };
+    });
+    await openBook(page, `brief${more}`, { 'reader.turn_animation': true });
+    if (!held) await expect(page.locator('[data-seg]')).toHaveCount(2);
+
+    const turns = 6;
+    const { hidden, slides } = await page.evaluate(
+      async ({ turns, held }) => {
+        const view = document.querySelector('.view')!;
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const press = () =>
+          document
+            .querySelector('main')!
+            .dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+        const hidden: string[] = [];
+        /** 지금 움직이는 장. 움직이는데 화면에 있는 글이 숨어 있으면 적는다. */
+        const look = () => {
+          const { left, right } = view.getBoundingClientRect();
+          const moving = view
+            .getAnimations({ subtree: true })
+            .filter(({ playState }) => playState === 'running')
+            .map(({ effect }) => (effect as KeyframeEffect).target as HTMLElement);
+          for (const article of moving) {
+            for (const paragraph of article.querySelectorAll<HTMLElement>('[data-p]')) {
+              const rect = paragraph.getBoundingClientRect();
+              if (rect.right <= left || rect.left >= right) continue;
+              if (getComputedStyle(paragraph).visibility === 'visible') continue;
+              hidden.push(`${article.dataset.seg}:${paragraph.dataset.p}`);
+            }
+          }
+          return moving.length;
+        };
+        if (held) for (let i = 0; i < turns; i += 1) press();
+        let slides = 0;
+        const end = performance.now() + 10_000;
+        while (slides < turns && performance.now() < end) {
+          if (held) dispatchEvent(new Event('segment-go'));
+          else press();
+          // 조각은 청한 뒤에야 받을 수 있다. 움직이지 않으면 다시 준다.
+          const wait = performance.now() + (held ? 100 : 1000);
+          while (look() < 2 && performance.now() < wait) await frame();
+          if (look() < 2) continue;
+          slides += 1;
+          while (look() > 0) await frame();
+        }
+        return { hidden, slides };
+      },
+      { turns, held },
+    );
+    expect(slides, '두 장이 함께 움직인 횟수').toBe(turns);
+    const overlaps = await page.evaluate(() => Number(document.documentElement.dataset.overlaps));
+    expect(overlaps, '다음 움직임 도중에 온 앞의 알림').toBeGreaterThan(0);
+    expect(hidden, '움직이는 도중에 숨은 글').toEqual([]);
+
+    expect((await spot(page)).split(' ')[0]).toBe(String(brief.segments[turns].start));
+    // 앞 장은 다시 읽히지 않고, 다음 장은 읽힌다.
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+        return readable(page, brief);
+      })
+      .toEqual(paragraphsOf([turns, turns + 1], brief));
+  });
+}
