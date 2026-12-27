@@ -4,7 +4,7 @@ Tauri와 Rust로 만드는 데스크톱 소설 뷰어입니다.
 
 ## 상태
 
-개발 중이고 아직 정식으로 낸 버전은 없습니다. TXT 소설을 서재에 모아 읽던 곳에서 이어 읽을 수 있습니다. 버전마다 달라진 점은 [CHANGELOG.md](CHANGELOG.md)에 적습니다.
+TXT 소설을 서재에 모아 읽던 곳에서 이어 읽을 수 있습니다. 첫 정식 버전은 v0.1.0이고, 지금까지 낸 버전은 [Releases](https://github.com/zzunsik/moon-page/releases)에 있습니다. 계속 개발하고 있습니다. 버전마다 달라진 점은 [CHANGELOG.md](CHANGELOG.md)에 적습니다.
 
 ## 설치
 
