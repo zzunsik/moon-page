@@ -351,13 +351,18 @@ const paragraphsOf = (chapters: number[], { segments } = book) =>
   );
 const lastOf = (chapter: number, { segments } = book) => segments[chapter].paragraphs.length - 1;
 
+/** 앞 장에서 미리 읽히는 문단의 수. 끝에서부터 센다. */
+const AHEAD = 10;
 /**
- * 읽는 곳을 따라간 뒤 `chapter`를 펴고 있을 때 읽히는 문단. 앞 장은 ↑로 넘어갈 마지막 문단만 읽힌다. 다 읽히면
+ * 읽는 곳을 따라간 뒤 `chapter`를 펴고 있을 때 읽히는 문단. 앞 장은 ↑로 넘어갈 마지막 문단들만 읽힌다. 다 읽히면
  * Ctrl+Home이 앞 장의 처음으로 간다.
  */
-const readableIn = (chapter: number) => [
-  ...(chapter > 0 ? [`${chapter - 1}:${lastOf(chapter - 1)}`] : []),
-  ...paragraphsOf([chapter, chapter + 1].filter((each) => each < book.segments.length)),
+const readableIn = (chapter: number, text = book) => [
+  ...(chapter > 0 ? paragraphsOf([chapter - 1], text).slice(-AHEAD) : []),
+  ...paragraphsOf(
+    [chapter, chapter + 1].filter((each) => each < text.segments.length),
+    text,
+  ),
 ];
 
 /** 읽기 프로그램이 받는 본문의 문단을 읽는 차례대로 적은 것. Chromium의 접근성 트리에서 읽는다. */
@@ -556,7 +561,7 @@ test.describe('장을 넘어 읽기', () => {
     });
   }
 
-  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장의 마지막 문단도 읽힌다', async ({
+  test('막 연 책에서는 다음 장만 읽히고, 읽는 곳을 따라간 뒤에는 앞 장의 마지막 10문단도 읽힌다', async ({
     page,
   }) => {
     await openMiddle(page);
@@ -565,10 +570,27 @@ test.describe('장을 넘어 읽기', () => {
     await page.waitForTimeout(500);
     expect(await readable(page)).toEqual(paragraphsOf([1, 2]));
     await followInMiddle(page, 14);
+    expect(lastOf(0) + 1, '앞 장의 문단 수').toBeGreaterThan(AHEAD);
     await expect.poll(() => readable(page)).toEqual(readableIn(1));
     // 앞 장의 다른 문단은 나중에도 미리 읽히지 않는다.
     await page.waitForTimeout(500);
     expect(await readable(page)).toEqual(readableIn(1));
+    // 미리 읽히는 첫 문단으로 바로 가도 그 쪽이 펴진다.
+    const first: At = [0, lastOf(0) - AHEAD + 1];
+    await readAt(page, first);
+    await opensAt(page, first);
+    await followed(page, 0);
+  });
+
+  test('앞 장이 10문단보다 짧으면 읽는 곳을 따라간 뒤에 앞 장이 다 읽힌다', async ({ page }) => {
+    const brief = mockBook('brief');
+    expect(lastOf(1, brief) + 1, '앞 장의 문단 수').toBeLessThan(AHEAD);
+    await openBook(page, `brief&at=${brief.segments[1].start}`);
+    await expect(page.locator('[data-seg]')).toHaveCount(3);
+    expect(await readable(page, brief)).toEqual(paragraphsOf([1, 2], brief));
+    await readAt(page, [2, 0], brief);
+    await expect.poll(() => partShown(page, [2, 0], brief)).toBe(true);
+    await expect.poll(() => readable(page, brief)).toEqual(paragraphsOf([1, 2, 3], brief));
   });
 
   for (const animated of [false, true]) {
