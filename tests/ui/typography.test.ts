@@ -105,7 +105,7 @@ const steps: Partial<Settings>[] = [
   { 'typo.paragraph_spacing': 1.5 },
   { 'typo.margin': 'wide' },
   { 'typo.max_line': 30 },
-  { 'typo.align': 'left' },
+  { 'typo.align': 'justify' },
   { 'typo.indent': false },
   { 'typo.size': 14 },
   { 'typo.line_height': 1.4 },
@@ -488,7 +488,7 @@ test('설정을 바꾸면 본문의 계산된 스타일이 바로 바뀐다', as
     size: '19px',
     line: '35.15px',
     gap: '0px',
-    align: 'justify',
+    align: 'left',
     indent: '19px',
     width: 38 * 19,
   });
@@ -501,8 +501,8 @@ test('설정을 바꾸면 본문의 계산된 스타일이 바로 바뀐다', as
   await expect.poll(look).toMatchObject({ width: 600 });
   await change(page, { 'typo.paragraph_spacing': 1.5 });
   await expect.poll(look).toMatchObject({ gap: '30px' });
-  await change(page, { 'typo.align': 'left' }, { 'typo.indent': false });
-  await expect.poll(look).toMatchObject({ align: 'left', indent: '0px' });
+  await change(page, { 'typo.align': 'justify' }, { 'typo.indent': false });
+  await expect.poll(look).toMatchObject({ align: 'justify', indent: '0px' });
   await change(page, { 'typo.font': 'malgun_gothic' });
   await expect.poll(() => family(paragraph(page))).toContain('Malgun Gothic');
 });
@@ -518,7 +518,7 @@ test('시트의 컨트롤마다 그 설정 하나를 저장한다', async ({ pag
     [{ 'typo.max_line': 39 }, () => slider('최대 줄 길이').press('ArrowRight')],
     [{ 'typo.margin': 'narrow' }, () => slider('여백').press('Home')],
     [{ 'typo.paragraph_spacing': 0.25 }, () => slider('문단 간격').press('ArrowRight')],
-    [{ 'typo.align': 'left' }, () => page.getByRole('radio', { name: '왼쪽' }).check()],
+    [{ 'typo.align': 'justify' }, () => page.getByRole('radio', { name: '양쪽' }).check()],
     [
       { 'typo.indent': false },
       () => page.getByRole('switch', { name: '첫 줄 들여쓰기' }).press('Space'),
@@ -538,7 +538,7 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
   await openSheet(page, {
     ...largest,
     'typo.font': 'malgun_gothic',
-    'typo.align': 'left',
+    'typo.align': 'justify',
     'typo.indent': false,
     'reader.mode': 'scroll',
     'reader.columns': '2',
@@ -554,7 +554,7 @@ test('기본값으로 되돌리면 글꼴과 본문 모양만 돌아간다', asy
     '보통',
   );
   await expect(page.getByRole('slider', { name: '문단 간격' })).toHaveValue('0');
-  await expect(page.getByRole('radio', { name: '양쪽' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '왼쪽' })).toBeChecked();
   await expect(page.getByRole('switch', { name: '첫 줄 들여쓰기' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '자동' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '스크롤' })).toBeChecked();

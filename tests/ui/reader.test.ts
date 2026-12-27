@@ -282,7 +282,7 @@ for (const mode of ['page', 'scroll'] as const) {
     for (const change of [
       { 'typo.size': 30 },
       { 'typo.margin': 'wide', 'typo.paragraph_spacing': 1.5 },
-      { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.align': 'left' },
+      { 'typo.size': 14, 'typo.line_height': 1.4, 'typo.align': 'justify' },
     ]) {
       await page.evaluate(
         (detail) => dispatchEvent(new CustomEvent('change-settings', { detail })),
