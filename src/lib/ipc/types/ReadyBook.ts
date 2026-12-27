@@ -22,6 +22,6 @@ suspect?: boolean, start: SegmentAt,
  */
 byte: number, 
 /**
- * 원본의 크기(바이트). 진행률은 `byte / size`다.
+ * 원본의 크기(바이트). 진행률은 `byte / size`고, 책의 마지막 글이 보이면 1이다.
  */
 size: number, };
