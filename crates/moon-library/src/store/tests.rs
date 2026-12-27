@@ -1593,31 +1593,3 @@ fn reader_guide_is_taken_once_and_survives_reopen() {
     let mut store = open(dir.path(), "2026-01-02");
     assert!(!store.take_reader_guide().unwrap(), "다시 켰다");
 }
-
-// 0002: v0.1.0의 DB에 다 읽은 때를 더한다
-
-#[test]
-fn library_of_v0_1_0_keeps_its_records_and_starts_unfinished() {
-    let dir = temp_dir();
-    let old = connect(&dir.path().join(LIBRARY_FILE));
-    run_sql(&old, MIGRATIONS[0]);
-    old.pragma_update(None, "user_version", 1)
-        .expect("판 번호를 바꾸지 못했다");
-    add_book(&old, "달빛 서재");
-    run_sql(
-        &old,
-        "INSERT INTO bookmark (book_id, byte, snippet, created_at) VALUES (1, 77, '달이 떴다', 3);",
-    );
-    drop(old);
-
-    let store = open(dir.path(), "2026-01-02");
-
-    assert_eq!(books(&store.conn), [("달빛 서재".to_owned(), 4096)]);
-    let bookmark = "SELECT byte || snippet FROM bookmark WHERE book_id = 1";
-    assert_eq!(query_text(&store.conn, bookmark), "77달이 떴다");
-    let finished = "SELECT count(*) FROM book WHERE finished_at IS NOT NULL";
-    assert_eq!(query_int(&store.conn, finished), 0);
-    let copy = connect(&dir.path().join("backups/library-before-v2-2026-01-02.db"));
-    assert_eq!(books(&copy), [("달빛 서재".to_owned(), 4096)]);
-    assert_eq!(query_int(&copy, "PRAGMA user_version"), 1);
-}

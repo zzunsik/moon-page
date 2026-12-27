@@ -1049,6 +1049,12 @@ export const mockCandidates: Candidate[] = [
   },
 ];
 
+/** 다 읽은 책과, 자리가 파일의 끝이지만 다 읽지 않은 책. */
+export const finishedCandidates: Candidate[] = [
+  { ...mockCandidates[0], byte: 420, finished: true },
+  { ...mockCandidates[0], book: 8, title: '달빛 정류장(개정판)', byte: 1000 },
+];
+
 /** 후보 스무 권. 제목이 길고, 띄어쓰기 없는 것도 있다. */
 export const manyCandidates: Candidate[] = Array.from({ length: 20 }, (_, i) => ({
   book: 101 + i,
