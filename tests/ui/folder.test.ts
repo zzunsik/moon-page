@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { MockFolder } from '../../src/lib/ipc/mock/library';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const band = (page: Page) => page.getByRole('status').locator('.band');
@@ -11,7 +11,7 @@ const go = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('f
 
 async function open(page: Page, folder: MockFolder, query = '') {
   await page.goto(`/app.html?folder=${encodeURIComponent(JSON.stringify(folder))}&${query}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 test('빈 서재에서 폴더를 추가하면 결과를 알리고 책이 보인다', async ({ page }) => {

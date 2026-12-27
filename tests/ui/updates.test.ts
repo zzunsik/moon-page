@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** 앱이 부른 업데이트 관련 명령. */
@@ -11,7 +11,7 @@ const available = (page: Page) => page.getByText('새로운 9.9.0 버전이 있�
 
 async function open(page: Page, query: string) {
   await page.goto(`/app.html?${query}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 test('첫 실행 질문은 화면을 막지 않고, 답하기 전에는 아무것도 하지 않는다', async ({ page }) => {

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { mockNotices } from '../../src/lib/ipc/mock/app';
 import { changedPixels } from './pixels';
-import { expect, settled, test } from './screens';
+import { expect, libraryShown, settled, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -16,7 +16,7 @@ const withNotices = { info: '{"notices_available":true}' };
 
 async function openSheet(page: Page, query: Record<string, string> = {}) {
   await page.goto(`/app.html?${new URLSearchParams(query)}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
   await button(page, '설정').click();
   await expect(page.getByRole('heading', { name: '앱', exact: true })).toBeVisible();
 }
@@ -65,7 +65,7 @@ test.describe('앱 정보', () => {
   });
 
   test('정보를 받지 못해도 저장소와 문제 보고서는 쓸 수 있다', async ({ page }) => {
-    await openAbout(page, { app_info_again: 'internal' });
+    await openAbout(page, { app_info: 'internal' });
     await expect(about(page).getByText('버전을 불러오지 못했습니다.')).toBeVisible();
     await button(page, '저장소 열기').click();
     expect(await calls(page)).toEqual([['app_open_external', { target: 'repository' }]]);
