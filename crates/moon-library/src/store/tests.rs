@@ -948,6 +948,50 @@ fn page_turn_animation_is_off_until_turned_on() {
 }
 
 #[test]
+fn text_is_left_aligned_until_justify_is_chosen() {
+    let dir = temp_dir();
+    let align = |store: &Store| {
+        let settings = store.settings().expect("설정을 읽지 못했다").settings;
+        serde_json::to_value(settings).expect("JSON이 아니다")["typo.align"].clone()
+    };
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(align(&store), json!("left"), "저장한 적 없는 설정");
+
+    store
+        .update_settings(&patch(json!({ "typo.align": "justify" })))
+        .expect("설정을 바꾸지 못했다");
+    drop(store);
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(align(&store), json!("justify"), "고르고 다시 연 설정");
+    assert_eq!(
+        setting_rows(&store),
+        [("typo.align".to_owned(), "\"justify\"".to_owned())]
+    );
+
+    store
+        .update_settings(&patch(json!({ "typo.align": null })))
+        .expect("설정을 되돌리지 못했다");
+    assert_eq!(align(&store), json!("left"), "기본값으로 되돌린 설정");
+    assert_eq!(setting_rows(&store), []);
+}
+
+#[test]
+fn stored_alignment_is_kept_whatever_the_default_is() {
+    for chosen in ["left", "justify"] {
+        let dir = temp_dir();
+        let store = open(dir.path(), "2026-01-01");
+        run_sql(
+            &store.conn,
+            &format!("INSERT INTO setting (key, value) VALUES ('typo.align', '\"{chosen}\"');"),
+        );
+        let loaded = store.settings().expect("설정을 읽지 못했다");
+        let settings = serde_json::to_value(loaded.settings).expect("JSON이 아니다");
+        assert_eq!(settings["typo.align"], json!(chosen));
+        assert!(loaded.invalid_keys.is_empty(), "{:?}", loaded.invalid_keys);
+    }
+}
+
+#[test]
 fn null_resets_a_setting_to_default() {
     let dir = temp_dir();
     let mut store = open(dir.path(), "2026-01-01");

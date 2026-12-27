@@ -140,7 +140,7 @@ impl Default for Settings {
             typo_paragraph_spacing: 0.0,
             typo_margin: Margin::Normal,
             typo_max_line: 38,
-            typo_align: Align::Justify,
+            typo_align: Align::Left,
             typo_indent: true,
             theme_name: Theme::Light,
             theme_custom: None,
