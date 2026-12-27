@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import type { Candidate } from '../ipc/types/Candidate';
   import { ago } from '../reader/ago';
+  import { percentOf, progressOf } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -32,10 +33,18 @@
     dialog.querySelector<HTMLInputElement>('input:checked')?.focus();
   });
 
-  function details({ byte, size, last_opened_at, file_name }: Candidate): string {
-    const percent = byte !== null && size ? `${Math.floor((byte / size) * 100)}%` : null;
+  function readSoFar({ byte, size, finished }: Candidate): string | null {
+    if (finished) return text('library.status.done');
+    if (byte === null || !size) return null;
+    return text('reader.percent', {
+      percent: percentOf({ progress: progressOf(byte, size, false) }),
+    });
+  }
+
+  function details(candidate: Candidate): string {
+    const { last_opened_at, file_name } = candidate;
     const when = last_opened_at === null ? null : ago(last_opened_at);
-    return [percent, when, file_name].filter((each) => each !== null).join(' · ');
+    return [readSoFar(candidate), when, file_name].filter((each) => each !== null).join(' · ');
   }
 
   function onsubmit(event: SubmitEvent) {

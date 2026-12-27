@@ -782,6 +782,7 @@
               label={text('reader.body')}
               load={(from, direction) => book.segment(from, direction)}
               onmove={(at, byReader) => book.moved(at, byReader)}
+              onseen={(end) => book.seen(end)}
               onend={() => void book.loadNext()}
               onpast={() => void past()}
               tail={book.next ? tail : undefined}

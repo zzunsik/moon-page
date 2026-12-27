@@ -24,7 +24,7 @@ CREATE TABLE book (
     added_at INTEGER NOT NULL,
     last_opened_at INTEGER,
     removed_at INTEGER
-) STRICT;
+, finished_at INTEGER) STRICT;
 CREATE TABLE book_path (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id INTEGER NOT NULL REFERENCES book (id) ON DELETE CASCADE,

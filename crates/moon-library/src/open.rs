@@ -230,6 +230,7 @@ struct Left {
     stamp: Stamp,
     aux: Digest,
     position: Option<Position>,
+    finished: bool,
     chosen: Overrides,
 }
 
@@ -264,6 +265,8 @@ struct Session<E> {
     confirmed: bool,
     /// 화면이 알렸고 아직 쓰지 않은 위치.
     unsaved: Option<Position>,
+    /// 책을 다 읽었고 아직 쓰지 않았다. 다른 책의 파일로 밝혀지면 그 책에 쓴다.
+    finished: bool,
     /// 최근에 화면으로 보낸 조각. 화면의 자리를 원본 바이트로 바꿀 때 쓴다.
     sent: VecDeque<Segment>,
     events: Events<E>,
@@ -509,13 +512,15 @@ impl<D: Databases> Reader<D> {
             return;
         };
         if !closed.confirmed {
-            if closed.unsaved.is_some() || closed.chosen != Overrides::default() {
+            if closed.unsaved.is_some() || closed.finished || closed.chosen != Overrides::default()
+            {
                 let left = Left {
                     book: closed.book,
                     file: closed.file,
                     stamp: closed.stamp,
                     aux: closed.aux,
                     position: closed.unsaved,
+                    finished: closed.finished,
                     chosen: closed.chosen,
                 };
                 sessions.left = Some((session, left));
@@ -523,8 +528,8 @@ impl<D: Databases> Reader<D> {
             return;
         }
         drop(sessions);
-        if let Some(position) = closed.writable() {
-            let _ = self.with_store(|store| store.save_position(closed.book, position));
+        if closed.has_unsaved() {
+            let _ = self.with_store(|store| closed.write_to(store));
         }
     }
 
@@ -751,6 +756,7 @@ impl<D: Databases> Reader<D> {
                             }
                             session.byte = kept;
                             session.unsaved = unsaved;
+                            session.finished = left.is_some_and(|left| left.finished);
                             session.left_work = seat.left_work.clone().filter(|_| pick.is_some());
                         }
                         Ok((session, seat))
@@ -829,6 +835,7 @@ impl<D: Databases> Reader<D> {
             left_work: None,
             confirmed: seat.verified.is_some(),
             unsaved: None,
+            finished: false,
             sent: VecDeque::from([first]),
             events: Arc::clone(events),
             jobs,

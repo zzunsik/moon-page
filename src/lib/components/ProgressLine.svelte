@@ -1,11 +1,12 @@
 <!-- 아래 여백의 진행 정보 한 줄(docs/DESIGN.md 7.1절). -->
 <script lang="ts">
+  import { percentOf } from '../reading-status';
   import { text } from '../strings/ko';
 
   interface Props {
     /** 장 이름. 색인이 끝나기 전이면 "준비 중"이고, 모르면 `null`이다. */
     chapter: string | null;
-    /** 읽은 만큼(0~1). */
+    /** 읽은 만큼(0~1). 책의 마지막 글이 보일 때만 1이다. */
     progress: number;
     /** 본문 아래 여백(px). */
     margin: number;
@@ -13,8 +14,7 @@
 
   let { chapter, progress, margin }: Props = $props();
 
-  // 서재의 진행률(reading-status.ts)과 같게 반올림한다.
-  const percent = $derived(text('reader.percent', { percent: Math.round(progress * 100) }));
+  const percent = $derived(text('reader.percent', { percent: percentOf({ progress }) }));
 </script>
 
 <p style:--margin="{margin}px">

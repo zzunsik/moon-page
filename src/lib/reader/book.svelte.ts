@@ -9,6 +9,7 @@ import {
   readerOpen,
   readerSavePosition,
   readerSeek,
+  readerSeenEnd,
   readerSegment,
   readerSetEncoding,
   readerSetUnwrap,
@@ -26,6 +27,7 @@ import type { SegmentAt } from '../ipc/types/SegmentAt';
 import type { TocItem } from '../ipc/types/TocItem';
 import type { TocKind } from '../ipc/types/TocKind';
 import type { ViewPos } from '../ipc/types/ViewPos';
+import { progressOf } from '../reading-status';
 import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
 import { toasts } from '../state/toasts.svelte';
@@ -156,8 +158,10 @@ export class OpenBook {
   /** 인코딩을 고르지 않았고 글자가 깨져 보일 것 같다. */
   suspect = $state(false);
 
+  /** 책의 마지막 글이 화면에 보이는지. */
+  atEnd = $state(false);
   /** 읽은 만큼. 장 색인이 끝나기 전에도 안다. */
-  readonly progress = $derived(this.ready?.size ? this.byte / this.ready.size : 0);
+  readonly progress = $derived(progressOf(this.byte, this.ready?.size ?? 0, this.atEnd));
   /** 지금 읽는 장의 번호. 모르거나 첫 장보다 앞이면 `null`이다. */
   readonly chapter = $derived(
     typeof this.toc === 'object' ? chapterAt(this.toc.items, this.byte) : null,
@@ -196,6 +200,8 @@ export class OpenBook {
   readonly #saver = new PositionSaver(
     async (at) => {
       const byte = await readerSavePosition(this.#session!, at);
+      // 마지막 쪽에서 끝이 아닌 %가 잠깐 보이지 않게 함께 바꾼다.
+      await this.#ended;
       if (at !== this.#landed) this.byte = byte;
     },
     (reason) => alerts.show(reason, { background: true }),
@@ -230,6 +236,18 @@ export class OpenBook {
    * 다음 장의 제목까지 왔을 수도 있다(#183).
    */
   #earlyEnd: Segment | null = null;
+  /** 마지막으로 알린 화면에 책의 마지막 글이 보이는지. */
+  #ended: Promise<boolean> = Promise.resolve(false);
+  /**
+   * 지금 보는 곳에 건너뛰어 왔는지. 책의 끝이 아닌 화면을 한 번 보면 거기서부터 읽은 것이라 거짓이 된다.
+   * 건너뛸 때마다 새로 만든다.
+   */
+  #visit = { jumped: false };
+  /**
+   * 건너뛰어 와서 책의 끝을 보는 중이면 그 끝. 결말만 보고 돌아갈 수 있어, 그대로 떠날 때만 다 읽은 것으로
+   * 적는다.
+   */
+  #peeked: number | null = null;
   /** 옮기는 중이면 그 자리. 이어서 또 옮길 때 여기서부터 센다. */
   #heading: number | null = null;
   /** 인코딩이나 줄 잇기를 바꾸는 중이면 끝날 때. 그동안의 자리는 옛 글의 것이라 저장하지 않는다. */
@@ -344,6 +362,44 @@ export class OpenBook {
     this.#place(at);
   }
 
+  /**
+   * 화면에 마지막 글자까지 보이는 조각의 끝을 알린다. 없으면 `null`이다. 책의 마지막 글이면 다 읽은 것이다.
+   * 자리를 옮기지 않고 창이나 글자 크기만 바뀌어도 부른다.
+   */
+  seen(end: number | null): void {
+    if (this.#closed || !this.ready) return;
+    const visit = this.#visit;
+    // 앞의 답이 와야 건너뛴 뒤에 읽었는지 안다.
+    const ended = this.#ended.then(() => this.#isEnd(end, visit));
+    this.#ended = ended;
+    void ended.then(async (atEnd) => {
+      // 끝에서 돌아오면 새 자리의 %와 함께 바꾼다.
+      if (!atEnd) await this.#saver.finish();
+      if (ended === this.#ended) this.atEnd = atEnd;
+    });
+  }
+
+  async #isEnd(end: number | null, visit: { jumped: boolean }): Promise<boolean> {
+    let isEnd: boolean;
+    try {
+      isEnd = end !== null && (await readerSeenEnd(this.#session!, end, !visit.jumped));
+    } catch {
+      // 까닭은 Rust가 로그에 남겼고, 파일이 바뀐 것은 따로 알린다. 다음에 볼 때 다시 묻는다.
+      return false;
+    }
+    if (!isEnd) visit.jumped = false;
+    if (visit === this.#visit) this.#peeked = isEnd && visit.jumped ? end : null;
+    return isEnd;
+  }
+
+  /** 책의 끝으로 건너뛰어 와서 그대로 떠나면 다 읽은 것으로 적는다. */
+  async #finishPeeked(): Promise<void> {
+    await this.#ended;
+    const end = this.#peeked;
+    this.#peeked = null;
+    if (end !== null) await readerSeenEnd(this.#session!, end, true).catch(() => {});
+  }
+
   #place(at: SegmentAt): ViewPos {
     this.at = at;
     this.landing = 'start';
@@ -421,7 +477,12 @@ export class OpenBook {
       this.#landed = toEnd ? place : null;
       this.#arrived = toEnd ? heading : null;
       this.#earlyEnd = toEnd && !indexed ? at.segment : null;
-      if (!toEnd) this.byte = heading;
+      if (!toEnd) {
+        this.byte = heading;
+        this.atEnd = false;
+      }
+      this.#visit = { jumped: true };
+      this.#peeked = null;
       this.jumps += 1;
       // 기다리는 동안 색인이 끝났을 수 있다.
       if (typeof this.toc === 'object') void this.#refitEnd();
@@ -600,6 +661,7 @@ export class OpenBook {
     // 이어서 고른 것은 앞의 것이 끝나면 바로 시작한다.
     while (this.#changing) await this.#changing;
     await this.#keeping;
+    await this.#finishPeeked();
   }
 
   /** 글을 다시 만드는 중이다. 지금 보이는 자리에 북마크를 넣을 수 없다. */

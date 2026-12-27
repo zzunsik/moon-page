@@ -104,6 +104,8 @@ pub struct Candidate {
     pub size: Option<u64>,
     /// 유닉스 밀리초.
     pub last_opened_at: Option<i64>,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
 }
 
 /// 같은 파일이 이미 다른 작품에 있어 작품에서 한 권이 빠졌다. 화면이 사용자에게 알린다.
@@ -354,6 +356,15 @@ impl Store {
         Ok(())
     }
 
+    /// 다 읽은 것으로 적는다. 처음 다 읽은 때를 남긴다. 그사이 서재에서 없어진 책이면 아무것도 하지 않는다.
+    pub(crate) fn finish(&self, book: BookId) -> Result<(), StoreError> {
+        self.conn.execute(
+            &format!("UPDATE book SET finished_at = {NOW} WHERE id = ?1 AND finished_at IS NULL"),
+            [book.0],
+        )?;
+        Ok(())
+    }
+
     /// 표 2. 전체 해시로 책을 확인하고 합치거나 파일 ID를 적는다.
     ///
     /// `chosen`은 세션에서 고르고 아직 쓰지 않은 것이다. 파일의 주인으로 밝혀진 책에 쓴다.
@@ -596,8 +607,9 @@ pub(super) fn identify(tx: &Connection, hashed: &Hashed<'_>) -> Result<Identifie
                 "DELETE FROM book_path WHERE book_id = ?1 AND id <> ?2",
                 [book.0, hashed.file.0],
             )?;
+            // 다 읽은 것은 옛 판이다. 새 판에는 뒤에 글이 더 있을 수 있다.
             tx.execute(
-                "UPDATE book SET file_id = ?2, aux_hash = ?3 WHERE id = ?1",
+                "UPDATE book SET file_id = ?2, aux_hash = ?3, finished_at = NULL WHERE id = ?1",
                 params![book.0, full, hashed.aux.as_bytes()],
             )?;
             Identified::NewEdition
@@ -763,7 +775,8 @@ fn files_of(conn: &Connection, book: BookId) -> Result<Vec<BookFile>, StoreError
 /// 보조 해시가 같은 책. 서재에서 숨긴 책도 든다. 최근에 읽은 것부터다.
 fn candidates(conn: &Connection, aux: &Digest) -> Result<Vec<Candidate>, StoreError> {
     let mut statement = conn.prepare(
-        "SELECT book.id, title, author, path, byte, size, last_opened_at
+        "SELECT book.id, title, author, path, byte, size, last_opened_at,
+                finished_at IS NOT NULL
          FROM book
          LEFT JOIN book_path ON book_path.book_id = book.id AND is_primary = 1
          LEFT JOIN reading_position ON reading_position.book_id = book.id
@@ -783,6 +796,7 @@ fn candidates(conn: &Connection, aux: &Digest) -> Result<Vec<Candidate>, StoreEr
             byte: row.get(4)?,
             size: row.get(5)?,
             last_opened_at: row.get(6)?,
+            finished: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

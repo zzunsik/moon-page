@@ -17,7 +17,7 @@
   } from '../reader/layout';
   import { getFound } from '../reader/found';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
-  import { firstPlace, rectAt, type Place } from '../reader/places';
+  import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
   interface Props {
@@ -33,12 +33,15 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 쪽의 첫 글자를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
+    /** 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. */
+    onseen: (end: number | null) => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, typo, slide, load, onmove, onpast, onerror }: Props = $props();
+  let { start, landing, box, spread, typo, slide, load, onmove, onseen, onpast, onerror }: Props =
+    $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -85,6 +88,14 @@
     const article = articleOf(current);
     const rect = rectAt(article, anchor);
     if (rect) page = Math.min(pageOf(article, rect), pagesOf(article) - 1);
+    look();
+  }
+
+  /** 편 쪽에 조각의 마지막 글자까지 보이는지 알린다. */
+  function look() {
+    const article = articleOf(current);
+    const rect = around.next ? null : lastRect(article);
+    onseen(rect && pageOf(article, rect) <= page ? current.end : null);
   }
 
   $effect(() => {
@@ -243,6 +254,7 @@
     anchor = { para: found.para, ch: found.ch };
     reported = found;
     onmove(found, byReader);
+    look();
   }
 
   /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */

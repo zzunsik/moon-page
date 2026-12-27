@@ -10,7 +10,7 @@ use std::time::Duration;
 use moon_text::segment::{Place, Segment};
 
 use super::{Databases, OpenError, Reader, Session, SessionId, Sessions, Slot, position_at};
-use crate::store::Position;
+use crate::store::{Store, StoreError};
 
 /// 위치를 알린 뒤 쓸 때까지. 갑자기 꺼져도 1초보다 많이 잃지 않는다(DATA-02).
 const WRITE_DELAY: Duration = Duration::from_millis(500);
@@ -42,6 +42,26 @@ impl<D: Databases> Reader<D> {
         Ok(byte)
     }
 
+    /// 화면에 `end`에서 끝나는 조각의 마지막 글자까지 보였다. 그 뒤에 글이 없으면 `true`다. 빈 줄은 글이
+    /// 아니다. `finish`면 그때 책을 다 읽은 것으로 적는다. 위치처럼 메모리에 두고 곧 쓴다.
+    ///
+    /// # Errors
+    ///
+    /// 원본이 바뀌었거나 읽지 못하면 오류고, 다 읽은 것으로 적지 않는다.
+    pub fn seen_end(
+        self: &Arc<Self>,
+        session: SessionId,
+        end: u64,
+        finish: bool,
+    ) -> Result<bool, OpenError<D::Error>> {
+        let is_last = self.read(session, |segments, _| Ok(segments.next(end)?.is_none()))?;
+        if is_last && finish {
+            self.reading(session, |session| session.finished = true)?;
+            self.write_soon();
+        }
+        Ok(is_last)
+    }
+
     /// `segment`에서 시작하는 조각에서 `find`로 찾는다. 오래전에 보낸 조각이면 원본을 다시 읽는다.
     pub(super) fn in_segment<T>(
         &self,
@@ -59,11 +79,11 @@ impl<D: Databases> Reader<D> {
             .ok_or(OpenError::NoSuchPlace)
     }
 
-    /// 아직 쓰지 않은 위치를 바로 쓴다. 앱을 끝낼 때 저장소를 닫기 전에 부른다.
+    /// 아직 쓰지 않은 위치와 다 읽은 것을 바로 쓴다. 앱을 끝낼 때 저장소를 닫기 전에 부른다.
     ///
     /// # Errors
     ///
-    /// 쓰지 못한 위치는 그대로 두고 다음에 다시 쓴다.
+    /// 쓰지 못한 것은 그대로 두고 다음에 다시 쓴다.
     pub fn flush(&self) -> Result<(), OpenError<D::Error>> {
         let mut sessions = self.sessions();
         sessions.write_scheduled = false;
@@ -74,10 +94,11 @@ impl<D: Databases> Reader<D> {
         self.with_store(|store| {
             for slot in self.sessions().slots.values_mut() {
                 if let Slot::Reading(session) = slot
-                    && let Some(position) = session.writable()
+                    && session.has_unsaved()
                 {
-                    store.save_position(session.book, position)?;
+                    session.write_to(store)?;
                     session.unsaved = None;
+                    session.finished = false;
                 }
             }
             Ok(())
@@ -110,14 +131,25 @@ impl<D: Databases> Reader<D> {
 
 impl<E> Sessions<E> {
     fn has_unsaved(&self) -> bool {
-        self.reading().any(|session| session.writable().is_some())
+        self.reading().any(Session::has_unsaved)
     }
 }
 
 impl<E> Session<E> {
-    /// 지금 쓸 수 있는 위치. 책을 확인하기 전이면 `None`이다.
-    pub(super) fn writable(&self) -> Option<&Position> {
-        self.unsaved.as_ref().filter(|_| self.confirmed)
+    /// 지금 쓸 것이 있는지. 책을 확인하기 전이면 쓸 수 없다.
+    pub(super) fn has_unsaved(&self) -> bool {
+        self.confirmed && (self.unsaved.is_some() || self.finished)
+    }
+
+    /// 아직 쓰지 않은 위치와 다 읽은 것을 쓴다. [`Session::has_unsaved`]일 때만 부른다.
+    pub(super) fn write_to(&self, store: &Store) -> Result<(), StoreError> {
+        if let Some(position) = &self.unsaved {
+            store.save_position(self.book, position)?;
+        }
+        if self.finished {
+            store.finish(self.book)?;
+        }
+        Ok(())
     }
 
     /// 보낸 조각에서 찾는다. 색인이 끝나면 같은 곳에서 시작하고 끝이 다른 조각이 올 수 있어,

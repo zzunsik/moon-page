@@ -48,7 +48,7 @@ pub struct ReadyBook {
     /// `start`의 원본 바이트.
     #[ts(type = "number")]
     pub byte: u64,
-    /// 원본의 크기(바이트). 진행률은 `byte / size`다.
+    /// 원본의 크기(바이트). 진행률은 `byte / size`고, 책의 마지막 글이 보이면 1이다.
     #[ts(type = "number")]
     pub size: u64,
 }
@@ -205,6 +205,10 @@ pub struct Candidate {
     /// 유닉스 밀리초.
     #[ts(type = "number | null")]
     pub last_opened_at: Option<i64>,
+    /// 다 읽은 적이 있을 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub finished: Option<bool>,
 }
 
 /// 작품에서 지금 읽는 책 다음의 파일. 이름은 확장자를 뺀 파일 이름이다.
@@ -396,6 +400,7 @@ impl From<store::Candidate> for Candidate {
             byte: candidate.byte,
             size: candidate.size,
             last_opened_at: candidate.last_opened_at,
+            finished: candidate.finished.then_some(true),
         }
     }
 }

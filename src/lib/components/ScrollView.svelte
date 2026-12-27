@@ -13,7 +13,7 @@
     type Size,
   } from '../reader/layout';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
-  import { firstPlace, rectAt } from '../reader/places';
+  import { firstPlace, lastRect, rectAt } from '../reader/places';
   import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
 
@@ -31,6 +31,8 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 화면의 맨 위를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
+    /** 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. */
+    onseen: (end: number | null) => void;
     /** 책의 끝까지 붙였다. */
     onend: () => void;
     /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
@@ -49,6 +51,7 @@
     label,
     load,
     onmove,
+    onseen,
     onend,
     onpast,
     tail,
@@ -172,7 +175,10 @@
     } finally {
       filling = false;
     }
-    if (alive && atEnd) report();
+    if (!alive) return;
+    if (atEnd) report();
+    // 붙인 글까지 다 보일 수 있다. 스크롤하는 중이면 멈춘 뒤에 `report`가 본다.
+    else if (still === undefined) look();
   }
 
   async function trim() {
@@ -206,6 +212,16 @@
   /** 이 화면을 떠나기 전에 부른다. 끝으로 와서 위쪽 글을 기다리던 중이면 지금 보이는 자리를 알린다. */
   export function leave(): void {
     if (still !== undefined || atEnd) report();
+    else look();
+  }
+
+  /** 붙인 글의 마지막 줄까지 다 보이는지 알린다. */
+  function look() {
+    const last = segments.at(-1)!;
+    const article = articleOf(last);
+    const rect = article && lastRect(article);
+    const { bottom } = scroller.getBoundingClientRect();
+    onseen(rect && rect.bottom <= bottom + OVERHANG ? last.end : null);
   }
 
   function report() {
@@ -216,6 +232,7 @@
     if (!found) return;
     anchor = found;
     onmove(found, pinned === null);
+    look();
   }
 
   /**

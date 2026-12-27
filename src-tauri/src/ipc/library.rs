@@ -30,7 +30,8 @@ pub struct LibraryItem {
     pub book: i64,
     pub title: String,
     pub author: Option<String>,
-    /// 파일 크기에 견준 읽던 위치. 0~1이다. 읽은 적이 없거나 크기를 모르면 `null`이다.
+    /// 다 읽은 적이 있으면 1이다. 아니면 파일 크기에 견준 읽던 위치고 1보다 작다. 읽은 적이 없거나 크기를
+    /// 모르면 `null`이다.
     pub progress: Option<f64>,
     /// 유닉스 밀리초. 읽은 적이 없으면 `null`이다.
     #[ts(type = "number | null")]
@@ -65,7 +66,8 @@ pub struct WorkItem {
     pub title: String,
     /// 이어 읽을 책이 몇 번째인지. 1부터 센다.
     pub position: usize,
-    /// 작품 전체에서 읽던 위치. 0~1이다. 읽은 적이 없거나 책의 크기를 하나라도 모르면 `null`이다.
+    /// 마지막 책을 다 읽은 적이 있으면 1이다. 아니면 작품 전체에서 읽던 위치고 1보다 작다. 읽은 적이 없거나
+    /// 책의 크기를 하나라도 모르면 `null`이다.
     pub progress: Option<f64>,
     /// 서재에 보이는 책. 차례대로고 두 권 이상이다.
     pub volumes: Vec<Volume>,

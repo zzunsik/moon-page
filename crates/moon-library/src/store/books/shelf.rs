@@ -29,6 +29,8 @@ pub(crate) struct ShelfRow {
     pub last_opened_at: Option<i64>,
     /// 읽던 위치.
     pub byte: Option<u64>,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
     /// 주 경로의 파일 크기. 확인하지 않은 경로면 `None`이다.
     pub size: Option<u64>,
     /// 주 경로가 먼저다.
@@ -48,7 +50,8 @@ impl Store {
         };
         let mut statement = self.conn.prepare(&format!(
             "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path,
-                    work_id, work_order, encoding_override, unwrap_override
+                    work_id, work_order, encoding_override, unwrap_override,
+                    finished_at IS NOT NULL
              FROM book
              LEFT JOIN reading_position ON reading_position.book_id = book.id
              LEFT JOIN book_path ON book_path.book_id = book.id
@@ -74,6 +77,7 @@ impl Store {
                 unwrap: row.get(11)?,
                 last_opened_at: row.get(4)?,
                 byte: row.get(5)?,
+                finished: row.get(12)?,
                 size: row.get(6)?,
                 paths: path.into_iter().collect(),
                 seat: row.get::<_, Option<i64>>(8)?.map(WorkId).zip(row.get(9)?),
