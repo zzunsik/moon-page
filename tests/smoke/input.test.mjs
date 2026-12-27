@@ -107,9 +107,11 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await app.driver.sleep(500);
     assert.ok(await exists(bar), '막대가 나오지 않았다');
     assert.ok(await exists('main [data-p]'), '서재로 나갔다');
-    // 막대의 첫 단추에 초점이 있다. 뗐다가 새로 누르면 듣는다.
-    await input.press('Escape');
+    // 막대에 초점이 있다. 뗐다가 새로 누르면 막대만 닫힌다.
+    await input.press('Enter');
     await gone(bar, '막대가 닫히지 않았다');
+    await app.driver.sleep(500);
+    assert.ok(await exists('main [data-p]'), '새로 누른 Enter가 서재로 나갔다');
   });
 
   const place = (check, message) => waitForPlace(app.driver, input, check, message);

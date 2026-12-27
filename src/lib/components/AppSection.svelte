@@ -6,6 +6,7 @@
   import { text } from '../strings/ko';
   import AboutDialog from './AboutDialog.svelte';
   import Button from './Button.svelte';
+  import ShortcutsDialog from './ShortcutsDialog.svelte';
   import Switch from './Switch.svelte';
 
   interface Props {
@@ -16,6 +17,7 @@
   let { current }: Props = $props();
 
   const id = $props.id();
+  let shortcuts = $state(false);
   let about = $state(false);
 
   // 설정의 기본값은 켬이지만 질문에 답하기 전에는 확인하지 않으므로 꺼진 것으로 보인다.
@@ -33,12 +35,14 @@
     />
   {/if}
   <div class="actions">
+    <Button onclick={() => (shortcuts = true)}>{text('settings.shortcuts')}</Button>
     <Button aria-describedby="{id}-copy" onclick={() => void alerts.openDataFolder()}>
       {text('action.open_data_folder')}
     </Button>
     <Button onclick={() => (about = true)}>{text('about.title')}</Button>
   </div>
   <p id="{id}-copy">{text('settings.data_folder.note')}</p>
+  {#if shortcuts}<ShortcutsDialog onclose={() => (shortcuts = false)} />{/if}
   {#if about}<AboutDialog onclose={() => (about = false)} />{/if}
 </section>
 

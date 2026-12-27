@@ -493,10 +493,13 @@
     if (turned) turn(turned.direction, turned.pages);
   }
 
+  const toolbar = '[role="toolbar"]';
+
+  /** 첫 단추가 아니라 막대에 초점을 둔다. 이어서 누른 Enter가 [서재]를 누르지 않고 막대를 닫는다. */
   async function enterBar() {
     openBar();
     await tick();
-    bar?.querySelector('button')?.focus();
+    bar?.querySelector<HTMLElement>(toolbar)?.focus();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -555,9 +558,13 @@
       return;
     }
     if (action === 'open_bar') {
-      if (belongsToControl(target, event.key)) return;
+      const onBar = target instanceof Element && target.matches(toolbar);
+      if (!onBar && belongsToControl(target, event.key)) return;
       event.preventDefault();
-      if (!event.repeat) void enterBar();
+      if (event.repeat) return;
+      if (!onBar) void enterBar();
+      // Esc처럼 패널이 막대보다 먼저 닫힌다.
+      else if (panel === null) closeBar();
       return;
     }
     const direction = turnKey(event);
