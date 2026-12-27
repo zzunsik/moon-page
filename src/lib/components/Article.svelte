@@ -37,6 +37,11 @@
 {/each}
 
 <style>
+  /* 화면 읽기 프로그램이 읽을 곳을 알리느라 잠깐만 초점을 받는다(reading-cursor.ts). */
+  :is(p, h2):focus {
+    outline: none;
+  }
+
   p {
     margin: 0;
     text-indent: var(--indent);
