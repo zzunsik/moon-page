@@ -38,10 +38,10 @@ describe('화면 문구', () => {
 
 describe('text', () => {
   it('자리에 값을 채운다', () => {
-    expect(text('start.version.ready', { version: '1.2.3' })).toBe('버전 1.2.3');
+    expect(text('library.count', { count: '1,234' })).toBe('1,234권');
   });
 
   it('채울 값이 없으면 예외를 던진다', () => {
-    expect(() => text('start.version.ready')).toThrow('version');
+    expect(() => text('library.count')).toThrow('count');
   });
 });
