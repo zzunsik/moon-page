@@ -374,7 +374,7 @@ interface Reveal {
   /** 넘기지 않고 배치만 바꿔 끝을 보이게 한다. */
   reveal: (page: Page) => Promise<void>;
   /** 배치를 되돌려 끝을 다시 감춘다. */
-  hide: (page: Page) => Promise<void>;
+  hide: (page: Page) => Promise<unknown>;
 }
 const reveals: Reveal[] = [
   {
