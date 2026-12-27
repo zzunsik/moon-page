@@ -822,3 +822,250 @@ scaledTest('배율 125%에서도 앞뒤 장의 읽는 글이 있는 쪽이 펴�
   await readAt(page, [1, lastOf(1)]);
   await opensAt(page, [1, lastOf(1)]);
 });
+
+/** 본문에서 누를 자리. 단마다 하나씩, 가운데에 가장 가까운 줄의 가운데 글자다. 글자의 자리는 OS마다 다르다. */
+const pressPoints = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('.view')!.getBoundingClientRect();
+    const article = document.querySelector('.clip:not(.hidden) article')!;
+    const columns = Number(getComputedStyle(article).columnCount);
+    const letters: { x: number; y: number }[] = [];
+    const range = document.createRange();
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      for (let i = 0; i < node.length; i += 1) {
+        if (!node.data[i].trim()) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        if (left < view.left || right > view.right) continue;
+        // 글자의 한가운데는 어느 쪽 틈으로 칠지 갈릴 수 있다.
+        letters.push({ x: left + (right - left) / 4, y: (top + bottom) / 2 });
+      }
+    }
+    const width = view.width / columns;
+    return Array.from({ length: columns }, (_, column) => {
+      const [x, y] = [view.left + width * (column + 0.5), view.top + view.height / 2];
+      const far = (letter: { x: number; y: number }) =>
+        Math.abs(letter.y - y) * 100 + Math.abs(letter.x - x);
+      return letters
+        .filter((letter) => Math.abs(letter.x - x) < width / 2)
+        .reduce((a, b) => (far(b) < far(a) ? b : a));
+    });
+  });
+
+/** 본문 밖 여백의 자리. 옆 여백은 `y`와 같은 높이와 그 위아래를 함께 본다. */
+const marginPoints = (page: Page, y: number) =>
+  page.evaluate((y) => {
+    const { left, right, top, bottom, width, height } = document
+      .querySelector('.view')!
+      .getBoundingClientRect();
+    const beside = [
+      ['같은 줄', y],
+      ['위쪽', top + height * 0.2],
+      ['아래쪽', top + height * 0.8],
+    ] as const;
+    const across = [0.1, 0.5, 0.9].map((at) => [`${at * 100}%`, left + width * at] as const);
+    return [
+      ...beside.map(([name, y]) => ({ name: `왼쪽 여백, ${name}`, x: left / 2, y })),
+      ...beside.map(([name, y]) => ({
+        name: `오른쪽 여백, ${name}`,
+        x: (right + innerWidth) / 2,
+        y,
+      })),
+      ...across.map(([name, x]) => ({ name: `위 여백, ${name}`, x, y: top / 2 })),
+      ...across.map(([name, x]) => ({
+        name: `아래 여백, ${name}`,
+        x,
+        y: (bottom + innerHeight) / 2,
+      })),
+    ];
+  }, y);
+
+/**
+ * 고른 글의 양과 처음, 끝. 누른 곳보다 앞으로 골랐으면 앞에 `←`를 붙인다. 진행 정보까지 고르면 사이에 있는 다음
+ * 장의 문단이 빈 줄로 들어가기도 해서 빈칸은 하나로 친다.
+ */
+const selected = (page: Page) =>
+  page.evaluate(() => {
+    const selection = getSelection()!;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    const text = String(selection).replace(/\s+/g, ' ').trim();
+    if (!anchorNode || !focusNode || !text) return '';
+    const range = document.createRange();
+    range.setStart(anchorNode, anchorOffset);
+    const back = range.comparePoint(focusNode, focusOffset) < 0;
+    return `${back ? '←' : ''}${text.length}자: ${text.slice(0, 15)} … ${text.slice(-15)}`;
+  });
+
+const unselect = (page: Page) => page.evaluate(() => getSelection()!.removeAllRanges());
+
+/** 여백에 닿는 마우스 동작마다 고른 글. */
+async function selectAtMargins(page: Page) {
+  const found: Record<string, string> = {};
+  for (const [column, from] of (await pressPoints(page)).entries()) {
+    const margins = await marginPoints(page, from.y);
+    const start = async () => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 50, from.y, { steps: 3 });
+    };
+    await start();
+    for (const { name, x, y } of margins) {
+      await page.mouse.move(x, y, { steps: 3 });
+      found[`${column + 1}단에서 끌기, ${name}`] = await selected(page);
+    }
+    await page.mouse.up();
+    await unselect(page);
+    for (const { name, x, y } of margins) {
+      await start();
+      await page.mouse.up();
+      await page.keyboard.down('Shift');
+      await page.mouse.click(x, y);
+      await page.keyboard.up('Shift');
+      found[`${column + 1}단에서 Shift+클릭, ${name}`] = await selected(page);
+      await unselect(page);
+      if (column > 0) continue;
+      await page.mouse.dblclick(x, y);
+      found[`두 번 누르기, ${name}`] = await selected(page);
+      await unselect(page);
+    }
+  }
+  return found;
+}
+
+/** 앞뒤 장을 화면에서 완전히 빼거나 되돌린다. CSP가 막아 `addStyleTag`는 쓸 수 없다. */
+const showAround = (page: Page, shown: boolean) =>
+  page.evaluate((shown) => {
+    for (const clip of document.querySelectorAll<HTMLElement>('.clip.hidden')) {
+      if (shown) clip.style.removeProperty('display');
+      else clip.style.setProperty('display', 'none', 'important');
+    }
+  }, shown);
+
+test.describe('앞뒤 장이 준비된 장에서 여백에 닿게 고른 글은 앞뒤 장이 없을 때와 같다', () => {
+  for (const { columns, width, height, size } of [
+    { columns: '1', width: 960, height: 720, size: 19 },
+    // 둘째 쪽도 두 단이 다 차는 크기다.
+    { columns: '2', width: 1500, height: 800, size: 28 },
+  ] as const) {
+    for (const following of [false, true]) {
+      test(`${columns}단, 읽는 곳을 ${following ? '따라간 뒤' : '따라가기 전'}`, async ({
+        page,
+      }) => {
+        test.slow();
+        await page.setViewportSize({ width, height });
+        await openMiddle(page, { 'reader.columns': columns, 'typo.size': size });
+        await expect(page.locator('.clip:not(.hidden) article')).toHaveCSS('column-count', columns);
+        await expect(page.locator('[data-seg]')).toHaveCount(3);
+        const places = await pagesOfText(page);
+        expect(Math.max(...places.flat()), '둘째 쪽 뒤에도 글이 있다').toBeGreaterThan(1);
+        const second = places.findIndex(([from]) => from === 1);
+        if (following) {
+          await followInMiddle(page, second);
+          await followInMiddle(page, 0);
+        }
+        for (const at of [0, 1]) {
+          if (at === 1) await (following ? read(page, second) : press(page, 'PageDown'));
+          expect(await pageNumber(page)).toBe(at);
+          const before = await spot(page);
+          const found = await selectAtMargins(page);
+          expect(await spot(page), '고르는 동안 쪽은 그대로다').toBe(before);
+
+          await showAround(page, false);
+          await expect(page.locator('.clip:visible')).toHaveCount(1);
+          const expected = await selectAtMargins(page);
+          await showAround(page, true);
+          const dragged = Object.entries(expected).filter(([name]) => name.includes('끌기'));
+          for (const [name, text] of dragged) expect(text, name).not.toBe('');
+          expect.soft(found, `${at + 1}번째 쪽`).toEqual(expected);
+        }
+      });
+    }
+  }
+});
+
+test.describe('읽는 곳을 따라가는 것이 다른 일과 겹쳐도', () => {
+  const send = (page: Page, name: string, detail?: unknown) =>
+    page.evaluate(([name, detail]) => dispatchEvent(new CustomEvent(name as string, { detail })), [
+      name,
+      detail,
+    ] as const);
+
+  test('책의 끝에서 앞의 글을 읽은 뒤 장 색인이 끝나면 읽던 쪽과 저장한 자리가 그대로다', async ({
+    page,
+  }) => {
+    await openBook(page, 'short&unsplit&indexing');
+    await page.keyboard.press('Control+End');
+    await expect.poll(() => pageNumber(page)).toBeGreaterThan(0);
+    const end = await pageNumber(page);
+    await read(page, 30);
+    expect(await pageNumber(page)).toBeLessThan(end);
+    await expect.poll(async () => (await lastSaved(page))?.para).toBeLessThanOrEqual(30);
+    const saved = await lastSaved(page);
+    const { text } = await visible(page);
+
+    await send(page, 'book-event', { type: 'index_ready', toc_kind: 'chapters' });
+    await expect.poll(() => progressLine(page)).toMatch(/번째 정류장/);
+    // 끝을 다시 펴는 일은 색인을 받은 뒤에 온다.
+    await page.waitForTimeout(500);
+    expect((await visible(page)).text).toBe(text);
+    expect(await lastSaved(page)).toEqual(saved);
+  });
+
+  test('앞 장을 기다리던 넘기기는 다음 장의 글을 읽으면 그만두고, 읽는 자리를 저장한다', async ({
+    page,
+  }) => {
+    await openMiddle(page, {}, '&hold');
+    // 다음 장만 준다. 앞 장은 계속 기다린다.
+    await expect
+      .poll(async () => {
+        await send(page, 'segment-go');
+        return page.locator('[data-seg]').count();
+      })
+      .toBe(2);
+    await page.keyboard.press('PageUp');
+    await readAt(page, [2, 14]);
+    await opensAt(page, [2, 14]);
+    await followed(page, 2);
+    const [at, saved] = [await spot(page), await lastSaved(page)];
+
+    for (let i = 0; i < 3; i += 1) {
+      await send(page, 'segment-go');
+      await page.waitForTimeout(100);
+    }
+    expect(await spot(page)).toBe(at);
+    expect(await lastSaved(page)).toEqual(saved);
+  });
+
+  test('장을 넘는 애니메이션 중에 새 장의 글을 읽어도 편 쪽을 저장하고, 이어서 읽으면 따라온다', async ({
+    page,
+  }) => {
+    await openMiddle(page, { 'reader.turn_animation': true });
+    await expect(page.locator('[data-seg]')).toHaveCount(3);
+    await page.keyboard.press('End');
+    await expect.poll(() => partShown(page, [1, lastOf(1)])).toBe(true);
+    // 두 장이 함께 보이는 데서 멈춘다.
+    await page.evaluate(async () => {
+      const init = { key: 'PageDown', bubbles: true, cancelable: true };
+      document.querySelector('main')!.dispatchEvent(new KeyboardEvent('keydown', init));
+      while (document.getAnimations().length < 2) await new Promise((done) => setTimeout(done));
+      for (const animation of document.getAnimations()) {
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getTiming().duration) / 4;
+      }
+    });
+    await readAt(page, [2, 14]);
+    // 움직이는 중에 잰 자리라 한 쪽 어긋날 수 있다. 움직임은 멈추고, 저장한 자리는 편 쪽이어야 한다.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await pageNumber(page)).toBeGreaterThan(0);
+    await followed(page, 2);
+    expect((await visible(page)).cut).toBe('');
+    for (const para of [lastOf(2), 14]) {
+      await readAt(page, [2, para]);
+      await opensAt(page, [2, para]);
+      await followed(page, 2);
+    }
+  });
+});
