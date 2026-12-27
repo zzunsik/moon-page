@@ -258,6 +258,7 @@ async function changeWorks(cmd: string, args: unknown, change: () => MockWork[])
   works = change();
 }
 for (const { book, progress } of books) {
+  if (progress === 1) reader.finished.add(book);
   if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
 }
 if (params.has('at')) reader.positions.delete(Number(params.get('open')));
@@ -271,11 +272,12 @@ const readNow = (book: number) => {
     each.book === book ? { ...each, last_opened_at: Date.now() } : each,
   );
 };
+/** Rust처럼 다 읽은 책만 1이다. */
+const progressOf = (book: number) =>
+  reader.finished.has(book) ? 1 : Math.min(0.99, (reader.positions.get(book) ?? 0) / reader.size);
 const shelved = () =>
   books.map((each) =>
-    opened.has(each.book)
-      ? { ...each, progress: (reader.positions.get(each.book) ?? 0) / reader.size }
-      : each,
+    opened.has(each.book) ? { ...each, progress: progressOf(each.book) } : each,
   );
 
 /** 검색 묶음을 보내기 전에 기다린다. */
@@ -437,6 +439,7 @@ mockIPC(async (cmd, args) => {
       const { book, deleteHistory } = args as { book: number; deleteHistory: boolean };
       books = mockRemove(books, book);
       works = mockRemoveVolume(works, book, deleteHistory);
+      if (deleteHistory) reader.finished.delete(book);
       return null;
     }
     case 'work_create': {
@@ -567,6 +570,10 @@ mockIPC(async (cmd, args) => {
       const byte = reader.save(session, at);
       recordRead('save', at);
       return byte;
+    }
+    case 'reader_seen_end': {
+      const { session, end, finish } = args as { session: number; end: number; finish: boolean };
+      return reader.seenEnd(session, end, finish);
     }
     case 'reader_places': {
       const { session, segment, bytes } = args as {
