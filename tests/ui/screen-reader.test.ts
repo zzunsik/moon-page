@@ -471,7 +471,11 @@ async function followed(page: Page, chapter: number) {
   await expect.poll(async () => (await lastSaved(page))?.seg).toBe(book.segments[chapter].start);
   const saved = (await lastSaved(page))!;
   expect(await shows(page, saved), '저장한 자리가 편 쪽에 있다').toBe(true);
-  const percent = Math.round((book.byte(saved)! / book.size) * 100);
+  // 책의 마지막 글이 보이면 자리와 상관없이 100%다(#221).
+  const { start: seg, paragraphs } = book.segments.at(-1)!;
+  const para = paragraphs.length - 1;
+  const ended = await shows(page, { seg, para, ch: paragraphs[para].t.length - 1 });
+  const percent = ended ? 100 : Math.round((book.byte(saved)! / book.size) * 100);
   const title = book.toc.items[chapter].title;
   await expect.poll(() => progressLine(page)).toMatch(new RegExp(`^${title} .* ${percent}%$`));
 }
