@@ -23,7 +23,7 @@ export const defaultTypo: Typo = {
   'typo.paragraph_spacing': 0,
   'typo.margin': 'normal',
   'typo.max_line': 38,
-  'typo.align': 'justify',
+  'typo.align': 'left',
   'typo.indent': true,
 };
 
