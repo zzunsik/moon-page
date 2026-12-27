@@ -169,7 +169,9 @@ for (const [name, width, settings] of views) {
       const byte = await page.evaluate(
         () => JSON.parse(document.documentElement.dataset.shelf!).positions[1] as number,
       );
-      expect(seen[1]).toBe(Math.round((byte / size) * 100));
+      // 책의 마지막 글이 보이면 자리와 상관없이 100%다(#221).
+      const expected = key === 'Control+End' ? 100 : Math.round((byte / size) * 100);
+      expect(seen[1]).toBe(expected);
     });
   }
 }

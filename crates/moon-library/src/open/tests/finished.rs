@@ -29,13 +29,13 @@ impl World {
             .unwrap()
     }
 
-    fn progress(&self, book: BookId) -> Option<f64> {
+    fn shown_progress(&self, book: BookId) -> Option<f64> {
         self.shelf_item(book).progress
     }
 
     /// 서재에 "다 읽음"으로 보인다. 아니면 진행률이 0.99를 넘지 않는지도 본다.
-    fn is_finished(&self, book: BookId) -> bool {
-        done(self.progress(book))
+    fn shown_finished(&self, book: BookId) -> bool {
+        done(self.shown_progress(book))
     }
 
     fn work_progress(&self) -> (usize, Option<f64>) {
@@ -101,7 +101,7 @@ fn position_near_the_end_is_not_finished_row_5() {
     );
     world.save_position(book, last);
 
-    let progress = world.progress(book).unwrap();
+    let progress = world.shown_progress(book).unwrap();
 
     assert!((0.98..=0.99).contains(&progress), "{progress}");
 }
@@ -113,12 +113,12 @@ fn seeing_the_last_text_finishes_the_book_and_keeps_the_place_rows_1_and_9() {
     let byte = byte_of(&text, "달 뒤로 30번째");
     world.save_position(book, byte);
     let (ready, _events) = world.open(book);
-    assert!(!world.is_finished(book), "읽기 전");
+    assert!(!world.shown_finished(book), "읽기 전");
 
     assert!(world.see_the_end(&ready, true));
     world.reader.close(ready.session);
 
-    assert_eq!(world.progress(book), Some(1.0));
+    assert_eq!(world.shown_progress(book), Some(1.0));
     let (ready, _events) = world.open(book);
     assert_eq!((ready.book, shown(&ready)), (book, byte), "여는 자리");
 }
@@ -142,7 +142,7 @@ fn going_back_after_finishing_keeps_it_finished_row_8() {
         .unwrap();
     world.reader.close(ready.session);
 
-    assert_eq!(world.progress(book), Some(1.0));
+    assert_eq!(world.shown_progress(book), Some(1.0));
     let (ready, _events) = world.open(book);
     assert_eq!(shown(&ready), byte, "여는 자리는 돌아간 곳이다");
 }
@@ -155,10 +155,10 @@ fn asking_without_finishing_does_not_mark_the_book_row_7a() {
 
     assert!(world.see_the_end(&ready, false), "마지막 글인지는 답한다");
     world.reader.flush().unwrap();
-    assert!(!world.is_finished(book));
+    assert!(!world.shown_finished(book));
     world.reader.close(ready.session);
 
-    assert!(!world.is_finished(book), "닫은 뒤");
+    assert!(!world.shown_finished(book), "닫은 뒤");
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn asking_without_finishing_does_not_undo_a_finish() {
     let (ready, _events) = world.open(book);
     assert!(world.see_the_end(&ready, false));
     world.reader.close(ready.session);
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -181,13 +181,13 @@ fn finish_is_written_when_quitting_and_after_a_while_row_10() {
     let (ready, _events) = world.open(moon);
     assert!(world.see_the_end(&ready, true));
     world.reader.flush().unwrap();
-    assert!(world.is_finished(moon), "앱을 닫을 때");
+    assert!(world.shown_finished(moon), "앱을 닫을 때");
 
     // 아무것도 닫지 않아도 곧 쓴다. 강제로 끝나도 남는다.
     let (ready, _events) = world.open(star);
     assert!(world.see_the_end(&ready, true));
     let started = Instant::now();
-    while !world.is_finished(star) {
+    while !world.shown_finished(star) {
         assert!(started.elapsed() < STUCK, "다 읽은 것을 쓰지 않았다");
         thread::sleep(Duration::from_millis(10));
     }
@@ -201,13 +201,13 @@ fn finish_waits_until_the_book_is_confirmed_row_10() {
     let (ready, events) = world.open(book);
     assert!(world.see_the_end(&ready, true));
     world.reader.flush().unwrap();
-    assert!(!world.is_finished(book), "확인하기 전에 썼다");
+    assert!(!world.shown_finished(book), "확인하기 전에 썼다");
 
     drop(held);
     assert_eq!(events.identity(), Identity::Same { book });
     world.reader.flush().unwrap();
 
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn finish_of_an_unconfirmed_book_is_dropped_like_its_position_row_10() {
     drop(held);
     super::finish_jobs(&world.jobs);
 
-    assert!(!world.is_finished(book));
+    assert!(!world.shown_finished(book));
 }
 
 /// 후보에서 잘못 고른 책에는 적지 않는다.
@@ -237,7 +237,7 @@ fn finish_goes_to_the_real_book_not_the_wrong_choice() {
     events.finish();
     world.reader.close(ready.session);
 
-    assert!(!world.is_finished(star));
+    assert!(!world.shown_finished(star));
 }
 
 #[test]
@@ -252,11 +252,11 @@ fn failed_write_of_a_finish_is_tried_again() {
     assert!(world.see_the_end(&ready, true));
     assert!(matches!(world.reader.flush(), Err(OpenError::Store(_))));
     world.run("DROP TRIGGER fail;");
-    assert!(!world.is_finished(book));
+    assert!(!world.shown_finished(book));
 
     world.reader.flush().unwrap();
 
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn blank_lines_after_the_last_text_do_not_count_row_13() {
         world.reader.close(ready.session);
 
         assert!(seen, "{blank:?}");
-        assert!(world.is_finished(book), "{blank:?}");
+        assert!(world.shown_finished(book), "{blank:?}");
     }
 }
 
@@ -308,7 +308,7 @@ fn text_left_after_the_segment_means_not_finished_row_14() {
         let Some(next) = next.unwrap() else { break };
         if !answers.contains(&true) {
             world.reader.flush().unwrap();
-            assert!(!world.is_finished(book), "{end}까지 읽었다");
+            assert!(!world.shown_finished(book), "{end}까지 읽었다");
         }
         segment = next;
     }
@@ -318,7 +318,7 @@ fn text_left_after_the_segment_means_not_finished_row_14() {
     assert!(*last, "{answers:?}");
     assert!(!before.contains(&true), "{answers:?}");
     world.reader.close(ready.session);
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 /// 처음 열어 장을 모를 때 받은 조각의 끝으로도 답이 맞다.
@@ -349,11 +349,11 @@ fn work_is_finished_with_its_last_file_rows_16_to_18() {
     let work = world.bind(&books);
 
     world.read_through(one);
-    assert!(world.is_finished(one));
+    assert!(world.shown_finished(one));
     let (position, progress) = world.work_progress();
     assert_eq!(position, 1);
     assert!(!done(progress), "마지막이 아닌 파일만 읽었다");
-    assert!(!world.is_finished(two));
+    assert!(!world.shown_finished(two));
 
     world.read_through(three);
     assert_eq!(world.work_progress(), (3, Some(1.0)));
@@ -365,7 +365,7 @@ fn work_is_finished_with_its_last_file_rows_16_to_18() {
     store.add_to_work(work, &[four]).unwrap();
     drop(store);
     assert!(!done(world.work_progress().1), "뒤에 새 파일이 붙었다");
-    assert!(world.is_finished(one) && world.is_finished(three));
+    assert!(world.shown_finished(one) && world.shown_finished(three));
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn changing_how_the_text_is_read_keeps_it_finished_row_21() {
         .unwrap();
     world.reader.close(session);
 
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -404,7 +404,7 @@ fn end_of_a_file_changed_while_reading_is_not_recorded_row_22() {
     world.reader.close(ready.session);
 
     assert!(matches!(seen, Err(OpenError::FileChanged)), "{seen:?}");
-    assert!(!world.is_finished(book));
+    assert!(!world.shown_finished(book));
 }
 
 #[test]
@@ -416,11 +416,11 @@ fn new_edition_starts_unfinished_row_23() {
 
     let (ready, events) = world.open(book);
     assert_eq!(events.identity(), Identity::NewEdition { book });
-    assert!(!world.is_finished(book), "새 판에는 읽지 않은 글이 있다");
+    assert!(!world.shown_finished(book), "새 판에는 읽지 않은 글이 있다");
 
     assert!(world.see_the_end(&ready, true));
     world.reader.close(ready.session);
-    assert!(world.is_finished(book), "새 판도 끝까지 읽었다");
+    assert!(world.shown_finished(book), "새 판도 끝까지 읽었다");
 }
 
 /// 새 판인지 확인되기 전에 새 판의 끝을 봤으면, 앞 판의 것만 지운다.
@@ -437,7 +437,7 @@ fn end_of_a_new_edition_seen_before_it_is_confirmed_counts_row_23() {
     assert_eq!(events.identity(), Identity::NewEdition { book });
     world.reader.close(ready.session);
 
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn file_saved_again_with_the_same_text_stays_finished() {
     let (_ready, events) = world.open(book);
 
     assert_eq!(events.identity(), Identity::Same { book });
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 /// 읽기 기록을 지웠으면 같은 파일이 새 책이고, 남겼으면 다 읽은 책이다.
@@ -470,7 +470,7 @@ fn removed_book_comes_back_with_or_without_its_finish_rows_24_and_25() {
         let (ready, events) = world.open(again);
         events.finish();
 
-        assert_eq!(world.is_finished(ready.book), finished);
+        assert_eq!(world.shown_finished(ready.book), finished);
     }
 }
 
@@ -485,7 +485,7 @@ fn copy_of_a_finished_book_joins_it_as_finished() {
     events.finish();
 
     assert_eq!(ready.book, book);
-    assert!(world.is_finished(book));
+    assert!(world.shown_finished(book));
 }
 
 #[test]
@@ -592,11 +592,11 @@ fn released_library_keeps_every_record_row_26() {
     assert_eq!(settings["reader.mode"], json!("scroll"));
 
     for book in [moon, star, sun] {
-        assert!(!world.is_finished(book), "{book:?}");
+        assert!(!world.shown_finished(book), "{book:?}");
     }
-    let progress = world.progress(moon).unwrap();
+    let progress = world.shown_progress(moon).unwrap();
     assert!((0.98..=0.99).contains(&progress), "{progress}");
-    assert_eq!(world.progress(sun), None);
+    assert_eq!(world.shown_progress(sun), None);
     assert!(
         rows(&world, "SELECT title FROM book WHERE id = 4") == ["강"],
         "{river:?}"
@@ -654,7 +654,7 @@ fn released_book_left_on_its_last_page_is_finished_once_opened_row_26() {
     assert!(world.reader.seen_end(ready.session, end, true).unwrap());
     world.reader.close(ready.session);
 
-    assert!(world.is_finished(moon));
+    assert!(world.shown_finished(moon));
     let (ready, _events) = world.open(moon);
     assert_eq!(shown(&ready), last, "여는 자리는 그대로다");
 }
