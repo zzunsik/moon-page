@@ -146,11 +146,12 @@ test('끝에서 거꾸로 올라와도 보던 칸이 튀지 않는다', async ({
 
   const jumps: unknown[] = [];
   for (let step = 0; step < 60; step++) {
-    // 창 안에 남을 칸 하나가 스크롤한 만큼만 움직이는지 본다. 그리지 않은 줄의 높이는 어림한 것이다.
+    // 200px 내려가도 창 안에 남을 칸 하나가 스크롤한 만큼만 움직이는지 본다. 그리지 않은 줄의 높이는
+    // 어림한 것이다. 글자 200%에서는 한 줄이 창의 절반보다 높아 위쪽 절반에서 시작하는 칸이 없을 수 있다.
     const { title, moved, flaws } = await page.evaluate(async () => {
       const cell = [...document.querySelectorAll<HTMLElement>('main li')].find((each) => {
         const { top } = each.getBoundingClientRect();
-        return top >= 0 && top < innerHeight / 2;
+        return top >= 0 && top < innerHeight - 200;
       })!;
       const before = cell.getBoundingClientRect().top;
       scrollBy(0, -200);
