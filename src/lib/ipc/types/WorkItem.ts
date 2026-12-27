@@ -10,7 +10,8 @@ export type WorkItem = { work: number, title: string,
  */
 position: number, 
 /**
- * 작품 전체에서 읽던 위치. 0~1이다. 읽은 적이 없거나 책의 크기를 하나라도 모르면 `null`이다.
+ * 마지막 책을 다 읽은 적이 있으면 1이다. 아니면 작품 전체에서 읽던 위치고 1보다 작다. 읽은 적이 없거나
+ * 책의 크기를 하나라도 모르면 `null`이다.
  */
 progress: number | null, 
 /**

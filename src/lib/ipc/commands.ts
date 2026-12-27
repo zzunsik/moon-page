@@ -190,6 +190,14 @@ export function readerSavePosition(session: number, at: ViewPos): Promise<number
   return invoke<number>('reader_save_position', { session, at });
 }
 
+/**
+ * `end`에서 끝나는 조각의 마지막 글자까지 보였다고 알린다. 책의 마지막 글이면 참이고, `finish`면 다 읽은
+ * 것으로 적는다.
+ */
+export function readerSeenEnd(session: number, end: number, finish: boolean): Promise<boolean> {
+  return invoke<boolean>('reader_seen_end', { session, end, finish });
+}
+
 /** 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다. */
 export function readerNextFile(session: number): Promise<NextFile | null> {
   return invoke<NextFile | null>('reader_next_file', { session });

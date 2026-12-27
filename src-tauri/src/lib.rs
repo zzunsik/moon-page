@@ -96,6 +96,7 @@ pub fn run() {
             commands::reader::reader_seek,
             commands::reader::reader_toc,
             commands::reader::reader_save_position,
+            commands::reader::reader_seen_end,
             commands::reader::reader_next_file,
             commands::reader::reader_places,
             commands::reader::reader_encoding_preview,

@@ -24,6 +24,7 @@ export const ko = {
   'library.status.new': '새 책',
   'library.status.done': '다 읽음',
   'library.status.reading': '{percent}% · {when}',
+  'library.status.done_at': '다 읽음 · {when}',
   'library.status.missing': '파일을 찾을 수 없음',
   'library.read_at': '{when}에 읽음',
   'library.relocate': '다시 찾기',

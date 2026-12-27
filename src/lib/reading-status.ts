@@ -49,9 +49,18 @@ export function timeText(time: number, now = Date.now()): string {
   });
 }
 
-/** 읽은 만큼의 백분율. */
+/** 읽은 만큼(0~1). 책의 끝까지 본 것만 1이다. 서재의 값(Rust)과 같다. */
+export function progressOf(byte: number, size: number, finished: boolean): number {
+  if (finished) return 1;
+  return size > 0 ? Math.min(0.99, byte / size) : 0;
+}
+
+/** 읽은 만큼의 백분율. 다 읽지 않았으면 99를 넘지 않는다. */
+export function percentOf(item: { progress: number }): number;
+export function percentOf(item: Pick<LibraryItem, 'progress'>): number | null;
 export function percentOf({ progress }: Pick<LibraryItem, 'progress'>): number | null {
-  return progress === null ? null : Math.round(progress * 100);
+  if (progress === null) return null;
+  return progress === 1 ? 100 : Math.min(99, Math.round(progress * 100));
 }
 
 /** 표지 아래의 상태 한 줄. */

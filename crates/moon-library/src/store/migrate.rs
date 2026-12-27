@@ -13,7 +13,10 @@ use super::{
 
 /// 순서가 곧 스키마 판 번호다. 머지된 파일은 고치지 않고 새 파일을 끝에 더한다.
 /// 파일을 더하면 `migrations/LOCK`과 `migrations/schema.sql`도 함께 고친다.
-pub(super) const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_init.sql")];
+pub(super) const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_init.sql"),
+    include_str!("../../migrations/0002_finished.sql"),
+];
 
 /// DB의 스키마 판을 읽는다. 앱이 아는 것보다 크면 [`StoreError::Newer`]다.
 pub(super) fn check_version(conn: &Connection, migrations: &[&str]) -> Result<usize, StoreError> {

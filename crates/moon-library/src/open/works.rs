@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use super::shelf::{first_found, item_of};
+use super::shelf::{first_found, item_of, unfinished};
 use super::{Databases, LibraryItem, OpenError, Reader, SessionId};
 use crate::redact::Redacted;
 use crate::store::{BookId, ShelfRow, WorkId, WorkRow};
@@ -15,7 +15,8 @@ pub struct WorkItem {
     pub title: Redacted<String>,
     /// 이어 읽을 책이 몇 번째인지. 1부터 센다.
     pub position: usize,
-    /// 작품 전체에서 읽던 위치. 0~1이다. 읽은 적이 없거나 책의 크기를 하나라도 모르면 `None`이다.
+    /// 마지막 책을 다 읽은 적이 있으면 1이다. 아니면 작품 전체에서 읽던 위치고 1보다 작다. 읽은 적이 없거나
+    /// 책의 크기를 하나라도 모르면 `None`이다.
     pub progress: Option<f64>,
     /// 서재에 보이는 책. 차례대로고 두 권 이상이다.
     pub volumes: Vec<Volume>,
@@ -130,6 +131,8 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
         .unwrap_or(0);
     let reading = &rows[current];
     let byte = reading.byte;
+    let finished = reading.finished;
+    let all_finished = rows.last().is_some_and(|row| row.finished);
     let reading = reading
         .file_id
         .clone()
@@ -160,7 +163,11 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
                 work: work.work,
                 title: work.title,
                 position: current + 1,
-                progress: progress(&volumes, current, byte),
+                progress: if all_finished {
+                    Some(1.0)
+                } else {
+                    progress(&volumes, current, byte, finished)
+                },
                 volumes,
                 removed: work.removed,
             });
@@ -180,16 +187,16 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
     }
 }
 
-/// 앞의 책은 다 읽은 것으로 세고, 이어 읽을 책은 읽던 위치까지 센다.
-fn progress(volumes: &[Volume], current: usize, byte: Option<u64>) -> Option<f64> {
+/// 앞의 책은 다 읽은 것으로 세고, 이어 읽을 책은 다 읽지 않았으면 읽던 위치까지 센다.
+fn progress(volumes: &[Volume], current: usize, byte: Option<u64>, finished: bool) -> Option<f64> {
     let sizes: Vec<u64> = volumes
         .iter()
         .map(|volume| volume.size)
         .collect::<Option<_>>()?;
-    let read = sizes[..current].iter().sum::<u64>() + byte?.min(sizes[current]);
-    #[allow(clippy::cast_precision_loss)]
-    let progress = read as f64 / sizes.iter().sum::<u64>() as f64;
-    Some(progress)
+    let size = sizes[current];
+    let read = if finished { size } else { byte?.min(size) };
+    let before: u64 = sizes[..current].iter().sum();
+    Some(unfinished(before + read, sizes.iter().sum()))
 }
 
 /// 주 경로의 파일 이름에서 확장자를 뺀 것.

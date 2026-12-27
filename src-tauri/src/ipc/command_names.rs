@@ -31,6 +31,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "reader_seek",
     "reader_toc",
     "reader_save_position",
+    "reader_seen_end",
     "reader_next_file",
     "reader_places",
     "reader_encoding_preview",

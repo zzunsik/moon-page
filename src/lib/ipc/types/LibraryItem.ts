@@ -7,7 +7,8 @@ import type { WorkItem } from "./WorkItem";
  */
 export type LibraryItem = { book: number, title: string, author: string | null, 
 /**
- * 파일 크기에 견준 읽던 위치. 0~1이다. 읽은 적이 없거나 크기를 모르면 `null`이다.
+ * 다 읽은 적이 있으면 1이다. 아니면 파일 크기에 견준 읽던 위치고 1보다 작다. 읽은 적이 없거나 크기를
+ * 모르면 `null`이다.
  */
 progress: number | null, 
 /**

@@ -183,6 +183,50 @@ describe('책을 열어 읽고 닫았다가 다시 여는 실제 앱', { skip: !
   });
 });
 
+describe('끝까지 읽은 책을 다시 켠 실제 앱', { skip: !windows }, () => {
+  const count = 60;
+  let dataDir;
+  let novels;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close().catch(() => {});
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  // 읽던 자리는 화면의 첫 글이라 끝이 아니다. 마지막 글까지 본 것을 따로 저장해야 남는다(#221).
+  test('마지막 쪽에 닿자마자 닫아도 서재에 "다 읽음"이 보인다', async () => {
+    const { driver } = app;
+    await (await find(driver, button('update.ask.no'))).click();
+    const path = join(novels, '짧은 책.txt');
+    const lines = Array.from({ length: count }, (_, i) => `${i + 1}번째 종이 강가에 울렸다.`);
+    writeFileSync(path, `제1화 강가\n\n${lines.join('\n\n')}\n`);
+    let page = await openBook(driver, dataDir, path);
+    assert.ok(!page.includes(count), '한 쪽에 다 들어가면 볼 것이 없다');
+    while (!page.includes(count)) {
+      const [before] = page;
+      await driver.actions().sendKeys(Key.PAGE_DOWN).perform();
+      await driver.wait(
+        async () => ((page = await shown(driver))[0] ?? 0) > before,
+        15_000,
+        '넘어가지 않았다',
+      );
+    }
+    await closeWindow();
+    await app.close().catch(() => {});
+
+    app = await launchApp(dataDir);
+    const status = await find(app.driver, By.css('li .status'), '서재에 책이 없다');
+    assert.equal(await status.getText(), text('library.status.done'));
+    await app.capture('library-finished');
+  });
+});
+
 describe('떠 있는 실제 앱', { skip: !windows }, () => {
   let dataDir;
   let novels;

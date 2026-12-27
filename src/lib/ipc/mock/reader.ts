@@ -456,6 +456,8 @@ interface Session {
   /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
   confirmed: boolean;
   unsaved: number | null;
+  /** 책을 다 읽었고 아직 쓰지 않았다. */
+  finished: boolean;
   /** 다시 열기 전의 세션. */
   resume: number | null;
   /** 열었을 때의 파일. */
@@ -478,6 +480,7 @@ interface Left {
   session: number;
   book: number;
   byte: number | null;
+  finished: boolean;
   chosen: Reading;
   version: number;
 }
@@ -510,6 +513,7 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 색인이 끝나기 전에는 목차가 `pending`이고, 장으로 가면 `index_pending`이다. 조각에도 장 번호가 없다.
  * - 북마크는 바이트 차례로 두고, 같은 바이트에 또 더하면 있던 것을 준다. 처음 연 책을 합치면(F-1) 북마크도
  *   옮기고, 후보에서 잘못 고른 책이면(F-2) 그 책에 둔다.
+ * - 다 읽은 책도 위치처럼 확인한 뒤에 적는다. 새 판으로 밝혀지면 앞에 적은 것을 지운다.
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
  *   더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 취소로 끝낸다.
  *
@@ -527,6 +531,8 @@ export class MockReader {
   readonly bookmarks = new Map<number, Bookmark[]>();
   /** 책마다 고른 것. */
   readonly overrides = new Map<number, Reading>();
+  /** 다 읽은 책. */
+  readonly finished = new Set<number>();
   #lastBookmark = 0;
   /** 읽는 방법을 바꾸고 북마크의 글을 아직 고치지 않은 책. */
   readonly #stale = new Set<number>();
@@ -551,8 +557,9 @@ export class MockReader {
     this.#book = mockBook(shape);
     this.#options = options;
     this.#indexed = !options.indexing;
-    for (const { book, byte } of options.candidates ?? []) {
+    for (const { book, byte, finished } of options.candidates ?? []) {
       if (byte !== null) this.positions.set(book, byte);
+      if (finished) this.finished.add(book);
     }
   }
 
@@ -584,6 +591,7 @@ export class MockReader {
         choosing: candidates,
         confirmed: false,
         unsaved: null,
+        finished: false,
         resume,
         version: this.#version,
       });
@@ -724,6 +732,18 @@ export class MockReader {
     return byte;
   }
 
+  /** `end` 뒤에 글이 없으면 참이다. `finish`면 그때 다 읽은 것으로 적는다. */
+  seenEnd(session: number, end: number, finish: boolean): boolean {
+    const reading = this.#reading(session);
+    if (reading.version !== this.#version) throw fail('file_changed');
+    const isLast = !this.#textOf(session).segments.some((segment) => segment.end > end);
+    if (isLast && finish) {
+      reading.finished = true;
+      this.#write(reading);
+    }
+    return isLast;
+  }
+
   /** `segment`에서 시작하는 조각 안의 자리. */
   places(session: number, segment: number, bytes: number[]): ViewPos[] {
     const text = this.#textOf(session);
@@ -852,9 +872,9 @@ export class MockReader {
     this.#sessions.delete(session);
     if (closed?.search) closed.search.cancelled = true;
     const chose = Object.keys(closed?.chosen ?? {}).length > 0;
-    if (closed && !closed.confirmed && (closed.unsaved !== null || chose)) {
-      const { book, unsaved: byte, chosen, version } = closed;
-      this.#left = { session, book, byte, chosen, version };
+    if (closed && !closed.confirmed && (closed.unsaved !== null || closed.finished || chose)) {
+      const { book, unsaved: byte, finished, chosen, version } = closed;
+      this.#left = { session, book, byte, finished, chosen, version };
     }
   }
 
@@ -868,6 +888,8 @@ export class MockReader {
       session.unsaved = null;
       this.#mergeBookmarks(session.book, event.book);
     }
+    // 다 읽은 것은 옛 판이다.
+    if (event.kind === 'new_edition') this.finished.delete(event.book);
     session.book = event.book;
     session.confirmed = true;
     this.#known.add(event.book);
@@ -939,6 +961,8 @@ export class MockReader {
     if (!session.confirmed) return;
     if (session.unsaved !== null) this.positions.set(session.book, session.unsaved);
     session.unsaved = null;
+    if (session.finished) this.finished.add(session.book);
+    session.finished = false;
     if (Object.keys(session.chosen).length === 0) return;
     this.overrides.set(session.book, { ...this.overrides.get(session.book), ...session.chosen });
     session.chosen = {};
@@ -973,6 +997,7 @@ export class MockReader {
       choosing: null,
       confirmed,
       unsaved,
+      finished: !!left && same && left.finished,
       resume: null,
       version,
     });
@@ -1022,6 +1047,12 @@ export const mockCandidates: Candidate[] = [
     size: null,
     last_opened_at: null,
   },
+];
+
+/** 다 읽은 책과, 자리가 파일의 끝이지만 다 읽지 않은 책. */
+export const finishedCandidates: Candidate[] = [
+  { ...mockCandidates[0], byte: 420, finished: true },
+  { ...mockCandidates[0], book: 8, title: '달빛 정류장(개정판)', byte: 1000 },
 ];
 
 /** 후보 스무 권. 제목이 길고, 띄어쓰기 없는 것도 있다. */

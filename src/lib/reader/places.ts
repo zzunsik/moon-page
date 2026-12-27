@@ -67,6 +67,16 @@ export function rectAt(article: Element, { para, ch }: Place): DOMRect | null {
   return (paragraph && spotAt(paragraph, ch).rect) ?? null;
 }
 
+/** 글의 마지막 글자가 그려진 곳. 그려진 글자가 하나도 없으면 마지막 문단이 놓인 곳이다. */
+export function lastRect(article: Element): DOMRect | null {
+  const paragraphs = [...article.querySelectorAll('[data-p]')].reverse();
+  for (const paragraph of paragraphs) {
+    const glyph = glyphAt(paragraph, Infinity);
+    if (glyph) return glyph.rect;
+  }
+  return paragraphs[0]?.getClientRects()[0] ?? null;
+}
+
 /** 문단에서 `ch`부터 `length`만큼의 글. */
 export function rangeOf(article: Element, { para, ch }: Place, length: number): Range | null {
   const paragraph = article.querySelector(`[data-p="${para}"]`);
