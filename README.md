@@ -66,7 +66,7 @@ npx playwright install --only-shell chromium
 | 스크린샷 비교만                  | `npm run test:ui:shots`                                          |
 | 스크린샷 기준 이미지 다시 만들기 | `npm run ui:update-shots`([AGENTS.md](AGENTS.md) "화면 작업")    |
 | 실제 앱 연기 시험만              | `npm run test:smoke`                                             |
-| 프론트엔드만 브라우저로 보기     | `npm run dev` (IPC가 없어 버전은 "불러오지 못했습니다"로 나온다) |
+| 프론트엔드만 브라우저로 보기     | `npm run dev` (IPC가 없어 "서재를 불러오지 못했습니다"가 나온다) |
 
 `npm run check`는 아래를 순서대로 돌리고, 하나라도 실패하면 멈춥니다.
 
