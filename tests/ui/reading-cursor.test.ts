@@ -30,7 +30,7 @@ const record = (page: Page) =>
 /** 마지막으로 초점을 받은 문단. 조각과 문단 번호다. */
 const readingAt = (page: Page) => page.evaluate(() => document.documentElement.dataset.focused);
 
-/** 초점을 거두고 흔적을 남기지 않는다. */
+/** 초점을 거두고 흔적을 남기지 않는다. `main`에 돌려주면 NVDA의 읽는 곳이 책 제목으로 간다. */
 async function settled(page: Page) {
   await expect(page.locator('body')).toBeFocused();
   await expect(page.locator('[data-p][tabindex], body[tabindex]')).toHaveCount(0);
@@ -84,6 +84,55 @@ for (const mode of ['page', 'scroll'] as const) {
       await expect.poll(async () => (await lastSaved(page))?.seg ?? 0).toBeGreaterThan(0);
       await readsSaved(page);
       await settled(page);
+    });
+
+    test('본문을 덮는 목차에서 고르면 고른 장부터 읽고 초점을 거둔다', async ({ page }) => {
+      await open(page, mode);
+      await page.keyboard.press('Control+t');
+      await record(page);
+      await page.locator('aside ol button').nth(2).press('Enter');
+      await expect(page.locator('aside')).toHaveCount(0);
+      await expect.poll(async () => (await lastSaved(page))?.seg ?? 0).toBeGreaterThan(0);
+      await readsSaved(page);
+      await settled(page);
+    });
+
+    test('막대를 닫으면 보이는 첫 문단부터 읽고 초점을 거둔다', async ({ page }) => {
+      await open(page, mode);
+      await turnToMiddle(page);
+      await page.keyboard.press('Enter');
+      await expect(bar(page).getByRole('button', { name: '서재' })).toBeFocused();
+      await record(page);
+      await page.keyboard.press('Escape');
+      await readsSaved(page);
+      await settled(page);
+    });
+
+    test('다음 검색 결과로 가면 그 결과가 있는 문단부터 읽는다', async ({ page }) => {
+      await open(page, mode);
+      await page.keyboard.press('Control+f');
+      await page.getByRole('textbox', { name: '찾을 말' }).fill('정류장');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('aside li button').nth(1)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('aside')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(bar(page)).toHaveCount(0);
+      for (let i = 0; i < 3; i += 1) {
+        await record(page);
+        await page.keyboard.press('F3');
+        const hit = () =>
+          page.evaluate(() => {
+            const [range] = [...(CSS.highlights.get('found') ?? [])] as Range[];
+            const paragraph = range?.startContainer.parentElement!.closest<HTMLElement>('[data-p]');
+            const seg = paragraph?.closest<HTMLElement>('[data-seg]')!.dataset.seg;
+            return paragraph ? `${seg}:${paragraph.dataset.p}` : 'none';
+          });
+        await expect.poll(async () => (await readingAt(page)) === (await hit())).toBe(true);
+        await expect
+          .poll(() => page.evaluate(() => document.activeElement!.localName))
+          .not.toBe('p');
+      }
     });
 
     test('옆에 붙은 서랍에 초점이 있으면 가져가지 않는다', async ({ page }) => {

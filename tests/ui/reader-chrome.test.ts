@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { focusReturned } from './reading';
 import { expect, test } from './screens';
 
 // 서랍과 시트가 본문을 덮지 않고 비키는 창이다(docs/DESIGN.md 6.1절).
@@ -203,7 +204,7 @@ test.describe('도구 막대 숨기기', () => {
       await expect(button(page, name)).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(bar(page)).toHaveCount(0);
-      await expect(page.locator('main')).toBeFocused();
+      await focusReturned(page);
 
       // 같은 단축키로 열고 닫는다.
       await page.keyboard.press(key);
@@ -644,7 +645,7 @@ test.describe('첫 실행 안내', () => {
 
     await page.keyboard.press('Enter');
     await expect(guide(page)).toHaveCount(0);
-    await expect(page.locator('main')).toBeFocused();
+    await focusReturned(page);
     await expect(bar(page)).toHaveCount(0);
 
     await openBook(page, 'short&guide');

@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { focusReturned } from './reading';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
@@ -217,7 +218,7 @@ test('작은 창에서 고르면 서랍과 막대가 닫히고 바로 읽는다'
   await page.keyboard.press('Enter');
   await expect(drawer(page)).toHaveCount(0);
   await expect(page.getByRole('toolbar')).toHaveCount(0);
-  await expect(page.locator('main')).toBeFocused();
+  await focusReturned(page);
   await expect.poll(() => savedByte(page)).toBe(segments[1].start);
   expect(await saved(page)).toEqual([segments[1].start]);
 });
@@ -232,7 +233,7 @@ test('작은 창보다 넓어도 서랍이 본문을 덮는 창에서는 고르�
   await page.keyboard.press('Enter');
   await expect(drawer(page)).toHaveCount(0);
   await expect(page.getByRole('toolbar')).toHaveCount(0);
-  await expect(page.locator('main')).toBeFocused();
+  await focusReturned(page);
   await expect.poll(() => savedByte(page)).toBe(segments[1].start);
   expect(await saved(page)).toEqual([segments[1].start]);
 });
@@ -658,7 +659,7 @@ test.describe('마우스로 쓴 뒤의 초점', () => {
     await button(page, '목차').click();
     await drawer(page).getByRole('button', { name: '닫기' }).click();
     await expect(drawer(page)).toHaveCount(0);
-    await expect(page.locator('main')).toBeFocused();
+    await focusReturned(page);
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => savedByte(page)).toBeGreaterThan(0);
 
@@ -667,7 +668,7 @@ test.describe('마우스로 쓴 뒤의 초점', () => {
       .getByRole('button', { name: /^제2화/ })
       .click();
     await expect.poll(() => savedByte(page)).toBe(toc.items[1].byte);
-    await expect(page.locator('main')).toBeFocused();
+    await focusReturned(page);
     await page.keyboard.press('Space');
     await expect.poll(() => savedByte(page)).toBeGreaterThan(toc.items[1].byte);
   });

@@ -212,8 +212,7 @@
     if (!nextPage) return;
     return () =>
       void tick().then(() => {
-        if (!nextPage && document.activeElement === document.body)
-          main?.focus({ preventScroll: true });
+        if (main && !nextPage && document.activeElement === document.body) focusBody();
       });
   });
 
@@ -309,6 +308,7 @@
   function focusBody() {
     const place = nextPlace?.querySelector('button') ?? main;
     place.focus({ preventScroll: true });
+    if (place === main) readAt(() => content?.top());
   }
 
   /** 화면 읽기 프로그램이 책 제목이 아니라 `at`의 문단부터 읽게 한다. */
