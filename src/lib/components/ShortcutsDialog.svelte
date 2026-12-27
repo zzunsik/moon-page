@@ -1,4 +1,4 @@
-<!-- 단축키 목록(F1, docs/DESIGN.md 8장, KEY-03). 키 지도를 그대로 보인다. -->
+<!-- 단축키 목록(F1과 설정의 [단축키 보기], docs/DESIGN.md 8장, KEY-03). 키 지도를 그대로 보인다. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { keyNames, keyText, sections } from '../keys/key-map';
