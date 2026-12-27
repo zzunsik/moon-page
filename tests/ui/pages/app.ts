@@ -581,7 +581,9 @@ mockIPC(async (cmd, args) => {
     }
     case 'reader_seen_end': {
       const { session, end, finish } = args as { session: number; end: number; finish: boolean };
-      return reader.seenEnd(session, end, finish);
+      const isLast = reader.seenEnd(session, end, finish);
+      recordShelf();
+      return isLast;
     }
     case 'reader_places': {
       const { session, segment, bytes } = args as {

@@ -95,6 +95,14 @@ export async function positionsSent(): Promise<void> {
   await written;
 }
 
+/** 한 곳에 와서 다른 곳으로 건너뛸 때까지. */
+interface Visit {
+  /** 건너뛰어 왔고, 거기서 넘기거나 스크롤해 책의 끝에 닿은 적이 없다. */
+  jumped: boolean;
+  /** 앞서 알린 화면에 책의 마지막 글이 보였는지. 아직 알리지 않았으면 `null`이다. */
+  atEnd: boolean | null;
+}
+
 /** 글을 다시 만드는 일 하나. */
 interface Change {
   /** 이미 그렇게 읽고 있다. */
@@ -238,11 +246,8 @@ export class OpenBook {
   #earlyEnd: Segment | null = null;
   /** 마지막으로 알린 화면에 책의 마지막 글이 보이는지. */
   #ended: Promise<boolean> = Promise.resolve(false);
-  /**
-   * 지금 보는 곳에 건너뛰어 왔는지. 책의 끝이 아닌 화면을 한 번 보면 거기서부터 읽은 것이라 거짓이 된다.
-   * 건너뛸 때마다 새로 만든다.
-   */
-  #visit = { jumped: false };
+  /** 지금 보는 곳에 어떻게 왔는지. 건너뛸 때마다 새로 만든다. */
+  #visit: Visit = { jumped: false, atEnd: null };
   /**
    * 건너뛰어 와서 책의 끝을 보는 중이면 그 끝. 결말만 보고 돌아갈 수 있어, 그대로 떠날 때만 다 읽은 것으로
    * 적는다.
@@ -364,13 +369,14 @@ export class OpenBook {
 
   /**
    * 화면에 마지막 글자까지 보이는 조각의 끝을 알린다. 없으면 `null`이다. 책의 마지막 글이면 다 읽은 것이다.
-   * 자리를 옮기지 않고 창이나 글자 크기만 바뀌어도 부른다.
+   * 자리를 옮기지 않고 창이나 글자 크기만 바뀌어도 부른다. `byReader`는 독자가 넘기거나 스크롤해 왔다는
+   * 뜻이다.
    */
-  seen(end: number | null): void {
+  seen(end: number | null, byReader: boolean): void {
     if (this.#closed || !this.ready) return;
     const visit = this.#visit;
-    // 앞의 답이 와야 건너뛴 뒤에 읽었는지 안다.
-    const ended = this.#ended.then(() => this.#isEnd(end, visit));
+    // 앞의 답이 와야 건너뛴 뒤에 읽어서 왔는지 안다.
+    const ended = this.#ended.then(() => this.#isEnd(end, byReader, visit));
     this.#ended = ended;
     void ended.then(async (atEnd) => {
       // 끝에서 돌아오면 새 자리의 %와 함께 바꾼다.
@@ -379,15 +385,18 @@ export class OpenBook {
     });
   }
 
-  async #isEnd(end: number | null, visit: { jumped: boolean }): Promise<boolean> {
+  async #isEnd(end: number | null, byReader: boolean, visit: Visit): Promise<boolean> {
+    // 창이나 글자 크기, 서랍 때문에 끝이 보이게 된 것은 읽어서 온 것이 아니다.
+    const hasRead = !visit.jumped || (byReader && visit.atEnd === false);
     let isEnd: boolean;
     try {
-      isEnd = end !== null && (await readerSeenEnd(this.#session!, end, !visit.jumped));
+      isEnd = end !== null && (await readerSeenEnd(this.#session!, end, hasRead));
     } catch {
       // 까닭은 Rust가 로그에 남겼고, 파일이 바뀐 것은 따로 알린다. 다음에 볼 때 다시 묻는다.
       return false;
     }
-    if (!isEnd) visit.jumped = false;
+    if (isEnd && hasRead) visit.jumped = false;
+    visit.atEnd = isEnd;
     if (visit === this.#visit) this.#peeked = isEnd && visit.jumped ? end : null;
     return isEnd;
   }
@@ -477,11 +486,9 @@ export class OpenBook {
       this.#landed = toEnd ? place : null;
       this.#arrived = toEnd ? heading : null;
       this.#earlyEnd = toEnd && !indexed ? at.segment : null;
-      if (!toEnd) {
-        this.byte = heading;
-        this.atEnd = false;
-      }
-      this.#visit = { jumped: true };
+      // `atEnd`는 새 화면이 알린 뒤에 바뀐다. 먼저 내리면 마지막 화면 안에서 옮길 때 %가 깜박인다.
+      if (!toEnd) this.byte = heading;
+      this.#visit = { jumped: true, atEnd: null };
       this.#peeked = null;
       this.jumps += 1;
       // 기다리는 동안 색인이 끝났을 수 있다.

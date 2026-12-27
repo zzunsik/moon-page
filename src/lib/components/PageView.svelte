@@ -33,8 +33,11 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 쪽의 첫 글자를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
-    /** 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. */
-    onseen: (end: number | null) => void;
+    /**
+     * 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. `byReader`는 독자가
+     * 넘겨서 온 것이다.
+     */
+    onseen: (end: number | null, byReader: boolean) => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
     onerror: (reason: unknown, retry: () => void) => void;
@@ -88,14 +91,14 @@
     const article = articleOf(current);
     const rect = rectAt(article, anchor);
     if (rect) page = Math.min(pageOf(article, rect), pagesOf(article) - 1);
-    look();
+    look(false);
   }
 
   /** 편 쪽에 조각의 마지막 글자까지 보이는지 알린다. */
-  function look() {
+  function look(byReader: boolean) {
     const article = articleOf(current);
     const rect = around.next ? null : lastRect(article);
-    onseen(rect && pageOf(article, rect) <= page ? current.end : null);
+    onseen(rect && pageOf(article, rect) <= page ? current.end : null, byReader);
   }
 
   $effect(() => {
@@ -248,13 +251,14 @@
     prefetch();
   }
 
-  function report(byReader = true) {
+  /** `turned`가 거짓이면 쪽은 그대로인데 자리만 알리는 것이다. */
+  function report(byReader = true, turned = byReader) {
     const found = top();
     if (!found) return;
     anchor = { para: found.para, ch: found.ch };
     reported = found;
     onmove(found, byReader);
-    look();
+    look(turned);
   }
 
   /** 편 쪽의 첫 글자. 조각에 문단이 하나도 없을 때만 `null`이고, Rust는 그런 조각을 주지 않는다. */
@@ -336,7 +340,7 @@
    * 쪽이 나오게 편 쪽을 알린다.
    */
   export function leave(): void {
-    if (!shows(reported)) report();
+    if (!shows(reported)) report(true, false);
   }
 
   /** 지금 조각에서 그 자리. 없으면 `null`이다. 조각을 다르게 나눴을 수 있어 문단의 원본 위치로 찾는다. */

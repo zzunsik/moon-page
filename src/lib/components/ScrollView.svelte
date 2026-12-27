@@ -31,8 +31,11 @@
     load: (from: number, direction: Direction) => Promise<Segment | null>;
     /** `byReader`가 거짓이면 끝으로 온 화면의 맨 위를 알린 것이다. 독자는 아직 움직이지 않았다. */
     onmove: (at: SegmentAt, byReader: boolean) => void;
-    /** 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. */
-    onseen: (end: number | null) => void;
+    /**
+     * 화면에 마지막 글자까지 보이는 조각의 끝. 뒤에 글이 더 있는 것을 알면 `null`이다. `byReader`는 독자가
+     * 스크롤해서 온 것이다.
+     */
+    onseen: (end: number | null, byReader: boolean) => void;
     /** 책의 끝까지 붙였다. */
     onend: () => void;
     /** 책의 끝까지 내린 화면에서 다음으로 넘겼다. */
@@ -170,7 +173,9 @@
         }
       }
     } catch (reason) {
-      if (alive) onerror(reason, () => void fill());
+      if (!alive) return;
+      onerror(reason, () => void fill());
+      if (still === undefined) look(false);
       return;
     } finally {
       filling = false;
@@ -178,7 +183,7 @@
     if (!alive) return;
     if (atEnd) report();
     // 붙인 글까지 다 보일 수 있다. 스크롤하는 중이면 멈춘 뒤에 `report`가 본다.
-    else if (still === undefined) look();
+    else if (still === undefined) look(false);
   }
 
   async function trim() {
@@ -197,11 +202,12 @@
     catchUpFonts();
     if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
     pinned = null;
-    void fill();
     if (still === undefined) moving = performance.now();
     clearTimeout(still);
     if (performance.now() - moving >= MOVING_MS) report();
     else still = setTimeout(report, STILL_MS);
+    // 알릴 것이 있음을 먼저 적는다. 아니면 옛 자리의 %가 잠깐 보인다.
+    void fill();
   }
 
   /** 멈추기를 기다리던 위치를 바로 알린다. 화면을 바꾸거나 글을 다시 배치하기 전에 부른다. */
@@ -212,16 +218,16 @@
   /** 이 화면을 떠나기 전에 부른다. 끝으로 와서 위쪽 글을 기다리던 중이면 지금 보이는 자리를 알린다. */
   export function leave(): void {
     if (still !== undefined || atEnd) report();
-    else look();
+    else look(false);
   }
 
   /** 붙인 글의 마지막 줄까지 다 보이는지 알린다. */
-  function look() {
+  function look(byReader: boolean) {
     const last = segments.at(-1)!;
     const article = articleOf(last);
     const rect = article && lastRect(article);
     const { bottom } = scroller.getBoundingClientRect();
-    onseen(rect && rect.bottom <= bottom + OVERHANG ? last.end : null);
+    onseen(rect && rect.bottom <= bottom + OVERHANG ? last.end : null, byReader);
   }
 
   function report() {
@@ -232,7 +238,7 @@
     if (!found) return;
     anchor = found;
     onmove(found, pinned === null);
-    look();
+    look(pinned === null);
   }
 
   /**
