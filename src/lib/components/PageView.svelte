@@ -47,6 +47,8 @@
   let around = $state.raw<Around>({});
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
+  /** `leaving`을 밀어내는 움직임. */
+  let pushing: Animation | null = null;
   let page = $state(0);
   /** 창이나 글자 크기가 바뀌어도 보여야 하는 글자. 독자가 넘기거나 검색 결과를 고를 때만 바뀐다. */
   let anchor: Place = untrack(() => ({ para: start.para, ch: start.ch }));
@@ -142,10 +144,11 @@
     if (before === current) return;
     leaving = before;
     const pushed = push(before, -beforePage * step);
-    // 끝난 직후에 또 넘기면 앞선 움직임의 알림이 새로 밀기 시작한 뒤에 온다.
-    const mine = turns;
+    pushing = pushed;
+    // 끝난 직후에 또 넘기면 앞선 움직임의 알림이 새로 밀기 시작한 뒤에 온다. 넘기기 하나가 조각을 기다리며
+    // 두 번 밀기도 하므로 `turns`로는 가르지 못한다.
     pushed.onfinish = () => {
-      if (mine === turns) leaving = null;
+      if (pushed === pushing) leaving = null;
     };
   }
 
@@ -354,7 +357,9 @@
   {#each shown as segment (segment.start)}
     {const at = $derived(pageIn(segment))}
     {const room = $derived(roomFor(Math.max(0, at)))}
+    <!-- 틀은 접근성 트리에 넣지 않는다. 숨길 때마다 빠지고 들어가면 글이 새로 붙은 것이 된다. -->
     <div
+      role="none"
       class={[
         'clip',
         {
@@ -424,6 +429,14 @@
   */
   .silent:not(.leaving) :global([data-p]),
   .before:not(.leaving) :global([data-p]:not(:last-child)) {
+    visibility: hidden;
+  }
+
+  /*
+    앞 조각은 틀도 숨긴다. 보이면 글을 끌어 고르다 여백에 닿았을 때 Chromium이 가장 가까운 글로 앞 조각을
+    골라, 선택이 지금 장의 처음까지 뒤집힌다. article은 따로 보이게 두므로 위에서 남긴 문단은 읽힌다.
+  */
+  .before:not(.leaving) {
     visibility: hidden;
   }
 
