@@ -11,7 +11,12 @@ import {
   mockUpdateMeta,
   variedBooks,
 } from '../../../src/lib/ipc/mock/library';
-import { manyCandidates, mockCandidates, MockReader } from '../../../src/lib/ipc/mock/reader';
+import {
+  finishedCandidates,
+  manyCandidates,
+  mockCandidates,
+  MockReader,
+} from '../../../src/lib/ipc/mock/reader';
 import { mockProblemReport } from '../../../src/lib/ipc/mock/problem-report';
 import {
   mockAddToWork,
@@ -66,7 +71,7 @@ import { themeFromUrl } from './theme-param';
 // &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
-// &choose[=many]      어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이다
+// &choose[=many|finished]  어느 책에서 이어 읽을지 묻는다. many면 후보가 스무 권이고, finished면 다 읽은 책이 있다
 // &indexing            index_ready 알림이 올 때까지 장 색인을 만드는 중이다
 // &detected=<이름>     인코딩을 이것으로 틀리게 감지했다. 책은 UTF-8이다
 // &preview_ms=<밀리초>, &change_ms=<밀리초>  미리보기를 늦게 주고, 인코딩과 줄 잇기를 늦게 바꾼다
@@ -89,7 +94,7 @@ import { themeFromUrl } from './theme-param';
 // &search_start=<코드>  처음 한 번 그 오류로 검색하지 못한다
 // &search_late         첫 검색 요청이, 시험이 창에 search-arrive를 보낼 때 도착한다
 // ?reader_segment=<코드>  그 명령이 실패한다. 시험이 창에 recover 이벤트를 보내면 낫는다
-// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션은
+// 책을 열고 닫은 차례와 저장한 위치는 <html data-reads>에, 책마다의 위치와 닫지 않은 세션, 다 읽은 책은
 // <html data-shelf>에 적는다. 시험이 창에 book-event 이벤트를 보내면(detail이 BookEvent) 책의 채널로
 // 넘긴다
 // replace-file 이벤트를 보내면 원본이 다른 내용으로 바뀐 것으로 본다. fail-open 이벤트를 보내면(detail이
@@ -172,7 +177,9 @@ const failOnce = (name: string) => {
   if (code) throw { code, retry: retryable.includes(code) };
 };
 
-const choices = params.get('choose') === 'many' ? manyCandidates : mockCandidates;
+const choices =
+  { many: manyCandidates, finished: finishedCandidates }[params.get('choose') ?? ''] ??
+  mockCandidates;
 const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'lighthouse', {
   at: Number(params.get('at') ?? 0),
   candidates: params.has('choose') ? choices : null,
@@ -189,6 +196,7 @@ const recordShelf = () => {
   const shelf = {
     positions: Object.fromEntries(reader.positions),
     sessions: reader.sessions,
+    finished: [...reader.finished],
     overrides: Object.fromEntries(reader.overrides),
     bookmarks: Object.fromEntries(
       [...reader.bookmarks].map(([book, marks]) => [book, marks.map(({ byte }) => byte)]),
