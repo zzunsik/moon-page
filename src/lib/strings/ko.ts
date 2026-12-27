@@ -212,6 +212,7 @@ export const ko = {
   'settings.unwrap': '끊긴 줄 이어 붙이기',
   'settings.app': '앱',
   'settings.update': '업데이트 확인',
+  'settings.shortcuts': '단축키 보기',
   'settings.data_folder.note': '데이터를 복사해 두려면 앱을 닫고 이 폴더를 통째로 복사하세요.',
 
   'about.title': '앱 정보',
@@ -299,8 +300,8 @@ export const ko = {
   'keys.prev_result': '이전 결과',
   'keys.bookmark': '북마크 추가',
   'keys.bookmarks': '북마크 목록',
-  'keys.open_bar': '도구 막대 열기',
-  'keys.close': '닫기',
+  'keys.open_bar': '도구 막대 열고 닫기',
+  'keys.close': '열린 것 닫기',
   'keys.settings': '설정',
   'keys.open_files': '파일 열기',
   'keys.library': '책 닫고 서재로',
