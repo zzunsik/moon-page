@@ -199,7 +199,7 @@
 |---|---|---|---|
 | KEY-01 | 모든 기능을 키보드만으로 쓴다 | v1 | 조사 [원칙] 4. NF-A11Y-04 |
 | KEY-02 | 기본 키 지도는 고정한다. 상용 리더 앱과 Windows 앱에서 흔히 쓰는 키를 따라 어색하지 않게 한다. → ↓ PgDn Space는 다음, ← ↑ PgUp은 이전. 세부 표는 9.2다. #9에서 9.2 표를 그대로 최종 키 지도로 확정했다([DESIGN.md 10장](DESIGN.md#10-키-지도결정-d3-5)) | v1 | 협의(9장 `keyboard-shortcuts` 소유자 요구), 조사 [원칙] 4, [R 후보] R6 |
-| KEY-03 | 단축키 목록 화면(F1) | v1 | 협의(9장 `keyboard-shortcuts`) |
+| KEY-03 | 단축키 목록 화면(F1, 설정의 [단축키 보기]) | v1 | 협의(9장 `keyboard-shortcuts`) |
 | KEY-04 | 키 바꾸기 | 이후 | 협의(9장 `keyboard-shortcuts`) |
 
 ### 3.10 데이터 (DATA)

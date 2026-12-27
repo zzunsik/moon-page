@@ -213,6 +213,7 @@ export const ko = {
   'settings.unwrap': '끊긴 줄 이어 붙이기',
   'settings.app': '앱',
   'settings.update': '업데이트 확인',
+  'settings.shortcuts': '단축키 보기',
   'settings.data_folder.note': '데이터를 복사해 두려면 앱을 닫고 이 폴더를 통째로 복사하세요.',
 
   'about.title': '앱 정보',
