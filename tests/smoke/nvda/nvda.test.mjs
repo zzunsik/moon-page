@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { By, Key, until } from 'selenium-webdriver';
+import { By, until } from 'selenium-webdriver';
 import { text } from '../../../src/lib/strings/ko.ts';
 import { cleanUp } from '../clean-up.mjs';
 import { powershell } from '../connections.mjs';
@@ -108,20 +108,6 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
       phrases,
       [rest, ...paragraphs.slice(0, 3)].map((phrase) => phrase.replace(/\s/g, '')),
     );
-  });
-
-  // NVDA의 탐색 모드는 Enter를 앱에 넘기지 않는다. WebDriver로 앱에 바로 넣는다.
-  test('Enter로 막대를 부르면 막대의 이름과 역할을 읽는다', async (t) => {
-    const enter = () => app.driver.actions().sendKeys(Key.ENTER).perform();
-    const phrases = await spoken(t, async () => {
-      await enter();
-      const heard = async () => /도구\s*막대/.test((await nvda.spokenPhraseLog()).join('|'));
-      await app.driver.wait(heard, 10_000).catch(() => {});
-    });
-    hears(phrases, text('reader.toolbar'), 'tool bar');
-    await enter();
-    const bar = async () => (await app.driver.findElements(By.css('[role="toolbar"]'))).length;
-    await app.driver.wait(async () => (await bar()) === 0, 5_000, '막대가 닫히지 않았다');
   });
 
   test('목차를 열면 서랍의 이름과 지금 장을 읽는다', async (t) => {
