@@ -424,11 +424,12 @@
   }
 
   /*
-    앞 조각은 바로 앞의 문단만, 읽는 곳을 한 번 따라간 뒤부터 읽힌다. 읽기 프로그램은 책을 열면 글의 맨
-    위에서 시작한다. 그때 앞 조각이 있으면 첫 ↓에 앞 장으로 가서 읽던 자리를 잃는다.
+    앞 조각은 마지막 열 문단만, 읽는 곳을 한 번 따라간 뒤부터 읽힌다. 읽기 프로그램은 책을 열면 글의 맨
+    위에서 시작한다. 그때 앞 조각이 있으면 첫 ↓에 앞 장으로 가서 읽던 자리를 잃는다. 한 문단만 두면, ↑를
+    빠르게 눌러 넘어갈 때 나머지가 NVDA에 닿기 전에 다음 ↑가 와서 책 제목으로 튄다.
   */
   .silent:not(.leaving) :global([data-p]),
-  .before:not(.leaving) :global([data-p]:not(:last-child)) {
+  .before:not(.leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
     visibility: hidden;
   }
 
