@@ -105,6 +105,7 @@ import { themeFromUrl } from './theme-param';
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
 // &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
 // &work_reorder=<코드>, &reader_next_file=<코드>  그 명령이 처음 한 번 실패한다
+// &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
@@ -117,7 +118,7 @@ import { themeFromUrl } from './theme-param';
 // &window_set_fullscreen=<코드>  전체 화면을 처음 한 번 바꾸지 못한다
 // ?info={…}            앱 정보(JSON). 적지 않은 값은 목의 것이다
 // &info_waits          시험이 창에 info-go 이벤트를 보낼 때까지 앱 정보 대화 상자에 주지 않는다
-// &app_info_again=<코드>  앱 정보 대화 상자에 처음 한 번 실패한다
+// ?app_info=<코드>     앱 정보를 읽지 못한다
 // &app_notices=<코드>  고지를 처음 한 번 읽지 못한다
 // &notices_waits      시험이 창에 notices-go 이벤트를 보낼 때마다 기다리던 고지를 준다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
@@ -158,8 +159,6 @@ function failIfAsked(command: string) {
   if (code) throw { code, retry: retryable.includes(code) };
 }
 
-/** 시작 화면이 버전을 물었는지. 그다음에 묻는 것은 앱 정보 대화 상자다. */
-let started = false;
 const calls: unknown[] = [];
 const record = (...call: unknown[]) => {
   calls.push(call);
@@ -317,11 +316,10 @@ async function addFolder(progress: Channel<FolderProgress>) {
 mockIPC(async (cmd, args) => {
   switch (cmd) {
     case 'app_info':
-      if (started && params.has('info_waits')) {
+      if (params.has('info_waits')) {
         await new Promise((resolve) => addEventListener('info-go', resolve, { once: true }));
       }
-      if (started) failOnce('app_info_again');
-      started = true;
+      failIfAsked(cmd);
       return { ...mockAppInfo, ...JSON.parse(params.get('info') ?? '{}') };
     case 'app_notices':
       record(cmd);
@@ -423,6 +421,9 @@ mockIPC(async (cmd, args) => {
       return Uint8Array.from(atob(file.default.split(',')[1]), (char) => char.charCodeAt(0)).buffer;
     }
     case 'library_list':
+      if (params.has('library_waits')) {
+        await new Promise((resolve) => addEventListener('library-go', resolve, { once: true }));
+      }
       failOnce(cmd);
       return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
     case 'library_relocate': {

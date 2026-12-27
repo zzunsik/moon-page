@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const ran = (page: Page) => page.locator('html').getAttribute('data-ran');
 
 async function open(page: Page, query: string) {
   await page.goto(`/app.html?${query}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 /** Tab을 누를 때마다 초점이 있는 단추의 이름. 앱 밖(브라우저)으로 나간 것은 빈 문자열이다. */

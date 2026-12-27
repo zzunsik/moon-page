@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 // docs/DESIGN.md 3.1절의 --bg와 --fg, 3.4절의 처음 사용자 색
 const light = 'rgb(251, 248, 241)';
@@ -20,7 +20,7 @@ const opener = (page: Page) => page.getByRole('button', { name: '설정', exact:
 async function start(page: Page, settings: object = {}, query: Record<string, string> = {}) {
   const params = new URLSearchParams({ settings: JSON.stringify(settings), ...query });
   await page.goto(`/app.html?${params}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 async function openSheet(page: Page, settings: object = {}, query: Record<string, string> = {}) {

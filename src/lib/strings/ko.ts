@@ -8,7 +8,6 @@
 export const ko = {
   'app.name': 'Moon Page',
   'start.version.loading': '버전 확인 중',
-  'start.version.ready': '버전 {version}',
   'start.version.failed': '버전을 불러오지 못했습니다.',
 
   'library.title': '서재',

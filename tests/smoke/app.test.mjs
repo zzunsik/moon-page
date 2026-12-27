@@ -50,12 +50,26 @@ describe('실제 앱', () => {
     assert.equal(await heading.getText(), text('library.title'));
   });
 
-  test('IPC로 받은 버전이 Cargo.toml의 버전과 같다', async () => {
-    const line = await app.driver.findElement(By.css('.version'));
-    await app.driver.wait(
-      until.elementTextIs(line, text('start.version.ready', { version })),
-      15_000,
-    );
+  test('앱 정보의 버전이 Cargo.toml의 버전과 같다', async () => {
+    const click = async (locator) => {
+      const control = await app.driver.wait(until.elementLocated(locator), 15_000);
+      // 시트의 바닥에 붙은 줄이 덮지 않게 가운데로 올린다.
+      await app.driver.executeScript("arguments[0].scrollIntoView({ block: 'center' })", control);
+      await control.click();
+    };
+    await click(By.css(`button[aria-label="${text('settings.open')}"]`));
+    await click(By.xpath(`//button[normalize-space()='${text('about.title')}']`));
+    const name = `dt[normalize-space()='${text('app.name')}']`;
+    const shown = By.xpath(`//dialog[@open]//${name}/following-sibling::dd[1]`);
+    const value = await app.driver.wait(until.elementLocated(shown), 15_000, '버전이 없다');
+    assert.equal(await value.getText(), version);
+
+    // 뒤의 시험은 서재에서 시작한다. 대화 상자, 시트 순으로 닫는다.
+    for (const css of ['dialog[open]', 'aside']) {
+      await app.driver.actions().sendKeys(Key.ESCAPE).perform();
+      const left = async () => (await app.driver.findElements(By.css(css))).length;
+      await app.driver.wait(async () => (await left()) === 0, 5_000, `닫히지 않았다: ${css}`);
+    }
   });
 
   // `perf`를 켜지 않은 빌드다. 배포 빌드도 같은 기능으로 만든다(docs/architecture.md 9장).
@@ -77,11 +91,8 @@ describe('실제 앱', () => {
   });
 
   test('다 뜬 시작 화면을 찍는다', async () => {
-    const line = await app.driver.wait(until.elementLocated(By.css('.version')), 15_000);
-    await app.driver.wait(
-      until.elementTextIs(line, text('start.version.ready', { version })),
-      15_000,
-    );
+    const empty = await app.driver.wait(until.elementLocated(By.css('main h2')), 15_000);
+    await app.driver.wait(until.elementTextIs(empty, text('library.empty.title')), 15_000);
     await app.capture('start');
   });
 });

@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { ErrorCode } from '../../src/lib/ipc/types/ErrorCode';
-import { expect, test } from './screens';
+import { expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -11,7 +11,7 @@ const sentence = (page: Page) => page.getByText('바람이 불자 등대의 불�
 
 async function open(page: Page, query = '') {
   await page.goto(`/app.html?${query}`);
-  await expect(page.getByText('버전 9.8.7')).toBeVisible();
+  await libraryShown(page);
 }
 
 /** Rust가 보낸 것처럼 알림을 보낸다. */
@@ -334,7 +334,7 @@ test.describe('파일 열기 대화상자', () => {
 
   test('오류 대화 상자가 떠 있으면 띄우지 않는다', async ({ page }) => {
     await open(page, 'error=not_text');
-    // 버전 문구가 대화 상자보다 먼저 보일 수 있다.
+    // 서재가 대화 상자보다 먼저 보일 수 있다.
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Control+o');
     await page.keyboard.press('Escape');
