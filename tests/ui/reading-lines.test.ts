@@ -430,31 +430,34 @@ const topLine = (page: Page) =>
   });
 
 /**
- * 접근성 트리에서 그 줄이 시작하는 곳에 있는 블록의 수. NVDA는 `display`가 `inline`이 아닌 것을 블록으로 보고, 블록
- * 앞뒤에서 줄을 나눈다(gecko_ia2.cpp, storage.cpp).
+ * 접근성 트리에서 `line`의 바로 앞과 바로 뒤에 블록의 경계가 있는지. NVDA는 `display`가 `inline`이 아닌 것을 블록으로
+ * 보고, 블록 앞뒤에서 줄을 나눈다(gecko_ia2.cpp, storage.cpp).
  */
-async function blocksBefore(page: Page, text: string): Promise<number> {
+async function blockEdges(page: Page, line: string): Promise<{ before: boolean; after: boolean }> {
   const client = await page.context().newCDPSession(page);
   const { nodes } = await client.send('Accessibility.getFullAXTree');
   await client.send('DOM.getDocument');
-  let blocks = 0;
+  const edges = { before: false, after: false };
   for (const { ignored, role, backendDOMNodeId } of nodes) {
     if (ignored || role?.value !== 'generic') continue;
     const { object } = await client.send('DOM.resolveNode', { backendNodeId: backendDOMNodeId });
     const { result } = await client.send('Runtime.callFunctionOn', {
       objectId: object.objectId,
       returnByValue: true,
-      arguments: [{ value: text }],
+      arguments: [{ value: line }],
       functionDeclaration: `function (text) {
-        if (!(this instanceof Element) || !this.closest('[data-p]')) return false;
+        if (!(this instanceof Element) || !this.closest('[data-p]')) return [false, false];
+        if (getComputedStyle(this).display === 'inline') return [false, false];
         const line = [...document.querySelectorAll('[data-line]')].find((each) => each.textContent === text);
-        const starts = this.contains(line) || this.nextElementSibling === line;
-        return starts && getComputedStyle(this).display !== 'inline';
+        const around = this.contains(line);
+        return [around || this.nextElementSibling === line, around || this.previousElementSibling === line];
       }`,
     });
-    if (result.value) blocks += 1;
+    const [before, after] = result.value as [boolean, boolean];
+    edges.before ||= before;
+    edges.after ||= after;
   }
-  return blocks;
+  return edges;
 }
 
 test.describe('긴 문단의 중간에서 다시 열면 화면의 첫 글자가 든 줄이 초점을 받는다', () => {
@@ -509,14 +512,24 @@ test.describe('긴 문단의 중간에서 다시 열면 화면의 첫 글자가 
         expect(top.inside, '문단의 첫 줄이 아니다').toBe(true);
         expect(await focused()).toEqual([`${top.text} none`]);
         expect(await page.locator('[data-line][tabindex]').count()).toBe(0);
-        // 쪽이 파일의 줄 처음에서 시작하면 NVDA의 줄도 늘 거기서 시작한다.
-        expect(await blocksBefore(page, top.text)).toBe(top.starts ? 0 : 1);
+        // 파일에서 줄을 바꾼 곳은 언제나 NVDA의 줄이 나뉘는 곳이다.
+        expect(await blockEdges(page, top.text)).toEqual({
+          before: !top.starts,
+          after: !top.text.endsWith('\n'),
+        });
         const drawn = await places(page, `[data-seg="${top.seg}"] p`);
         await join(page);
         expect(moved(await places(page, `[data-seg="${top.seg}"] p`), drawn)).toEqual([]);
       });
     }
   }
+});
+
+test('문단의 첫 줄에서 다시 열면 그 줄의 끝에서만 NVDA의 줄이 나뉜다', async ({ page }) => {
+  const [line, next] = readingLines(mockBook('long').segments[2].paragraphs[0].t);
+  expect(next).toBeTruthy();
+  await open(page, '쪽', `long&library=6&open=3&at=${mockBook('long').segments[2].start}`);
+  await expect.poll(() => blockEdges(page, line)).toEqual({ before: false, after: true });
 });
 
 for (const view of viewNames) {
