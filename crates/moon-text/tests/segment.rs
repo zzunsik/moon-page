@@ -253,6 +253,45 @@ fn indented_continuation_lines_keep_their_source() {
     }
 }
 
+/// 대사와 지문을 한 줄씩 쓴 글. 화면은 이 LF에서 줄을 바꾼다(#239).
+#[test]
+fn line_breaks_inside_paragraphs_stay_and_keep_their_source() {
+    let scenes: Vec<String> = (1..=60)
+        .map(|i| {
+            format!(
+                "“{i}번째 배가 보여?”\n이안이 물었다.  \n     별 {i}개\n\t노인은 대답하지 않았다."
+            )
+        })
+        .collect();
+    let indented: Vec<String> = scenes
+        .iter()
+        .map(|scene| {
+            let (first, _) = scene.split_once('\n').unwrap();
+            format!("\u{3000}{scene}\n\u{3000}{first}\n\u{3000}{first}\n\u{3000}{first}\n\u{3000}{first}")
+        })
+        .collect();
+    for (form, text) in [
+        (Form::BlankLine, scenes.join("\n\n")),
+        (Form::Indent, indented.join("\n")),
+    ] {
+        for newline in ["\n", "\r\n", "\r"] {
+            for encoding in ENCODINGS {
+                let mut book = Book::new(encoding, &text.replace('\n', newline));
+                assert_eq!(book.format.form, form, "문단 형태를 잘못 판정했다");
+                let segment = book.segments(None).at(0).unwrap();
+                let found: Vec<&str> = segment
+                    .paragraphs
+                    .iter()
+                    .map(|one| one.text.as_str())
+                    .filter(|text| text.contains('\n'))
+                    .collect();
+                assert_eq!(found, scenes, "{newline:?}: 문단 안의 줄이 파일과 다르다");
+                assert_places(&segment, book.bytes(), encoding);
+            }
+        }
+    }
+}
+
 #[test]
 fn broken_bytes_and_surrogate_pairs_do_not_shift_places() {
     // "가", 깨진 첫 바이트, "나", 깨진 두 바이트, "다."

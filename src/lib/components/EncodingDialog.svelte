@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { EncodingPreview } from '../ipc/types/EncodingPreview';
+  import { showModal } from '../modal';
   import { isSecondClick } from '../reader/press';
   import { activeTheme } from '../state/theme.svelte';
   import { encodingName, text } from '../strings/ko';
@@ -23,9 +24,10 @@
   let dialog: HTMLDialogElement;
 
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     // 줄이 넘치면 브라우저는 스크롤 칸에 초점을 둔다. 바로 화살표로 고르게 고른 줄로 옮긴다.
     dialog.querySelector<HTMLInputElement>('input:checked')?.focus();
+    return gone;
   });
 
   function onsubmit(event: SubmitEvent) {

@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { appInfo, appOpenExternal } from '../ipc/commands';
+  import { showModal } from '../modal';
   import { alerts } from '../state/alerts.svelte';
   import { ProblemReportCopy } from '../state/problem-report.svelte';
   import { activeTheme } from '../state/theme.svelte';
@@ -18,7 +19,7 @@
   let readingNotices = $state(false);
   let dialog: HTMLDialogElement;
 
-  onMount(() => dialog.showModal());
+  onMount(() => showModal(dialog));
 
   async function openRepository() {
     try {
