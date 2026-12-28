@@ -226,6 +226,8 @@ export class OpenBook {
   #askedNext = false;
   /** 책의 마지막 조각을 펴서 다음 파일을 미리 물었는지. */
   #preparedNext = false;
+  /** 다음 파일을 물은 횟수. 미리 물은 답은 뒤에 또 물었으면 버린다. */
+  #nextAsks = 0;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
   /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
@@ -436,6 +438,7 @@ export class OpenBook {
    */
   async loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
     this.#askedNext = true;
+    this.#nextAsks += 1;
     try {
       const next = await readerNextFile(this.#session!);
       if (this.#closed) return null;
@@ -453,9 +456,14 @@ export class OpenBook {
    */
   async prepareNext(): Promise<void> {
     this.#preparedNext = true;
-    // 까닭은 Rust가 로그에 남긴다.
-    const next = await readerNextFile(this.#session!).catch(() => null);
-    if (!this.#closed) this.next = next;
+    this.#nextAsks += 1;
+    const mine = this.#nextAsks;
+    try {
+      const next = await readerNextFile(this.#session!);
+      if (!this.#closed && mine === this.#nextAsks) this.next = next;
+    } catch {
+      // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
+    }
   }
 
   /**

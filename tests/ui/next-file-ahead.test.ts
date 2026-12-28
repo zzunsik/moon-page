@@ -339,3 +339,116 @@ test('스크롤 모드에서는 글 끝의 카드가 한 번만 읽히고, 모�
   await change(page, { 'reader.mode': 'scroll' });
   await expectAfterBook(page, inCard);
 });
+
+const wheel = async (page: Page) => {
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, 120);
+};
+for (const [name, at, move] of [
+  ['휠로 넘긴', last.start, wheel],
+  ['읽기 프로그램이 앞 쪽의 글을 읽은', 999_999, (page: Page) => read(page, last.paragraphs[1].t)],
+  ['창을 줄인', 999_999, (page: Page) => page.setViewportSize({ width: 700, height: 500 })],
+  ['글자를 키운', 999_999, (page: Page) => change(page, { 'typo.size': 30 })],
+] as const) {
+  test(`단추에 초점이 있다가 ${name} 뒤의 Space는 다음 파일을 열지 않는다`, async ({ page }) => {
+    await open(page, { at });
+    await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+    await button(page, '이어 읽기').focus();
+    const before = await visible(page);
+    await move(page);
+    await expect.poll(async () => (await visible(page)).text).not.toBe(before.text);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    expect(await opens(page)).toEqual([7]);
+  });
+}
+
+test('보이는 글이 그대로면 단추의 초점도 그대로다', async ({ page }) => {
+  await open(page);
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await button(page, '이어 읽기').focus();
+  const before = (await visible(page)).text;
+  for (const text of [lastText, finished, next, '이어 읽기']) await read(page, text);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: width + 1, height });
+  await change(page, { 'reader.theme': 'dark' } as Partial<Settings>);
+  await page.waitForTimeout(300);
+  expect((await visible(page)).text).toBe(before);
+  await expect(button(page, '이어 읽기')).toBeFocused();
+});
+
+/** 다음 파일을 처음 물은 답만 늦게 온다. */
+const late = (first: { ms: number; code?: string }) =>
+  `&next_first=${encodeURIComponent(JSON.stringify(first))}`;
+
+test('미리 물은 답이 늦게 실패해도 나온 카드가 남는다', async ({ page }) => {
+  await open(page, { query: late({ ms: 1200, code: 'io' }) });
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(card(page)).toBeVisible();
+  // 앞 장에 갔다가 돌아와도 마지막 장의 첫 쪽부터 보인다.
+  await page.keyboard.press('Control+PageUp');
+  await page.keyboard.press('Control+PageUp');
+  await page.keyboard.press('Control+PageDown');
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveCount(0);
+});
+
+test('다시 찾은 뒤에 미리 물은 답이 늦게 와도 찾은 파일을 이어 읽을 수 있다', async ({ page }) => {
+  await open(page, { query: `&works_missing=8${late({ ms: 2500 })}` });
+  await page.keyboard.press('PageDown');
+  await card(page).getByRole('button', { name: '다시 찾기' }).click();
+  await expect(card(page).getByRole('button', { name: '이어 읽기' })).toBeFocused();
+  await page.waitForTimeout(3000);
+  await expect(card(page).getByRole('button', { name: '이어 읽기' })).toBeFocused();
+});
+
+test('마지막 장에서 앞 장으로 돌아오면 다음 파일이 읽히지 않는다', async ({ page }) => {
+  await open(page, { at: last.start });
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await press(page, 'PageUp');
+  await expect.poll(() => spot(page)).toMatch(new RegExp(`^${book.segments.at(-2)!.start} `));
+  await page.waitForTimeout(300);
+  expect(await heard(page)).not.toContain(finished);
+  expect(await heard(page)).not.toContain('단추: 이어 읽기');
+});
+
+test('마지막 장을 편 책이 다른 책에 합쳐지면 그 책의 다음 파일이 읽힌다', async ({ page }) => {
+  await open(page);
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent('book-event', {
+        detail: { type: 'identity', kind: 'merged', book: 8, saved_byte: null },
+      }),
+    ),
+  );
+  await expectAfterBook(page, [
+    '소금바람 연대기 101-200화 파일을 다 읽었습니다.',
+    '다음 파일: 소금바람 연대기 201-250화',
+    '단추: 이어 읽기',
+  ]);
+});
+
+test('마지막 문단만 골라 복사하면 다음 파일이 읽히지 않을 때와 같다', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page);
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  const paragraph = page.locator('.clip:not(.hidden) [data-p]').last();
+  const copies = async () => {
+    await paragraph.click({ clickCount: 3, position: { x: 30, y: 10 } });
+    await page.evaluate(() => document.execCommand('copy'));
+    const one = await page.evaluate(() => navigator.clipboard.readText());
+    await page.evaluate(() => {
+      document.execCommand('selectAll');
+      document.execCommand('copy');
+    });
+    return [one, await page.evaluate(() => navigator.clipboard.readText())];
+  };
+  const copied = await copies();
+  expect(copied[0]).toContain(lastText);
+  await page.evaluate(() => document.querySelector<HTMLElement>('.tail')!.remove());
+  expect(copied).toEqual(await copies());
+});

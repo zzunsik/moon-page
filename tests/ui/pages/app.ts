@@ -109,6 +109,7 @@ import { themeFromUrl } from './theme-param';
 // &open=<번호>         ?book=이 있을 때 여는 책. 적지 않으면 1이다
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
 // &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
+// &next_first={…}     다음 파일을 처음 물은 답만 물은 때의 것을 `ms`만큼 늦게 주거나 `code`로 실패한다(JSON)
 // &work_reorder=<코드>  그 명령이 처음 한 번 실패한다
 // &reader_next_file=<코드>  그 명령이 처음 두 번 실패한다. 책의 끝을 펴고 미리 묻는 것과 끝을 넘겨 묻는 것이다
 // &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
@@ -170,6 +171,10 @@ const record = (...call: unknown[]) => {
   calls.push(call);
   document.documentElement.dataset.calls = JSON.stringify(calls);
 };
+interface MockLateNext {
+  ms: number;
+  code?: string;
+}
 /** `reader_next_file`이 아직 실패할 횟수. */
 let nextFileFails = 2;
 /** 주소에 `이름=<코드>`가 있으면 처음 한 번 그 오류로 실패한다. */
@@ -480,7 +485,18 @@ mockIPC(async (cmd, args) => {
         nextFileFails -= 1;
         failIfAsked(cmd);
       }
-      return mockNextFile(works, books, reader.bookOf((args as { session: number }).session));
+      {
+        const next = mockNextFile(
+          works,
+          books,
+          reader.bookOf((args as { session: number }).session),
+        );
+        const first = JSON.parse(params.get('next_first') ?? 'null') as MockLateNext | null;
+        params.delete('next_first');
+        if (first) await new Promise((done) => setTimeout(done, first.ms));
+        if (first?.code) throw { code: first.code, retry: retryable.includes(first.code) };
+        return next;
+      }
     case 'library_update_meta': {
       record(cmd, args);
       const { book, title, author } = args as {

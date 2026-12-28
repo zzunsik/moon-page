@@ -129,6 +129,34 @@
     untrack(settle);
   });
 
+  /** 화면에 보이지 않는 `tail`. */
+  let after = $state<HTMLElement>();
+  /** `after`에 초점이 왔을 때 보이던 글. */
+  let shownThen = '';
+
+  /** 편 쪽과 다음 쪽의 첫 글자. 쪽 번호가 같아도 글을 다시 배치하면 달라진다. */
+  function shownText(): string {
+    const article = articleOf(current);
+    const first = (at: number) =>
+      firstPlace(
+        article,
+        (rect) => pageOf(article, rect) < at,
+        (rect) => pageOf(article, rect) > at,
+      )?.place;
+    return JSON.stringify([current.start, first(page), first(page + 1)]);
+  }
+
+  // 보이지 않는 단추에 초점이 남으면, 쪽을 옮겨 읽다가 누른 Space가 그 단추를 누른다. 읽기 프로그램이 단추를
+  // 읽는 동안에는 쪽이 그대로라 초점을 두고, 다른 글이 보일 때만 놓는다. 앞 장으로 가서 단추가 사라졌을 때와
+  // 같다(#204).
+  $effect(() => {
+    void [current, page, box.width, box.height, spread, typo];
+    untrack(() => {
+      const focused = document.activeElement;
+      if (after?.contains(focused) && shownText() !== shownThen) (focused as HTMLElement).blur();
+    });
+  });
+
   function fetchSide(direction: Direction): Promise<void> {
     const from = current;
     const mine = loading;
@@ -422,7 +450,11 @@
       </article>
     </div>
   {/each}
-  {#if atLast && tail}<div class="tail">{@render tail()}</div>{/if}
+  {#if atLast && tail}
+    <div class="tail" bind:this={after} onfocusin={() => (shownThen = shownText())}>
+      {@render tail()}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -466,6 +498,11 @@
     pointer-events: none;
     user-select: none;
     white-space: nowrap;
+  }
+
+  /* 문단을 흐름에 두면 마지막 문단을 골라 복사할 때 끝에 줄바꿈이 더 붙는다(Chromium). */
+  .tail :global(p) {
+    position: absolute;
   }
 
   /*
