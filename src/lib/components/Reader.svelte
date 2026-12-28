@@ -42,7 +42,6 @@
   import CandidateDialog from './CandidateDialog.svelte';
   import type { EncodingPreview } from '../ipc/types/EncodingPreview';
   import type { SeekTo } from '../ipc/types/SeekTo';
-  import type { SegmentAt } from '../ipc/types/SegmentAt';
   import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import EncodingBand from './EncodingBand.svelte';
   import EncodingDialog from './EncodingDialog.svelte';
@@ -311,27 +310,16 @@
     place.focus({ preventScroll: true });
   }
 
-  /** 화면 읽기 프로그램이 책 제목이 아니라 `at`의 문단부터 읽게 한다. */
-  function readAt(place: () => SegmentAt | null | undefined) {
-    readFrom(() => {
-      const at = place();
-      return (
-        at && main?.querySelector<HTMLElement>(`[data-b="${at.segment.paragraphs[at.para].b}"]`)
-      );
-    });
-  }
-
-  // 본문을 새로 그렸으면 옮겨 간 자리부터 읽게 한다.
+  // 본문을 새로 그렸으면 화면 읽기 프로그램이 책 제목이 아니라 보이는 첫 문단부터 읽게 한다.
   $effect(() => {
     if (!content) return;
-    const at = untrack(() => (book.landing === 'end' ? null : book.at));
-    readAt(() => at ?? content?.top());
-  });
-
-  // 이미 보이는 검색 결과를 고르면 본문을 새로 그리지 않는다.
-  $effect(() => {
-    const { found } = book;
-    if (found) readAt(() => found.at);
+    readFrom(() => {
+      const top = settledContent()?.top();
+      return (
+        top &&
+        main?.querySelector<HTMLElement>(`[data-seg="${top.segment.start}"] [data-p="${top.para}"]`)
+      );
+    });
   });
 
   async function closeGuide() {

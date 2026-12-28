@@ -3,6 +3,7 @@ const HOLD_MS = 100;
 
 /** 지금 초점을 잠깐 받은 문단. */
 let held: HTMLElement | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
 let frame = 0;
 
 /**
@@ -24,19 +25,30 @@ export function readFrom(find: () => HTMLElement | null | undefined): void {
 }
 
 function hold(paragraph: HTMLElement) {
+  release();
   held = paragraph;
   paragraph.tabIndex = -1;
   paragraph.focus({ preventScroll: true });
-  setTimeout(() => {
-    const kept = document.activeElement === paragraph;
-    if (kept) paragraph.blur();
-    paragraph.removeAttribute('tabindex');
-    if (held === paragraph) held = null;
-    if (!kept) return;
-    // 거두기만 하면 다음 Tab이 문서의 처음이 아니라 이 문단의 뒤에서 시작한다.
-    const { body } = document;
-    body.tabIndex = -1;
-    body.focus({ preventScroll: true });
-    body.removeAttribute('tabindex');
-  }, HOLD_MS);
+  timer = setTimeout(release, HOLD_MS);
+  // 독자가 먼저 움직이면 초점을 주지 않았을 때와 같게 한다. 브라우저가 그 키나 누르기를 처리하기 전에 거둔다.
+  addEventListener('keydown', release, true);
+  addEventListener('pointerdown', release, true);
+}
+
+function release() {
+  if (!held) return;
+  const paragraph = held;
+  held = null;
+  clearTimeout(timer);
+  removeEventListener('keydown', release, true);
+  removeEventListener('pointerdown', release, true);
+  const kept = document.activeElement === paragraph;
+  if (kept) paragraph.blur();
+  paragraph.removeAttribute('tabindex');
+  if (!kept) return;
+  // 거두기만 하면 다음 Tab이 문서의 처음이 아니라 이 문단의 뒤에서 시작한다.
+  const { body } = document;
+  body.tabIndex = -1;
+  body.focus({ preventScroll: true });
+  body.removeAttribute('tabindex');
 }
