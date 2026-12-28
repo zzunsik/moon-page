@@ -573,7 +573,8 @@ test.describe('문단이 초점을 갖고 있는 동안 독자가 먼저 움직�
   /** 다시 열고, 문단이 초점을 받은 때에 시계를 멈춘다. 러너가 느려도 0.1초가 지나지 않는다. */
   async function stopWhileHeld(page: Page) {
     await toLibrary(page);
-    await page.clock.pauseAt(Date.now() + 60_000);
+    // 화면의 시계는 앞서 멈춘 만큼 실제보다 앞서 있다.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10_000);
     await openAgain(page);
     const held = () => page.evaluate(() => document.activeElement!.matches('[data-p]'));
     for (let i = 0; i < 100 && !(await held()); i += 1) await page.clock.runFor(10);
