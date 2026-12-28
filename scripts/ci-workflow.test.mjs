@@ -640,7 +640,7 @@ describe('릴리스 워크플로(release.yml, installer.yml)', () => {
       commands.endsWith(
         'node scripts/release.mjs confirm "$TAG" "$SHA" ' +
           'gh release create "$TAG" release/*.exe release/SHA256SUMS ' +
-          '--verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
+          '--verify-tag --title "$TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
       ),
       commands,
     );
