@@ -33,35 +33,73 @@ function edgeOf(paragraph: Element, end: boolean): Spot {
   return [paragraph, end ? paragraph.childNodes.length : 0];
 }
 
+/** 점 (`x`, `y`)에 있는 글의 자리. 문단이 아니거나 다른 것에 가렸으면 `null`이다. */
+function spotAt(article: Element, x: number, y: number): Spot | null {
+  const paragraph = document.elementFromPoint(x, y)?.closest('[data-p]');
+  if (!paragraph || !article.contains(paragraph)) return null;
+  const caret = document.caretPositionFromPoint(x, y);
+  return caret && [caret.offsetNode, caret.offset];
+}
+
 /**
  * 글 밖의 점 (`x`, `y`)에서 끝낼 자리. 옆이면 같은 높이에 있는 줄의 처음이나 끝, 위나 아래면 그 단의 처음이나
  * 끝이다. 위아래에서도 `x`를 따르면, 마지막 줄에서 시작해 아래로 나갈 때 선택이 앞으로 뒤집힌다.
  */
-function spotIn(view: DOMRect, { article, spread }: Shown, x: number, y: number, from: Range) {
+function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: number, from: Range) {
   const { columns, gap } = spread;
   const step = (view.width + gap) / columns;
   const columnAt = (left: number) => Math.floor((left - view.left + gap / 2) / step);
   const column = Math.min(Math.max(0, columnAt(x)), columns - 1);
+
+  // 줄의 경계를 따로 재면 1px쯤 어긋나, 글 안에서 여백으로 넘어갈 때 다른 줄이 된다. 단의 가장자리에 물어 글
+  // 안과 같은 답을 쓴다.
+  const left = view.left + column * step;
+  const edge = spotAt(article, Math.min(Math.max(left + 1, x), left + step - gap - 1), y);
+  if (edge) return edge;
+
+  /** 줄의 높이. 글자는 그 가운데에 있다. */
+  const line = parseFloat(getComputedStyle(article).lineHeight);
+  const middleOf = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
+  const paragraphAt = (para: number) => article.querySelector(`[data-p="${para}"]`);
   const isBefore = (rect: DOMRect) => {
     const its = columnAt(rect.left);
     if (its !== column) return its < column;
-    return rect.bottom <= y || (rect.top <= y && (rect.left + rect.right) / 2 < x);
+    const top = middleOf(rect) - line / 2;
+    return top + line <= y || (top <= y && (rect.left + rect.right) / 2 < x);
   };
-  const isAfter = (rect: DOMRect) => !isBefore(rect);
+  const find = () => firstPlace(article, isBefore, (rect) => !isBefore(rect))?.place ?? null;
 
-  const place = firstPlace(article, isBefore, isAfter)?.place;
-  const paragraph = place && article.querySelector(`[data-p="${place.para}"]`);
-  if (!paragraph) return null;
+  let place = find();
+  if (place?.ch === 0) {
+    const above = [...(paragraphAt(place.para - 1)?.getClientRects() ?? [])].at(-1);
+    const below = paragraphAt(place.para)?.getClientRects()[0];
+    const between =
+      above &&
+      below &&
+      columnAt(above.left) === column &&
+      columnAt(below.left) === column &&
+      above.bottom <= y &&
+      y < below.top;
+    if (between) {
+      // 문단 사이의 빈 곳은 가까운 줄로 친다.
+      const upper = y - above.bottom < below.top - y;
+      y = upper ? above.bottom - line / 2 : below.top + line / 2;
+      place = find();
+    }
+  }
+
+  const paragraph = place && paragraphAt(place.para);
+  if (!place || !paragraph) return null;
   // 글이 모두 점보다 앞에 있으면 마지막 글자가 나온다.
   if (isBefore(rectAt(article, place)!)) return edgeOf(paragraph, true);
   const next = rangeOf(article, place, 1);
   const spot: Spot = next ? [next.startContainer, next.startOffset] : edgeOf(paragraph, false);
   // 뒤로 고를 때 다음 문단의 처음에서 끝내면 복사한 글에 빈 줄이 붙는다.
-  const before = place.ch === 0 && article.querySelector(`[data-p="${place.para - 1}"]`);
+  const before = place.ch === 0 && paragraphAt(place.para - 1);
   return before && from.comparePoint(...spot) > 0 ? edgeOf(before, true) : spot;
 }
 
-/** 글 안의 자리를 낱말이나 문단의 끝으로 옮긴다. 브라우저는 선택을 한 번 바꾸면 고르던 단위를 잊는다. */
+/** 글 안의 자리를 낱말이나 문단의 끝으로 옮긴다. */
 function snap([node, offset]: Spot, count: number, end: boolean): Spot {
   const element = node instanceof Element ? node : node.parentElement;
   const paragraph = count > 2 && element?.closest('[data-p]');
@@ -77,6 +115,8 @@ function snap([node, offset]: Spot, count: number, end: boolean): Spot {
 /** `view` 안의 글을 끄는 동안을 지켜본다. 돌려준 함수를 부르면 그만둔다. */
 export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => void {
   let stop = () => {};
+  // Chromium 128부터 있다. 그보다 오래된 웹뷰에서는 브라우저가 고른 그대로 둔다.
+  if (!('caretPositionFromPoint' in document)) return stop;
 
   function fix(press: Press) {
     const { at, picked, count } = press;
@@ -84,14 +124,13 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
     const selection = document.getSelection();
     const now = shown();
     // 끄는 동안 다른 조각으로 넘어갔으면 시작한 글이 화면에 없다.
-    if (!at || !picked || !selection?.focusNode || !now.article.contains(picked.startContainer))
-      return;
-    const inText = now.article.contains(document.elementFromPoint(at.x, at.y));
-    if (inText && !(press.changed && count > 1)) return;
-
-    let spot: Spot | null = [selection.focusNode, selection.focusOffset];
-    if (inText) spot = snap(spot, count, picked.comparePoint(...spot) >= 0);
-    else spot = spotIn(view.getBoundingClientRect(), now, at.x, at.y, picked);
+    if (!at || !picked || !selection || !now.article.contains(picked.startContainer)) return;
+    let spot = spotAt(now.article, at.x, at.y);
+    if (spot) {
+      // 선택을 한 번 바꾸면 브라우저가 누른 곳이나 고르던 단위를 잊는다. 그 뒤로는 글 안에서도 여기서 정한다.
+      if (!press.changed) return;
+      if (count > 1) spot = snap(spot, count, picked.comparePoint(...spot) >= 0);
+    } else spot = spotNear(view.getBoundingClientRect(), now, at.x, at.y, picked);
     if (!spot) return;
     press.changed = true;
     // 처음 고른 낱말이나 문단은 어느 쪽으로 끌어도 남는다.
@@ -119,7 +158,7 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
       stop();
     };
 
-    const onmousemove = ({ buttons, clientX: x, clientY: y }: MouseEvent) => {
+    const onpointermove = ({ buttons, clientX: x, clientY: y }: PointerEvent) => {
       // 창 밖에서 놓은 것을 듣지 못했다.
       if (!(buttons & 1)) return stop();
       if (!press.picked) {
@@ -138,7 +177,8 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => fix(press));
     };
-    addEventListener('mousemove', onmousemove, { signal });
+    // `mousemove`는 자리의 소수를 버려, 화면 배율이 125%면 브라우저와 다른 줄을 고르기도 한다.
+    addEventListener('pointermove', onpointermove, { signal });
     // 움직이자마자 놓거나 복사하면 그리기 전에 온다.
     addEventListener('mouseup', finish, { signal, capture: true });
     addEventListener('keydown', () => fix(press), { signal, capture: true });

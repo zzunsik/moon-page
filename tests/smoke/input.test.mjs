@@ -185,7 +185,7 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await input.move([right + 200, middle[1]], middle, 20_000);
   });
 
-  test('글을 끌다가 네 여백이나 창 밖으로 나가도 보이는 글만 골라지고 복사된다', async (t) => {
+  test('글을 끌다가 네 여백이나 창 밖으로 나가도, 조금 비스듬해도 보이는 글만 골라지고 복사된다', async (t) => {
     const at = await putWindow(app.driver, input, [400, 200, 1000, 700]);
     await input.front();
     await hideBar();
@@ -228,6 +228,11 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
       ['왼쪽 여백', [view.left / 2, y], plain([head])],
       ['아래 여백', [x, (view.bottom + height) / 2], below],
       ['위 여백', [x, (view.top + 20) / 2 + 10], above],
+      // 손은 똑바로 옆으로 가지 않는다. 줄이 차지하는 높이(35px) 안에서 벗어난다.
+      ['오른쪽 여백, 14px 위', [(view.right + width) / 2, y - 14], plain([tail])],
+      ['오른쪽 여백, 14px 아래', [(view.right + width) / 2, y + 14], plain([tail])],
+      ['왼쪽 여백, 14px 위', [view.left / 2, y - 14], plain([head])],
+      ['왼쪽 여백, 14px 아래', [view.left / 2, y + 14], plain([head])],
       ['창 밖 오른쪽', [width + 100, y], plain([tail])],
       ['창 밖 왼쪽', [-100, y], plain([head])],
       ['창 밖 아래', [x, height + 60], below],

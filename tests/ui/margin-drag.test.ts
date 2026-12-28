@@ -347,3 +347,294 @@ test('여백에서 놓은 뒤 Shift+방향키로 쪽 끝을 넘겨 고를 수 �
   expect(text.startsWith(bottom.expected.text)).toBe(true);
   expect(text.length).toBeGreaterThan(bottom.expected.text.length);
 });
+
+/** 고른 글의 방향과 글. 빈칸은 하나로 친다. */
+const picked = (page: Page) =>
+  page.evaluate(() => {
+    const selection = getSelection()!;
+    const range = document.createRange();
+    range.setStart(selection.anchorNode!, selection.anchorOffset);
+    const back = range.comparePoint(selection.focusNode!, selection.focusOffset) < 0;
+    const text = String(selection).replace(/\s+/g, ' ').trim();
+    return `${text === '' ? '·' : back ? '←' : '→'} ${text}`;
+  });
+
+for (const { name, columns, book, settings } of [
+  { name: '1단', columns: '1', book: 'short', settings: {} },
+  { name: '2단', columns: '2', book: 'short', settings: {} },
+  {
+    name: '1단, 줄 간격과 문단 간격을 가장 넓게',
+    columns: '1',
+    book: 'short',
+    settings: { 'typo.line_height': 2.4, 'typo.paragraph_spacing': 1 },
+  },
+  {
+    name: '2단, 줄 간격과 문단 간격을 가장 넓게',
+    columns: '2',
+    book: 'short',
+    settings: { 'typo.line_height': 2.4, 'typo.paragraph_spacing': 1 },
+  },
+  {
+    name: '문단 안에서 줄을 바꾼 글',
+    columns: '1',
+    book: 'lines',
+    settings: { 'typo.paragraph_spacing': 1 },
+  },
+  {
+    // 화면 배율이 125%나 150%면 포인터의 자리에 소수가 붙는다.
+    name: '줄 간격을 가장 좁게, 0.2px씩',
+    columns: '1',
+    book: 'lines',
+    settings: { 'typo.line_height': 1.4 },
+  },
+] as const) {
+  for (const [turns, column] of [
+    [0, 0],
+    [1, 0],
+    ...(columns === '2' ? [[0, 1] as const, [1, 1] as const] : []),
+  ] as const) {
+    test(`글 안의 줄 끝과 바로 옆 여백에서 같은 글이 골라진다: ${name}, ${turns + 1}번째 쪽 ${column + 1}번째 단`, async ({
+      page,
+    }) => {
+      const [width, height, size] = columns === '1' ? [960, 720, 19] : [1500, 800, 28];
+      await page.setViewportSize({ width, height });
+      await openBook(page, book, {
+        'reader.columns': columns,
+        'typo.size': size,
+        ...settings,
+      });
+      await press(page, 'PageDown', turns);
+      const all = await glyphs(page);
+      const box = await page.evaluate(() => {
+        const { left, right } = document.querySelector('.view')!.getBoundingClientRect();
+        return { left, right };
+      });
+      const from = pressAt(all, column);
+      const y = Math.round(all[from].y);
+      const [far, step] = name.includes('0.2px') ? [15, 0.2] : [name.includes('넓게') ? 70 : 40, 1];
+      // 줄과 줄 사이를 모두 지난다. 문단 사이의 빈 곳은 아래 시험에서 본다.
+      const points = await page.evaluate(
+        ({ y, far, step, left, right }) => {
+          const found: { side: string; text: number; margin: number; y: number }[] = [];
+          for (let i = 0; i <= (2 * far) / step; i += 1)
+            for (const [side, text, margin] of [
+              ['왼쪽', left + 1, left - 24],
+              ['오른쪽', right - 1, right + 24],
+            ] as const) {
+              const at = y + Math.round((i * step - far) * 10) / 10;
+              if (document.elementFromPoint(text, at)?.closest('[data-p]'))
+                found.push({ side, text, margin, y: at });
+            }
+          return found;
+        },
+        { y, far, step, ...box },
+      );
+      expect(points.length).toBeGreaterThan(50);
+      const walk = async (where: 'text' | 'margin') => {
+        const found: Record<string, string> = {};
+        await drag(page, all[from]);
+        for (const point of points) {
+          await page.mouse.move(point[where], point.y);
+          found[`${point.side} ${(point.y - y).toFixed(1)}`] = await picked(page);
+        }
+        await page.mouse.up();
+        await unselect(page);
+        return found;
+      };
+      const outside = await walk('margin');
+      // 글 안에서 고르는 것은 앱이 끼어들지 못하게 하고 브라우저에 맡긴다.
+      await page.evaluate(() => {
+        addEventListener('mousedown', (event) => event.stopImmediatePropagation(), true);
+      });
+      expect(outside).toEqual(await walk('text'));
+    });
+  }
+}
+
+test('문단 사이의 빈 곳과 같은 높이의 여백에서는 가까운 줄까지 골라진다', async ({ page }) => {
+  await open(page, '1', { 'typo.line_height': 2.4, 'typo.paragraph_spacing': 1 });
+  await press(page, 'PageDown');
+  const all = await glyphs(page);
+  const { left, right, gaps } = await page.evaluate(() => {
+    const { left, right } = document.querySelector('.view')!.getBoundingClientRect();
+    const boxes = [...document.querySelectorAll('.clip:not(.hidden) [data-p]')]
+      .flatMap((paragraph) => [...paragraph.getClientRects()])
+      .filter((box) => box.left >= left && box.right <= right + 1);
+    const gaps = boxes.slice(1).map((box, i) => ({ top: boxes[i].bottom, bottom: box.top }));
+    return { left, right, gaps };
+  });
+  expect(gaps.length).toBeGreaterThan(3);
+  for (const { top, bottom } of gaps) {
+    for (const [near, y, line] of [
+      ['위', top + 3, top - 20],
+      ['아래', bottom - 3, bottom + 20],
+    ] as const) {
+      const row = all.filter((each) => onLine(each, line));
+      const from = all.indexOf(row[Math.floor(row.length / 2)]);
+      await drag(page, all[from], { x: left - 24, y });
+      expect
+        .soft(await chosen(page), `${near} 줄, 왼쪽`)
+        .toEqual({ text: join(all.slice(all.indexOf(row[0]), from)), back: true });
+      await page.mouse.move(right + 24, y);
+      expect
+        .soft(await chosen(page), `${near} 줄, 오른쪽`)
+        .toEqual({ text: join(all.slice(from, all.indexOf(row.at(-1)!) + 1)), back: false });
+      await page.mouse.up();
+      await unselect(page);
+    }
+  }
+});
+
+for (const line_height of [1.85, 2.4]) {
+  test(`옆 여백으로 끌다 위아래로 조금 벗어나도 뒤집히지 않는다: 줄 간격 ${line_height}`, async ({
+    page,
+  }) => {
+    await open(page, '1', { 'typo.line_height': line_height, 'typo.paragraph_spacing': 1 });
+    for (const turns of [0, 1]) {
+      await press(page, 'PageDown', turns);
+      const all = await glyphs(page);
+      const from = pressAt(all, 0);
+      const list = await margins(page, all, from);
+      // 줄이 차지하는 높이의 절반에서 1px 모자란 만큼이다.
+      const most = Math.floor((19 * line_height) / 2) - 1;
+      for (const { name, to, expected } of list) {
+        if (!/왼쪽|오른쪽/.test(name)) continue;
+        await drag(page, all[from]);
+        for (let off = -most; off <= most; off += 1) {
+          await page.mouse.move(to.x, to.y + off);
+          expect.soft(await chosen(page), `${name}, ${off}px`).toEqual(expected);
+        }
+        await page.mouse.up();
+        await unselect(page);
+      }
+    }
+  });
+}
+
+for (const [name, clicks] of [
+  ['두 번', 2],
+  ['세 번', 3],
+] as const) {
+  test(`${name} 눌러 여백에 나갔다가 다른 문단의 처음이나 끝으로 돌아와도 나가지 않은 때와 같다`, async ({
+    page,
+  }) => {
+    await open(page, '1');
+    await press(page, 'PageDown');
+    const all = await glyphs(page);
+    const from = pressAt(all, 0);
+    const [out] = await margins(page, all, from);
+    // 문단마다 첫 글자와 마지막 글자의 왼쪽과 오른쪽 절반.
+    const spots = await page.evaluate(() => {
+      const view = document.querySelector('.view')!.getBoundingClientRect();
+      const found: Point[] = [];
+      for (const paragraph of document.querySelectorAll('.clip:not(.hidden) [data-p]')) {
+        const node = paragraph.lastChild;
+        if (!(node instanceof Text)) continue;
+        for (const at of [0, node.length - 1]) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, width, top, height } = range.getBoundingClientRect();
+          if (left < view.left || left > view.right) continue;
+          for (const part of [0.2, 0.8])
+            found.push({ x: left + width * part, y: top + height / 2 });
+        }
+      }
+      return found;
+    });
+    expect(spots.length).toBeGreaterThan(12);
+    const pick = async (to: Point, through?: Point) => {
+      await page.mouse.move(all[from].x, all[from].y);
+      for (let count = 1; count <= clicks; count += 1) {
+        if (count > 1) await page.mouse.up({ clickCount: count - 1 });
+        await page.mouse.down({ clickCount: count });
+      }
+      if (through) await page.mouse.move(through.x, through.y, { steps: 2 });
+      await page.mouse.move(to.x, to.y, { steps: 2 });
+      const { text } = await chosen(page);
+      await page.mouse.up({ clickCount: clicks });
+      await unselect(page);
+      return text;
+    };
+    const [straight, returned]: string[][] = [[], []];
+    for (const each of spots) {
+      straight.push(await pick(each));
+      returned.push(await pick(each, out.to));
+    }
+    expect(returned).toEqual(straight);
+  });
+}
+
+test('문단의 마지막 줄에서 여백으로 끌어도 끝에 줄바꿈이 붙지 않는다', async ({ page }) => {
+  await open(page, '1', { 'typo.paragraph_spacing': 1 });
+  await press(page, 'PageDown');
+  const { right, ends } = await page.evaluate(() => {
+    const view = document.querySelector('.view')!.getBoundingClientRect();
+    const ends: { x: number; y: number; gap: number; text: string }[] = [];
+    for (const paragraph of document.querySelectorAll('.clip:not(.hidden) [data-p]')) {
+      const node = paragraph.lastChild;
+      if (!(node instanceof Text)) continue;
+      const range = document.createRange();
+      range.setStart(node, node.length - 3);
+      range.setEnd(node, node.length - 2);
+      const { left, width, top, bottom } = range.getBoundingClientRect();
+      if (left < view.left || left > view.right) continue;
+      const box = [...paragraph.getClientRects()].at(-1)!;
+      const text = node.data.slice(-3);
+      ends.push({ x: left + width / 4, y: (top + bottom) / 2, gap: box.bottom + 5, text });
+    }
+    return { right: view.right, ends };
+  });
+  expect(ends.length).toBeGreaterThan(3);
+  for (const { x, y, gap, text } of ends) {
+    // 같은 줄, 그리고 문단 사이의 빈 곳에서 이 문단에 가까운 쪽.
+    for (const to of [
+      { x: right + 24, y },
+      { x: right + 24, y: gap },
+      { x: right - 4, y: gap },
+    ]) {
+      await drag(page, { x, y }, to);
+      expect.soft(await page.evaluate(() => String(getSelection()))).toBe(text);
+      await page.mouse.up();
+      await unselect(page);
+    }
+  }
+});
+
+test('글 밖을 지나 다시 글로 들어가도 어디서 눌렀든 누른 곳부터 골라진다', async ({ page }) => {
+  await open(page, '2');
+  await press(page, 'PageDown');
+  const all = await glyphs(page);
+  const middle = all[pressAt(all, 0)];
+  const line = all.filter((each) => each.column === 0 && onLine(each, middle.y));
+  const target = pressAt(all, 1);
+  const { view, gap } = await page.evaluate(() => {
+    const { left, right } = document.querySelector('.view')!.getBoundingClientRect();
+    return { view: { left, right }, gap: (left + right) / 2 };
+  });
+  // 글자마다, 그리고 줄 끝의 빈 곳에서 누른다.
+  const end = line.at(-1)!;
+  const starts = [
+    ...line.map((glyph) => ({ x: glyph.x, y: glyph.y, from: all.indexOf(glyph) })),
+    { x: gap - 75, y: end.y, from: all.indexOf(end) + 1 },
+  ];
+  for (const { x, y, from } of starts) {
+    for (const [name, out, to] of [
+      ['단 사이를 지나 둘째 단', { x: gap, y }, target],
+      ['왼쪽 여백에서 첫째 단의 위', { x: view.left / 2, y }, 3],
+      ['오른쪽 여백에서 둘째 단', { x: view.right + 20, y }, target],
+    ] as const) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(out.x, out.y);
+      await page.mouse.move(all[to].x, all[to].y);
+      const expected =
+        to < from
+          ? { text: join(all.slice(to, from)), back: true }
+          : { text: join(all.slice(from, to)), back: false };
+      expect.soft(await chosen(page), `${from}번째 글자, ${name}`).toEqual(expected);
+      await page.mouse.up();
+      await unselect(page);
+    }
+  }
+});
