@@ -363,7 +363,7 @@
     if (first.start === bookStart && before.every((each) => whole.has(each))) return;
     gathering = true;
     try {
-      const { added, start } = await loadBefore(first, (from) => load(from, 'prev'));
+      const { added, start } = await loadBefore(first, (from) => load(from, 'prev'), before);
       if (start) bookStart = (added[0] ?? first).start;
       // 그사이 멈췄거나 앞의 글을 뺐으면 쓰지 않는다. 다시 넘으면 다시 받는다.
       if (!alive || clearing === undefined || shown[0].start > first.start) return;

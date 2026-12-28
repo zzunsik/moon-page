@@ -7,7 +7,7 @@
  */
 
 /** NVDA의 "한 줄의 최대 문자 수" 기본값. UTF-16으로 세고 줄바꿈 글자도 센다. 바꾼 값은 앱이 알 수 없다. */
-const LINE_CHARS = 100;
+export const LINE_CHARS = 100;
 
 const characters = new Intl.Segmenter('ko', { granularity: 'grapheme' });
 

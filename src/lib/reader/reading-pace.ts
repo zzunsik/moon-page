@@ -1,5 +1,5 @@
 import type { Segment } from '../ipc/types/Segment';
-import { readingLines } from './reading-lines';
+import { LINE_CHARS, readingLines } from './reading-lines';
 
 /**
  * 한 줄에 이만큼(ms)보다 덜 걸리면 빠르게 읽는 것이다. 앱이 글을 바꾸면 그것을 일으킨 키에서 140ms쯤 뒤에
@@ -79,20 +79,23 @@ export const FEW_LINES = 60;
 /** 거슬러 읽을 때 한 번에 붙이는 양(줄). 장마다 붙이면 그때마다 NVDA의 키 처리와 겹칠 수 있다(#214). */
 const MANY_LINES = 300;
 
+/** 줄 수의 어림. 쪽을 넘길 때마다 세므로 `readingLines`로 나누지 않는다. 나누면 큰 장에서 메모리가 두 배가 된다. */
 export const lineCount = ({ paragraphs }: Segment) =>
-  paragraphs.reduce((sum, { t }) => sum + readingLines(t).length, 0);
+  paragraphs.reduce((sum, { t }) => sum + Math.max(1, Math.ceil(t.length / LINE_CHARS)), 0);
 
 /**
- * `first`보다 앞의 조각을 거슬러 읽기에 넉넉할 만큼 받는다. 책의 처음에 닿았으면 `start`가 참이다. 조각 하나가
- * 길 수 있어 `KEEP_CHARS`의 절반에서도 그친다.
+ * `first`보다 앞의 조각을 거슬러 읽기에 넉넉할 만큼 받는다. `have`는 이미 앞에 있는 조각이다. 책의 처음에
+ * 닿았으면 `start`가 참이다. 긴 장을 여럿 받으면 메모리가 크게 늘어, `KEEP_CHARS`의 4분의 1에서도 그친다.
  */
 export async function loadBefore(
   first: Segment,
   load: (from: number) => Promise<Segment | null>,
+  have: readonly Segment[] = [],
 ): Promise<{ added: Segment[]; start: boolean }> {
   const added: Segment[] = [];
-  let [lines, chars] = [0, 0];
-  while (lines < MANY_LINES && chars < KEEP_CHARS / 2) {
+  let lines = have.reduce((sum, each) => sum + lineCount(each), 0);
+  let chars = charsIn(have);
+  while (lines < MANY_LINES && chars < KEEP_CHARS / 4) {
     const segment = await load((added[0] ?? first).start);
     if (!segment) return { added, start: true };
     added.unshift(segment);
