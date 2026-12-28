@@ -809,8 +809,9 @@ export class OpenBook {
   #handle(event: BookEvent): void {
     switch (event.type) {
       case 'identity':
+        // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다. 새 답이 오기 전에 앞의 답으로 다른 파일을 열지 않게 한다.
+        if (event.book !== this.#book) this.next = null;
         this.#book = event.book;
-        // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다.
         if (this.#askedNext) void this.loadNext();
         else if (this.#preparedNext) void this.prepareNext();
         if (event.kind === 'new_edition') {
