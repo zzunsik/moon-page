@@ -363,7 +363,7 @@ export const cases = [...themeCases, ...contrastCases];
  * 그때그때 다르다(#188). 누르려는 단추가 움직이면 Playwright는 다른 자리로 스크롤해 다시 누르고, 스크롤한
  * 뒤에 글이 다시 놓이면 브라우저가 스크롤을 옮긴다.
  */
-async function steady(page: Page): Promise<void> {
+export async function steady(page: Page): Promise<void> {
   await page.evaluate(async () => {
     do {
       await document.fonts.ready;
