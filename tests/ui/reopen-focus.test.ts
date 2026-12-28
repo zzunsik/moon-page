@@ -125,8 +125,13 @@ const firstShown = (page: Page) =>
 const saves = (page: Page) =>
   page.evaluate(() => (document.documentElement.dataset.reads ?? '').split('["save"').length - 1);
 
-/** 초점이 오가고도 남을 만큼 기다린다. */
-const settle = (page: Page) => page.waitForTimeout(700);
+/** 초점이 오가고도 남을 만큼 기다린다. 느린 러너에서는 쪽을 미는 움직임이 더 늦게 끝나기도 한다. */
+async function settle(page: Page) {
+  await page.waitForTimeout(700);
+  await expect
+    .poll(() => page.evaluate(() => document.getAnimations().length), '움직임이 끝났다')
+    .toBe(0);
+}
 
 /** 잠깐 초점을 받게 하느라 붙인 `tabindex`가 남은 요소의 수. */
 const leftovers = (page: Page) => page.locator('[data-p][tabindex], body[tabindex]').count();
