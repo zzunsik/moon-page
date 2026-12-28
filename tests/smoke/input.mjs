@@ -20,6 +20,7 @@ public static class Device {
     [FieldOffset(0)] public int type;
     [FieldOffset(8)] public int x;
     [FieldOffset(12)] public int y;
+    [FieldOffset(16)] public int wheel;
     [FieldOffset(20)] public uint mouseFlags;
     [FieldOffset(8)] public ushort key;
     [FieldOffset(10)] public ushort scan;
@@ -181,6 +182,15 @@ public static class Device {
       if (part == 1) return;
     }
   }
+  /** 화면의 (x, y)로 포인터를 옮겨 휠을 delta만큼 굴린다. 한 칸은 120이고 음수가 아래쪽이다. */
+  public static void Roll(double x, double y, int delta) {
+    MoveTo(x, y);
+    Thread.Sleep(100);
+    var input = new Input();
+    input.wheel = delta;
+    input.mouseFlags = 0x800; // MOUSEEVENTF_WHEEL
+    Send(input);
+  }
 }`;
 
 /** 표기와 Windows의 가상 키 번호. 글자와 숫자는 그 글자의 번호다. */
@@ -248,6 +258,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     },
     /** 화면의 픽셀 `from`에서 `to`까지 1초에 `speed` 픽셀로 옮긴다. */
     move: (from, to, speed = 1_500) => call(`[Device]::Move(${[...from, ...to, speed].join()})`),
+    /** 화면의 픽셀 `at`에서 휠을 굴린다. 한 칸은 120이고 음수가 아래쪽이다. */
+    roll: (at, delta) => call(`[Device]::Roll(${[...at, delta].join()})`),
     async close() {
       shell.stdin.end();
       await exited;
