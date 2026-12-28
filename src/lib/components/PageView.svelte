@@ -329,6 +329,9 @@
     report();
   }
 
+  /** 스크롤 모드와 달리 붙이는 조각이 보이는 글을 밀지 않는다. */
+  export const settled = () => true;
+
   /** 지금 화면에 걸친 조각. */
   export function shownSegments(): Segment[] {
     return [current];

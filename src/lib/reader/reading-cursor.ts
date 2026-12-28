@@ -6,24 +6,26 @@ const HOLD_MS = 100;
 /** 지금 초점을 잠깐 받은 문단. */
 let held: HTMLElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let frame = 0;
 
 /**
  * 화면 읽기 프로그램이 `find`가 주는 문단부터 읽게 한다(#212). 초점을 잠깐 주었다가 거둔다. 초점이 어디든
- * 있으면 가져가지 않는다.
+ * 있으면 가져가지 않는다. `find`가 `'later'`를 주면 다음 프레임에 다시 묻는다. 돌려준 함수를 부르면 그만둔다.
  *
  * NVDA의 읽는 곳은 초점을 받은 요소로 옮겨 가고, 초점을 거두어도 그대로다. 선택이나 주소의 `#`은 따라오지
  * 않는다. 문단에 그대로 두면 화면을 새로 그릴 때 초점을 잃는다.
  */
-export function readFrom(find: () => HTMLElement | null | undefined): void {
-  cancelAnimationFrame(frame);
-  // 사라진 단추의 초점을 본문으로 옮기는 일이 먼저 끝나게 한다.
-  frame = requestAnimationFrame(() => {
+export function readFrom(find: () => HTMLElement | null | undefined | 'later'): () => void {
+  let frame = 0;
+  const look = () => {
     const focused = document.activeElement!;
     if (focused !== document.body && focused !== held) return;
     const paragraph = find();
-    if (paragraph) hold(paragraph);
-  });
+    if (paragraph === 'later') frame = requestAnimationFrame(look);
+    else if (paragraph) hold(paragraph);
+  };
+  // 사라진 단추의 초점을 본문으로 옮기는 일이 먼저 끝나게 한다.
+  frame = requestAnimationFrame(look);
+  return () => cancelAnimationFrame(frame);
 }
 
 function hold(paragraph: HTMLElement) {

@@ -17,6 +17,8 @@ interface Watched {
   others: string[];
   /** 문단이 초점을 갖고 있던 시간(ms). */
   held: number[];
+  /** 문단이 초점을 갖고 있는 동안 글이 붙거나 빠진 횟수. */
+  shifts: number[];
   /** 초점을 받을 때 화면에 없던 문단. */
   unseen: string[];
   /** 본문에서 초점 테두리가 보인 것. */
@@ -32,6 +34,7 @@ const watch = (page: Page) =>
       paragraphs: [],
       others: [],
       held: [],
+      shifts: [],
       unseen: [],
       outlines: [],
       spots: [],
@@ -72,10 +75,20 @@ const watch = (page: Page) =>
     document.addEventListener(
       'focusout',
       ({ target }) => {
-        if (paragraphOf(target as Element)) watched.held.push(performance.now() - since);
+        if (!paragraphOf(target as Element)) return;
+        watched.held.push(performance.now() - since);
+        watched.shifts.push(shifts);
+        shifts = 0;
       },
       true,
     );
+    let shifts = 0;
+    new MutationObserver((changes) => {
+      const moved = changes.some(({ addedNodes, removedNodes }) =>
+        [...addedNodes, ...removedNodes].some((node) => (node as Element).matches?.('[data-seg]')),
+      );
+      if (moved && paragraphOf(document.activeElement)) shifts += 1;
+    }).observe(document, { childList: true, subtree: true });
     const look = () => {
       checkOutline();
       const clip = document.querySelector('.clip:not(.hidden)');
@@ -561,6 +574,27 @@ test.describe('다시 연 뒤에도 전과 같다', () => {
 const focusedRegion = async (page: Page) =>
   (await focused(page)).replace(/^(button 서재|div 본문).*$/, '$1');
 
+test.describe('스크롤 모드에서는 앞뒤 글을 다 붙인 뒤에 초점을 준다', () => {
+  // 초점을 준 뒤에 위에 글이 붙으면 NVDA가 초점을 받은 문단이 아니라 새로 붙은 장의 제목으로 간다.
+  for (const ms of [0, 5, 40, 150]) {
+    for (const how of ['파일로 열기', '이어 읽기', '장 옮기기'] as const) {
+      test(`${how}, 조각이 ${ms}ms 늦게 옴`, async ({ page }) => {
+        await open(page, `short&slow=${ms}`, { 'reader.mode': 'scroll' });
+        await toSecondPage(page);
+        if (how === '장 옮기기') {
+          await page.mouse.click(480, 400);
+          await forget(page);
+          await toChapter(page, 'PageDown', starts[2]);
+        } else {
+          await reopen(page, how);
+        }
+        await pointsAtPage(page);
+        expect((await watched(page)).shifts).toEqual([0]);
+      });
+    }
+  }
+});
+
 test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하던 자리에서 시작한다', () => {
   // 띠는 본문보다 앞에 있어, 문서의 처음에서 시작하면 띠의 단추가 먼저 초점을 받는다.
   const bands = [
@@ -581,7 +615,7 @@ test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하�
   async function released(page: Page) {
     await expect.poll(async () => (await watched(page)).held.length).toBe(1);
     expect(await focused(page)).toBe('body');
-    // Tab을 누르기 전에 다른 요소를 거치면 NVDA의 읽는 곳이 그리로 옮겨 가기도 한다.
+    // Tab을 누르기 전에 다른 요소가 초점을 받으면 화면 읽기 프로그램에 전해진다.
     expect((await watched(page)).others, '문단 말고 초점을 받은 것').toEqual(['body']);
     expect(await leftovers(page)).toBe(0);
   }

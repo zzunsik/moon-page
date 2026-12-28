@@ -28,7 +28,7 @@ export function focusAside(element: HTMLElement): void {
 /**
  * Tab을 누르면 브라우저가 처리하기 전에 시작하던 자리를 되살린다. 그 자리에 초점을 주었다가 거둔다.
  *
- * 초점을 거둘 때 미리 하면 안 된다. NVDA의 읽는 곳이 그 자리로 옮겨 가거나 본문 밖으로 나가기도 한다(#212).
+ * 초점을 거둘 때 미리 하지 않는다. 다른 요소가 초점을 받은 것이 화면 읽기 프로그램에 전해진다(#212).
  */
 export function restoreTabStart({ key }: KeyboardEvent): void {
   if (key !== 'Tab' || !lost || !start || document.activeElement !== document.body) return;
