@@ -35,8 +35,11 @@
     children,
   }: Props = $props();
 
-  /** 컨트롤 밖에 그리는 초점 표시의 너비(px). 간격 2px과 선 2px이다. */
-  const FOCUS_RING = 4;
+  /**
+   * 초점이 있는 컨트롤의 위아래로 비워 둘 자리(px). 초점 표시의 간격 2px과 선 2px에 1px을 더했다. 라디오의
+   * 표시는 테두리 1px만큼 더 큰 줄이나 타일에 그리고, 스크롤한 자리도 1px 안에서 어긋난다(#236).
+   */
+  const FOCUS_RING = 5;
 
   const id = $props.id();
   let panel: HTMLElement;
@@ -124,6 +127,7 @@
   aria-labelledby="{id}-title"
   style:width="{width}px"
   style:--above="{above}px"
+  style:scroll-padding-top={side === 'right' ? `${FOCUS_RING}px` : undefined}
   style:scroll-padding-bottom={side === 'right' ? `${footerHeight + FOCUS_RING}px` : undefined}
 >
   <header>
