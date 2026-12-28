@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
-import { change, spot, visible } from './reading';
+import { change, press, spot, visible } from './reading';
 import { expect, test } from './screens';
 
 const book = mockBook('short');
@@ -122,16 +122,65 @@ for (const columns of ['1', '2'] as const) {
   });
 }
 
-test('앞 쪽을 편 채로 다음 파일을 읽으면 마지막 쪽이 펴진다', async ({ page }) => {
-  await open(page);
+test('읽던 중에 단추로 건너뛰기만 해서는 쪽과 저장한 자리가 바뀌거나 다 읽은 책이 되지 않는다', async ({
+  page,
+}) => {
+  await open(page, { volume: 8, at: last.start });
+  const [finished, next] = [
+    '소금바람 연대기 101-200화 파일을 다 읽었습니다.',
+    '다음 파일: 소금바람 연대기 201-250화',
+  ];
   await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
-  const end = await spot(page);
-  await page.keyboard.press('Home');
-  await expect.poll(() => spot(page)).not.toBe(end);
-  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
-  await read(page, finished);
-  await expect.poll(() => spot(page)).toBe(end);
+  await press(page, 'PageDown');
+  await page.waitForTimeout(300);
+  const before = [await spot(page), await shelf(page)];
+  for (const text of ['이어 읽기', next, finished]) await read(page, text);
+  await page.waitForTimeout(300);
+  expect([await spot(page), await shelf(page)]).toEqual(before);
+  expect((await shelf(page)).finished).not.toContain(8);
 });
+
+for (const columns of ['1', '2'] as const) {
+  test(`여백까지 끌어 고른 글이 다음 파일이 읽히지 않을 때와 같다: ${columns}단`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1500, height: 800 });
+    await open(page, { settings: { 'reader.columns': columns } });
+    await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+    const view = (await page.locator('.view').boundingBox())!;
+    const [left, right] = [view.x, view.x + view.width];
+    const [top, bottom] = [view.y, view.y + view.height];
+    const from = { x: left + 80, y: top + 60 };
+    const to = [
+      [left - 60, from.y],
+      [left - 60, top - 20],
+      [left - 60, bottom + 10],
+      [right + 60, from.y],
+      [right + 60, top - 20],
+      [right + 60, bottom + 10],
+      [from.x, top - 20],
+      [from.x, bottom + 10],
+      [right - 20, bottom - 20],
+    ];
+    const dragAll = async () => {
+      const picked: string[] = [];
+      for (const [x, y] of to) {
+        await page.evaluate(() => getSelection()!.removeAllRanges());
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + 50, from.y);
+        await page.mouse.move(x, y);
+        picked.push(await page.evaluate(() => getSelection()!.toString()));
+        await page.mouse.up();
+      }
+      return picked;
+    };
+    const picked = await dragAll();
+    expect(picked.every((each) => each.length > 0)).toBe(true);
+    await page.evaluate(() => document.querySelector<HTMLElement>('.tail')!.remove());
+    expect(await dragAll()).toEqual(picked);
+  });
+}
 
 test('앞 장에서 읽어 와도, 닫았다 다시 열어도 다음 파일이 읽힌다', async ({ page }) => {
   await open(page, { at: book.segments[1].start });

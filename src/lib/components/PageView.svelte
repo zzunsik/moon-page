@@ -420,11 +420,9 @@
       >
         <Article {segment} />
       </article>
-      {#if atLast && tail && segment === current}
-        <div class="tail" style:width="{box.width}px">{@render tail()}</div>
-      {/if}
     </div>
   {/each}
+  {#if atLast && tail}<div class="tail">{@render tail()}</div>{/if}
 </div>
 
 <style>
@@ -456,15 +454,18 @@
   }
 
   /*
-    책의 끝에 이어 읽힐 것. 어느 쪽보다 오른쪽에 두어 보이지 않게 한다. 읽기 프로그램이 읽으면 틀이
-    스크롤되고 `onscroll`이 마지막 쪽을 편다. ::after보다 안쪽이라야 가운데까지 스크롤된다.
+    책의 끝에 이어 읽힐 것. 화면에는 보이지 않는다. 조각의 틀(.clip) 안에 두지 않는다. 읽기 프로그램에서
+    단추로 건너뛰기만 해도 틀이 스크롤되어 마지막 쪽이 펴지고, 읽던 자리를 잃고 다 읽은 책이 된다(#204).
   */
   .tail {
     position: absolute;
-    top: 0;
-    left: 3900000px;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
     pointer-events: none;
     user-select: none;
+    white-space: nowrap;
   }
 
   /*

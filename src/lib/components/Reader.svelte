@@ -801,7 +801,7 @@
               onseen={(end, byReader) => book.seen(end, byReader)}
               onend={() => void (mode === 'page' ? book.prepareNext() : book.loadNext())}
               onpast={() => void past()}
-              tail={book.next ? tail : undefined}
+              tail={book.next && !nextPage ? tail : undefined}
               onerror={(reason, retry) => book.failed(reason, retry)}
             />
           </div>
