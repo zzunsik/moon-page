@@ -2,7 +2,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Candidate } from '../ipc/types/Candidate';
+  import { showModal } from '../modal';
   import { ago } from '../reader/ago';
+  import { percentOf, progressOf } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -27,15 +29,24 @@
   let dialog: HTMLDialogElement;
 
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     // 줄이 넘치면 브라우저는 스크롤 칸에 초점을 둔다. 바로 화살표로 고르게 고른 줄로 옮긴다.
     dialog.querySelector<HTMLInputElement>('input:checked')?.focus();
+    return gone;
   });
 
-  function details({ byte, size, last_opened_at, file_name }: Candidate): string {
-    const percent = byte !== null && size ? `${Math.floor((byte / size) * 100)}%` : null;
+  function readSoFar({ byte, size, finished }: Candidate): string | null {
+    if (finished) return text('library.status.done');
+    if (byte === null || !size) return null;
+    return text('reader.percent', {
+      percent: percentOf({ progress: progressOf(byte, size, false) }),
+    });
+  }
+
+  function details(candidate: Candidate): string {
+    const { last_opened_at, file_name } = candidate;
     const when = last_opened_at === null ? null : ago(last_opened_at);
-    return [percent, when, file_name].filter((each) => each !== null).join(' · ');
+    return [readSoFar(candidate), when, file_name].filter((each) => each !== null).join(' · ');
   }
 
   function onsubmit(event: SubmitEvent) {

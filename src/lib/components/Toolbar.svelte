@@ -40,10 +40,13 @@
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!step || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
     const all = buttons();
-    const index = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (index < 0) return;
+    const focused = document.activeElement;
+    // 막대 자체에 초점이 있으면 →는 첫 단추로, ←는 마지막 단추로 간다.
+    const index =
+      focused === bar && step < 0 ? all.length : all.indexOf(focused as HTMLButtonElement);
+    if (index < 0 && focused !== bar) return;
     event.preventDefault();
-    all[(index + step + all.length) % all.length].focus();
+    all[(index + step + all.length) % all.length]?.focus();
   }
 </script>
 
@@ -64,5 +67,10 @@
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
     color: var(--fg);
     font-size: var(--ui-md);
+  }
+
+  /* 막대는 창 끝까지 차서 바깥에 그리면 잘린다. */
+  div:focus-visible {
+    outline-offset: -2px;
   }
 </style>

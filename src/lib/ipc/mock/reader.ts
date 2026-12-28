@@ -46,6 +46,8 @@ interface Shape {
   contents?: boolean;
   /** 장 몇 개마다 장 제목 바로 위에 부 제목이 붙는다. */
   sections?: number;
+  /** 문단 안에서도 줄을 바꾼다. `blank`는 빈 줄로, `indent`는 전각 빈칸 들여쓰기로 문단을 나눈 파일이다. */
+  breaks?: 'blank' | 'indent';
 }
 
 const longTitle = (chapter: number) =>
@@ -102,6 +104,12 @@ const shapes = {
   fresh_sections: { chapters: 150, paragraphs: 3, long: false, windows: true, sections: 5 },
   /** `fresh`와 같지만 장 이름이 아주 길다. Rust는 40자가 넘는 줄을 제목으로 보지 않아 실제로는 이보다 짧다. */
   fresh_names: { chapters: 4, paragraphs: 5, long: false, windows: true, title: longTitle },
+  /** 문단 안에서도 줄을 바꾼 글(#239). 줄머리와 줄 끝에 빈칸이 있는 줄과, 화면보다 긴 줄도 있다. */
+  lines: { chapters: 3, paragraphs: 20, long: false, breaks: 'blank' },
+  /** `lines`와 글은 같고, 빈 줄 대신 들여쓰기로 문단을 나눈 파일이다. */
+  lines_indent: { chapters: 3, paragraphs: 20, long: false, breaks: 'indent' },
+  /** 가운데 장이 줄 4,000개짜리 문단 하나라 두 조각으로 나뉜다. */
+  lines_long: { chapters: 3, paragraphs: 3, long: true, breaks: 'blank' },
 } satisfies Record<string, Shape>;
 
 /** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
@@ -157,13 +165,15 @@ function write(shape: Shape, how?: string): Segment[] {
   const segments: Segment[] = [];
   let at = 0;
   let turn = 0;
+  /** 문단 앞의 들여쓰기와 문단 뒤의 줄바꿈(바이트). 문단의 글에는 들어가지 않는다. */
+  const [before, after] = shape.breaks === 'indent' ? [bytes('\u3000'), 1] : [0, BLANK];
   /** 앞의 `headings`개가 제목이다. */
   const add = (chapter: number, texts: string[], { headings = 0, continued = false } = {}) => {
     const start = at;
     const all = how ? hollow(texts, how, segments.length, headings > 0) : texts;
     const paragraphs = all.map((t, i): Paragraph => {
-      const b = at;
-      at += bytes(t) + BLANK;
+      const b = at + (i < headings ? 0 : before);
+      at = b + bytes(t) + after;
       return i < headings ? { b, t, heading: true } : { b, t };
     });
     segments.push({ start, end: at, chapter, ...(continued && { continued }), paragraphs });
@@ -174,6 +184,26 @@ function write(shape: Shape, how?: string): Segment[] {
       turn += 1;
       return `${sentences[(turn * 7) % sentences.length]} ${turn}번째 밤이었다.`;
     }).join(' ');
+  /** 줄 `count`개짜리 문단. Rust처럼 줄바꿈은 LF로, 줄머리와 줄 끝의 빈칸은 파일대로 둔다. */
+  const broken = (count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const kind = i % 6;
+      if (kind === 3) return paragraph(3);
+      turn += 1;
+      if (kind === 0) return `"${turn}번째 등불이 보여?"`;
+      if (kind === 1) return `이안이 ${turn}번째로 물었다.   `;
+      if (kind === 2) return `     ${turn}번째 별 하나`;
+      if (kind === 4) return `\t${turn}번째 별 둘${' '.repeat(80)}`;
+      return `노인은 ${turn}번째에도 대답하지 않았다.\u3000`;
+    })
+      .join('\n')
+      // 문단의 앞뒤 빈칸은 Rust가 뺀다.
+      .trim();
+  const shortLines = (count: number) =>
+    Array.from({ length: count }, () => {
+      turn += 1;
+      return `${turn}번째 별이 떴다.`;
+    }).join('\n');
 
   const titleOf = (chapter: number) =>
     shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
@@ -188,6 +218,12 @@ function write(shape: Shape, how?: string): Segment[] {
         chapter,
         Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1)),
       );
+    } else if (shape.breaks && shape.long && chapter === 1) {
+      add(chapter, [title, shortLines(2_800)], { headings: 1 });
+      add(chapter, [shortLines(1_200)], { continued: true });
+    } else if (shape.breaks) {
+      const body = Array.from({ length: shape.paragraphs }, (_, i) => broken((i % 7) + 1));
+      add(chapter, [title, ...body], { headings: 1 });
     } else if (shape.long && chapter === 1) {
       add(chapter, [title, `${paragraph(60)} ${'moonlight'.repeat(30)} ${paragraph(20)}`], {
         headings: 1,
@@ -324,6 +360,8 @@ function misread(text: string, encoding: string): { t: string; starts: number[] 
 const splitLines = (paragraphs: Paragraph[]): Paragraph[] =>
   paragraphs.flatMap(({ b, t, heading }) => {
     if (heading) return [{ b, t, heading }];
+    // 문단 안의 줄바꿈이 남은 글은 하드 랩으로 보지 않은 것이라 이은 줄도 없다.
+    if (t.includes('\n')) return [{ b, t }];
     let at = b;
     return t.split(/(?<=[.?!]"?) /).map((line) => {
       const one = { b: at, t: line };
@@ -456,6 +494,8 @@ interface Session {
   /** 어느 책의 파일인지 확인했다. 그 전의 위치는 책에 쓰지 않는다. */
   confirmed: boolean;
   unsaved: number | null;
+  /** 책을 다 읽었고 아직 쓰지 않았다. */
+  finished: boolean;
   /** 다시 열기 전의 세션. */
   resume: number | null;
   /** 열었을 때의 파일. */
@@ -478,6 +518,7 @@ interface Left {
   session: number;
   book: number;
   byte: number | null;
+  finished: boolean;
   chosen: Reading;
   version: number;
 }
@@ -510,6 +551,7 @@ const fail = (code: ErrorCode): AppError => ({ code, retry: false });
  * - 색인이 끝나기 전에는 목차가 `pending`이고, 장으로 가면 `index_pending`이다. 조각에도 장 번호가 없다.
  * - 북마크는 바이트 차례로 두고, 같은 바이트에 또 더하면 있던 것을 준다. 처음 연 책을 합치면(F-1) 북마크도
  *   옮기고, 후보에서 잘못 고른 책이면(F-2) 그 책에 둔다.
+ * - 다 읽은 책도 위치처럼 확인한 뒤에 적는다. 새 판으로 밝혀지면 앞에 적은 것을 지운다.
  * - 검색어를 세션보다 먼저 살핀다. 거절해도 앞 검색은 그대로 돌고, 새 검색을 시작하거나 닫으면 취소된다.
  *   더 나중에 누른 검색을 이미 받았으면 늦게 온 것은 찾지 않고 취소로 끝낸다.
  *
@@ -527,6 +569,8 @@ export class MockReader {
   readonly bookmarks = new Map<number, Bookmark[]>();
   /** 책마다 고른 것. */
   readonly overrides = new Map<number, Reading>();
+  /** 다 읽은 책. */
+  readonly finished = new Set<number>();
   #lastBookmark = 0;
   /** 읽는 방법을 바꾸고 북마크의 글을 아직 고치지 않은 책. */
   readonly #stale = new Set<number>();
@@ -551,8 +595,9 @@ export class MockReader {
     this.#book = mockBook(shape);
     this.#options = options;
     this.#indexed = !options.indexing;
-    for (const { book, byte } of options.candidates ?? []) {
+    for (const { book, byte, finished } of options.candidates ?? []) {
       if (byte !== null) this.positions.set(book, byte);
+      if (finished) this.finished.add(book);
     }
   }
 
@@ -584,6 +629,7 @@ export class MockReader {
         choosing: candidates,
         confirmed: false,
         unsaved: null,
+        finished: false,
         resume,
         version: this.#version,
       });
@@ -724,6 +770,18 @@ export class MockReader {
     return byte;
   }
 
+  /** `end` 뒤에 글이 없으면 참이다. `finish`면 그때 다 읽은 것으로 적는다. */
+  seenEnd(session: number, end: number, finish: boolean): boolean {
+    const reading = this.#reading(session);
+    if (reading.version !== this.#version) throw fail('file_changed');
+    const isLast = !this.#textOf(session).segments.some((segment) => segment.end > end);
+    if (isLast && finish) {
+      reading.finished = true;
+      this.#write(reading);
+    }
+    return isLast;
+  }
+
   /** `segment`에서 시작하는 조각 안의 자리. */
   places(session: number, segment: number, bytes: number[]): ViewPos[] {
     const text = this.#textOf(session);
@@ -852,9 +910,9 @@ export class MockReader {
     this.#sessions.delete(session);
     if (closed?.search) closed.search.cancelled = true;
     const chose = Object.keys(closed?.chosen ?? {}).length > 0;
-    if (closed && !closed.confirmed && (closed.unsaved !== null || chose)) {
-      const { book, unsaved: byte, chosen, version } = closed;
-      this.#left = { session, book, byte, chosen, version };
+    if (closed && !closed.confirmed && (closed.unsaved !== null || closed.finished || chose)) {
+      const { book, unsaved: byte, finished, chosen, version } = closed;
+      this.#left = { session, book, byte, finished, chosen, version };
     }
   }
 
@@ -868,6 +926,8 @@ export class MockReader {
       session.unsaved = null;
       this.#mergeBookmarks(session.book, event.book);
     }
+    // 다 읽은 것은 옛 판이다.
+    if (event.kind === 'new_edition') this.finished.delete(event.book);
     session.book = event.book;
     session.confirmed = true;
     this.#known.add(event.book);
@@ -939,6 +999,8 @@ export class MockReader {
     if (!session.confirmed) return;
     if (session.unsaved !== null) this.positions.set(session.book, session.unsaved);
     session.unsaved = null;
+    if (session.finished) this.finished.add(session.book);
+    session.finished = false;
     if (Object.keys(session.chosen).length === 0) return;
     this.overrides.set(session.book, { ...this.overrides.get(session.book), ...session.chosen });
     session.chosen = {};
@@ -973,6 +1035,7 @@ export class MockReader {
       choosing: null,
       confirmed,
       unsaved,
+      finished: !!left && same && left.finished,
       resume: null,
       version,
     });
@@ -1022,6 +1085,12 @@ export const mockCandidates: Candidate[] = [
     size: null,
     last_opened_at: null,
   },
+];
+
+/** 다 읽은 책과, 자리가 파일의 끝이지만 다 읽지 않은 책. */
+export const finishedCandidates: Candidate[] = [
+  { ...mockCandidates[0], byte: 420, finished: true },
+  { ...mockCandidates[0], book: 8, title: '달빛 정류장(개정판)', byte: 1000 },
 ];
 
 /** 후보 스무 권. 제목이 길고, 띄어쓰기 없는 것도 있다. */

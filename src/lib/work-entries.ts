@@ -36,7 +36,7 @@ export function moveNotice({ work, hidden_work }: LibraryItem): string | null {
   return removed === 0 ? notice : `${notice} ${text('work.group.moves.removed', { removed })}`;
 }
 
-/** "2/3 파일 · 41%". 읽은 적이 없으면 "파일 3개 · 새 책"이다. */
+/** "2/3 파일 · 41%"나 "3/3 파일 · 다 읽음". 읽은 적이 없으면 "파일 3개 · 새 책"이다. */
 export function workStatus({ last_opened_at, work }: LibraryItem): string {
   if (!work) return '';
   const count = work.volumes.length;
@@ -45,7 +45,8 @@ export function workStatus({ last_opened_at, work }: LibraryItem): string {
   }
   const place = text('work.place', { position: work.position, count });
   const percent = percentOf(work);
-  return percent === null ? place : `${place} · ${percent}%`;
+  if (percent === null) return place;
+  return `${place} · ${percent === 100 ? text('library.status.done') : `${percent}%`}`;
 }
 
 /** 파일 순서 목록의 "2.1MB · 다 읽음". */

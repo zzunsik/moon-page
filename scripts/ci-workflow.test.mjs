@@ -640,7 +640,7 @@ describe('릴리스 워크플로(release.yml, installer.yml)', () => {
       commands.endsWith(
         'node scripts/release.mjs confirm "$TAG" "$SHA" ' +
           'gh release create "$TAG" release/*.exe release/SHA256SUMS ' +
-          '--verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
+          '--verify-tag --title "$TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"',
       ),
       commands,
     );
@@ -720,7 +720,7 @@ describe('실제 입력 시험 워크플로(windows-input.yml)', () => {
 
   test('돌리는 시험과 그 시험이 가져오는 파일을 바꾼 PR에서 돈다', () => {
     const files = scripts['test:smoke:input'].match(/tests\/smoke\/\S+/g);
-    assert.equal(files.length, 3);
+    assert.equal(files.length, 4);
     for (const file of files) {
       if (!file.endsWith('.mjs')) continue; // 앱 코드는 위의 폴더에 든다
       for (const [, name] of read(file).matchAll(/from '(\.[^']+)'/g)) {

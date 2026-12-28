@@ -1,7 +1,8 @@
-<!-- 단축키 목록(F1, docs/DESIGN.md 8장, KEY-03). 키 지도를 그대로 보인다. -->
+<!-- 단축키 목록(F1과 설정의 [단축키 보기], docs/DESIGN.md 8장, KEY-03). 키 지도를 그대로 보인다. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { keyNames, keyText, sections } from '../keys/key-map';
+  import { showModal } from '../modal';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -11,8 +12,7 @@
   const id = $props.id();
   let dialog: HTMLDialogElement;
 
-  // showModal이 초점을 가두고, Esc로 닫고, 닫으면 초점을 연 곳으로 돌려준다.
-  onMount(() => dialog.showModal());
+  onMount(() => showModal(dialog));
 </script>
 
 {#snippet combo(keys: string)}

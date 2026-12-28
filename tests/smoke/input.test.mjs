@@ -9,7 +9,7 @@ import { powershell } from './connections.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
-import { waitForPlace } from './place.mjs';
+import { putWindow, waitForPlace } from './place.mjs';
 import { click, invoke, openBook, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
@@ -107,9 +107,11 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await app.driver.sleep(500);
     assert.ok(await exists(bar), '막대가 나오지 않았다');
     assert.ok(await exists('main [data-p]'), '서재로 나갔다');
-    // 막대의 첫 단추에 초점이 있다. 뗐다가 새로 누르면 듣는다.
-    await input.press('Escape');
+    // 막대에 초점이 있다. 뗐다가 새로 누르면 막대만 닫힌다.
+    await input.press('Enter');
     await gone(bar, '막대가 닫히지 않았다');
+    await app.driver.sleep(500);
+    assert.ok(await exists('main [data-p]'), '새로 누른 Enter가 서재로 나갔다');
   });
 
   const place = (check, message) => waitForPlace(app.driver, input, check, message);
@@ -163,12 +165,11 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   });
 
   test('옆이나 아래로 빠르게 나가면 막대가 나오지 않는다', async () => {
-    await app.driver.manage().window().setRect({ x: 400, y: 200, width: 1000, height: 700 });
+    await input.restore();
+    await place(({ maximized }) => !maximized, '최대화를 풀지 못했다');
+    // 나가는 자리가 모두 화면 안이어야 한다. 창이 화면 끝에 있으면 포인터가 창을 벗어나지 못한다.
+    const { left, top, right, bottom } = await putWindow(app.driver, input, [400, 200, 1000, 700]);
     await input.front();
-    const { left, top, right, bottom } = await place(
-      ({ maximized }) => !maximized,
-      '최대화를 풀지 못했다',
-    );
     const middle = [(left + right) / 2, (top + bottom) / 2];
     for (const to of [
       [left - 200, middle[1]],

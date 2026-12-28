@@ -230,7 +230,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(바이트 비율), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다 | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다 | `db_*` | LIB-01~03, LIB-08, LIB-11 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
 | `library_cancel_folder` | 없음 | 없음. 돌고 있는 폴더 추가를 멈춘다. 결과는 `library_add_folder`가 돌려준다 | — | LIB-04, NF-PERF-14 |
@@ -246,11 +246,12 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, unwrap?, suspect?, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기. `unwrap`은 하드 랩 풀기를 껐을 때만 있고 `false`다. `suspect`는 깨짐이 의심될 때만 있다) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at }`이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, unwrap?, suspect?, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기. `unwrap`은 하드 랩 풀기를 껐을 때만 있고 `false`다. `suspect`는 깨짐이 의심될 때만 있다) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at, finished? }`(`finished`는 다 읽은 책일 때만 있고 `true`다)이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
 | `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4). 성공하면 새 `session`을 받는다. 실패하면 아무 줄도 바꾸지 않고 그대로 두어 다시 고를 수 있다 | `file_changed`(고르는 사이에 파일이 바뀌었거나 다른 책으로 갔다. 다시 연다), `invalid_input`(후보가 아닌 책) | READ-04 (3) |
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
 | `reader_save_position` | `session, at: ViewPos` | 그 자리의 원본 바이트. 웹뷰는 이 값으로 진행률과 지금 장을 정한다. Rust는 메모리에 두고 1초 안에 DB에 쓴다. 명령은 여러 스레드에서 돌아 순서가 바뀔 수 있으므로 웹뷰는 앞의 응답이 온 뒤에 마지막 위치만 보낸다 | `invalid_input`(조각에 없는 자리) | DATA-02, READ-01 |
+| `reader_seen_end` | `session, end: u64, finish: bool`. `end`는 마지막 글자까지 보인 조각의 끝 | `bool`. `end` 뒤에 글이 없으면 `true`다. `finish`면 그때 책을 다 읽은 것으로 적는다(4.4절) | `file_changed` | LIB-01, READ-03 |
 | `reader_next_file` | `session` | `NextFile { finished, book, file_name, missing }`. 작품에서 지금 책 다음으로 서재에 보이는 책이다. 파일 이름은 확장자를 뺀다. 작품에 들지 않았거나 마지막 권이면 null | `invalid_input`(없는 세션) | LIB-11 |
 | `reader_toc` | `session` | `Toc`: `{ type: "ready", kind: "chapters" \| "parts", items }` 또는 `{ type: "pending" }`(색인 전. 웹뷰는 `IndexReady`를 받고 다시 부른다) | — | NAV-04, READ-03 |
 | `reader_encoding_preview` | `session` | `EncodingPreview[]`: `{ encoding, lines }`. 고를 수 있는 인코딩(UTF-8, CP949, UTF-16 LE·BE, Shift_JIS, GBK, Big5와 감지한 것, 지금 쓰는 것)을 한 번에 준다. 후보마다 한글·한자처럼 ASCII가 아닌 글이 처음 나오는 줄부터 3줄, 줄마다 60자까지다. 원본은 많아야 128KB만 읽고 아무것도 저장하지 않는다 | `file_*` | OPEN-07 |
@@ -440,6 +441,11 @@ type Segment = {
 - 창 크기나 글자 설정이 바뀌면 글을 다시 배치하기 전에 알리지 않은 자리를 먼저 알린다. 앞서 알린 자리로 되돌아가지 않게 하려는 것이다. 글꼴이 늦게 와 줄이 달라졌을 때도 지금 자리를 알린 뒤 맞춘다.
 - 글꼴은 하나 올 때마다 자리를 맞춘다(`src/lib/reader/late-fonts.ts`). 본문 글꼴은 본문에서만 써서, 앱을 켜고 처음 여는 책에서는 늘 본문보다 늦게 온다. `loadingdone` 이벤트는 불러오던 글꼴이 모두 와야 나는데 글은 하나 올 때마다 다시 놓인다. 그사이에 브라우저가 옮긴 스크롤을 독자가 움직인 것으로 보고 틀린 위치를 저장하거나, 앞서 센 쪽 번호로 쪽을 넘겼다(#150). 글꼴의 `loaded` 약속도 브라우저가 옮긴 스크롤 이벤트보다 늦게 끝나기도 한다. 그래서 스크롤 모드는 스크롤을 독자가 옮긴 것으로 보기 전에, 이미 왔지만 알리지 않은 글꼴이 있는지 본다(#170). 글꼴이 온 뒤 알림이 오기 전에 독자가 한 스크롤 한 번은 브라우저가 옮긴 것과 구분할 수 없어 되돌아간다. 페이지 모드는 쪽을 넘기기 전에 본다. 다음 조각을 기다렸으면 받은 뒤에 다시 본다(#173). 책이나 창을 닫기, 모드 바꾸기, 자리 옮기기, 북마크처럼 지금 자리를 묻거나 저장하는 동작도 먼저 본다. 두 모드 모두 `Reader.svelte`의 `settledContent`로 본문에 묻는다(#177).
 - 창을 닫을 때(`CloseRequested`) Rust는 닫기를 한 번 미루고 웹뷰에 알린다. 웹뷰는 알리지 않은 자리까지 `reader_save_position`으로 보내고, 아직 끝나지 않은 `settings_set`까지 기다린 뒤 `app_close_ready`를 부른다. 0.5초 안에 답이 없거나 닫기를 다시 누르면 기다리지 않고 닫는다. 웹뷰가 멈춰도 창은 닫힌다. Windows를 끄거나 로그아웃할 때는 이 길을 거치지 않는다.
+- 다 읽은 것은 위치와 따로 적는다. 저장하는 위치는 화면의 첫 글자라 마지막 화면에서도 끝이 아니기 때문이다(#221).
+  - 조각의 마지막 글자가 화면에 다 보이면 웹뷰가 `reader_seen_end`를 부른다. 자리를 옮길 때뿐 아니라 처음 펼 때와 창·글자 크기가 바뀔 때도 본다. Rust는 그 뒤에 글이 있는 조각이 있는지 원본에서 본다. 빈 줄은 글이 아니다. 조각에 "마지막"이라고 적지 않는 것은, 조각마다 다음 조각까지 읽어야 알 수 있기 때문이다.
+  - 답이 `true`인 동안 읽기 화면은 100%다. 위치의 바이트와 함께 바꿔 %가 두 번 움직이지 않게 한다.
+  - 위치처럼 메모리에 두고 함께 쓴다. 책을 확인하기 전이면 기다리고, 다른 책의 파일이면 그 책에 쓰고, 확인하지 못하고 닫으면 [다시 열기]가 이어받는다.
+  - 목차, 북마크, 검색 결과, 책의 끝으로 건너뛰어 마지막 글이 보인 것은 `finish` 없이 묻는다. 결말만 보고 돌아온 책이 "다 읽음"이 되면 읽던 %를 잃는다. 그 화면이 보이는 채로 책이나 창을 닫으면 그때 `finish`로 다시 부른다. 거기서 넘기거나 스크롤해 끝에 닿으면 읽은 것이라 바로 적는다. 서랍, 창 크기, 글자 설정, 늦게 온 글꼴처럼 배치만 바뀌어 끝이 보이게 된 것은 읽은 것으로 치지 않는다.
 - 확인하지 못하고 닫은 세션이 읽던 곳은 마지막 것 하나만 Rust 메모리에 둔다. [다시 열기]가 그 세션을 `resume`으로 넘기고 경로, 크기, 수정 시각, 보조 해시, 세션의 책이 모두 같으면 그 자리에서 연다. 하나라도 다르면 저장된 곳에서 연다. 이어받은 자리도 전체 해시로 확인한 뒤에만 DB에 쓴다. 서재에서 새로 열 때는 이어받지 않는다.
 - 서재로 돌아오면 앞의 책이 닫힌 뒤에 목록을 받는다. 먼저 받으면 진행률이 방금 읽은 곳이 아니다.
 - 위치와 함께 그 자리부터 40자 정도의 **앵커 글**을 저장한다. 새 판(OPEN-11)에서 앞부분이 조금 바뀌어 바이트가 어긋났을 때, 저장된 바이트 앞뒤 64KB에서 앵커 글을 찾아 위치를 바로잡는 데 쓴다. 못 찾으면 저장된 바이트를 그대로 쓴다.
@@ -521,7 +527,8 @@ flowchart TD
 - S가 정해지면 S가 든 작품의 `work.last_book_id`를 S로 쓴다. 지운 책을 가리키던 값은 남은 책으로 바꾸고, 남은 책이 그 작품에 없으면 비운다.
 - 주 경로의 파일이 없으면 파일이 있는 대체 경로를 P로 하고 주 경로로 올린다. 주 경로를 잃은 책(1-3·1-4의 O, P가 원래 주 경로였던 F-2의 S)도 대체 경로가 있으면 하나를 올린다.
 - 위치 줄은 S에만 만든다. O가 S와 다르면 O에는 만들지 않는다. 그래서 다른 책으로 열린 O가 나중에 열어 본 기록을 얻는 일이 없다.
-- Rust는 `Ready`를 돌려줄 때 S의 원래 위치 줄(바이트, 앵커 글. 없었으면 "없음")을 세션에 들고 있다. 전체 해시가 F-2(이 파일이 다른 책 Y의 것)로 끝나면 이 값으로 S의 위치 줄을 되돌린다. 세션 동안 `reader_save_position`이 S에 쓴 위치는 Y의 파일 오프셋이라 S에 남기지 않는다. 마지막 읽은 때, 숨김, S가 든 작품의 `last_book_id`, S의 주 경로도 되돌린다. 그사이 사용자가 S의 파일을 다시 찾았으면(LIB-08) 그 경로를 주 경로로 둔다. O의 줄을 지우며 작품에서 빠진 자리는 Y가 작품에 없을 때 Y로 넘긴다. S가 이었든(S가 작품에 없었음) 빠진 채였든(S가 이미 작품에 있었음) 같다. O가 빠져 한 권만 남아 풀린 작품은 같은 번호로 되살린다. 확인하는 동안 사용자가 묶음을 바꿨으면 바꾼 것을 따른다. Y에 위치 줄이 없으면 지금 읽는 위치를 Y에 적는다.
+- Rust는 `Ready`를 돌려줄 때 S의 원래 위치 줄(바이트, 앵커 글. 없었으면 "없음")을 세션에 들고 있다. 전체 해시가 F-2(이 파일이 다른 책 Y의 것)로 끝나면 이 값으로 S의 위치 줄을 되돌린다. 세션 동안 `reader_save_position`이 S에 쓴 위치는 Y의 파일 오프셋이라 S에 남기지 않는다. 마지막 읽은 때, 숨김, S가 든 작품의 `last_book_id`, S의 주 경로도 되돌린다. 그사이 사용자가 S의 파일을 다시 찾았으면(LIB-08) 그 경로를 주 경로로 둔다. O의 줄을 지우며 작품에서 빠진 자리는 Y가 작품에 없을 때 Y로 넘긴다. S가 이었든(S가 작품에 없었음) 빠진 채였든(S가 이미 작품에 있었음) 같다. O가 빠져 한 권만 남아 풀린 작품은 같은 번호로 되살린다. 확인하는 동안 사용자가 묶음을 바꿨으면 바꾼 것을 따른다. Y에 위치 줄이 없으면 지금 읽는 위치를 Y에 적는다. 다 읽은 것은 확인하기 전에 쓰지 않으므로 S에서 되돌릴 것이 없다.
+- 새 판(F-4)이면 `finished_at`을 비운다. 연재분이 붙은 파일처럼 다 읽은 뒤에 새 글이 있을 수 있다. 새 판의 마지막 글까지 보면 다시 적는다(#221).
 - 표 1과 표 2의 갈래는 각각 트랜잭션 하나로 바꾼다. 도중에 실패하거나 꺼지면 그 갈래를 시작하기 전 그대로다.
 - 파일을 먼저 읽고 줄을 바꾼다. 표 1을 트랜잭션에서 미리 해 보고 되돌려 읽을 곳을 안 뒤, 저장소를 놓고 처음 보일 조각을 읽는다. 다 읽으면 표 1을 다시 해서 커밋한다. 그사이 읽을 곳이 달라졌으면 커밋하지 않고 다시 읽는다. 그래서 파일을 읽지 못하면 줄이 그대로다.
 - 세션이 여럿일 수 있다. S를 합치면 S나 P를 읽던 다른 세션의 책도 Y로 바꾼다. 여는 도중인 세션을 놓치지 않게, 표 1의 커밋과 세션 등록은 저장소를 한 번 잠그고 함께 한다. 지운 책의 번호로 다시 열면 남은 책을 연다(앱을 켠 동안). 지운 번호는 다시 쓰지 않는다(6.2절). 전체 해시가 끝났을 때 P가 이미 다른 책으로 갔으면 세션의 책을 P의 지금 주인으로 바꾸고, 그 책을 S로 보고 표 2를 따른다. P가 서재에서 빠졌으면(다른 세션의 F-4) 줄은 바꾸지 않고, 결과를 S의 파일 ID와 견줘 `same`이나 `new_edition`만 알린다.
@@ -634,7 +641,7 @@ flowchart TD
 
 | 표 | 열 | 설명 | ID |
 |---|---|---|---|
-| `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
+| `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL, `finished_at` INTEGER NULL(`0002_finished.sql`. 처음 다 읽은 때) | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
 | `book_path` | `id` PK AUTOINCREMENT, `book_id` FK, `path` TEXT, `path_key` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). `path`는 받은 그대로(파일 열기용), `path_key`는 아래 규칙으로 정규화한 값(같은 경로 판정용). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
 | `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at` | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11 |
 | `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신 | READ-01, DATA-02 |
@@ -655,7 +662,7 @@ flowchart TD
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
 - 표지(LIB-09)는 이미지 파일을 만들지 않는다. 제목 글자로 웹뷰가 그린다.
-- 진행률은 `reading_position.byte / 파일 크기`다. 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인이 필요 없으므로 색인 전에도 바로 보인다. 결정(소유자, 2026-12-16): [12.4](#124-progress-before-index--색인-전-진행률) B. READ-03에 반영했다.
+- 진행률은 `finished_at`이 있으면 1이고, 없으면 `reading_position.byte / 파일 크기`이되 0.99를 넘지 않는다. 화면은 1만 "다 읽음"으로 보인다(#221). 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인이 필요 없으므로 색인 전에도 바로 보인다. 결정(소유자, 2026-12-16): [12.4](#124-progress-before-index--색인-전-진행률) B. READ-03에 반영했다.
 - 파일 다시 찾기(LIB-08): 줄을 바꾸기 전에 고른 파일을 열어 읽을 수 있는 텍스트인지 본다. 통과하면 그 경로를 책의 주 경로로 만들고 캐시 키를 비운다. 사용자가 이 책의 파일이라고 고른 것이므로 열어 본 기록이 있는 책은 `aux_hash`도 이 파일의 값으로 바꾼다. 그래서 다음에 열 때 읽던 위치에서 열리고, 전체 해시가 다르면 새 판으로 알린다(5.2절 F-4). 고른 경로가 이미 다른 책의 것이면 이렇게 한다.
   - 넣기만 하고 열어 본 기록이 없으며 작품에 들지 않은 책: 경로를 옮기고 그 책을 지운다
   - 서재에서 뺀 책: 경로만 옮긴다. 남겨 둔 기록은 그대로다
@@ -665,7 +672,7 @@ flowchart TD
   - 작품은 두 권 이상이다. 다른 작품으로 옮기거나, 기록까지 지우고 빼거나, 합쳐져 한 권 이하로 남으면 묶음을 푼다.
   - 기록을 남기고 뺀 책은 작품의 자리를 지킨다. 순서를 바꿔도 몇 번째였는지 그대로고, 다시 넣으면 그 자리로 돌아온다. 보이는 책이 한 권뿐인 동안에는 보통 책으로 보인다.
   - 이어 읽을 책은 `work.last_book_id`다. 비었거나 보이지 않으면 마지막으로 연 책, 연 책이 없으면 첫 권이다. 묶을 때는 고른 책 가운데 마지막으로 연 책을 적는다.
-  - 작품의 진행률은 앞 권들의 파일 크기에 지금 권의 읽던 위치를 더해 전체 크기로 나눈 값이다. 크기를 하나라도 모르면 없다.
+  - 작품의 진행률은 앞 권들의 파일 크기에 지금 권의 읽던 위치를 더해 전체 크기로 나눈 값이고 0.99를 넘지 않는다. 지금 권을 다 읽었으면 그 권을 다 센다. 크기를 하나라도 모르면 없다. 마지막 권을 다 읽었으면 1이다(#221).
 - 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
   - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태·연재처·시기도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
   - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
@@ -1174,4 +1181,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-24: #76 반영. 6.6에 화면의 알림이 창을 보이기보다 먼저 온 경우를 적음.
 - 2026-12-25: #151 반영. 4.2에 NVDA의 이어 읽기에서는 쪽이 따라오지 않는 한계를 적음.
 - 2026-12-25: #151 반영. 4.2에 화면 읽기 프로그램이 장을 넘어 읽는 방법과 한계, 이어 읽기에서 신호를 찾아본 결과, WebView2 인자를 바꾸지 않는 까닭을 적음.
+- 2026-12-27: #221 반영. 3.3에 `reader_seen_end`와 `Candidate.finished`, 4.4에 다 읽은 것을 적는 때, 5.2에 새 판에서 지우는 것, 6.2에 `finished_at`과 진행률을 적음.
 - 2026-12-27: #212 반영. 4.2에 화면 읽기 프로그램이 읽기 시작하는 곳을 옮기는 방법을 적음.

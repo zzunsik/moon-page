@@ -107,6 +107,23 @@ pub async fn reader_save_position(
     .await
 }
 
+/// `end`에서 끝나는 조각의 마지막 글자까지 보였다. 책의 마지막 글이면 `true`고, `finish`면 다 읽은 것으로
+/// 적는다.
+#[tauri::command]
+pub async fn reader_seen_end(
+    app: AppHandle,
+    session: u64,
+    end: u64,
+    finish: bool,
+) -> Result<bool, AppError> {
+    with_books(app, move |books, _| {
+        books
+            .seen_end(SessionId(session), end, finish)
+            .map_err(|error| log_failure("책의 끝인지 보지 못했다", error.into()))
+    })
+    .await
+}
+
 /// 작품에서 지금 읽는 책 다음의 파일. 작품에 들지 않았거나 마지막 권이면 `null`이다.
 #[tauri::command]
 pub async fn reader_next_file(app: AppHandle, session: u64) -> Result<Option<NextFile>, AppError> {

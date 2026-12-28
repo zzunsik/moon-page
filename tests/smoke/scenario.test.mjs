@@ -183,6 +183,50 @@ describe('책을 열어 읽고 닫았다가 다시 여는 실제 앱', { skip: !
   });
 });
 
+describe('끝까지 읽은 책을 다시 켠 실제 앱', { skip: !windows }, () => {
+  const count = 60;
+  let dataDir;
+  let novels;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    app = await launchApp(dataDir);
+  });
+  after(async () => {
+    await app?.close().catch(() => {});
+    removeDataDir(dataDir);
+    removeDataDir(novels);
+  });
+
+  // 읽던 자리는 화면의 첫 글이라 끝이 아니다. 마지막 글까지 본 것을 따로 저장해야 남는다(#221).
+  test('마지막 쪽에 닿자마자 닫아도 서재에 "다 읽음"이 보인다', async () => {
+    const { driver } = app;
+    await (await find(driver, button('update.ask.no'))).click();
+    const path = join(novels, '짧은 책.txt');
+    const lines = Array.from({ length: count }, (_, i) => `${i + 1}번째 종이 강가에 울렸다.`);
+    writeFileSync(path, `제1화 강가\n\n${lines.join('\n\n')}\n`);
+    let page = await openBook(driver, dataDir, path);
+    assert.ok(!page.includes(count), '한 쪽에 다 들어가면 볼 것이 없다');
+    while (!page.includes(count)) {
+      const [before] = page;
+      await driver.actions().sendKeys(Key.PAGE_DOWN).perform();
+      await driver.wait(
+        async () => ((page = await shown(driver))[0] ?? 0) > before,
+        15_000,
+        '넘어가지 않았다',
+      );
+    }
+    await closeWindow();
+    await app.close().catch(() => {});
+
+    app = await launchApp(dataDir);
+    const status = await find(app.driver, By.css('li .status'), '서재에 책이 없다');
+    assert.equal(await status.getText(), text('library.status.done'));
+    await app.capture('library-finished');
+  });
+});
+
 describe('떠 있는 실제 앱', { skip: !windows }, () => {
   let dataDir;
   let novels;
@@ -277,6 +321,42 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
       });`);
     assert.ok(all > 100, `한 조각에 제목이 ${all}개뿐이라 볼 것이 없다`);
     assert.deepEqual(split, []);
+  });
+
+  // 대사와 지문을 한 줄씩 쓰고 장면 사이에만 빈 줄을 넣은 파일(#239).
+  test('문단 안에서 바꾼 줄이 파일대로 새 줄에서 시작한다', async () => {
+    const path = join(novels, '줄을 바꾼 책.txt');
+    const scenes = [
+      ['"저 배가 보여?"', '이안이 물었다.', '노인은 대답하지 않았다.'],
+      ['항구에는 안개가 끼어 있었다.', '등불은 하나뿐이었다.'],
+    ];
+    writeFileSync(path, `${scenes.map((lines) => lines.join('\r\n')).join('\r\n\r\n')}\r\n`);
+    await openFile(dataDir, path);
+    await waitForText(app.driver, '노인은 대답하지 않았다.');
+    const shown = await app.driver.executeAsyncScript(`
+      const done = arguments[0];
+      document.fonts.ready.then(() => {
+        const range = document.createRange();
+        // 문단마다, 화면에서 같은 높이에 놓인 글자끼리 묶는다.
+        done([...document.querySelectorAll('.clip:not(.hidden) [data-p]')].map((paragraph) => {
+          const rows = new Map();
+          const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (let i = 0; i < node.length; i += 1) {
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              const rect = [...range.getClientRects()].find(({ width }) => width > 0);
+              if (!rect) continue;
+              const top = Math.round(rect.top);
+              rows.set(top, (rows.get(top) ?? '') + node.data[i]);
+            }
+          }
+          return [...rows.values()].map((row) => row.trim());
+        }));
+      });`);
+    await app.capture('line-breaks');
+    assert.deepEqual(shown, scenes);
   });
 
   // 책을 연 채로 멈춰, 웹뷰가 읽던 위치를 보내지 못한다.

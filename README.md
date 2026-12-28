@@ -4,7 +4,7 @@ Tauri와 Rust로 만드는 데스크톱 소설 뷰어입니다.
 
 ## 상태
 
-개발 중이고 아직 정식으로 낸 버전은 없습니다. TXT 소설을 서재에 모아 읽던 곳에서 이어 읽을 수 있습니다. 버전마다 달라진 점은 [CHANGELOG.md](CHANGELOG.md)에 적습니다.
+TXT 소설을 서재에 모아 읽던 곳에서 이어 읽을 수 있습니다. 첫 정식 버전은 v0.1.0이고, 지금까지 낸 버전은 [Releases](https://github.com/zzunsik/moon-page/releases)에 있습니다. 계속 개발하고 있습니다. 버전마다 달라진 점은 [CHANGELOG.md](CHANGELOG.md)에 적습니다.
 
 ## 설치
 
@@ -66,7 +66,7 @@ npx playwright install --only-shell chromium
 | 스크린샷 비교만                  | `npm run test:ui:shots`                                          |
 | 스크린샷 기준 이미지 다시 만들기 | `npm run ui:update-shots`([AGENTS.md](AGENTS.md) "화면 작업")    |
 | 실제 앱 연기 시험만              | `npm run test:smoke`                                             |
-| 프론트엔드만 브라우저로 보기     | `npm run dev` (IPC가 없어 버전은 "불러오지 못했습니다"로 나온다) |
+| 프론트엔드만 브라우저로 보기     | `npm run dev` (IPC가 없어 "서재를 불러오지 못했습니다"가 나온다) |
 
 `npm run check`는 아래를 순서대로 돌리고, 하나라도 실패하면 멈춥니다.
 
