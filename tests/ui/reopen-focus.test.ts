@@ -549,6 +549,77 @@ test.describe('다시 연 뒤에도 전과 같다', () => {
 const focusedRegion = async (page: Page) =>
   (await focused(page)).replace(/^(button 서재|div 본문).*$/, '$1');
 
+test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하던 자리에서 시작한다', () => {
+  // 띠는 본문보다 앞에 있어, 문서의 처음에서 시작하면 띠의 단추가 먼저 초점을 받는다.
+  const bands = [
+    { band: '띠 없음', query: '', first: null, last: 'body' },
+    { band: '업데이트 질문', query: '&ask_update', first: '확인하기', last: '확인하지 않기' },
+    { band: '새 버전', query: '&update=9.9.9', first: '내려받기 페이지 열기', last: '닫기' },
+    { band: '비정상 종료', query: '&recovered', first: '문제 보고서 복사', last: '닫기' },
+  ];
+  const button = (name: string) => (name === 'body' ? name : `button ${name}`);
+
+  async function showBar(page: Page) {
+    const { x, y } = (await page.getByRole('main').boundingBox())!;
+    await page.mouse.move(x + 700, y + 3);
+    await expect(page.getByRole('toolbar')).toBeVisible();
+  }
+
+  /** 문단이 초점을 받았다가 거두어졌는지 본다. */
+  async function released(page: Page) {
+    await expect.poll(async () => (await watched(page)).held.length).toBe(1);
+    expect(await focused(page)).toBe('body');
+    expect(await leftovers(page)).toBe(0);
+  }
+
+  // 기대값은 초점을 주지 않던 때(#212 전)의 결과다.
+  for (const { band, query, first, last } of bands) {
+    for (const mode of ['page', 'scroll'] as const) {
+      const reading = mode === 'page' ? 'body' : 'div 본문';
+      for (const bar of [false, true]) {
+        for (const how of ['파일로 열기', '이어 읽기', '장 옮기기'] as const) {
+          for (const { key, to } of [
+            { key: 'Tab', to: bar ? 'button 서재' : reading },
+            { key: 'Shift+Tab', to: button(last) },
+          ]) {
+            const name = [band, mode, bar ? '막대 보임' : '막대 숨음', how, key].join(', ');
+            test(name, async ({ page }) => {
+              await open(page, `short${query}`, { 'reader.mode': mode });
+              await settle(page);
+              if (how === '장 옮기기') {
+                await forget(page);
+                await toChapter(page, 'PageDown', starts[1]);
+              } else {
+                await reopen(page, how);
+              }
+              await released(page);
+              if (bar) await showBar(page);
+              await page.keyboard.press(key);
+              expect(await focusedRegion(page)).toBe(to);
+            });
+          }
+        }
+      }
+      if (first === null) continue;
+      for (const { key, to } of [
+        { key: 'Tab', to: button(first) },
+        { key: 'Shift+Tab', to: 'body' },
+      ]) {
+        test(`${band}, ${mode}, 띠의 글을 누른 뒤 장 옮기기, ${key}`, async ({ page }) => {
+          await open(page, `short${query}`, { 'reader.mode': mode });
+          await settle(page);
+          await page.getByRole('status').getByRole('paragraph').first().click();
+          await forget(page);
+          await toChapter(page, 'PageDown', starts[1]);
+          await released(page);
+          await page.keyboard.press(key);
+          expect(await focusedRegion(page)).toBe(to);
+        });
+      }
+    }
+  }
+});
+
 /** 그 문단에서 화면에 있는 첫 낱말. */
 const wordIn = (page: Page, seg: string, para: string) =>
   page.evaluate(
@@ -608,6 +679,11 @@ test.describe('문단이 초점을 갖고 있는 동안 독자가 먼저 움직�
     await page.mouse.move(500, 300, { steps: 5 });
     await page.mouse.up();
   };
+  const pressFirst = async (page: Page) => {
+    const [seg, para] = (await firstShown(page)).split(':');
+    const { x, y } = await wordIn(page, seg, para);
+    await page.mouse.click(x, y);
+  };
   const actions = [
     keys('Tab'),
     keys('Shift+Tab'),
@@ -617,6 +693,7 @@ test.describe('문단이 초점을 갖고 있는 동안 독자가 먼저 움직�
     keys('F1', 'Escape'),
     keys('Control+f', 'Escape'),
     { name: '누르기', act: (page: Page) => page.mouse.click(480, 300) },
+    { name: '초점을 받은 문단 누르기', act: pressFirst },
     { name: '두 번 누르기', act: (page: Page) => page.mouse.dblclick(480, 300) },
     { name: '끌기', act: drag },
     { name: '휠', act: (page: Page) => page.mouse.wheel(0, 100) },

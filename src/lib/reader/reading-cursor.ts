@@ -1,3 +1,5 @@
+import { focusAside, restoreTabStart } from './tab-start';
+
 /** 문단이 초점을 갖고 있는 시간(ms). 너무 짧으면 읽기 프로그램에 초점이 갔다 온 것이 전해지지 않는다. */
 const HOLD_MS = 100;
 
@@ -28,7 +30,7 @@ function hold(paragraph: HTMLElement) {
   release();
   held = paragraph;
   paragraph.tabIndex = -1;
-  paragraph.focus({ preventScroll: true });
+  focusAside(paragraph);
   timer = setTimeout(release, HOLD_MS);
   // 독자가 먼저 움직이면 초점을 주지 않았을 때와 같게 한다. 브라우저가 그 키나 누르기를 처리하기 전에 거둔다.
   addEventListener('keydown', release, true);
@@ -46,9 +48,6 @@ function release() {
   if (kept) paragraph.blur();
   paragraph.removeAttribute('tabindex');
   if (!kept) return;
-  // 거두기만 하면 다음 Tab이 문서의 처음이 아니라 이 문단의 뒤에서 시작한다.
-  const { body } = document;
-  body.tabIndex = -1;
-  body.focus({ preventScroll: true });
-  body.removeAttribute('tabindex');
+  // 거두기만 하면 다음 Tab이 전에 시작하던 자리가 아니라 이 문단의 뒤에서 시작한다.
+  restoreTabStart();
 }
