@@ -67,7 +67,10 @@ export const SPARE_CHARS = KEEP_CHARS / 4;
 export const SCROLL_CHARS = 172_000;
 
 export const charsIn = (segments: readonly Segment[]) =>
-  segments.flatMap(({ paragraphs }) => paragraphs).reduce((sum, { t }) => sum + t.length, 0);
+  segments.reduce(
+    (sum, { paragraphs }) => paragraphs.reduce((sum, { t }) => sum + t.length, sum),
+    0,
+  );
 
 /**
  * 지나온 `segments`에서 남길 것. `KEEP_CHARS`를 넘으면 모두 뺀다. 먼 것부터 넘는 만큼만 빼면 그 뒤로 장을 넘을

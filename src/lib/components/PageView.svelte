@@ -356,6 +356,8 @@
    * 앞으로 튈 수 있다(#214).
    */
   async function gatherBefore() {
+    // 긴 장은 넘는 일이 드물어 모아도 붙이는 횟수가 줄지 않는다. 앞 장까지 다 읽히게 하면 메모리만 는다.
+    if (charsIn([current]) > SPARE_CHARS) return;
     const before = shown.slice(0, shown.indexOf(current));
     const left = before
       .filter((each) => whole.has(each))

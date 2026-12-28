@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../ipc/types/Segment';
-import { KEEP_CHARS, pauseAfter, ReadingPace, withinLimit } from './reading-pace';
+import {
+  charsIn,
+  KEEP_CHARS,
+  loadBefore,
+  pauseAfter,
+  ReadingPace,
+  SPARE_CHARS,
+  withinLimit,
+} from './reading-pace';
 
 const segment = (start: number, texts: string[]): Segment => ({
   start,
@@ -83,5 +91,45 @@ describe('빠르게 지나온 글', () => {
 
   it('상한을 넘으면 모두 뺀다', () => {
     expect(withinLimit([segment(200, ['ㄱ']), far, near])).toEqual([]);
+  });
+});
+
+describe('거슬러 읽을 때 모으는 글', () => {
+  /** 조각마다 `count`문단, 문단마다 `chars`자인 책에서 `first`번째 조각의 앞을 모은다. */
+  async function gather(count: number, chars: number, first = 50, have = 0) {
+    const book = Array.from({ length: first + 1 }, (_, i) =>
+      segment(i * 100, Array<string>(count).fill('ㄱ'.repeat(chars))),
+    );
+    const { added, start } = await loadBefore(
+      book[first],
+      (from) => Promise.resolve(book[from / 100 - 1] ?? null),
+      book.slice(first, first + have),
+    );
+    // 바로 앞의 조각부터 빠짐없이 차례대로다.
+    expect(added).toEqual(book.slice(first - added.length, first));
+    return { count: added.length, chars: charsIn(added), start };
+  }
+
+  it('짧은 장은 300줄까지 모은다', async () => {
+    expect(await gather(20, 30)).toEqual({ count: 15, chars: 9000, start: false });
+  });
+
+  it('긴 장은 글자 수의 상한에 닿으면 그친다', async () => {
+    // 상한에 닿게 한 조각까지는 받는다.
+    const { count, chars } = await gather(5, 1000);
+    expect(chars).toBeGreaterThanOrEqual(SPARE_CHARS);
+    expect(chars).toBeLessThan(SPARE_CHARS + 5000);
+    // 줄 수로만 그치면 여섯이다.
+    expect(count).toBe(5);
+    expect(await gather(400, 100)).toMatchObject({ count: 1 });
+  });
+
+  it('이미 앞에 있는 글도 센다', async () => {
+    expect(await gather(20, 30, 50, 1)).toMatchObject({ count: 14 });
+    expect(await gather(400, 100, 50, 1)).toMatchObject({ count: 0 });
+  });
+
+  it('책의 처음에 닿으면 알린다', async () => {
+    expect(await gather(20, 30, 4)).toEqual({ count: 4, chars: 2400, start: true });
   });
 });

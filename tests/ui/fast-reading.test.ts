@@ -288,3 +288,28 @@ test('짧은 장을 거슬러 넘어도, 앞 장을 미리 받느라 모은 글�
   // 장을 열 번 넘는다. 모으는 데 0.3초쯤 걸리고, 그사이 장을 한 번 넘는다.
   expect(await changesAbove(page, nth(11, 1), nth(1), 80, names)).toBeLessThanOrEqual(3);
 });
+
+test('조각의 상한까지 찬 긴 장을 거슬러 넘을 때는 메모리가 늘지 않게 앞뒤의 글을 더 두지 않는다', async ({
+  page,
+}) => {
+  const { book, names } = named('full');
+  const four = names.indexOf(`${book.segments[4].start}:0`);
+  await openBook(page, `full&at=${book.segments[4].start}`);
+  await walk(page, four, four + 12, FAST, names);
+  await walk(page, four + 12, four - 20, FAST, names);
+  // 멈춘 것으로 보고 정리하기 전에, 붙을 글이 다 붙을 때까지 본다.
+  const most = await page.evaluate(async () => {
+    const most = { pieces: 0, readable: 0 };
+    for (const start = performance.now(); performance.now() - start < 1500;) {
+      const all = [...document.querySelectorAll<HTMLElement>('.view [data-p]')];
+      const readable = all.filter((each) => getComputedStyle(each).visibility === 'visible');
+      most.pieces = Math.max(most.pieces, document.querySelectorAll('.view [data-seg]').length);
+      most.readable = Math.max(most.readable, readable.length);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return most;
+  });
+  const [current, next] = [3, 4].map((at) => book.segments[at].paragraphs.length);
+  // 지금 장과 지나온 장, 앞 장의 마지막 열 문단이다.
+  expect(most).toEqual({ pieces: 3, readable: 10 + current + next });
+});
