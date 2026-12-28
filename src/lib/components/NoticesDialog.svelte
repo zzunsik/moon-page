@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { appNotices } from '../ipc/commands';
+  import { showModal } from '../modal';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -15,8 +16,9 @@
   let body: HTMLElement;
 
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     void load();
+    return gone;
   });
 
   async function load() {
