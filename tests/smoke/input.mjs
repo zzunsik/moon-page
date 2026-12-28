@@ -168,6 +168,12 @@ public static class Device {
     input.mouseFlags = 0x8001; // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
     Send(input);
   }
+  /** 마우스의 왼쪽 단추를 누르거나 뗀다. */
+  public static void Button(bool up) {
+    var input = new Input();
+    input.mouseFlags = up ? 4u : 2u; // MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN
+    Send(input);
+  }
   /** 두 점 사이를 1초에 speed 픽셀로 옮긴다. 보통 마우스처럼 8ms마다 자리를 알린다. */
   public static void Move(double x0, double y0, double x1, double y1, double speed) {
     double length = Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
@@ -248,6 +254,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     },
     /** 화면의 픽셀 `from`에서 `to`까지 1초에 `speed` 픽셀로 옮긴다. */
     move: (from, to, speed = 1_500) => call(`[Device]::Move(${[...from, ...to, speed].join()})`),
+    /** `from`에서 왼쪽 단추를 누른 채 `to`까지 옮기고 놓는다. */
+    async drag(from, to, speed = 1_500) {
+      await call(`[Device]::Move(${[...from, ...from.map((px) => px + 1), speed].join()})`);
+      await call('[Device]::Button($false)');
+      try {
+        await call(`[Device]::Move(${[...from, ...to, speed].join()})`);
+      } finally {
+        await call('[Device]::Button($true)');
+      }
+    },
     async close() {
       shell.stdin.end();
       await exited;
