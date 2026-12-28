@@ -88,12 +88,12 @@ const onShelf: Record<string, Case> = {
 
 const onReader: Record<string, Case> = {
   '이어 읽을 책 고르기': {
-    path: '/app.html?book=short&choose=many',
+    path: '/app.html?book=short&choose=many&library=60',
     ready: '20권 있습니다.',
     title: '어느 책에서 이어 읽을까요?',
   },
   '인코딩 고르기': {
-    path: '/app.html?book=short&detected=EUC-KR',
+    path: '/app.html?book=short&detected=EUC-KR&library=60',
     ready: '글자가 깨져 보이나요?',
     open: (page) => button(page, '인코딩 바꾸기').click(),
     title: '어떤 글이 바르게 보이나요?',
@@ -250,6 +250,32 @@ test.describe('닫히면 뒤 화면을 놓아준다', () => {
     await steady(page);
     await expectReleased(page);
   });
+
+  // 화면째 바뀌면 close 이벤트가 오지 않는다. 대화 상자마다 스스로 놓아야 한다.
+  for (const [name, each] of Object.entries({ ...onShelf, ...onReader })) {
+    test(`닫히지 않은 채 화면째 바뀌어도 그렇다: ${name}`, async ({ page }) => {
+      await openDialog(page, each);
+      const before = await top(page).elementHandle();
+      await page.evaluate(() =>
+        dispatchEvent(
+          new CustomEvent('app-event', { detail: { type: 'open_requested', book: 7 } }),
+        ),
+      );
+      await expect.poll(() => before!.evaluate((dialog) => dialog.isConnected)).toBe(false);
+      // 목은 새로 연 책에서도 어느 책에서 이어 읽을지 묻는다.
+      if (name === '이어 읽을 책 고르기') {
+        await expect(top(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+      }
+      await page.keyboard.press('Control+w');
+      await expect(page.getByText('모든 책')).toBeVisible();
+      await steady(page);
+      // 돌아온 서재는 읽던 책이 보이는 자리다. 끝이면 더 내려가지 않는다.
+      await page.evaluate(() => scrollTo(0, 0));
+      await expectReleased(page);
+    });
+  }
 });
 
 /** 자리를 차지하는 스크롤 막대를 그리는 브라우저. 시험하는 브라우저는 보통 막대를 숨기고, macOS의 막대는 자리가 없다. */
