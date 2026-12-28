@@ -34,6 +34,7 @@ public static class Device {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
   [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
   [DllImport("user32.dll")]
   static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr answer);
@@ -95,6 +96,8 @@ public static class Device {
     return rect.L + " " + rect.T + " " + rect.R + " " + rect.B;
   }
   public static void Put(int x, int y, int width, int height) { MoveWindow(App(), x, y, width, height, true); }
+  /** 최대화를 푼다. */
+  public static void Restore() { ShowWindow(App(), 9); } // SW_RESTORE
   /** 제목 표시줄의 닫기를 누른 것처럼 닫는다. */
   public static void Close() { PostMessage(App(), 0x10, IntPtr.Zero, IntPtr.Zero); }
   /** Windows를 끝낼 때처럼 앱의 모든 창에 WM_QUERYENDSESSION과 WM_ENDSESSION을 보낸다. */
@@ -226,12 +229,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         throw new Error(`앱이 맨 앞에 오지 않았습니다: ${window}`);
     },
     foreground: () => call('[Device]::Foreground()'),
-    /** 테두리와 제목 표시줄을 뺀 창의 자리(화면의 px)와 최대화했는지. */
+    /** 테두리와 제목 표시줄을 뺀 창의 자리(화면의 px), 최대화했는지, 테두리를 포함한 창의 자리(`outer`). */
     async place() {
-      const client = (await call('[Device]::Client()')).split(' ').map(Number);
-      const [left, top, right, bottom, zoomed] = client;
-      return { left, top, right, bottom, maximized: zoomed === 1 };
+      const both = (await call('[Device]::Client(); [Device]::Place()')).split(' ').map(Number);
+      const [left, top, right, bottom, zoomed, ...outer] = both;
+      return { left, top, right, bottom, maximized: zoomed === 1, outer };
     },
+    /** 창을 옮기라고만 한다. 옮겨졌는지는 `putWindow`(place.mjs)가 본다. */
+    put: (x, y, width, height) => call(`[Device]::Put(${[x, y, width, height].join()})`),
+    /** 최대화를 풀라고만 한다. */
+    restore: () => call('[Device]::Restore()'),
     /** `Control+Shift+b`처럼 적은 키를 누른다. `hold`(ms)만큼 누르고 있을 수 있다. */
     press: (combo, { hold = 0 } = {}) =>
       call(`[Device]::Press(@(${codes(combo).join()}), ${hold})`),
