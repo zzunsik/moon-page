@@ -146,7 +146,7 @@ export class OpenBook {
   jumps = $state(0);
   /** 옮기지 않고 같은 끝을 새 조각으로 다시 편 횟수. 바뀌면 본문만 새로 그린다. */
   refits = $state(0);
-  /** 작품에서 이 책 다음의 파일. 책의 끝에 닿아야 묻는다. */
+  /** 작품에서 이 책 다음의 파일. 책의 마지막 조각을 펴거나 책의 끝에 닿아야 묻는다. */
   next = $state.raw<NextFile | null>(null);
   /**
    * 자리를 옮긴 뒤 그 글자를 화면의 어디에 둘지. 장이나 책의 끝으로 가면 `end`다. 화면이 자리를 알리면
@@ -224,6 +224,10 @@ export class OpenBook {
   #opened = false;
   #closed = false;
   #askedNext = false;
+  /** 책의 마지막 조각을 펴서 다음 파일을 미리 물었는지. */
+  #preparedNext = false;
+  /** 다음 파일을 물은 횟수. 미리 물은 답은 뒤에 또 물었으면 버린다. */
+  #nextAsks = 0;
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
   /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
@@ -434,6 +438,7 @@ export class OpenBook {
    */
   async loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
     this.#askedNext = true;
+    this.#nextAsks += 1;
     try {
       const next = await readerNextFile(this.#session!);
       if (this.#closed) return null;
@@ -442,6 +447,22 @@ export class OpenBook {
     } catch (reason) {
       this.failed(reason, retry);
       return null;
+    }
+  }
+
+  /**
+   * 책의 마지막 조각을 펴면 다음 파일을 미리 묻는다. 독자가 부른 것이 아니라 실패해도 알리지 않는다. 책의
+   * 끝을 넘기면 `loadNext`가 다시 묻고 알린다.
+   */
+  async prepareNext(): Promise<void> {
+    this.#preparedNext = true;
+    this.#nextAsks += 1;
+    const mine = this.#nextAsks;
+    try {
+      const next = await readerNextFile(this.#session!);
+      if (!this.#closed && mine === this.#nextAsks) this.next = next;
+    } catch {
+      // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
     }
   }
 
@@ -791,6 +812,7 @@ export class OpenBook {
         this.#book = event.book;
         // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다.
         if (this.#askedNext) void this.loadNext();
+        else if (this.#preparedNext) void this.prepareNext();
         if (event.kind === 'new_edition') {
           toasts.show({
             message: text('edition.new'),

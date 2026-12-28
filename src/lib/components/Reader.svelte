@@ -18,6 +18,7 @@
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
+  import { readFrom } from '../reader/reading-cursor';
   import {
     defaultTypo,
     margins,
@@ -45,6 +46,7 @@
   import EncodingBand from './EncodingBand.svelte';
   import EncodingDialog from './EncodingDialog.svelte';
   import Icon from './Icon.svelte';
+  import NextFileAhead from './NextFileAhead.svelte';
   import NextFileCard from './NextFileCard.svelte';
   import PageView from './PageView.svelte';
   import ProgressLine from './ProgressLine.svelte';
@@ -309,6 +311,20 @@
     place.focus({ preventScroll: true });
   }
 
+  // 본문을 새로 그렸으면 화면 읽기 프로그램이 책 제목이 아니라 보이는 첫 문단부터 읽게 한다.
+  $effect(() => {
+    if (!content) return;
+    return readFrom(() => {
+      // 문단이 초점을 갖고 있는 동안 위에 글이 붙으면 NVDA가 그 글로 간다.
+      if (!content?.settled()) return 'later';
+      const top = settledContent()?.top();
+      return (
+        top &&
+        main?.querySelector<HTMLElement>(`[data-seg="${top.segment.start}"] [data-p="${top.para}"]`)
+      );
+    });
+  });
+
   async function closeGuide() {
     guide = false;
     await tick();
@@ -424,10 +440,11 @@
   async function goBack() {
     book.move('back');
     if (book.returns.length > 0) return;
-    // 누른 단추가 사라진다.
+    // 누른 단추가 사라져 초점을 잃었을 때만 본문으로 간다. 초점이 막대에 남아 있으면 막대는 숨지 않는다.
     await tick();
+    if (document.activeElement !== document.body) return;
     focusInBar = false;
-    if (document.activeElement === document.body) focusBody();
+    focusBody();
   }
 
   /** 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 막대를 부르지 않는다. */
@@ -568,11 +585,13 @@
       return;
     }
     const direction = turnKey(event);
+    /** 화면에 보이지 않는 "이어 읽기"에 초점이 있는지(NextFileAhead). */
+    const ahead = target instanceof Element && target.matches('[data-next-ahead]');
     // 카드와 배너의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
     const leaving =
       direction === 'prev' &&
       target instanceof Element &&
-      target.closest('[data-next-file], [data-suspect]') !== null;
+      (ahead || target.closest('[data-next-file], [data-suspect]') !== null);
     if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
@@ -581,7 +600,7 @@
     if (!nextPage) {
       void content.turn(direction, { held });
       // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
-      if (leaving) focusBody();
+      if (leaving || ahead) focusBody();
     } else if (direction === 'prev') passed = false;
     else if (!held) openNext();
   }
@@ -766,12 +785,20 @@
         {#snippet tail()}
           {#if book.next}
             {const { book: next } = $derived(book.next)}
-            <NextFileCard
-              next={book.next}
-              width={box.width}
-              onopen={openNext}
-              onrelocate={() => relocateNext(next)}
-            />
+            {#if mode === 'page'}
+              <NextFileAhead
+                next={book.next}
+                onopen={openNext}
+                onrelocate={() => void relocateNext(next)}
+              />
+            {:else}
+              <NextFileCard
+                next={book.next}
+                width={box.width}
+                onopen={openNext}
+                onrelocate={() => relocateNext(next)}
+              />
+            {/if}
           {/if}
         {/snippet}
         {#key `${book.jumps} ${book.refits}`}
@@ -790,9 +817,9 @@
               load={(from, direction) => book.segment(from, direction)}
               onmove={(at, byReader) => book.moved(at, byReader)}
               onseen={(end, byReader) => book.seen(end, byReader)}
-              onend={() => void book.loadNext()}
+              onend={() => void (mode === 'page' ? book.prepareNext() : book.loadNext())}
               onpast={() => void past()}
-              tail={book.next ? tail : undefined}
+              tail={book.next && !nextPage ? tail : undefined}
               onerror={(reason, retry) => book.failed(reason, retry)}
             />
           </div>

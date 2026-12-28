@@ -258,6 +258,9 @@
     return segment ? { segment, ...found.place } : null;
   }
 
+  /** 화면 앞뒤로 붙일 조각을 다 붙였는지. */
+  export const settled = () => !filling;
+
   /** 지금 화면에 걸친 조각. */
   export function shownSegments(): Segment[] {
     const { top, bottom } = scroller.getBoundingClientRect();
