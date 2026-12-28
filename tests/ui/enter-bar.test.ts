@@ -194,6 +194,87 @@ test('막대에 초점이 있으면 넘김 키가 쪽을 넘기거나 단추를 
   await expect(library(page)).toHaveCount(0);
 });
 
+test.describe('Alt+←로 되돌아간 뒤에도 초점이 막대에 있으면 숨지 않는다(#233)', () => {
+  const back = (page: Page) => button(page, '원래 자리로');
+  /** 막대가 숨을 때를 훌쩍 넘긴 뒤, 사라지는 움직임도 끝날 만큼 기다린다. */
+  const idle = async (page: Page) => {
+    await page.clock.runFor(60_000);
+    await linger(page);
+  };
+  /** 목차에서 장을 골라 돌아갈 자리를 하나 쌓고, 막대와 서랍을 닫는다. */
+  const jump = async (page: Page, chapter: RegExp) => {
+    await page.keyboard.press('Control+t');
+    const drawer = page.getByRole('complementary');
+    await drawer.getByRole('button', { name: chapter }).click();
+    await page.keyboard.press('Control+t');
+    await expect(drawer).toHaveCount(0);
+    await expect(back(page)).toBeVisible();
+    await text(page).focus();
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toHaveCount(0);
+  };
+
+  test.beforeEach(({ page }) => page.clock.install());
+
+  for (const mode of ['page', 'scroll'] as const) {
+    test(`돌아갈 자리가 없을 때: ${mode}`, async ({ page }) => {
+      await openBook(page, 'short', { 'reader.mode': mode });
+      await page.keyboard.press('Control+End');
+      await enterBar(page);
+      await page.keyboard.press('Alt+ArrowLeft');
+      await idle(page);
+      await expect(bar(page)).toBeFocused();
+
+      // 초점이 본문으로 돌아가면 그때부터 재서 숨는다.
+      await text(page).focus();
+      await page.clock.runFor(2500);
+      await linger(page);
+      await expect(bar(page)).toBeVisible();
+      await page.clock.runFor(1000);
+      await expect(bar(page)).toHaveCount(0);
+      await expect(text(page)).toBeFocused();
+    });
+  }
+
+  test('마지막 자리로 돌아가 [원래 자리로]가 사라질 때', async ({ page }) => {
+    await openBook(page, 'short');
+    await jump(page, /^제3화/);
+    await enterBar(page);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(back(page)).toHaveCount(0);
+    await idle(page);
+    await expect(bar(page)).toBeFocused();
+  });
+
+  test('다른 단추에 초점이 있을 때', async ({ page }) => {
+    await openBook(page, 'short');
+    await enterBar(page);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await idle(page);
+    await expect(button(page, '서재')).toBeFocused();
+  });
+
+  for (const key of ['Enter', 'Alt+ArrowLeft']) {
+    test(`초점이 있던 [원래 자리로]가 사라지면 초점이 본문으로 가고 막대가 숨는다: ${key}`, async ({
+      page,
+    }) => {
+      await openBook(page, 'short');
+      await jump(page, /^제3화/);
+      await enterBar(page);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(back(page)).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(back(page)).toHaveCount(0);
+      await expect(text(page)).toBeFocused();
+      await expect(bar(page)).toBeVisible();
+      await page.clock.runFor(4000);
+      await expect(bar(page)).toHaveCount(0);
+    });
+  }
+});
+
 /** 그림의 네 변마다, 변에 나란한 강조색 줄이 몇 개인지. 변에서 8px 안쪽까지 본다. */
 async function ringLines({ png, accent }: { png: string; accent: number[] }) {
   const bytes = Uint8Array.from(atob(png), (each) => each.charCodeAt(0));
