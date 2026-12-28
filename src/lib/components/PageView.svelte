@@ -17,7 +17,6 @@
   } from '../reader/layout';
   import { getFound } from '../reader/found';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
-  import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
   import Article from './Article.svelte';
 
@@ -139,7 +138,6 @@
   });
   // 글꼴이 늦게 오면 쪽이 달라진다.
   onMount(() => onFontsArrive(settle));
-  onMount(() => keepDragInPage(view, () => ({ article: articleOf(current), spread })));
   onDestroy(() => (alive = false));
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
