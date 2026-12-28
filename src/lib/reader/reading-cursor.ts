@@ -28,25 +28,29 @@ export function readFrom(find: () => HTMLElement | null | undefined | 'later'): 
   return () => cancelAnimationFrame(frame);
 }
 
+/** 초점을 받은 줄 앞에 둔 빈 요소. */
+let mark: HTMLElement | undefined;
+
 /**
  * NVDA의 줄이 `line`의 처음에서 시작하게 한다. NVDA의 "한 줄의 최대 문자 수"를 바꾼 사람에게는 `line`이 NVDA의
- * 줄 가운데서 시작하기도 한다. 그러면 첫 ↑가 그 줄의 앞부분을 건너뛴다. `display: contents`는 배치를 바꾸지 않지만
- * NVDA는 `inline`이 아닌 것을 따로 떨어진 블록으로 본다. 줄마다 하지 않는 까닭은 NVDA의 문단 옮기기(Ctrl+↓)도
- * 블록에서 멈추기 때문이다.
+ * 줄 가운데서 시작하기도 한다. 그러면 첫 ↑가 그 줄의 앞부분을 건너뛴다. NVDA는 `display`가 `inline`이 아닌 요소를
+ * 따로 떨어진 블록으로 보고 그 앞뒤에서 줄을 나눈다. `display: contents`는 배치를 바꾸지 않는다.
+ *
+ * `line`을 감싸지 않는다. 줄을 옮기면 찾은 글의 표시와 고른 글의 `Range`가 빈다.
  */
 function startLineAt(line: HTMLElement) {
+  mark?.remove();
   const paragraph = line.closest('[data-p]')!;
   const before = document.createRange();
   before.setStart(paragraph, 0);
   before.setEndBefore(line);
   // 문단이나 파일의 줄이 시작하는 곳은 언제나 NVDA의 줄이 시작하는 곳이다.
   if (/(^|\n)$/.test(before.toString())) return;
-  const block = document.createElement('span');
+  mark = document.createElement('span');
   // 접근성 트리에 나오게 한다(Article.svelte).
-  block.ariaAtomic = 'false';
-  block.style.display = 'contents';
-  line.replaceWith(block);
-  block.append(line);
+  mark.ariaAtomic = 'false';
+  mark.style.display = 'contents';
+  line.before(mark);
 }
 
 function hold(line: HTMLElement) {

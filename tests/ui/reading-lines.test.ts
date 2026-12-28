@@ -5,7 +5,7 @@ import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { readingLines } from '../../src/lib/reader/reading-lines';
 import { differentPixels } from './pixels';
-import { openBook, press } from './reading';
+import { openBook, press, visible } from './reading';
 import { expect, test } from './screens';
 
 const views = {
@@ -421,12 +421,41 @@ const topLine = (page: Page) =>
         return {
           text: line.textContent,
           inside: line !== paragraph && line !== paragraph.querySelector('[data-line]'),
+          starts: line.previousSibling?.textContent?.endsWith('\n') ?? false,
           seg: line.closest<HTMLElement>('[data-seg]')!.dataset.seg,
         };
       }
     }
     throw new Error('화면에 글자가 없다');
   });
+
+/**
+ * 접근성 트리에서 그 줄이 시작하는 곳에 있는 블록의 수. NVDA는 `display`가 `inline`이 아닌 것을 블록으로 보고, 블록
+ * 앞뒤에서 줄을 나눈다(gecko_ia2.cpp, storage.cpp).
+ */
+async function blocksBefore(page: Page, text: string): Promise<number> {
+  const client = await page.context().newCDPSession(page);
+  const { nodes } = await client.send('Accessibility.getFullAXTree');
+  await client.send('DOM.getDocument');
+  let blocks = 0;
+  for (const { ignored, role, backendDOMNodeId } of nodes) {
+    if (ignored || role?.value !== 'generic') continue;
+    const { object } = await client.send('DOM.resolveNode', { backendNodeId: backendDOMNodeId });
+    const { result } = await client.send('Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      returnByValue: true,
+      arguments: [{ value: text }],
+      functionDeclaration: `function (text) {
+        if (!(this instanceof Element) || !this.closest('[data-p]')) return false;
+        const line = [...document.querySelectorAll('[data-line]')].find((each) => each.textContent === text);
+        const starts = this.contains(line) || this.nextElementSibling === line;
+        return starts && getComputedStyle(this).display !== 'inline';
+      }`,
+    });
+    if (result.value) blocks += 1;
+  }
+  return blocks;
+}
 
 test.describe('긴 문단의 중간에서 다시 열면 화면의 첫 글자가 든 줄이 초점을 받는다', () => {
   test.beforeEach(({ page }) =>
@@ -480,6 +509,8 @@ test.describe('긴 문단의 중간에서 다시 열면 화면의 첫 글자가 
         expect(top.inside, '문단의 첫 줄이 아니다').toBe(true);
         expect(await focused()).toEqual([`${top.text} none`]);
         expect(await page.locator('[data-line][tabindex]').count()).toBe(0);
+        // 쪽이 파일의 줄 처음에서 시작하면 NVDA의 줄도 늘 거기서 시작한다.
+        expect(await blocksBefore(page, top.text)).toBe(top.starts ? 0 : 1);
         const drawn = await places(page, `[data-seg="${top.seg}"] p`);
         await join(page);
         expect(moved(await places(page, `[data-seg="${top.seg}"] p`), drawn)).toEqual([]);
@@ -487,3 +518,87 @@ test.describe('긴 문단의 중간에서 다시 열면 화면의 첫 글자가 
     }
   }
 });
+
+for (const view of viewNames) {
+  test(`본문을 새로 그리자마자 고른 글이, 그 줄이 초점을 받아도 그대로다: ${view}`, async ({
+    page,
+  }) => {
+    const { b, t } = mockBook('long').segments[2].paragraphs[0];
+    const at = b + Buffer.byteLength(t.slice(0, 1200));
+    await open(page, view, `long&library=6&open=3&at=${at}`);
+    for (let i = 0; i < 6 && !(await topLine(page)).inside; i += 1) await press(page, 'PageDown');
+    const { text } = await topLine(page);
+    await page.keyboard.press('Control+w');
+    await expect(page.locator('[data-seg]')).toHaveCount(0);
+    const [chosen, after] = await page.evaluate(async (text) => {
+      const focused = new Promise<void>((done) =>
+        document.addEventListener('focusin', ({ target }) => {
+          if ((target as Element).matches('[data-line]')) done();
+        }),
+      );
+      const drawn = new Promise<Element>((done) => {
+        new MutationObserver((_, observer) => {
+          const line = [...document.querySelectorAll('[data-line]')].find(
+            (each) => each.textContent === text,
+          );
+          if (!line) return;
+          observer.disconnect();
+          done(line);
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      dispatchEvent(new CustomEvent('app-event', { detail: { type: 'open_requested', book: 3 } }));
+      const node = (await drawn).firstChild!;
+      getSelection()!.setBaseAndExtent(node, 5, node, 25);
+      const chosen = String(getSelection());
+      await focused;
+      return [chosen, String(getSelection())];
+    }, text);
+    expect(chosen).toBe(text.slice(5, 25));
+    expect(after).toBe(chosen);
+  });
+
+  test(`초점이 본문에 없을 때 문단 중간의 첫 줄에 있는 글을 찾아가도 표시가 남는다: ${view}`, async ({
+    page,
+  }) => {
+    // 문단의 중간에서 시작하고 첫 줄에 번호가 보이는 쪽을 먼저 찾는다.
+    const { b, t } = mockBook('long').segments[2].paragraphs[0];
+    const at = b + Buffer.byteLength(t.slice(0, 1200));
+    await open(page, view, `long&at=${at}`);
+    const inTopLine = async () => {
+      const { text, inside } = await topLine(page);
+      const number = (await visible(page)).text.match(/(\d+)번째밤이었다/)?.[1];
+      const wanted = `${number}번째 밤이었다`;
+      return inside && text.includes(wanted) ? wanted : null;
+    };
+    let wanted = await inTopLine();
+    for (let i = 0; i < 6 && !wanted; i += 1) {
+      await press(page, 'PageDown');
+      wanted = await inTopLine();
+    }
+    if (!wanted) throw new Error('맞는 쪽이 없다');
+
+    await open(page, view, 'long');
+    await page.evaluate(() => {
+      const focused: string[] = [];
+      Object.assign(window, { focused });
+      document.addEventListener('focusin', ({ target }) => {
+        const line = target as HTMLElement;
+        if (line.matches('[data-line]')) focused.push(line.textContent);
+      });
+    });
+    await page.keyboard.press('Control+f');
+    await page.getByRole('textbox').fill(wanted);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('1개를 찾았습니다.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.activeElement!.localName)).toBe('body');
+    await page.keyboard.press('F3');
+    const focused = () => page.evaluate(() => (window as unknown as { focused: string[] }).focused);
+    await expect.poll(async () => (await focused()).length).toBe(1);
+    expect((await focused())[0]).toContain(wanted);
+    const marked = await page.evaluate(() =>
+      [...(CSS.highlights.get('found') ?? [])].map((range) => String(range)),
+    );
+    expect(marked).toEqual([wanted]);
+  });
+}
