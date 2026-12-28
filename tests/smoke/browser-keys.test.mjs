@@ -165,15 +165,23 @@ describe('웹뷰의 기본 단축키', { skip: !ci }, () => {
       assert.equal(await copy(), '3번째 등불이 정류장에 켜졌다.');
     });
 
-    test('본문의 Ctrl+A는 지금 장을 모두 고르고, 그대로 복사된다', async () => {
+    test('본문의 Ctrl+A는 지금 조각의 글을 모두 고르고, 그대로 복사된다', async () => {
       await run('getSelection().removeAllRanges()');
       await input.front();
       await input.press('Control+A');
       await app.driver.sleep(300);
       const numbers = (from) => [...from.matchAll(/(\d+)번째 등불이/g)].map(([, n]) => Number(n));
-      const chapter = Array.from({ length: 40 }, (_, i) => i + 1);
-      assert.deepEqual(numbers(await selected()), chapter);
-      assert.deepEqual(numbers(await copy()), chapter);
+      // 처음 연 책은 색인 전이라 조각이 장보다 길다. 작은 책은 파일 전체가 조각 하나다(architecture.md 4.1절).
+      const drawn = await run(`
+        return [...document.querySelectorAll('main .clip:not(.hidden) [data-p]')]
+          .map((each) => each.textContent).join('\\n');`);
+      const all = numbers(drawn);
+      assert.deepEqual(
+        all.slice(0, 40),
+        Array.from({ length: 40 }, (_, i) => i + 1),
+      );
+      assert.deepEqual(numbers(await selected()), all);
+      assert.deepEqual(numbers(await copy()), all);
       await run('getSelection().removeAllRanges()');
     });
 
