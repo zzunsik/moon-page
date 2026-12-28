@@ -104,10 +104,6 @@ describe('웹뷰의 기본 단축키', { skip: !ci }, () => {
       assert.deepEqual(await pressEach(unused), allQuiet(unused));
     });
     test('대화 상자 위에서 찾기가 열리지 않는다', overDialog);
-    test('인쇄와 새로 고침이 듣지 않는다', async () => {
-      assert.deepEqual(await pressEach(others), allQuiet(others));
-    });
-
     test('Ctrl+F, F3, Shift+F3은 앱의 찾기를 연다', async () => {
       for (const combo of ['Control+F', 'F3', 'Shift+F3']) {
         assert.deepEqual(await pressEach([combo]), { [combo]: { ...quiet, search: true } });
@@ -136,6 +132,13 @@ describe('웹뷰의 기본 단축키', { skip: !ci }, () => {
         await app.driver.sleep(300);
         assert.equal(await run('return arguments[0].value', field), expected, combo);
       }
+      await input.press('Escape');
+      await gone(search);
+    });
+
+    // 새로 고쳐지면 서재로 돌아가므로 맨 뒤에 둔다.
+    test('인쇄와 새로 고침이 듣지 않는다', async () => {
+      assert.deepEqual(await pressEach(others), allQuiet(others));
     });
   });
 });

@@ -164,6 +164,8 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
         const over = { ...(await widths()), scrolled: await scrolled() };
         await closeAll();
         const closed = await widths();
+        // 초점이 연 단추로 돌아가며 서재가 그 자리로 스크롤될 수 있다.
+        await run('scrollTo(0, arguments[0])', before);
         await roll();
         const after = await scrolled();
         t.diagnostic(JSON.stringify({ atFirst, before, over, closed, after }));
