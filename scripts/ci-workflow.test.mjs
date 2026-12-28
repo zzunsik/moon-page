@@ -437,9 +437,11 @@ describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', () 
   const finished = (changes = {}) => ({
     ...{ 'build-plan': 'success', rust: 'success', web: 'success' },
     ...{ 'ui (1)': 'success', 'ui (2)': 'success', 'ui (3)': 'success', 'ui (4)': 'success' },
+    ...{ 'ui (5)': 'success', 'ui (6)': 'success', 'ui (7)': 'success' },
     'ui-shots': 'success',
     ...{ 'ui-windows (1)': 'success', 'ui-windows (2)': 'success' },
     ...{ 'ui-windows (3)': 'success', 'ui-windows (4)': 'success' },
+    ...{ 'ui-windows (5)': 'success', 'ui-windows (6)': 'success', 'ui-windows (7)': 'success' },
     ...{ 'app-build (windows-latest)': 'success', perf: 'success', smoke: 'success' },
     ...{ 'smoke-issue': 'skipped', 'test-guard': 'success', 'ci-passed': 'success' },
     ...changes,
@@ -497,8 +499,13 @@ describe('build-plan은 같은 커밋의 결과를 다시 쓸지 정한다', () 
   });
 
   test('마지막 묶음의 실패와 취소도 센다(#215)', { skip }, () => {
-    assert.deepEqual(plan(finished({ 'ui (4)': 'failure' })), { ...success, ui: 'failure' });
-    assert.equal(plan(finished({ 'ui (4)': 'cancelled' })), '새로 돌림');
+    for (const job of ['ui', 'ui-windows']) {
+      assert.deepEqual(plan(finished({ [`${job} (7)`]: 'failure' })), {
+        ...success,
+        [job]: 'failure',
+      });
+      assert.equal(plan(finished({ [`${job} (7)`]: 'cancelled' })), '새로 돌림');
+    }
   });
 
   test('모두 성공한 실행이 있으면 그 결과를 다시 쓴다', { skip }, () => {
