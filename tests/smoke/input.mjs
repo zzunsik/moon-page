@@ -182,14 +182,16 @@ public static class Device {
       if (part == 1) return;
     }
   }
-  /** 화면의 (x, y)로 포인터를 옮겨 휠을 delta만큼 굴린다. 한 칸은 120이고 음수가 아래쪽이다. */
-  public static void Roll(double x, double y, int delta) {
+  /** 화면의 (x, y)로 포인터를 옮겨 휠을 delta만큼 굴린다. 한 칸은 120이고 음수가 아래쪽이다. control이면 Ctrl을 누른 채 굴린다. */
+  public static void Roll(double x, double y, int delta, bool control) {
     MoveTo(x, y);
     Thread.Sleep(100);
     var input = new Input();
     input.wheel = delta;
     input.mouseFlags = 0x800; // MOUSEEVENTF_WHEEL
-    Send(input);
+    if (control) { Key(17, false); Thread.Sleep(50); }
+    try { Send(input); }
+    finally { if (control) { Thread.Sleep(200); Key(17, true); } }
   }
 }`;
 
@@ -204,6 +206,7 @@ const keys = {
     NumpadSubtract: 109,
     F1: 112,
     F3: 114,
+    F4: 115,
     F5: 116,
     F11: 122,
   },
@@ -267,8 +270,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     },
     /** 화면의 픽셀 `from`에서 `to`까지 1초에 `speed` 픽셀로 옮긴다. */
     move: (from, to, speed = 1_500) => call(`[Device]::Move(${[...from, ...to, speed].join()})`),
-    /** 화면의 픽셀 `at`에서 휠을 굴린다. 한 칸은 120이고 음수가 아래쪽이다. */
-    roll: (at, delta) => call(`[Device]::Roll(${[...at, delta].join()})`),
+    /** 화면의 픽셀 `at`에서 휠을 굴린다. 한 칸은 120이고 음수가 아래쪽이다. `control`이면 Ctrl을 누른 채 굴린다. */
+    roll: (at, delta, { control = false } = {}) =>
+      call(`[Device]::Roll(${[...at, delta, control ? '$true' : '$false'].join()})`),
     async close() {
       shell.stdin.end();
       await exited;
