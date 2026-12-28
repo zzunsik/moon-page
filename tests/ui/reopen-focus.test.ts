@@ -222,6 +222,14 @@ async function openAgain(page: Page) {
   await expect(page.locator('[data-seg]').first()).toBeAttached();
 }
 
+/** 서재가 빈 채로 앱을 켠 뒤, 탐색기로 연 것처럼 책을 연다. */
+async function openEmptyLibrary(page: Page, query: string, mode: 'page' | 'scroll') {
+  const settings = encodeURIComponent(JSON.stringify({ 'reader.mode': mode }));
+  await page.goto(`/app.html?shape=short&settings=${settings}${query}`);
+  await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+  await openAgain(page);
+}
+
 const layouts = [
   { name: '한 단', width: 960, settings: { 'reader.columns': '1' } },
   { name: '두 단', width: 1500, settings: { 'reader.columns': '2', 'typo.size': 28 } },
@@ -666,6 +674,144 @@ test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하�
       }
     }
   }
+
+  // 브라우저에 시작할 자리가 없으면 Tab은 문서의 처음에서, Shift+Tab은 끝에서 시작한다.
+  const leaves = [
+    { name: '쪽 모드', query: '', mode: 'page', bar: false, tab: 'body', back: 'body' },
+    {
+      name: '스크롤 모드',
+      query: '',
+      mode: 'scroll',
+      bar: false,
+      tab: 'div 본문',
+      back: 'div 본문',
+    },
+    {
+      name: '쪽 모드, 막대',
+      query: '',
+      mode: 'page',
+      bar: true,
+      tab: 'button 서재',
+      back: 'button 서재',
+    },
+    {
+      name: '스크롤 모드, 막대',
+      query: '',
+      mode: 'scroll',
+      bar: true,
+      tab: 'button 서재',
+      back: 'div 본문',
+    },
+    {
+      name: '쪽 모드, 띠',
+      query: '&ask_update',
+      mode: 'page',
+      bar: false,
+      tab: 'button 확인하기',
+      back: 'button 확인하지 않기',
+    },
+    {
+      name: '스크롤 모드, 띠',
+      query: '&ask_update',
+      mode: 'scroll',
+      bar: false,
+      tab: 'button 확인하기',
+      back: 'div 본문',
+    },
+    {
+      name: '쪽 모드, 띠와 막대',
+      query: '&ask_update',
+      mode: 'page',
+      bar: true,
+      tab: 'button 확인하기',
+      back: 'button 서재',
+    },
+  ] as const;
+
+  /** 책을 연 채로 앱을 켠다. 아직 아무것도 초점을 받거나 눌리지 않았다. */
+  const start = (page: Page, query: string, mode: 'page' | 'scroll') =>
+    openBook(page, `short&at=0${query}`, { 'reader.mode': mode });
+
+  for (const { name, query, mode, bar, tab, back } of leaves) {
+    for (const [key, to] of [
+      ['Tab', tab],
+      ['Shift+Tab', back],
+    ] as const) {
+      for (const first of ['책 파일로 켬', '빈 서재에서 엶', '장 옮기기'] as const) {
+        test(`아무것도 누르지 않고 ${first}, ${name}, ${key}`, async ({ page }) => {
+          if (first === '빈 서재에서 엶') {
+            await openEmptyLibrary(page, query, mode);
+          } else {
+            await start(page, query, mode);
+          }
+          await released(page);
+          if (first === '장 옮기기') {
+            await forget(page);
+            await toChapter(page, 'PageDown', starts[1]);
+            await released(page);
+          }
+          if (bar) await showBar(page);
+          await page.keyboard.press(key);
+          expect(await focusedRegion(page)).toBe(to);
+        });
+      }
+    }
+  }
+
+  test.describe('Tab으로 문서 밖에 나갔다가 장을 옮긴 뒤', () => {
+    const move = async (page: Page) => {
+      expect(await focused(page), '문서 밖으로 나감').toBe('body');
+      await forget(page);
+      await toChapter(page, 'PageDown', starts[1]);
+      await released(page);
+    };
+
+    for (const [key, to] of [
+      ['Tab', 'button 확인하기'],
+      ['Shift+Tab', 'button 서재'],
+    ] as const) {
+      test(`띠와 막대의 끝을 지남, ${key}`, async ({ page }) => {
+        await start(page, '&ask_update', 'page');
+        await released(page);
+        await showBar(page);
+        for (let i = 0; i < 20; i += 1) {
+          await page.keyboard.press('Tab');
+          if ((await focused(page)) === 'body') break;
+        }
+        await move(page);
+        await showBar(page);
+        await page.keyboard.press(key);
+        expect(await focusedRegion(page)).toBe(to);
+      });
+    }
+
+    test('스크롤 모드의 본문을 지남', async ({ page }) => {
+      await start(page, '', 'scroll');
+      await released(page);
+      await page.mouse.click(480, 400);
+      await page.keyboard.press('Tab');
+      await move(page);
+      await showBar(page);
+      await page.keyboard.press('Tab');
+      expect(await focusedRegion(page)).toBe('button 서재');
+    });
+
+    test('옆에 붙은 목차 서랍을 지남', async ({ page }) => {
+      await page.setViewportSize({ width: 1500, height: 720 });
+      await start(page, '', 'page');
+      await released(page);
+      await page.keyboard.press('Control+t');
+      await expect.poll(() => focused(page)).not.toBe('body');
+      for (let i = 0; i < 20 && (await focused(page)) !== 'body'; i += 1) {
+        await page.keyboard.press('Tab');
+      }
+      await page.keyboard.press('Escape');
+      await move(page);
+      await showBar(page);
+      await page.keyboard.press('Tab');
+      expect(await focusedRegion(page)).toBe('button 서재');
+    });
+  });
 });
 
 /** 그 문단에서 화면에 있는 첫 낱말. */

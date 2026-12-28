@@ -12,7 +12,13 @@
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
   import { actionOf } from './lib/keys/key-map';
-  import { followTabStart, restoreTabStart } from './lib/reader/tab-start';
+  import {
+    endPress,
+    followFocus,
+    followPress,
+    followTab,
+    restoreTabStart,
+  } from './lib/reader/tab-start';
   import { alerts } from './lib/state/alerts.svelte';
   import { files } from './lib/state/files.svelte';
   import { fonts } from './lib/state/fonts.svelte';
@@ -85,10 +91,16 @@
     restoreTabStart(event);
   }}
   onkeyupcapture={composedKey.keyup}
-  onfocusincapture={followTabStart}
-  onmousedowncapture={followTabStart}
+  onfocusincapture={followFocus}
+  onpointerdowncapture={followPress}
+  onpointerupcapture={followPress}
+  onmousedowncapture={followPress}
+  onmouseupcapture={endPress}
   onblur={composedKey.release}
-  {onkeydown}
+  onkeydown={(event) => {
+    followTab(event);
+    onkeydown(event);
+  }}
 />
 
 <!-- 알림은 사용자 색을 어떻게 골라도 읽히게, 시트처럼 정해진 테마의 색으로 그린다. -->
