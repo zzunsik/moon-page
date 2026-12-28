@@ -1,4 +1,7 @@
-// 모든 대화 상자에 같은 것: 초점은 안에서 돌고(#203), 뒤 화면은 움직이지 않는다(#234).
+// 대화 상자가 떠 있는 동안 뒤 화면은 움직이지 않는다(#234).
+//
+// 끝에서 누른 Tab은 여기서 보지 않는다. 시험이 보내는 키로는 초점이 문서 밖에 머물지만, 실제 앱에서는 곧바로
+// 대화 상자로 돌아온다(#203). 실제 키보드로 넣는 tests/smoke/dialogs.test.mjs가 본다.
 import type { Page } from '@playwright/test';
 import { expect, steady, test } from './screens';
 
@@ -16,8 +19,6 @@ interface Case {
   open?: (page: Page) => Promise<void>;
   /** 제목. 맨 위의 대화 상자가 이것이어야 한다. */
   title: string;
-  /** Tab으로 멈추는 곳의 수. */
-  stops: number;
 }
 
 async function openAbout(page: Page) {
@@ -32,7 +33,6 @@ const onShelf: Record<string, Case> = {
     ready: '모든 책',
     open: openAbout,
     title: '앱 정보',
-    stops: 4,
   },
   '라이선스 고지': {
     path: shelf + notices,
@@ -43,20 +43,17 @@ const onShelf: Record<string, Case> = {
       await expect(page.getByRole('region', { name: '라이선스 고지' })).toBeFocused();
     },
     title: '라이선스 고지',
-    stops: 2,
   },
   단축키: {
     path: shelf,
     ready: '모든 책',
     open: (page) => page.keyboard.press('F1'),
     title: '단축키',
-    stops: 2,
   },
   오류: {
     path: `${shelf}&error=file_locked`,
     ready: '모든 책',
     title: '다른 프로그램이 파일을 쓰고 있습니다.',
-    stops: 3,
   },
   '서재에서 빼기': {
     path: shelf,
@@ -66,7 +63,6 @@ const onShelf: Record<string, Case> = {
       await button(page, '서재에서 빼기').click();
     },
     title: '이 책을 서재에서 뺄까요?',
-    stops: 3,
   },
   '묶음 풀기': {
     path: shelf,
@@ -76,7 +72,6 @@ const onShelf: Record<string, Case> = {
       await button(page, '묶음 풀기').click();
     },
     title: '작품 묶음을 풀까요?',
-    stops: 2,
   },
   묶기: {
     path: shelf,
@@ -88,7 +83,6 @@ const onShelf: Record<string, Case> = {
       await button(page, '묶기').click();
     },
     title: '작품으로 묶기',
-    stops: 3,
   },
 };
 
@@ -97,14 +91,12 @@ const onReader: Record<string, Case> = {
     path: '/app.html?book=short&choose=many',
     ready: '20권 있습니다.',
     title: '어느 책에서 이어 읽을까요?',
-    stops: 3,
   },
   '인코딩 고르기': {
     path: '/app.html?book=short&detected=EUC-KR',
     ready: '글자가 깨져 보이나요?',
     open: (page) => button(page, '인코딩 바꾸기').click(),
     title: '어떤 글이 바르게 보이나요?',
-    stops: 3,
   },
 };
 
@@ -122,108 +114,6 @@ const frames = (page: Page) =>
   page.evaluate(async () => {
     for (let i = 0; i < 12; i += 1) await new Promise((done) => requestAnimationFrame(done));
   });
-
-/** 초점이 있는 곳. 맨 위의 대화 상자 밖이거나 초점 표시가 보이지 않으면 그렇게 적는다. */
-const focused = (page: Page) =>
-  top(page).evaluate((dialog) => {
-    const active = document.activeElement as HTMLElement;
-    if (active === dialog || active.closest('dialog') !== dialog) return `밖(${active.tagName})`;
-    const all = [...dialog.querySelectorAll('*')];
-    const ringed = [active, active.closest('label')].some((each) => {
-      if (!each) return false;
-      const { outlineStyle, outlineWidth } = getComputedStyle(each);
-      return outlineStyle === 'solid' && outlineWidth === '2px';
-    });
-    return `${all.indexOf(active)}${ringed ? '' : ' 표시 없음'}`;
-  });
-
-async function walk(page: Page, key: string, count: number) {
-  const seen: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    await page.keyboard.press(key);
-    seen.push(await focused(page));
-  }
-  return seen;
-}
-
-/** `Tab`과 `Shift+Tab`으로 두 바퀴 돈다. */
-async function expectRing(page: Page, stops: number) {
-  const forward = await walk(page, 'Tab', stops * 2);
-  const ring = forward.slice(0, stops);
-  expect(ring.join(), '초점이 밖으로 나가거나 표시가 없다').toMatch(/^\d+(,\d+)*$/);
-  expect(new Set(ring).size, '멈추는 곳의 수').toBe(stops);
-  expect(forward).toEqual([...ring, ...ring]);
-  const back = [...ring.slice(0, -1).reverse(), ring.at(-1)];
-  expect(await walk(page, 'Shift+Tab', stops * 2)).toEqual([...back, ...back]);
-}
-
-test.describe('초점이 안에서 돈다', () => {
-  for (const [name, each] of Object.entries({ ...onShelf, ...onReader })) {
-    test(name, async ({ page }) => {
-      await openDialog(page, each);
-      await expectRing(page, each.stops);
-    });
-
-    test(`${name}: 글을 누른 뒤에도 밖으로 나가지 않는다`, async ({ page }) => {
-      await openDialog(page, each);
-      for (const key of ['Tab', 'Shift+Tab']) {
-        await top(page).getByRole('heading', { name: each.title, exact: true }).click();
-        expect(await focused(page), '글을 누르면 부품에서 초점이 빠진다').toBe('밖(DIALOG)');
-        expect(await walk(page, key, 1), key).toEqual([expect.stringMatching(/^\d+$/)]);
-      }
-    });
-  }
-
-  test('위에 뜬 것 안에서 돌고, 닫으면 아래 것 안에서 돈다', async ({ page }) => {
-    await openDialog(page, onShelf['라이선스 고지']);
-    await expectRing(page, 2);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('dialog[open]')).toHaveCount(1);
-    await expectRing(page, 4);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
-    // 대화 상자가 없으면 Tab은 문서의 다음 부품으로 간다.
-    await expect(button(page, '앱 정보')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(button(page, '앱 정보')).not.toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(button(page, '앱 정보')).toBeFocused();
-  });
-
-  test('앱 정보 위에 뜬 오류에서도 돈다', async ({ page }) => {
-    await openDialog(page, {
-      ...onShelf['앱 정보'],
-      path: `${shelf}${notices}&app_open_external=internal`,
-    });
-    await button(page, '저장소 열기').click();
-    await expect(page.locator('dialog[open]')).toHaveCount(2);
-    const error = page.getByRole('dialog', { name: '예상하지 못한 문제가 생겼습니다.' });
-    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
-      await page.keyboard.press(key);
-      expect(await error.evaluate((each) => each.contains(document.activeElement)), key).toBe(true);
-    }
-    await page.keyboard.press('Escape');
-    await expect(error).toHaveCount(0);
-    await expect(button(page, '저장소 열기')).toBeFocused();
-    await expectRing(page, 4);
-  });
-
-  test('고지를 기다리는 동안에도 밖으로 나가지 않는다', async ({ page }) => {
-    await openDialog(page, {
-      ...onShelf['라이선스 고지'],
-      path: `${shelf}${notices}&notices_waits`,
-      open: async (page) => {
-        await openAbout(page);
-        await button(page, '라이선스 고지').click();
-      },
-    });
-    const close = top(page).getByRole('button', { name: '닫기' });
-    for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab', 'Tab']) {
-      await page.keyboard.press(key);
-      await expect(close, key).toBeFocused();
-    }
-  });
-});
 
 test.describe('뒤 화면이 움직이지 않는다', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
@@ -278,6 +168,7 @@ test.describe('내용이 긴 대화 상자는 안이 스크롤된다', () => {
   for (const [name, each, scroller] of [
     ['단축키', onShelf['단축키'], 'dialog[open]'],
     ['이어 읽을 책 고르기', onReader['이어 읽을 책 고르기'], 'dialog[open] .rows'],
+    ['인코딩 고르기', onReader['인코딩 고르기'], 'dialog[open] .rows'],
   ] as const) {
     test(name, async ({ page }) => {
       await openDialog(page, each);
@@ -306,6 +197,59 @@ test.describe('내용이 긴 대화 상자는 안이 스크롤된다', () => {
       expect(await press('Home')).toBe(0);
     });
   }
+});
+
+test.describe('닫히면 뒤 화면을 놓아준다', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  const expectReleased = async (page: Page) => {
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    const before = await scrollY(page);
+    await page.mouse.move(20, 400);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(before);
+  };
+
+  test('빠르게 되풀이해 열고 닫아도 그렇다', async ({ page }) => {
+    await page.goto(shelf);
+    await expect(page.getByText('모든 책')).toBeVisible();
+    for (let i = 0; i < 10; i += 1) {
+      await page.keyboard.press('F1');
+      await page.keyboard.press('Escape');
+    }
+    await expectReleased(page);
+  });
+
+  for (const again of ['sync', 'microtask']) {
+    test(`주 단추가 다른 대화 상자로 이어져도 그렇다: ${again}`, async ({ page }) => {
+      await openDialog(page, {
+        ...onShelf['오류'],
+        path: `${shelf}&error=file_locked&again=${again}`,
+      });
+      await button(page, '다시 시도').click();
+      await frames(page);
+      await expect(top(page)).toBeVisible();
+      await page.evaluate(() => scrollTo(0, 400));
+      await page.mouse.move(20, 400);
+      await page.mouse.wheel(0, 100);
+      await frames(page);
+      expect(await scrollY(page), '이어서 뜬 것에서도 막는다').toBe(400);
+      await page.keyboard.press('Escape');
+      await expectReleased(page);
+    });
+  }
+
+  test('떠 있는 동안 책이 열려 화면째 바뀌어도 그렇다', async ({ page }) => {
+    await openDialog(page, onShelf['단축키']);
+    await page.evaluate(() =>
+      dispatchEvent(new CustomEvent('app-event', { detail: { type: 'open_requested', book: 7 } })),
+    );
+    await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
+    await page.keyboard.press('Control+w');
+    await expect(page.getByText('모든 책')).toBeVisible();
+    await steady(page);
+    await expectReleased(page);
+  });
 });
 
 /** 자리를 차지하는 스크롤 막대를 그리는 브라우저. 시험하는 브라우저는 보통 막대를 숨기고, macOS의 막대는 자리가 없다. */

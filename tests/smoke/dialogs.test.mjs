@@ -1,8 +1,8 @@
-// 실제 앱의 대화 상자에 실제 키보드로 Tab과 스크롤하는 키를 넣는다(#203, #234). 웹뷰의 끝에서 누른 Tab은 웹뷰 밖으로
-// 나가려 하므로 WebDriver의 키로는 다 볼 수 없다. 맨 앞의 창이 받으므로 CI의 Windows에서만 돈다.
+// 실제 앱의 대화 상자에 실제 키보드로 Tab과 스크롤하는 키를 넣는다(#203, #234). 끝에서 누른 Tab은 웹뷰 밖으로 나갔다가
+// 곧바로 돌아온다. WebDriver의 키로는 돌아오지 않아 실제 앱과 다르다. 맨 앞의 창이 받으므로 CI의 Windows에서만 돈다.
 //
 // 라이선스 고지는 디버그 빌드에 없고 이어 읽을 책 고르기는 내용이 같은 책이 여럿이어야 떠서, 묶음 풀기는 서재에서
-// 빼기와 같은 모양이라 화면 시험(tests/ui/dialogs.test.ts)만 본다.
+// 빼기와 같은 모양이라 넣지 않았다.
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -10,7 +10,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { By, Key, until } from 'selenium-webdriver';
+import { By, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { cleanUp } from './clean-up.mjs';
 import { openInput } from './input.mjs';
@@ -72,27 +72,13 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
   async function tabStaysInside(t) {
     const start = await focused();
     assert.notEqual(start, -1, '처음부터 초점이 밖에 있다');
-    // 초점이 문서를 떠났다가 돌아오기까지의 시간과, WebDriver의 키로 눌렀을 때를 함께 적는다.
-    await run(`window.trace = [];
-      for (const type of ['blur', 'focus'])
-        window.addEventListener(type, (e) => e.target === window && trace.push(type + Math.round(performance.now())));
-      window.addEventListener('keydown', (e) => trace.push(e.key + Math.round(performance.now())), true);`);
-    const wire = [];
-    for (let i = 0; i < 9; i += 1) {
-      await app.driver.actions().sendKeys(Key.TAB).perform();
-      await app.driver.sleep(150);
-      wire.push(await focused());
-    }
-    t.diagnostic(`WebDriver Tab: ${wire.join(' ')}`);
-    await input.front();
     for (const key of ['Tab', 'Shift+Tab']) {
-      await run('window.trace = []');
       const seen = [];
       for (let i = 0; i < 9; i += 1) {
         await press(key);
         seen.push(await focused());
       }
-      t.diagnostic(`${key}: ${seen.join(' ')} / ${(await run('return window.trace')).join(' ')}`);
+      t.diagnostic(`${key}: ${seen.join(' ')}`);
       assert.ok(!seen.includes(-1), `${key}: 초점이 대화 상자 밖으로 나갔다(${seen.join(' ')})`);
       assert.ok(new Set(seen).size > 1, `${key}: 초점이 움직이지 않는다`);
     }

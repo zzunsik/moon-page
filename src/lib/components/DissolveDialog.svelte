@@ -1,6 +1,7 @@
 <!-- 묶음을 풀기 전에 묻는다. 순서와 작품 제목은 되돌릴 수 없다(LIB-11). -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { showModal } from '../modal';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -16,7 +17,7 @@
   const id = $props.id();
   let dialog: HTMLDialogElement;
 
-  onMount(() => dialog.showModal());
+  onMount(() => showModal(dialog));
 
   function confirm() {
     dialog.close();

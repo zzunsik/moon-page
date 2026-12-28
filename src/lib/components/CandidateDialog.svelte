@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Candidate } from '../ipc/types/Candidate';
+  import { showModal } from '../modal';
   import { ago } from '../reader/ago';
   import { percentOf, progressOf } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
@@ -28,9 +29,10 @@
   let dialog: HTMLDialogElement;
 
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     // 줄이 넘치면 브라우저는 스크롤 칸에 초점을 둔다. 바로 화살표로 고르게 고른 줄로 옮긴다.
     dialog.querySelector<HTMLInputElement>('input:checked')?.focus();
+    return gone;
   });
 
   function readSoFar({ byte, size, finished }: Candidate): string | null {
