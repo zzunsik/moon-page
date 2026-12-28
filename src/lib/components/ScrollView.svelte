@@ -14,6 +14,7 @@
   } from '../reader/layout';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { firstPlace, lastRect, rectAt } from '../reader/places';
+  import { charsIn, loadBefore, PAUSE_MS, SCROLL_CHARS } from '../reader/reading-pace';
   import { isAtBottom } from '../reader/scroll-end';
   import Article from './Article.svelte';
 
@@ -80,6 +81,12 @@
   let atEnd = untrack(() => landing === 'end');
   /** 멈추기를 기다리는 타이머. 알리지 않은 위치가 있을 때만 있다. */
   let still: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * 스크롤하는 동안과 멈춘 뒤 `PAUSE_MS`까지 있다. NVDA는 읽는 자리를 글의 맨 앞부터 센 글자 수로 안다. 키를
+   * 처리하는 사이에 앞의 글이 바뀌면 그만큼 튀므로, 그동안에는 앞의 글을 되도록 바꾸지 않는다(#214). 읽기
+   * 프로그램의 스크롤은 독자의 스크롤과 구분할 수 없다.
+   */
+  let pausing: ReturnType<typeof setTimeout> | undefined;
   /** 알리지 않은 위치가 생긴 때. */
   let moving = 0;
   let alive = true;
@@ -131,6 +138,7 @@
   onDestroy(() => {
     alive = false;
     clearTimeout(still);
+    clearTimeout(pausing);
   });
 
   const measure = (): Scroll => ({
@@ -161,6 +169,15 @@
         const direction =
           near.next && !ended.next ? 'next' : near.prev && !ended.prev ? 'prev' : null;
         if (!direction) break;
+        if (direction === 'prev' && pausing !== undefined) {
+          // 거슬러 올라가는 중이다. 장마다 붙이지 않고 넉넉히 모아 한 번에 붙인다.
+          const { added, start } = await loadBefore(segments[0], (from) => load(from, 'prev'));
+          if (!alive) return;
+          if (added.length > 0) await replace([...added, ...segments]);
+          if (start) ended.prev = true;
+          await trim();
+          continue;
+        }
         const from = direction === 'next' ? segments.at(-1)!.end : segments[0].start;
         const segment = await load(from, direction);
         if (!alive) return;
@@ -186,9 +203,21 @@
     else if (still === undefined) look(false);
   }
 
+  /** 멈추고 `PAUSE_MS`가 지나면 미뤄 둔 앞의 글을 뺀다. */
+  function waitForPause() {
+    clearTimeout(pausing);
+    pausing = setTimeout(() => {
+      // 조각을 붙이는 중이면 한 번 더 기다린다.
+      if (filling) return waitForPause();
+      pausing = undefined;
+      void trim();
+    }, PAUSE_MS);
+  }
+
   async function trim() {
     if (!alive) return;
     const far = farSegments(measure());
+    if (pausing !== undefined && charsIn(segments) <= SCROLL_CHARS) far.prev = 0;
     if (far.prev + far.next === 0) return;
     if (far.prev > 0) ended.prev = false;
     if (far.next > 0) ended.next = false;
@@ -202,6 +231,7 @@
     catchUpFonts();
     if (pinned !== null && Math.abs(scroller.scrollTop - pinned) <= 1) return;
     pinned = null;
+    waitForPause();
     if (still === undefined) moving = performance.now();
     clearTimeout(still);
     if (performance.now() - moving >= MOVING_MS) report();

@@ -11,6 +11,8 @@ const JUMP_MS = 15;
 
 /** 화면 읽기 프로그램으로 읽는 빠르기. 읽는 곳은 화면을 벗어날 때만 알 수 있어, 그 사이의 줄 수로 나눈다. */
 export class ReadingPace {
+  /** 마지막에 읽은 곳이 앞서 읽은 곳에서 읽어 온 것이 아니라 건너뛴 것인지. */
+  jumped = false;
   #last: { start: number; para: number; line: number; at: number } | null = null;
 
   /**
@@ -26,6 +28,7 @@ export class ReadingPace {
   ) {
     const last = this.#last;
     this.#last = { start: segment.start, para, line, at: now };
+    this.jumped = false;
     if (!last) return true;
     const all = segments.flatMap(({ start, paragraphs }) =>
       paragraphs.map(({ t }, para) => ({ start, para, t })),
@@ -39,12 +42,13 @@ export class ReadingPace {
       .reduce((sum, { t }) => sum + readingLines(t).length, 0);
     const lines = Math.abs((to < from ? -between : between) + line - last.line);
     const each = (now - last.at) / Math.max(1, lines);
+    this.jumped = each < JUMP_MS;
     return each >= JUMP_MS && each < QUICK_MS;
   }
 }
 
 /** 읽는 곳이 적어도 이만큼(ms) 따라오지 않아야 멈춘 것으로 본다. */
-const PAUSE_MS = 3000;
+export const PAUSE_MS = 3000;
 
 /**
  * 화면에 읽을 줄이 `lines`개 보일 때, 읽는 곳이 이만큼(ms) 따라오지 않으면 멈췄거나 느려진 것이다. 읽는 곳은
@@ -56,13 +60,44 @@ export const pauseAfter = (lines: number) => Math.max(PAUSE_MS, (lines + 4) * QU
 /** 빠르게 지나온 글을 남겨 두는 글자 수. 조각 상한(crates/moon-text/src/segment.rs)의 두 배다. */
 export const KEEP_CHARS = 86_000;
 
+/** 스크롤 모드에서 앞의 글을 빼지 않고 미룰 수 있는 글자 수. 조각 상한의 네 배로, `MAX_SCROLL_SEGMENTS`개가 다 찼을 때와 같다. */
+export const SCROLL_CHARS = 172_000;
+
+export const charsIn = (segments: readonly Segment[]) =>
+  segments.flatMap(({ paragraphs }) => paragraphs).reduce((sum, { t }) => sum + t.length, 0);
+
 /**
  * 지나온 `segments`에서 남길 것. `KEEP_CHARS`를 넘으면 모두 뺀다. 먼 것부터 넘는 만큼만 빼면 그 뒤로 장을 넘을
  * 때마다 앞의 글이 빠져, 남겨 두지 않은 것과 같아진다.
  */
 export function withinLimit(segments: Segment[]): Segment[] {
-  const chars = segments
-    .flatMap(({ paragraphs }) => paragraphs)
-    .reduce((sum, { t }) => sum + t.length, 0);
-  return chars > KEEP_CHARS ? [] : segments;
+  return charsIn(segments) > KEEP_CHARS ? [] : segments;
+}
+
+/** 거슬러 읽을 때 앞에 이만큼(줄)도 남지 않으면 더 붙인다. 누르고 있는 키로 2초쯤 읽는 양이다. */
+export const FEW_LINES = 60;
+/** 거슬러 읽을 때 한 번에 붙이는 양(줄). 장마다 붙이면 그때마다 NVDA의 키 처리와 겹칠 수 있다(#214). */
+const MANY_LINES = 300;
+
+export const lineCount = ({ paragraphs }: Segment) =>
+  paragraphs.reduce((sum, { t }) => sum + readingLines(t).length, 0);
+
+/**
+ * `first`보다 앞의 조각을 거슬러 읽기에 넉넉할 만큼 받는다. 책의 처음에 닿았으면 `start`가 참이다. 조각 하나가
+ * 길 수 있어 `KEEP_CHARS`의 절반에서도 그친다.
+ */
+export async function loadBefore(
+  first: Segment,
+  load: (from: number) => Promise<Segment | null>,
+): Promise<{ added: Segment[]; start: boolean }> {
+  const added: Segment[] = [];
+  let [lines, chars] = [0, 0];
+  while (lines < MANY_LINES && chars < KEEP_CHARS / 2) {
+    const segment = await load((added[0] ?? first).start);
+    if (!segment) return { added, start: true };
+    added.unshift(segment);
+    lines += lineCount(segment);
+    chars += charsIn([segment]);
+  }
+  return { added, start: false };
 }

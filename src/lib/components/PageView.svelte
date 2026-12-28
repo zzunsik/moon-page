@@ -19,7 +19,14 @@
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
-  import { pauseAfter, ReadingPace, withinLimit } from '../reader/reading-pace';
+  import {
+    FEW_LINES,
+    lineCount,
+    loadBefore,
+    pauseAfter,
+    ReadingPace,
+    withinLimit,
+  } from '../reader/reading-pace';
   import Article from './Article.svelte';
 
   interface Props {
@@ -72,10 +79,16 @@
   let around = $state.raw<Around>({});
   /** 화면 읽기 프로그램으로 빠르게 지나와 아직 빼지 않은 조각. `around.prev`보다 앞의 것이다. */
   let behind = $state.raw<Segment[]>([]);
+  /** 그동안 빼지 않은, `around.next`보다 뒤의 조각. */
+  let ahead = $state.raw<Segment[]>([]);
   /** 앞 조각 가운데 마지막 열 문단만이 아니라 모두 읽히는 것. 빠르게 지나온 것이다. */
   let whole = $state.raw<ReadonlySet<Segment>>(new Set());
   let clearing: ReturnType<typeof setTimeout> | undefined;
   const pace = new ReadingPace();
+  /** 거슬러 읽는 동안 앞의 조각을 모아 받는 중이다. */
+  let gathering = false;
+  /** 책의 처음에 닿았으면 첫 조각의 자리. */
+  let bookStart: number | null = null;
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
   /** `leaving`을 밀어내는 움직임. */
@@ -98,7 +111,7 @@
   let view: HTMLElement;
 
   const shown: Segment[] = $derived(
-    [...behind, around.prev, current, around.next].filter((each) => !!each),
+    [...behind, around.prev, current, around.next, ...ahead].filter((each) => !!each),
   );
 
   /** 뒤에 글이 더 없는 조각인지. */
@@ -185,6 +198,7 @@
         for (const direction of ['next', 'prev'] as const) {
           if (!alive || from !== current) return;
           // 실패하면 그쪽으로 넘길 때 다시 받고, 그때 알린다.
+          if (direction === 'prev' && gathering) continue;
           if (around[direction] === undefined) await fetchSide(direction).catch(() => {});
         }
       }),
@@ -308,11 +322,11 @@
     return true;
   }
 
-  /** 앞이나 뒤의 조각으로 넘어간다. `quick`이면 읽는 곳보다 앞의 글을 그대로 둔다(`keepBehind`). */
-  function enter(segment: Segment, quick = false) {
+  /** 앞이나 뒤의 조각으로 넘어간다. `keep`이면 있던 글을 그대로 둔다(`keepAround`). */
+  function enter(segment: Segment, keep = false) {
     const all = shown;
     const at = all.indexOf(segment);
-    if (quick) keepBehind(all.slice(0, at), all.slice(all.indexOf(current), at));
+    if (keep) keepAround(all, at);
     else dropBehind();
     around = { prev: all[at - 1], next: all[at + 1] };
     current = segment;
@@ -322,18 +336,54 @@
 
   /**
    * NVDA는 읽는 자리를 글의 맨 앞부터 센 글자 수로 안다. 키를 처리하는 사이에 앞의 글이 빠지면 빠진 만큼 뒤로
-   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214). `before`는 읽는 곳보다 앞의
-   * 조각, `passed`는 그 가운데 방금 지나온 것이다.
+   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214). 뒤의 글도 남긴다. 겹친
+   * NVDA는 먼 곳으로 한 번 스크롤했다가 다음 키에 제자리로 돌아오는데, 그 자리의 글이 있어야 한다. `at`은 넘어갈
+   * 조각이 `all`에서 몇 번째인지다.
    */
-  function keepBehind(before: Segment[], passed: Segment[]) {
-    behind = withinLimit(before.slice(0, -1));
-    const kept = [...behind, ...before.slice(-1)];
+  function keepAround(all: Segment[], at: number) {
+    const passed = all.slice(all.indexOf(current), at);
+    behind = withinLimit(all.slice(0, Math.max(0, at - 1)));
+    const later = all.slice(at + 2);
+    ahead = withinLimit([...behind, ...later]).length > 0 ? later : [];
+    const kept = [...behind, ...all.slice(Math.max(0, at - 1), at)];
     whole = new Set(kept.filter((each) => whole.has(each) || passed.includes(each)));
+  }
+
+  /**
+   * 장을 거슬러 넘으면 앞의 글을 넉넉히 모아 한 번에 붙인다. 넘을 때마다 붙이면 그때마다 키와 겹쳐, 붙인 만큼
+   * 앞으로 튈 수 있다(#214).
+   */
+  async function gatherBefore() {
+    const before = shown.slice(0, shown.indexOf(current));
+    const left = before
+      .filter((each) => whole.has(each))
+      .reduce((sum, each) => sum + lineCount(each), 0);
+    const [first] = shown;
+    if (gathering || left >= FEW_LINES) return;
+    if (first.start === bookStart && before.every((each) => whole.has(each))) return;
+    gathering = true;
+    try {
+      const { added, start } = await loadBefore(first, (from) => load(from, 'prev'));
+      if (start) bookStart = (added[0] ?? first).start;
+      // 그사이 멈췄거나 앞의 글을 뺐으면 쓰지 않는다. 다시 넘으면 다시 받는다.
+      if (!alive || clearing === undefined || shown[0].start > first.start) return;
+      const all = [...added.filter((each) => each.start < shown[0].start), ...shown];
+      const at = all.indexOf(current);
+      behind = all.slice(0, Math.max(0, at - 1));
+      whole = new Set(all.slice(0, at));
+      around = { ...around, prev: at > 0 ? all[at - 1] : null };
+    } catch {
+      // 장을 넘을 때 하나씩 받고, 그때도 받지 못하면 알린다.
+    } finally {
+      gathering = false;
+    }
   }
 
   function dropBehind() {
     clearTimeout(clearing);
+    clearing = undefined;
     if (behind.length > 0) behind = [];
+    if (ahead.length > 0) ahead = [];
     if (whole.size > 0) whole = new Set();
   }
 
@@ -382,15 +432,22 @@
    * 화면 읽기 프로그램이 읽는 줄이나 문단. 읽기 프로그램은 줄(한 줄로 읽는 문단이면 문단)의 가운데를 화면
    * 가운데에 놓는다. `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
    */
-  function lineRead(article: HTMLElement, middle: number): HTMLElement | undefined {
+  function lineRead(
+    article: HTMLElement,
+    middle: number,
+    upward: boolean,
+  ): HTMLElement | undefined {
     const { left } = article.getBoundingClientRect();
-    // 한 쪽의 줄은 가운데가 모두 같다. 빠르기를 셀 수 있게 차례로 보아 늘 그 쪽의 첫 줄을 고른다. 다른 읽기
-    // 프로그램은 나뉜 줄이 아니라 문단에 맞추기도 한다.
-    return [...linesIn(article), ...article.querySelectorAll<HTMLElement>('[data-p]')].find(
-      (line) => {
-        const rect = line.getBoundingClientRect();
-        return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
-      },
+    // 한 쪽의 줄은 가운데가 모두 같다. 다른 쪽에서 왔으므로 내려가면 그 쪽의 첫 줄, 거슬러 가면 마지막 줄이다.
+    // 다른 읽기 프로그램은 나뉜 줄이 아니라 문단에 맞추기도 한다.
+    const isRead = (line: HTMLElement) => {
+      const rect = line.getBoundingClientRect();
+      return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
+    };
+    const lines = linesIn(article);
+    return (
+      lines.filter(isRead).at(upward ? -1 : 0) ??
+      [...article.querySelectorAll<HTMLElement>('[data-p]')].find(isRead)
     );
   }
 
@@ -427,7 +484,9 @@
     followed = true;
     const article = articleOf(segment);
     const middle = at * step + moved + box.width / 2;
-    const read = lineRead(article, middle);
+    const upward =
+      segment === current ? moved < 0 : shown.indexOf(segment) < shown.indexOf(current);
+    const read = lineRead(article, middle, upward);
     const to = pageRead(article, middle, read);
     clip.scrollLeft = room;
     const paragraph = read?.closest<HTMLElement>('[data-p]');
@@ -442,11 +501,16 @@
     turns += 1;
     rest = 0;
     stopSliding();
-    if (segment !== current) enter(segment, quick);
-    else if (!quick) dropBehind();
+    // 거슬러 갈 때와, 글을 남겨 둔 사이에 멀리 튀었을 때도 남긴다. 튄 것은 다음 키에 돌아올 수 있다.
+    const keep = quick || upward || (pace.jumped && clearing !== undefined);
+    if (segment !== current) enter(segment, keep);
+    else if (!keep) dropBehind();
     page = to;
     clearTimeout(clearing);
-    if (quick) clearing = setTimeout(dropBehind, pauseAfter(linesOn(articleOf(segment), to)));
+    clearing = keep
+      ? setTimeout(dropBehind, pauseAfter(linesOn(articleOf(segment), to)))
+      : undefined;
+    if (keep && upward) void gatherBefore();
     report();
   }
 
