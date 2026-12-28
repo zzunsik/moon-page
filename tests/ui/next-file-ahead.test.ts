@@ -241,6 +241,18 @@ test('미리 묻다가 실패하면 알리지 않고, 마지막 쪽을 넘기면
   await expect(card(page)).toBeVisible();
 });
 
+test('미리 물은 답이 오기 전에 서재로 나가도 알리지 않고, 다시 열면 읽힌다', async ({ page }) => {
+  await open(page, { query: '&next_ms=600' });
+  await page.keyboard.press('Control+w');
+  await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.evaluate(() =>
+    dispatchEvent(new CustomEvent('app-event', { detail: { type: 'open_requested', book: 7 } })),
+  );
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+});
+
 test('마지막 쪽을 넘겨 나온 카드가 있으면 카드만 읽힌다', async ({ page }) => {
   await open(page);
   await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
