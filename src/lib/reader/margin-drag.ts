@@ -28,8 +28,6 @@ interface Press {
   changed: boolean;
 }
 
-const lineHeight = (element: Element) => parseFloat(getComputedStyle(element).lineHeight);
-
 /** 문단의 처음이나 끝. */
 function edgeOf(paragraph: Element, end: boolean): Spot {
   return [paragraph, end ? paragraph.childNodes.length : 0];
@@ -60,7 +58,7 @@ function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: numbe
   if (edge) return edge;
 
   /** 줄의 높이. 글자는 그 가운데에 있다. */
-  const line = lineHeight(article);
+  const line = parseFloat(getComputedStyle(article).lineHeight);
   const middleOf = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
   const paragraphAt = (para: number) => article.querySelector(`[data-p="${para}"]`);
   const isBefore = (rect: DOMRect) => {
@@ -102,8 +100,8 @@ function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: numbe
 }
 
 /**
- * `offset`이 접힌 줄의 끝인지. 빈칸 없이 접혔으면 다음 줄의 처음도 번호가 같아, 점의 높이 `y`가 그 줄에 있는지로
- * 가른다. 줄바꿈으로 끝난 줄은 치지 않는다.
+ * `offset`이 접힌 줄의 끝인지. 빈칸 없이 접혔으면 다음 줄의 처음도 번호가 같아, 점의 높이 `y`에 가까운 줄로
+ * 가른다. 단의 마지막 줄 아래도 Windows의 Chromium처럼 그 줄로 친다. 줄바꿈으로 끝난 줄은 치지 않는다.
  */
 function atWrap(node: Text, offset: number, y: number): boolean {
   const { data } = node;
@@ -118,8 +116,7 @@ function atWrap(node: Text, offset: number, y: number): boolean {
     return (top + bottom) / 2;
   };
   const [here, after] = [middleOf(offset - 1), middleOf(next)];
-  if (Math.abs(here - after) <= 1) return false;
-  return next > offset || Math.abs(here - y) <= lineHeight(node.parentElement!) / 2;
+  return Math.abs(here - after) > 1 && Math.abs(here - y) < Math.abs(after - y);
 }
 
 /** 글 안의 자리를 고르던 단위의 처음이나 끝으로 옮긴다. */

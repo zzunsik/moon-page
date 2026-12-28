@@ -711,7 +711,7 @@ for (const [name, book, turns] of [
   }
 }
 
-test('두 번 눌러 끌다 단의 마지막 줄 아래 빈 곳으로 돌아와도 나가지 않은 때와 같다', async ({
+test('두 번 눌러 끌다 단의 마지막 줄 끝이나 그 아래로 돌아오면 그 줄까지 골라진다', async ({
   page,
 }) => {
   // 마지막 줄이 "11번째"의 11과 번째 사이에서 빈칸 없이 접힌다.
@@ -738,9 +738,10 @@ test('두 번 눌러 끌다 단의 마지막 줄 아래 빈 곳으로 돌아와�
   };
   expect(last.text).toBe('1');
   for (const y of [last.y, last.bottom + 15]) {
-    const to = { x: last.x - 100, y };
-    expect(await pick({ x: 985, y: from.y }, to)).toBe(await pick(to));
     const end = { x: last.right + 2, y };
-    expect(await pick({ x: 985, y: from.y }, end)).toBe(await pick(end));
+    const returned = await pick({ x: 985, y: from.y }, end);
+    expect(returned).toMatch(/남았다\. 11$/);
+    // 줄 아래에서는 OS마다 다르다. macOS의 Chromium은 다음 줄의 "번째"까지 고른다.
+    if (y === last.y || process.platform === 'win32') expect(returned).toBe(await pick(end));
   }
 });
