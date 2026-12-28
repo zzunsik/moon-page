@@ -70,6 +70,16 @@ describe('tauri.conf.json', () => {
       (a) => (a.windows[0].additionalBrowserArgs += ' --enable-features=msSmartScreenProtection'),
       'additionalBrowserArgs',
     ],
+    [
+      '브라우저 단축키 설정을 뺌',
+      (a) => delete a.windows[0].browserAcceleratorKeys,
+      'browserAcceleratorKeys',
+    ],
+    [
+      '브라우저 단축키를 켬',
+      (a) => (a.windows[0].browserAcceleratorKeys = true),
+      'browserAcceleratorKeys',
+    ],
   ]) {
     test(`${name}: 실패한다`, () => {
       const problems = problemsAfter(change);

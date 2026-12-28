@@ -100,6 +100,17 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
     assert.deepEqual(moved, [], '뒤의 서재가 움직였다');
   }
 
+  /** 서재가 쓰는 너비와 스크롤 막대의 너비(px). */
+  const widths = () =>
+    run(`const { clientWidth } = document.querySelector('#app');
+         return { shelf: clientWidth, bar: innerWidth - clientWidth };`);
+  /** 대화 상자 밖, 창의 왼쪽 가운데에서 휠을 아래로 한 칸 굴린다. */
+  const roll = async () => {
+    const { left, top, bottom } = await input.place();
+    await input.roll([left + 20, (top + bottom) / 2], -120);
+    await app.driver.sleep(500);
+  };
+
   const info = 'li button[aria-expanded]';
   const onShelf = {
     단축키: () => input.press('F1'),
@@ -129,8 +140,10 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
 
   for (const [name, open] of Object.entries(onShelf)) {
     describe(`서재 위의 ${name}`, () => {
+      let atFirst;
       before(async () => {
         await run('scrollTo(0, 0)');
+        atFirst = await widths();
         await input.front();
         await open();
         await find(By.css('dialog[open]'), '대화 상자가 뜨지 않았다');
@@ -143,6 +156,23 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
       });
       test('Tab과 Shift+Tab이 안에서 돈다', tabStaysInside);
       test('스크롤하는 키에 뒤의 서재가 움직이지 않는다', shelfStays);
+      test('떠 있는 동안과 닫은 뒤에 서재의 너비가 같고, 휠은 닫은 뒤에만 듣는다', async (t) => {
+        assert.ok(atFirst.bar > 0, '스크롤 막대가 자리를 차지하지 않아 밀리는지 알 수 없다');
+        await run('scrollTo(0, 300)');
+        const before = await scrolled();
+        await roll();
+        const over = { ...(await widths()), scrolled: await scrolled() };
+        await closeAll();
+        const closed = await widths();
+        // 초점이 연 단추로 돌아가며 서재가 그 자리로 스크롤될 수 있다.
+        await run('scrollTo(0, arguments[0])', before);
+        await roll();
+        const after = await scrolled();
+        t.diagnostic(JSON.stringify({ atFirst, before, over, closed, after }));
+        assert.deepEqual(over, { ...atFirst, scrolled: before }, '떠 있는 동안 서재가 움직였다');
+        assert.deepEqual(closed, atFirst, '닫은 뒤에 서재의 너비가 달라졌다');
+        assert.ok(after > before, '닫은 뒤에도 휠이 듣지 않는다');
+      });
     });
   }
 
