@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// 보안 경계가 정한 값에서 벗어나지 않았는지 본다(#23). 근거: docs/architecture.md 7.2~7.5절
+// 보안 경계가 정한 값에서 벗어나지 않았는지 본다(#23). 근거: docs/architecture.md 7.2~7.5절, 7.7절
 // - tauri.conf.json의 CSP와 보안 설정이 아래 SECURITY와 같다
 // - 웹뷰에 앱 명령만 하나씩 허용한다. core·플러그인 권한과 원격 주소가 없다
 // - 네트워크 크레이트는 moon-page가 의존하는 ureq 하나다
 // - WebView2에 넘기는 인자가 정한 값과 같다. 이 인자가 WebView2가 스스로 하는 연결을 막는다
+// - WebView2가 스스로 쓰는 단축키(찾기, 인쇄, 새로 고침)를 끈다(7.7절, #211)
 // - 앱 화면은 묶은 파일과 개발 서버에서만 불러온다
 // - 네트워크 금지 린트를 끄는 곳은 update.rs뿐이다. Cargo.toml의 [lints]와 src/의 eslint-disable로도 끄지 않는다
 // 값을 바꾸려면 docs/architecture.md의 결정을 먼저 고치고 여기와 설정을 함께 바꾼다.
@@ -96,6 +97,9 @@ export function configProblems(conf) {
   }
   if (windows.some((window) => window.additionalBrowserArgs !== BROWSER_ARGS)) {
     problems.push(`tauri.conf.json의 창마다 additionalBrowserArgs는 ${BROWSER_ARGS}여야 합니다`);
+  }
+  if (windows.some((window) => window.browserAcceleratorKeys !== false)) {
+    problems.push('tauri.conf.json의 창마다 browserAcceleratorKeys는 false여야 합니다');
   }
   return problems;
 }
