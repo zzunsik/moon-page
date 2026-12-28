@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { keyNames, keyText, sections } from '../keys/key-map';
+  import { showModal } from '../modal';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -11,8 +12,7 @@
   const id = $props.id();
   let dialog: HTMLDialogElement;
 
-  // showModal이 초점을 가두고, Esc로 닫고, 닫으면 초점을 연 곳으로 돌려준다.
-  onMount(() => dialog.showModal());
+  onMount(() => showModal(dialog));
 </script>
 
 {#snippet combo(keys: string)}

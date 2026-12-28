@@ -1,6 +1,7 @@
 <!-- 책을 서재에서 빼기 전에 묻는다(LIB-07). -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { showModal } from '../modal';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -17,7 +18,7 @@
   let deleteHistory = $state(false);
   let dialog: HTMLDialogElement;
 
-  onMount(() => dialog.showModal());
+  onMount(() => showModal(dialog));
 
   function confirm() {
     dialog.close();

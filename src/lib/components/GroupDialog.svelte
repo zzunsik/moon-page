@@ -1,6 +1,7 @@
 <!-- 고른 책을 작품으로 묶기 전에 제목을 정하고, 다른 작품에서 옮겨 오는 책을 알린다(LIB-11). -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { showModal } from '../modal';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -27,8 +28,9 @@
   let input = $state<HTMLInputElement>();
 
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     input?.select();
+    return gone;
   });
 
   async function confirm(event: SubmitEvent) {
