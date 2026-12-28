@@ -128,6 +128,18 @@ test.describe('나눠도 글자의 자리가 같다', () => {
     }
   }
 
+  test('줄이 수천 개라 묶은 문단', async ({ page }) => {
+    const { start, paragraphs } = mockBook('lines_long').segments[1];
+    await open(page, '쪽', `lines_long&at=${start}`);
+    const selector = `[data-seg="${start}"] p`;
+    const count = paragraphs.flatMap(({ t, heading }) => (heading ? [] : readingLines(t))).length;
+    expect(count).toBeGreaterThan(2000);
+    await expect(page.locator(`${selector} > span > [data-line]`)).toHaveCount(count);
+    const split = await places(page, selector);
+    await join(page);
+    expect(moved(await places(page, selector), split)).toEqual([]);
+  });
+
   test('합자, 이모지, 조합 문자, 이어진 빈칸', async ({ page }) => {
     await open(page, '쪽', 'short');
     const texts = [

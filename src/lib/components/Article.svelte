@@ -9,7 +9,7 @@
   let { segment }: { segment: Segment } = $props();
 
   /** 줄이 이보다 많은 문단은 이만큼씩 묶는다. */
-  const GROUP = 50;
+  const GROUP = 200;
   const groupsOf = (lines: string[]) =>
     Array.from({ length: Math.ceil(lines.length / GROUP) }, (_, i) =>
       lines.slice(i * GROUP, (i + 1) * GROUP),
@@ -83,7 +83,7 @@
 
   /*
     선택이 바뀔 때마다 Chromium은 단마다 문단의 요소를 모두 훑는다. 상자가 있는 요소는 그 단에 없으면 건너뛰므로,
-    보이지 않는 그림자로 상자를 만든다. 줄이 2,800개인 문단에서 62ms가 5ms쯤으로 준다.
+    보이지 않는 그림자로 상자를 만든다. 줄이 2,800개인 문단에서 62ms가 3ms쯤으로 준다.
   */
   .group {
     box-shadow: 0 0 transparent;
