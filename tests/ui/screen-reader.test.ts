@@ -231,7 +231,12 @@ test('장의 끝에 빈 칸이 읽히거나 골라지지 않는다', async ({ pa
   // 마지막 글자부터 선택을 늘리면 글 바로 밖의 빈 칸에 멈추지 않는다.
   const stopped = await page.evaluate(() => {
     const clip = document.querySelector('.clip:not(.hidden)')!;
-    const text = [...clip.querySelectorAll('[data-p]')].at(-1)!.lastChild as Text;
+    const walker = document.createTreeWalker(clip.querySelector('article')!, NodeFilter.SHOW_TEXT);
+    // 긴 문단의 글은 읽는 줄마다 나뉘어 있고, 그 뒤에 빈 노드가 있기도 하다.
+    let text!: Text;
+    while (walker.nextNode()) {
+      if ((walker.currentNode as Text).data.trim()) text = walker.currentNode as Text;
+    }
     const selection = getSelection()!;
     selection.setBaseAndExtent(text, text.length - 3, text, text.length - 1);
     return [1, 2, 3].map(() => {

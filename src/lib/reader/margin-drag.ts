@@ -100,19 +100,15 @@ function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: numbe
 }
 
 /**
- * `offset`이 접힌 줄의 끝인지. 빈칸 없이 접혔으면 다음 줄의 처음도 번호가 같아, 점의 높이 `y`에 가까운 줄로
+ * `data`의 `offset`이 접힌 줄의 끝인지. `at`은 그 번호의 글자다. 빈칸 없이 접혔으면 다음 줄의 처음도 번호가 같아, 점의 높이 `y`에 가까운 줄로
  * 가른다. 단의 마지막 줄 아래도 Windows의 Chromium처럼 그 줄로 친다. 줄바꿈으로 끝난 줄은 치지 않는다.
  */
-function atWrap(node: Text, offset: number, y: number): boolean {
-  const { data } = node;
+function atWrap(data: string, offset: number, y: number, at: (offset: number) => Range): boolean {
   let next = offset;
   while (data[next] === ' ') next += 1;
   if (offset === 0 || data[offset - 1] === ' ' || !data[next] || data[next] === '\n') return false;
-  const middleOf = (at: number) => {
-    const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + 1);
-    const { top, bottom } = range.getBoundingClientRect();
+  const middleOf = (offset: number) => {
+    const { top, bottom } = at(offset).getBoundingClientRect();
     return (top + bottom) / 2;
   };
   const [here, after] = [middleOf(offset - 1), middleOf(next)];
@@ -121,6 +117,7 @@ function atWrap(node: Text, offset: number, y: number): boolean {
 
 /** 글 안의 자리를 고르던 단위의 처음이나 끝으로 옮긴다. */
 function snap(
+  article: Element,
   selection: Selection,
   [node, offset]: Spot,
   y: number,
@@ -133,12 +130,25 @@ function snap(
     selection.modify('move', end ? 'forward' : 'backward', 'paragraphboundary');
     return [selection.focusNode!, selection.focusOffset];
   }
-  if (!(node instanceof Text)) return [node, offset];
+  const paragraph = node.parentElement?.closest<HTMLElement>('[data-p]');
+  if (!(node instanceof Text) || !paragraph) return [node, offset];
+  const para = Number(paragraph.dataset.p);
+  const before = document.createRange();
+  before.selectNodeContents(paragraph);
+  before.setEnd(node, 0);
+  // 화면 읽기 프로그램이 읽는 줄로 나뉜 문단에서는 낱말이 나뉜 곳에 걸치기도 한다. 제목의 번호와 이름은 다른
+  // 글이다.
+  const split = node.parentElement!.matches('[data-line]');
+  const from = split ? 0 : before.toString().length;
+  const at = split ? before.toString().length + offset : offset;
+  const data = split ? paragraph.textContent : node.data;
   // Chromium처럼, 두 낱말 사이에 멈추면 뒤의 낱말로 치고 접힌 줄의 끝이면 앞의 낱말로 친다.
   const words = new Intl.Segmenter('ko', { granularity: 'word' });
-  const word = words.segment(node.data).containing(atWrap(node, offset, y) ? offset - 1 : offset);
-  if (!word) return [node, offset];
-  return [node, end ? word.index + word.segment.length : word.index];
+  const wrapped = atWrap(data, at, y, (ch) => rangeOf(article, { para, ch: from + ch }, 1)!);
+  const word = words.segment(data).containing(wrapped ? at - 1 : at);
+  const range = word && rangeOf(article, { para, ch: from + word.index }, word.segment.length);
+  if (!range) return [node, offset];
+  return end ? [range.endContainer, range.endOffset] : [range.startContainer, range.startOffset];
 }
 
 /** `view` 안의 글을 끄는 동안을 지켜본다. 돌려준 함수를 부르면 그만둔다. */
@@ -158,7 +168,8 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
     if (spot) {
       // 선택을 한 번 바꾸면 브라우저가 누른 곳이나 고르던 단위를 잊는다. 그 뒤로는 글 안에서도 여기서 정한다.
       if (!press.changed) return;
-      if (count > 1) spot = snap(selection, spot, at.y, count, picked.comparePoint(...spot) >= 0);
+      if (count > 1)
+        spot = snap(now.article, selection, spot, at.y, count, picked.comparePoint(...spot) >= 0);
     } else spot = spotNear(view.getBoundingClientRect(), now, at.x, at.y, picked);
     if (!spot) return;
     press.changed = true;

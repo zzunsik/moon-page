@@ -341,16 +341,24 @@
   };
 
   /**
-   * 화면 읽기 프로그램이 읽는 문단이 시작하는 쪽. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다.
-   * `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   * 화면 읽기 프로그램이 읽는 줄이 있는 쪽. 줄이 편 쪽에 걸쳐 있으면 그 쪽이고, 아니면 줄이 시작하는 쪽이다.
+   * 읽기 프로그램은 줄(한 줄로 읽는 문단이면 문단)의 가운데를 화면 가운데에 놓는다. `middle`은 그때 화면
+   * 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
    */
   function pageRead(article: HTMLElement, middle: number): number {
     const { left } = article.getBoundingClientRect();
-    const read = [...article.querySelectorAll('[data-p]')].find((paragraph) => {
-      const rect = paragraph.getBoundingClientRect();
+    // 다른 읽기 프로그램은 나뉜 줄이 아니라 문단에 맞추기도 한다.
+    const lines = ['[data-line]', '[data-p]'].flatMap((each) => [
+      ...article.querySelectorAll(each),
+    ]);
+    const read = lines.find((line) => {
+      const rect = line.getBoundingClientRect();
       return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
     });
-    if (read) return pageOf(article, read.getClientRects()[0]);
+    if (read) {
+      const pages = [...read.getClientRects()].map((rect) => pageOf(article, rect));
+      return article === articleOf(current) && pages.includes(page) ? page : pages[0];
+    }
     // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
     return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
   }
