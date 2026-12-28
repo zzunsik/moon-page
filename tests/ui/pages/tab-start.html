@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Tab이 시작할 자리</title>
+  </head>
+  <body>
+    <div id="band">
+      <p id="band-text">띠의 글</p>
+      <button id="ask">확인</button>
+      <button id="close"><span id="close-text">닫기</span></button>
+    </div>
+    <button id="off" disabled>꺼진 단추</button>
+    <section id="first">
+      <p id="first-text">첫째 글</p>
+      <button id="one">하나</button>
+      <div id="empty"><br /></div>
+      <p id="second-text">둘째 <b id="bold">굵은</b> 글</p>
+    </section>
+    <div id="scroller" tabindex="0"><p id="scroller-text">본문의 글</p></div>
+    <input id="field" value="찾을 말" />
+    <section id="last">
+      <p id="last-text">셋째 글</p>
+      <button id="three">셋</button>
+      <p id="end-text">끝의 글</p>
+    </section>
+    <p id="held">초점을 잠깐 받는 문단</p>
+    <dialog id="dialog">
+      <p id="dialog-text">대화 상자의 글</p>
+      <button id="yes">예</button>
+      <button id="no">아니요</button>
+    </dialog>
+    <script type="module" src="./tab-start.ts"></script>
+  </body>
+</html>
