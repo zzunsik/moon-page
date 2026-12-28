@@ -31,7 +31,7 @@ export default defineConfig({
     outDir: path('../../dist-ui'),
     emptyOutDir: true,
     rollupOptions: {
-      input: ['app', 'components', 'csp'].map((name) => path(`./pages/${name}.html`)),
+      input: ['app', 'components', 'csp', 'tab-start'].map((name) => path(`./pages/${name}.html`)),
     },
   },
   preview: {
