@@ -18,7 +18,7 @@ interface Shown {
 }
 
 interface Press {
-  /** 이어서 누른 횟수. 2면 낱말, 3이면 문단을 고른다. */
+  /** 이어서 누른 횟수. 2면 낱말, 3이면 줄바꿈까지의 글을 고른다. */
   count: number;
   /** 누를 때 고른 글. 한 번 눌렀으면 비어 있다. 끌기 전에는 `null`이다. */
   picked: Range | null;
@@ -27,6 +27,8 @@ interface Press {
   /** 선택을 한 번이라도 바꿨는지. */
   changed: boolean;
 }
+
+const lineHeight = (element: Element) => parseFloat(getComputedStyle(element).lineHeight);
 
 /** 문단의 처음이나 끝. */
 function edgeOf(paragraph: Element, end: boolean): Spot {
@@ -58,7 +60,7 @@ function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: numbe
   if (edge) return edge;
 
   /** 줄의 높이. 글자는 그 가운데에 있다. */
-  const line = parseFloat(getComputedStyle(article).lineHeight);
+  const line = lineHeight(article);
   const middleOf = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
   const paragraphAt = (para: number) => article.querySelector(`[data-p="${para}"]`);
   const isBefore = (rect: DOMRect) => {
@@ -99,15 +101,45 @@ function spotNear(view: DOMRect, { article, spread }: Shown, x: number, y: numbe
   return before && from.comparePoint(...spot) > 0 ? edgeOf(before, true) : spot;
 }
 
-/** 글 안의 자리를 낱말이나 문단의 끝으로 옮긴다. */
-function snap([node, offset]: Spot, count: number, end: boolean): Spot {
-  const element = node instanceof Element ? node : node.parentElement;
-  const paragraph = count > 2 && element?.closest('[data-p]');
-  if (paragraph) return edgeOf(paragraph, end);
+/**
+ * `offset`이 접힌 줄의 끝인지. 빈칸 없이 접혔으면 다음 줄의 처음도 번호가 같아, 점의 높이 `y`가 그 줄에 있는지로
+ * 가른다. 줄바꿈으로 끝난 줄은 치지 않는다.
+ */
+function atWrap(node: Text, offset: number, y: number): boolean {
+  const { data } = node;
+  let next = offset;
+  while (data[next] === ' ') next += 1;
+  if (offset === 0 || data[offset - 1] === ' ' || !data[next] || data[next] === '\n') return false;
+  const middleOf = (at: number) => {
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    const { top, bottom } = range.getBoundingClientRect();
+    return (top + bottom) / 2;
+  };
+  const [here, after] = [middleOf(offset - 1), middleOf(next)];
+  if (Math.abs(here - after) <= 1) return false;
+  return next > offset || Math.abs(here - y) <= lineHeight(node.parentElement!) / 2;
+}
+
+/** 글 안의 자리를 고르던 단위의 처음이나 끝으로 옮긴다. */
+function snap(
+  selection: Selection,
+  [node, offset]: Spot,
+  y: number,
+  count: number,
+  end: boolean,
+): Spot {
+  if (count > 2) {
+    // 세 번 누르면 `<p>`가 아니라 줄바꿈이나 블록에서 끊긴 만큼을 고른다. 그 경계는 브라우저에 묻는다.
+    selection.collapse(node, offset);
+    selection.modify('move', end ? 'forward' : 'backward', 'paragraphboundary');
+    return [selection.focusNode!, selection.focusOffset];
+  }
   if (!(node instanceof Text)) return [node, offset];
-  // Chromium처럼, 뒤로 고르다 낱말 바로 앞에 멈추면 그 낱말까지 고른다.
+  // Chromium처럼, 두 낱말 사이에 멈추면 뒤의 낱말로 치고 접힌 줄의 끝이면 앞의 낱말로 친다.
   const words = new Intl.Segmenter('ko', { granularity: 'word' });
-  const word = words.segment(node.data).containing(offset);
+  const word = words.segment(node.data).containing(atWrap(node, offset, y) ? offset - 1 : offset);
   if (!word) return [node, offset];
   return [node, end ? word.index + word.segment.length : word.index];
 }
@@ -129,7 +161,7 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
     if (spot) {
       // 선택을 한 번 바꾸면 브라우저가 누른 곳이나 고르던 단위를 잊는다. 그 뒤로는 글 안에서도 여기서 정한다.
       if (!press.changed) return;
-      if (count > 1) spot = snap(spot, count, picked.comparePoint(...spot) >= 0);
+      if (count > 1) spot = snap(selection, spot, at.y, count, picked.comparePoint(...spot) >= 0);
     } else spot = spotNear(view.getBoundingClientRect(), now, at.x, at.y, picked);
     if (!spot) return;
     press.changed = true;

@@ -14,6 +14,7 @@ interface Glyph extends Point {
   column: number;
   top: number;
   bottom: number;
+  right: number;
 }
 
 /** 화면에 보이는 글자를 차례대로. */
@@ -37,7 +38,7 @@ const glyphs = (page: Page) =>
         const column = Math.floor(((middle - view.left) / view.width) * columns);
         // 글자의 한가운데는 어느 쪽 틈으로 칠지 갈릴 수 있다.
         const [x, y] = [left + (right - left) / 4, (top + bottom) / 2];
-        found.push({ text: node.data[i], column, top, bottom, x, y });
+        found.push({ text: node.data[i], column, top, bottom, right, x, y });
       }
     }
     return found;
@@ -636,5 +637,110 @@ test('글 밖을 지나 다시 글로 들어가도 어디서 눌렀든 누른 �
       await page.mouse.up();
       await unselect(page);
     }
+  }
+});
+
+/** 고른 글. 줄 끝에 붙는 빈칸과 줄바꿈의 개수만 가리지 않는다. */
+const words = (page: Page) =>
+  page.evaluate(() => String(getSelection()).replace(/\s+/g, ' ').trim());
+
+for (const [name, book, turns] of [
+  ['문단에 줄바꿈이 없는 책', 'short', [0]],
+  ['문단 안에서 줄을 바꾼 책', 'lines', [0, 1]],
+  ['들여쓰기로 문단을 나눈 책', 'lines_indent', [1]],
+  ['줄이 아주 많은 문단', 'lines_long', [1]],
+  ['제목이 여러 줄인 책', 'names', [0]],
+  ['제목이 쪽 중간에 오는 책', 'fresh_sections&indexing', [0]],
+  ['부로 나뉜 책', 'parts', [1]],
+] as const) {
+  for (const clicks of [1, 2, 3]) {
+    test(`${clicks}번 눌러 여백에 나갔다가 돌아와도 나가지 않은 때와 같다: ${name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 960, height: 720 });
+      await openBook(page, book, { 'typo.size': 19 });
+      // `lines_long`의 긴 문단은 가운데 장에 있다.
+      if (book === 'lines_long') await page.keyboard.press('Control+PageDown');
+      for (const turn of turns) {
+        if (turn > 0) await press(page, 'PageDown');
+        const all = await glyphs(page);
+        const rows = [...new Set(all.map(({ y }) => Math.round(y)))].map((y) =>
+          all.filter((each) => Math.round(each.y) === y),
+        );
+        expect(rows.length).toBeGreaterThan(8);
+        const right = await page.evaluate(
+          () => document.querySelector('.view')!.getBoundingClientRect().right,
+        );
+        // 줄마다 처음, 가운데, 끝의 글자와 끝 글자의 오른쪽 절반, 줄 끝의 빈 곳.
+        const spots = rows.flatMap((row): Point[] => {
+          const last = row.at(-1)!;
+          const { y } = last;
+          return [
+            row[0],
+            row[row.length >> 1],
+            last,
+            { x: last.right - 1, y },
+            { x: right - 1, y },
+          ];
+        });
+        // 첫 줄에서 누르면 뒤로, 마지막 줄에서 누르면 앞으로 고른다.
+        for (const row of [rows[0], rows.at(-1)!]) {
+          const from = row[row.length >> 1];
+          const walk = async (through: boolean) => {
+            await page.mouse.move(from.x, from.y);
+            for (let count = 1; count <= clicks; count += 1) {
+              if (count > 1) await page.mouse.up({ clickCount: count - 1 });
+              await page.mouse.down({ clickCount: count });
+            }
+            const found: string[] = [];
+            for (const to of spots) {
+              if (through) await page.mouse.move(right + 24, from.y);
+              await page.mouse.move(to.x, to.y);
+              found.push(await words(page));
+            }
+            await page.mouse.up({ clickCount: clicks });
+            await unselect(page);
+            return found;
+          };
+          const straight = await walk(false);
+          expect(new Set(straight).size).toBeGreaterThan(5);
+          expect(await walk(true), `${turn + 1}번째 쪽, "${from.text}"에서`).toEqual(straight);
+        }
+      }
+    });
+  }
+}
+
+test('두 번 눌러 끌다 단의 마지막 줄 아래 빈 곳으로 돌아와도 나가지 않은 때와 같다', async ({
+  page,
+}) => {
+  // 마지막 줄이 "11번째"의 11과 번째 사이에서 빈칸 없이 접힌다.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await openBook(page, 'short.zwsp', {
+    'reader.columns': '2',
+    'typo.size': 14,
+    'typo.align': 'left',
+  });
+  const all = await glyphs(page);
+  const first = all.filter((each) => each.column === 0);
+  const last = first.at(-1)!;
+  const from = first[first.length >> 1];
+  const pick = async (...path: Point[]) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down({ clickCount: 1 });
+    await page.mouse.up({ clickCount: 1 });
+    await page.mouse.down({ clickCount: 2 });
+    for (const { x, y } of path) await page.mouse.move(x, y);
+    const text = await words(page);
+    await page.mouse.up({ clickCount: 2 });
+    await unselect(page);
+    return text;
+  };
+  expect(last.text).toBe('1');
+  for (const y of [last.y, last.bottom + 15]) {
+    const to = { x: last.x - 100, y };
+    expect(await pick({ x: 985, y: from.y }, to)).toBe(await pick(to));
+    const end = { x: last.right + 2, y };
+    expect(await pick({ x: 985, y: from.y }, end)).toBe(await pick(end));
   }
 });
