@@ -19,6 +19,7 @@
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
+  import { nearest, ReadingPace } from '../reader/reading-pace';
   import Article from './Article.svelte';
 
   interface Props {
@@ -67,8 +68,17 @@
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
 
+  /** 화면 읽기 프로그램으로 읽는 곳이 이만큼(ms) 따라오지 않으면 빠르게 지나온 글을 뺀다. */
+  const KEEP_MS = 3000;
+
   let current = $state.raw(untrack(() => start.segment));
   let around = $state.raw<Around>({});
+  /** 화면 읽기 프로그램으로 빠르게 지나와 아직 빼지 않은 조각. `around.prev`보다 앞의 것이다. */
+  let behind = $state.raw<Segment[]>([]);
+  /** 앞 조각 가운데 마지막 열 문단만이 아니라 모두 읽히는 것. 빠르게 지나온 것이다. */
+  let whole = $state.raw<ReadonlySet<Segment>>(new Set());
+  let clearing: ReturnType<typeof setTimeout> | undefined;
+  const pace = new ReadingPace();
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
   /** `leaving`을 밀어내는 움직임. */
@@ -90,7 +100,9 @@
   let alive = true;
   let view: HTMLElement;
 
-  const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
+  const shown: Segment[] = $derived(
+    [...behind, around.prev, current, around.next].filter((each) => !!each),
+  );
 
   /** 뒤에 글이 더 없는 조각인지. */
   const atLast = $derived(around.next === null);
@@ -191,7 +203,10 @@
   // 글꼴이 늦게 오면 쪽이 달라진다.
   onMount(() => onFontsArrive(settle));
   onMount(() => keepDragInPage(view, () => ({ article: articleOf(current), spread })));
-  onDestroy(() => (alive = false));
+  onDestroy(() => {
+    alive = false;
+    clearTimeout(clearing);
+  });
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
   function stopSliding() {
@@ -296,12 +311,31 @@
     return true;
   }
 
-  /** 앞이나 뒤의 조각으로 넘어간다. */
-  function enter(segment: Segment) {
-    around = segment === around.next ? { prev: current } : { next: current };
+  /** 앞이나 뒤의 조각으로 넘어간다. `quick`이면 읽는 곳보다 앞의 글을 그대로 둔다(`keepBehind`). */
+  function enter(segment: Segment, quick = false) {
+    const all = shown;
+    const at = all.indexOf(segment);
+    if (quick) keepBehind(all.slice(0, Math.max(0, at - 1)), all.slice(all.indexOf(current), at));
+    else dropBehind();
+    around = { prev: all[at - 1], next: all[at + 1] };
     current = segment;
     loading = {};
     prefetch();
+  }
+
+  /**
+   * NVDA는 읽는 자리를 글의 맨 앞부터 센 글자 수로 안다. 키를 처리하는 사이에 앞의 글이 빠지면 빠진 만큼 뒤로
+   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214).
+   */
+  function keepBehind(kept: Segment[], passed: Segment[]) {
+    behind = nearest(kept);
+    whole = new Set([...whole, ...passed]);
+  }
+
+  function dropBehind() {
+    clearTimeout(clearing);
+    if (behind.length > 0) behind = [];
+    if (whole.size > 0) whole = new Set();
   }
 
   /** `turned`가 거짓이면 쪽은 그대로인데 자리만 알리는 것이다. */
@@ -341,15 +375,19 @@
   };
 
   /**
-   * 화면 읽기 프로그램이 읽는 문단이 시작하는 쪽. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다.
-   * `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   * 화면 읽기 프로그램이 읽는 문단. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다. `middle`은 그때 화면
+   * 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
    */
-  function pageRead(article: HTMLElement, middle: number): number {
+  function paragraphRead(article: HTMLElement, middle: number): HTMLElement | undefined {
     const { left } = article.getBoundingClientRect();
-    const read = [...article.querySelectorAll('[data-p]')].find((paragraph) => {
+    return [...article.querySelectorAll<HTMLElement>('[data-p]')].find((paragraph) => {
       const rect = paragraph.getBoundingClientRect();
       return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
     });
+  }
+
+  /** 읽는 문단이 시작하는 쪽. */
+  function pageRead(article: HTMLElement, middle: number, read?: HTMLElement): number {
     if (read) return pageOf(article, read.getClientRects()[0]);
     // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
     return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
@@ -368,14 +406,21 @@
     const moved = clip.scrollLeft - room;
     if (Math.abs(moved) <= 1) return;
     followed = true;
-    const to = pageRead(articleOf(segment), at * step + moved + box.width / 2);
+    const article = articleOf(segment);
+    const middle = at * step + moved + box.width / 2;
+    const read = paragraphRead(article, middle);
+    const to = pageRead(article, middle, read);
     clip.scrollLeft = room;
+    const quick = pace.isQuick(shown, segment, Number(read?.dataset.p ?? 0));
     if (to === at) return;
     // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
     turns += 1;
     rest = 0;
     stopSliding();
-    if (segment !== current) enter(segment);
+    if (segment !== current) enter(segment, quick);
+    else if (!quick) dropBehind();
+    clearTimeout(clearing);
+    clearing = setTimeout(dropBehind, KEEP_MS);
     page = to;
     report();
   }
@@ -433,7 +478,8 @@
         'clip',
         {
           hidden: segment !== current,
-          before: segment === around.prev,
+          before: segment === around.prev || behind.includes(segment),
+          whole: whole.has(segment),
           silent: segment === around.prev && !followed,
           leaving: segment === leaving,
         },
@@ -523,7 +569,7 @@
     빠르게 눌러 넘어갈 때 나머지가 NVDA에 닿기 전에 다음 ↑가 와서 책 제목으로 튄다.
   */
   .silent:not(.leaving) :global([data-p]),
-  .before:not(.leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
+  .before:not(.whole, .leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
     visibility: hidden;
   }
 
