@@ -24,6 +24,7 @@
 <button
   type="button"
   tabindex="-1"
+  data-next-ahead
   aria-describedby="{id}-next"
   onclick={() => (next.missing ? onrelocate() : onopen())}
 >

@@ -570,11 +570,13 @@
       return;
     }
     const direction = turnKey(event);
+    /** 화면에 보이지 않는 "이어 읽기"에 초점이 있는지(NextFileAhead). */
+    const ahead = target instanceof Element && target.matches('[data-next-ahead]');
     // 카드와 배너의 단추는 Shift+Space로도 눌린다. 이전 쪽 키는 단추에 주지 않고 본문으로 돌아가게 한다.
     const leaving =
       direction === 'prev' &&
       target instanceof Element &&
-      target.closest('[data-next-file], [data-suspect], .content button') !== null;
+      (ahead || target.closest('[data-next-file], [data-suspect]') !== null);
     if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
@@ -583,7 +585,7 @@
     if (!nextPage) {
       void content.turn(direction, { held });
       // 초점이 화면 밖의 단추에 남으면 읽다가 누른 Space가 그 단추를 누른다.
-      if (leaving) focusBody();
+      if (leaving || ahead) focusBody();
     } else if (direction === 'prev') passed = false;
     else if (!held) openNext();
   }

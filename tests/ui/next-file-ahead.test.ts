@@ -319,6 +319,17 @@ test('초점이 가 있는 채로 쪽을 넘기면 본문이나 카드로 초점
   expect(await opens(page)).toEqual([7]);
 });
 
+test('초점이 가 있는 채로 읽다가 누른 Enter는 다음 파일을 열지 않는다', async ({ page }) => {
+  await open(page, { at: last.start });
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await button(page, '이어 읽기').focus();
+  await press(page, 'PageDown');
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('toolbar')).toBeVisible();
+  expect(await opens(page)).toEqual([7]);
+});
+
 test('스크롤 모드에서는 글 끝의 카드가 한 번만 읽히고, 모드를 바꿔도 읽힌다', async ({ page }) => {
   await open(page, { settings: { 'reader.mode': 'scroll' } });
   const inCard = [finished, next, '단추: 이어 읽기', '다음 쪽 키로도 넘어갑니다.'];
