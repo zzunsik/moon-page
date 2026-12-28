@@ -20,11 +20,13 @@
   import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
   import {
+    charsIn,
     FEW_LINES,
     lineCount,
     loadBefore,
     pauseAfter,
     ReadingPace,
+    SPARE_CHARS,
     withinLimit,
   } from '../reader/reading-pace';
   import Article from './Article.svelte';
@@ -344,7 +346,7 @@
     const passed = all.slice(all.indexOf(current), at);
     behind = withinLimit(all.slice(0, Math.max(0, at - 1)));
     const later = all.slice(at + 2);
-    ahead = withinLimit([...behind, ...later]).length > 0 ? later : [];
+    ahead = charsIn(later) <= SPARE_CHARS ? later : [];
     const kept = [...behind, ...all.slice(Math.max(0, at - 1), at)];
     whole = new Set(kept.filter((each) => whole.has(each) || passed.includes(each)));
   }

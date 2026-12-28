@@ -60,6 +60,9 @@ export const pauseAfter = (lines: number) => Math.max(PAUSE_MS, (lines + 4) * QU
 /** 빠르게 지나온 글을 남겨 두는 글자 수. 조각 상한(crates/moon-text/src/segment.rs)의 두 배다. */
 export const KEEP_CHARS = 86_000;
 
+/** 거슬러 읽는 동안 앞에 모으거나 뒤에 남기는 글자 수. 긴 장을 여럿 두면 메모리가 크게 는다. */
+export const SPARE_CHARS = KEEP_CHARS / 4;
+
 /** 스크롤 모드에서 앞의 글을 빼지 않고 미룰 수 있는 글자 수. 조각 상한의 네 배로, `MAX_SCROLL_SEGMENTS`개가 다 찼을 때와 같다. */
 export const SCROLL_CHARS = 172_000;
 
@@ -85,7 +88,7 @@ export const lineCount = ({ paragraphs }: Segment) =>
 
 /**
  * `first`보다 앞의 조각을 거슬러 읽기에 넉넉할 만큼 받는다. `have`는 이미 앞에 있는 조각이다. 책의 처음에
- * 닿았으면 `start`가 참이다. 긴 장을 여럿 받으면 메모리가 크게 늘어, `KEEP_CHARS`의 4분의 1에서도 그친다.
+ * 닿았으면 `start`가 참이다. 장이 길면 `SPARE_CHARS`에서도 그친다.
  */
 export async function loadBefore(
   first: Segment,
@@ -95,7 +98,7 @@ export async function loadBefore(
   const added: Segment[] = [];
   let lines = have.reduce((sum, each) => sum + lineCount(each), 0);
   let chars = charsIn(have);
-  while (lines < MANY_LINES && chars < KEEP_CHARS / 4) {
+  while (lines < MANY_LINES && chars < SPARE_CHARS) {
     const segment = await load((added[0] ?? first).start);
     if (!segment) return { added, start: true };
     added.unshift(segment);
