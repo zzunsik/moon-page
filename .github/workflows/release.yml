@@ -101,4 +101,4 @@ jobs:
         run: |
           node scripts/release.mjs confirm "$TAG" "$SHA"
           gh release create "$TAG" release/*.exe release/SHA256SUMS \
-            --verify-tag --title "Moon Page $TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"
+            --verify-tag --title "$TAG" --notes-file release/notes.md --prerelease="$PRERELEASE"
