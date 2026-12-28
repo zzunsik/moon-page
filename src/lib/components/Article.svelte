@@ -40,6 +40,8 @@
   p {
     margin: 0;
     text-indent: var(--indent);
+    /* 파일이 문단 안에서 줄을 바꾼 곳(LF)에서 줄을 바꾼다. 그 앞뒤의 빈칸은 그리지 않는다(#239). */
+    white-space: pre-line;
   }
 
   p + p {
