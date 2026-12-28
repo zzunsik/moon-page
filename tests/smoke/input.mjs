@@ -197,8 +197,17 @@ public static class Device {
 const keys = {
   ...{ Shift: 16, Control: 17, Alt: 18, Enter: 13, Escape: 27, Space: 32, Tab: 9 },
   ...{ PageUp: 33, PageDown: 34, End: 35, Home: 36, Left: 37, Up: 38, Right: 39, Down: 40 },
-  ...{ Backspace: 8, Numpad0: 96, NumpadAdd: 107, NumpadSubtract: 109, F1: 112, F3: 114, F5: 116, F6: 117, F7: 118, F11: 122, F12: 123 },
-  ...{ Comma: 188, Equal: 187, Minus: 189, Hangul: 21, Hanja: 25, Insert: 45, Delete: 46, Apps: 93 },
+  ...{
+    Backspace: 8,
+    Numpad0: 96,
+    NumpadAdd: 107,
+    NumpadSubtract: 109,
+    F1: 112,
+    F3: 114,
+    F5: 116,
+    F11: 122,
+  },
+  ...{ Comma: 188, Equal: 187, Minus: 189, Hangul: 21, Hanja: 25 },
 };
 const codes = (combo) =>
   combo.split('+').map((name) => keys[name] ?? name.toUpperCase().charCodeAt(0));
