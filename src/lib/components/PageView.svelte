@@ -19,7 +19,7 @@
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
-  import { nearest, ReadingPace } from '../reader/reading-pace';
+  import { pauseAfter, ReadingPace, withinLimit } from '../reader/reading-pace';
   import Article from './Article.svelte';
 
   interface Props {
@@ -67,9 +67,6 @@
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
-
-  /** 화면 읽기 프로그램으로 읽는 곳이 이만큼(ms) 따라오지 않으면 빠르게 지나온 글을 뺀다. */
-  const KEEP_MS = 3000;
 
   let current = $state.raw(untrack(() => start.segment));
   let around = $state.raw<Around>({});
@@ -315,7 +312,7 @@
   function enter(segment: Segment, quick = false) {
     const all = shown;
     const at = all.indexOf(segment);
-    if (quick) keepBehind(all.slice(0, Math.max(0, at - 1)), all.slice(all.indexOf(current), at));
+    if (quick) keepBehind(all.slice(0, at), all.slice(all.indexOf(current), at));
     else dropBehind();
     around = { prev: all[at - 1], next: all[at + 1] };
     current = segment;
@@ -325,11 +322,13 @@
 
   /**
    * NVDA는 읽는 자리를 글의 맨 앞부터 센 글자 수로 안다. 키를 처리하는 사이에 앞의 글이 빠지면 빠진 만큼 뒤로
-   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214).
+   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214). `before`는 읽는 곳보다 앞의
+   * 조각, `passed`는 그 가운데 방금 지나온 것이다.
    */
-  function keepBehind(kept: Segment[], passed: Segment[]) {
-    behind = nearest(kept);
-    whole = new Set([...whole, ...passed]);
+  function keepBehind(before: Segment[], passed: Segment[]) {
+    behind = withinLimit(before.slice(0, -1));
+    const kept = [...behind, ...before.slice(-1)];
+    whole = new Set(kept.filter((each) => whole.has(each) || passed.includes(each)));
   }
 
   function dropBehind() {
@@ -386,6 +385,16 @@
     });
   }
 
+  /** `at`쪽에 걸친 문단의 글. */
+  const textsOn = (article: HTMLElement, at: number) =>
+    [...article.querySelectorAll<HTMLElement>('[data-p]')]
+      .filter((paragraph) => {
+        const rects = paragraph.getClientRects();
+        const [first, last] = [rects[0], rects[rects.length - 1]];
+        return first && pageOf(article, first) <= at && pageOf(article, last) >= at;
+      })
+      .map((paragraph) => paragraph.textContent);
+
   /** 읽는 문단이 시작하는 쪽. */
   function pageRead(article: HTMLElement, middle: number, read?: HTMLElement): number {
     if (read) return pageOf(article, read.getClientRects()[0]);
@@ -419,9 +428,9 @@
     stopSliding();
     if (segment !== current) enter(segment, quick);
     else if (!quick) dropBehind();
-    clearTimeout(clearing);
-    clearing = setTimeout(dropBehind, KEEP_MS);
     page = to;
+    clearTimeout(clearing);
+    if (quick) clearing = setTimeout(dropBehind, pauseAfter(textsOn(articleOf(segment), to)));
     report();
   }
 

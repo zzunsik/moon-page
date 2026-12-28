@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../ipc/types/Segment';
-import { KEEP_CHARS, nearest, ReadingPace } from './reading-pace';
+import { KEEP_CHARS, pauseAfter, ReadingPace, withinLimit } from './reading-pace';
 
 const segment = (start: number, texts: string[]): Segment => ({
   start,
@@ -43,24 +43,36 @@ describe('읽는 빠르기', () => {
     expect(quick([one, 0], [two, 5], 150)).toBe(false);
   });
 
-  it('처음 읽거나 앞서 읽은 조각이 없으면 빠르지 않다', () => {
-    expect(new ReadingPace().isQuick([one], one, 3, 0)).toBe(false);
+  it('처음에는 빠르다고 보고, 앞서 읽은 조각이 없으면 빠르지 않다고 본다', () => {
+    expect(new ReadingPace().isQuick([one], one, 3, 0)).toBe(true);
     expect(quick([one, 9], [two, 0], 100, [two])).toBe(false);
+  });
+});
+
+describe('멈춘 것으로 보는 시간', () => {
+  it('화면에 보이는 줄이 적으면 3초다', () => {
+    expect(pauseAfter([])).toBe(3000);
+    expect(pauseAfter(short.slice(0, 8))).toBe(3000);
+  });
+
+  it('많이 보이면 빠르게 읽는 사람이 다 읽을 때까지다', () => {
+    const lines = Array.from({ length: 60 }, () => '등불');
+    expect(pauseAfter(lines)).toBeGreaterThan(60 * 249);
+    expect(pauseAfter(lines)).toBe(64 * 250);
+    expect(pauseAfter(['가'.repeat(6_000)])).toBe(64 * 250);
   });
 });
 
 describe('빠르게 지나온 글', () => {
   const half = 'ㄱ'.repeat(KEEP_CHARS / 2);
-  const [far, middle, near] = [0, 100, 200].map((start) => segment(start, [half]));
+  const [far, near] = [0, 100].map((start) => segment(start, [half]));
 
-  it('가까운 것부터 상한까지만 남긴다', () => {
-    expect(nearest([far, middle, near])).toEqual([middle, near]);
-    expect(nearest([middle, segment(200, [half, '한 글자 더'])])).toHaveLength(1);
-    expect(nearest([near, segment(300, [half, half, '넘침'])])).toEqual([]);
+  it('상한까지는 모두 남긴다', () => {
+    expect(withinLimit([far, near])).toEqual([far, near]);
+    expect(withinLimit([])).toEqual([]);
   });
 
-  it('상한 안이면 모두 남긴다', () => {
-    expect(nearest([one, two])).toEqual([one, two]);
-    expect(nearest([])).toEqual([]);
+  it('상한을 넘으면 모두 뺀다', () => {
+    expect(withinLimit([segment(200, ['ㄱ']), far, near])).toEqual([]);
   });
 });

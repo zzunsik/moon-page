@@ -226,8 +226,9 @@ export class OpenBook {
   #askedNext = false;
   /** 책의 마지막 조각을 펴서 다음 파일을 미리 물었는지. */
   #preparedNext = false;
-  /** 다음 파일을 물은 횟수. 미리 물은 답은 뒤에 또 물었으면 버린다. */
+  /** 다음 파일을 물은 횟수와 마지막으로 물은 것. 앞서 물은 답은 버린다. */
   #nextAsks = 0;
+  #asking: Promise<NextFile | null> = Promise.resolve(null);
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
   /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
@@ -434,18 +435,30 @@ export class OpenBook {
 
   /**
    * 다음 파일을 물어 `next`에 두고 돌려준다. 없으면 `null`이다. 실패해도 `null`이고, 알린 뒤 다시
-   * 시도하면 `retry`를 부른다.
+   * 시도하면 `retry`를 부른다. 답을 기다리는 동안 또 물었으면 나중에 물은 답을 돌려준다.
    */
-  async loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
+  loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
     this.#askedNext = true;
+    return this.#askNext((reason) => this.failed(reason, retry));
+  }
+
+  #askNext(onerror: (reason: unknown) => void): Promise<NextFile | null> {
     this.#nextAsks += 1;
+    this.#asking = this.#nextAnswer(this.#nextAsks, onerror);
+    return this.#asking;
+  }
+
+  async #nextAnswer(mine: number, onerror: (reason: unknown) => void): Promise<NextFile | null> {
     try {
       const next = await readerNextFile(this.#session!);
       if (this.#closed) return null;
+      // 그사이 다른 책에 합쳤을 수 있다. 앞의 답을 쓰면 다른 파일이 열린다.
+      if (mine !== this.#nextAsks) return this.#asking;
       this.next = next;
       return next;
     } catch (reason) {
-      this.failed(reason, retry);
+      if (mine !== this.#nextAsks) return this.#asking;
+      onerror(reason);
       return null;
     }
   }
@@ -456,14 +469,8 @@ export class OpenBook {
    */
   async prepareNext(): Promise<void> {
     this.#preparedNext = true;
-    this.#nextAsks += 1;
-    const mine = this.#nextAsks;
-    try {
-      const next = await readerNextFile(this.#session!);
-      if (!this.#closed && mine === this.#nextAsks) this.next = next;
-    } catch {
-      // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
-    }
+    // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
+    await this.#askNext(() => {});
   }
 
   /**

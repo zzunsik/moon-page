@@ -9,14 +9,23 @@ import { expect, test } from './screens';
 const FAST = 60;
 const SLOW = 550;
 
-const book = mockBook('serial');
-/** 장마다의 문단 수. 제목도 센다. */
-const perChapter = book.segments[0].paragraphs.length;
-const names = book.segments.flatMap(({ start, paragraphs }) =>
-  paragraphs.map((_, para) => `${start}:${para}`),
-);
-/** `chapter`의 `para`번째 문단이 책에서 몇 번째인지. */
-const nth = (chapter: number, para = 0) => chapter * perChapter + para;
+/** 시험할 책의 문단 이름과 자리. 문단 수에는 제목도 센다. */
+function named(shape: string) {
+  const book = mockBook(shape);
+  const perChapter = book.segments[0].paragraphs.length;
+  const names = book.segments.flatMap(({ start, paragraphs }) =>
+    paragraphs.map((_, para) => `${start}:${para}`),
+  );
+  /** `chapter`의 `para`번째 문단이 책에서 몇 번째인지. */
+  const nth = (chapter: number, para = 0) => chapter * perChapter + para;
+  /** 멈춘 뒤에 읽히는 것. 앞 장은 마지막 열 문단까지, 다음 장은 다 읽힌다. */
+  const settled = (chapter: number) =>
+    names.slice(Math.max(0, nth(chapter) - Math.min(10, perChapter)), nth(chapter + 2));
+  return { book, names, nth, settled };
+}
+const { book, names, nth, settled } = named('serial');
+/** 장이 25문단이라, 지나온 장을 다 남기지 않으면 앞의 15문단이 빠진다. */
+const long = named('short');
 
 /** 읽기 프로그램에 있는 문단. */
 const readable = (page: Page) =>
@@ -30,7 +39,7 @@ const readable = (page: Page) =>
  * `from`번째 문단부터 `to`번째까지 한 문단에 `ms`씩 읽는다. 앱에 오는 것은 보이지 않는 문단을 가운데로 옮기는
  * 스크롤뿐이다. 읽는 문단보다 앞에 있다가 빠진 문단을 돌려준다.
  */
-const walk = (page: Page, from: number, to: number, ms: number) =>
+const walk = (page: Page, from: number, to: number, ms: number, of = names) =>
   page.evaluate(
     async ([names, from, to, ms]) => {
       const find = (name: string) => {
@@ -64,21 +73,75 @@ const walk = (page: Page, from: number, to: number, ms: number) =>
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       return [...lost];
     },
-    [names, from, to, ms] as const,
+    [of, from, to, ms] as const,
   );
-
-/** 멈춘 뒤에 읽히는 것. 앞 장은 열 문단까지, 다음 장은 다 읽힌다. */
-const settled = (chapter: number) =>
-  names.slice(Math.max(0, nth(chapter) - Math.min(10, perChapter)), nth(chapter + 2));
 
 test('빠르게 읽어 내려가는 동안에는 지나온 글이 빠지지 않고, 멈추면 앞 장만 남는다', async ({
   page,
 }) => {
   await openBook(page, 'serial');
   expect(await walk(page, 0, nth(6, 2), FAST)).toEqual([]);
-  // 다음 장은 조금 늦게 오기도 한다. 멈춘 뒤에 빼는 3초보다 먼저 본다.
+  // 다음 장은 조금 늦게 오기도 한다. 멈춘 뒤에 빼기 전에 본다.
   await expect.poll(() => readable(page), { timeout: 2_000 }).toEqual(names.slice(0, nth(8)));
-  await expect.poll(() => readable(page), { timeout: 10_000 }).toEqual(settled(6));
+  await expect.poll(() => readable(page), { timeout: 15_000 }).toEqual(settled(6));
+});
+
+test('장이 10문단보다 길어도 빠르게 읽는 동안에는 지나온 글이 다 남고, 멈추면 앞 장의 마지막 10문단만 남는다', async ({
+  page,
+}) => {
+  await openBook(page, 'short');
+  expect(await walk(page, 0, long.nth(2, 2), FAST, long.names)).toEqual([]);
+  expect(await readable(page)).toEqual(long.names);
+  await expect.poll(() => readable(page), { timeout: 15_000 }).toEqual(long.settled(2));
+});
+
+// 넓은 화면은 한 번에 많이 보여, 빠르게 읽어도 다음 쪽까지 몇 초씩 걸린다.
+for (const [width, height] of [
+  [1920, 1080],
+  [2560, 1440],
+]) {
+  for (const ms of [60, 90, 120, 150, 200]) {
+    test(`넓은 화면에서 한 줄에 ${ms}ms로 읽어도 지나온 글이 빠지지 않는다: ${width}×${height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openBook(page, 'short');
+      // 첫 장은 앞에 뺄 것이 없다. 장을 넘은 뒤에 끝까지 읽는다.
+      expect(await walk(page, long.nth(0, 12), long.nth(2, 24), ms, long.names)).toEqual([]);
+    });
+  }
+}
+
+test('빠르게 오래 읽으면 지나온 글을 상한까지만 남기고, 넘으면 한 번에 뺀다', async ({ page }) => {
+  // 조각 하나가 43,000자에 가깝다. 다 읽으면 오래 걸려, 60문단씩 건너뛰고 시계를 그만큼만 돌린다.
+  const { names, nth } = named('full');
+  await openBook(page, 'full');
+  await page.evaluate(() => {
+    const clock = { now: performance.now() };
+    Object.assign(window, { clock });
+    performance.now = () => clock.now;
+  });
+  const kept: number[] = [];
+  let read = 0;
+  for (let chapter = 0; chapter < 5; chapter += 1) {
+    for (let para = 0; para < 540; para += 60) {
+      const at = nth(chapter, para);
+      await page.evaluate(
+        (ms) => {
+          (window as unknown as { clock: { now: number } }).clock.now += ms;
+        },
+        (at - read) * FAST,
+      );
+      await walk(page, at, at, 0, names);
+      read = at;
+    }
+    // 지금 조각과 앞뒤 조각까지 센다.
+    await expect(
+      page.locator(`[data-seg="${names[nth(chapter + 1)].split(':')[0]}"]`),
+    ).toBeAttached();
+    kept.push(await page.locator('[data-seg]').count());
+  }
+  expect(kept).toEqual([2, 3, 4, 5, 3]);
 });
 
 test('천천히 읽으면 장을 넘을 때마다 바로 앞 장만 남는다', async ({ page }) => {
@@ -106,7 +169,7 @@ test('빠르게 지나온 장으로 거슬러 읽어도 그 쪽이 펴지고, �
   const read = await readable(page);
   const at = names.indexOf(read[0]);
   expect(read).toEqual(names.slice(at, at + read.length));
-  await expect.poll(() => readable(page), { timeout: 10_000 }).toEqual(settled(1));
+  await expect.poll(() => readable(page), { timeout: 15_000 }).toEqual(settled(1));
 });
 
 test('빠르게 읽은 뒤 키로 넘기면 그 쪽부터 넘어가고 앞 장만 남는다', async ({ page }) => {
