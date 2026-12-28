@@ -175,7 +175,11 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
 
     await press('Control+Home');
     const phrases = await spoken(t, async () => {
-      for (let i = 0; i < 7; i++) await nvda.next();
+      // 알림 띠가 떠 있으면 본문보다 먼저 읽혀 몇 번 만에 닿을지 모른다.
+      for (let i = 0; i < 15; i++) {
+        await nvda.next();
+        if ((await nvda.lastSpokenPhrase()).includes(text('next.open'))) break;
+      }
     });
     hears(
       phrases,
