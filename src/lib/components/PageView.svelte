@@ -3,7 +3,7 @@
   것만 바꾼다. 화면 읽기 프로그램은 틀 밖의 글도 이어서 읽는다.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -38,13 +38,30 @@
      * 넘겨서 온 것이다.
      */
     onseen: (end: number | null, byReader: boolean) => void;
+    /** 책의 마지막 조각을 폈다. */
+    onend: () => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
+    /** 책의 끝에 이어 화면 읽기 프로그램에만 읽힐 것. */
+    tail?: Snippet;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, typo, slide, load, onmove, onseen, onpast, onerror }: Props =
-    $props();
+  let {
+    start,
+    landing,
+    box,
+    spread,
+    typo,
+    slide,
+    load,
+    onmove,
+    onseen,
+    onend,
+    onpast,
+    tail,
+    onerror,
+  }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -73,6 +90,12 @@
   let view: HTMLElement;
 
   const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
+
+  /** 뒤에 글이 더 없는 조각인지. */
+  const atLast = $derived(around.next === null);
+  $effect(() => {
+    if (atLast) untrack(onend);
+  });
 
   /** 한 쪽 넘길 때 옮기는 너비. */
   const step = $derived(box.width + spread.gap);
@@ -397,6 +420,9 @@
       >
         <Article {segment} />
       </article>
+      {#if atLast && tail && segment === current}
+        <div class="tail" style:width="{box.width}px">{@render tail()}</div>
+      {/if}
     </div>
   {/each}
 </div>
@@ -427,6 +453,18 @@
     width: 4000000px;
     height: 1px;
     content: '';
+  }
+
+  /*
+    책의 끝에 이어 읽힐 것. 어느 쪽보다 오른쪽에 두어 보이지 않게 한다. 읽기 프로그램이 읽으면 틀이
+    스크롤되고 `onscroll`이 마지막 쪽을 편다. ::after보다 안쪽이라야 가운데까지 스크롤된다.
+  */
+  .tail {
+    position: absolute;
+    top: 0;
+    left: 3900000px;
+    pointer-events: none;
+    user-select: none;
   }
 
   /*

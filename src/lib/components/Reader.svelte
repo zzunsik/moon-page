@@ -45,6 +45,7 @@
   import EncodingBand from './EncodingBand.svelte';
   import EncodingDialog from './EncodingDialog.svelte';
   import Icon from './Icon.svelte';
+  import NextFileAhead from './NextFileAhead.svelte';
   import NextFileCard from './NextFileCard.svelte';
   import PageView from './PageView.svelte';
   import ProgressLine from './ProgressLine.svelte';
@@ -572,7 +573,7 @@
     const leaving =
       direction === 'prev' &&
       target instanceof Element &&
-      target.closest('[data-next-file], [data-suspect]') !== null;
+      target.closest('[data-next-file], [data-suspect], .content button') !== null;
     if (!direction || !content || covered) return;
     if (!leaving && belongsToControl(target, event.key)) return;
     event.preventDefault();
@@ -766,12 +767,20 @@
         {#snippet tail()}
           {#if book.next}
             {const { book: next } = $derived(book.next)}
-            <NextFileCard
-              next={book.next}
-              width={box.width}
-              onopen={openNext}
-              onrelocate={() => relocateNext(next)}
-            />
+            {#if mode === 'page'}
+              <NextFileAhead
+                next={book.next}
+                onopen={openNext}
+                onrelocate={() => void relocateNext(next)}
+              />
+            {:else}
+              <NextFileCard
+                next={book.next}
+                width={box.width}
+                onopen={openNext}
+                onrelocate={() => relocateNext(next)}
+              />
+            {/if}
           {/if}
         {/snippet}
         {#key `${book.jumps} ${book.refits}`}
@@ -790,7 +799,7 @@
               load={(from, direction) => book.segment(from, direction)}
               onmove={(at, byReader) => book.moved(at, byReader)}
               onseen={(end, byReader) => book.seen(end, byReader)}
-              onend={() => void book.loadNext()}
+              onend={() => void (mode === 'page' ? book.prepareNext() : book.loadNext())}
               onpast={() => void past()}
               tail={book.next ? tail : undefined}
               onerror={(reason, retry) => book.failed(reason, retry)}
