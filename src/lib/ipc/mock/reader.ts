@@ -46,6 +46,8 @@ interface Shape {
   contents?: boolean;
   /** 장 몇 개마다 장 제목 바로 위에 부 제목이 붙는다. */
   sections?: number;
+  /** 문단 안에서도 줄을 바꾼다. `blank`는 빈 줄로, `indent`는 전각 빈칸 들여쓰기로 문단을 나눈 파일이다. */
+  breaks?: 'blank' | 'indent';
 }
 
 const longTitle = (chapter: number) =>
@@ -102,6 +104,12 @@ const shapes = {
   fresh_sections: { chapters: 150, paragraphs: 3, long: false, windows: true, sections: 5 },
   /** `fresh`와 같지만 장 이름이 아주 길다. Rust는 40자가 넘는 줄을 제목으로 보지 않아 실제로는 이보다 짧다. */
   fresh_names: { chapters: 4, paragraphs: 5, long: false, windows: true, title: longTitle },
+  /** 문단 안에서도 줄을 바꾼 글(#239). 줄머리와 줄 끝에 빈칸이 있는 줄과, 화면보다 긴 줄도 있다. */
+  lines: { chapters: 3, paragraphs: 20, long: false, breaks: 'blank' },
+  /** `lines`와 글은 같고, 빈 줄 대신 들여쓰기로 문단을 나눈 파일이다. */
+  lines_indent: { chapters: 3, paragraphs: 20, long: false, breaks: 'indent' },
+  /** 가운데 장이 줄 4,000개짜리 문단 하나라 두 조각으로 나뉜다. */
+  lines_long: { chapters: 3, paragraphs: 3, long: true, breaks: 'blank' },
 } satisfies Record<string, Shape>;
 
 /** 폭이 없어 그려지지 않는 글자. Rust는 이런 글자만 있는 줄도 문단으로 준다. */
@@ -157,13 +165,15 @@ function write(shape: Shape, how?: string): Segment[] {
   const segments: Segment[] = [];
   let at = 0;
   let turn = 0;
+  /** 문단 앞의 들여쓰기와 문단 뒤의 줄바꿈(바이트). 문단의 글에는 들어가지 않는다. */
+  const [before, after] = shape.breaks === 'indent' ? [bytes('\u3000'), 1] : [0, BLANK];
   /** 앞의 `headings`개가 제목이다. */
   const add = (chapter: number, texts: string[], { headings = 0, continued = false } = {}) => {
     const start = at;
     const all = how ? hollow(texts, how, segments.length, headings > 0) : texts;
     const paragraphs = all.map((t, i): Paragraph => {
-      const b = at;
-      at += bytes(t) + BLANK;
+      const b = at + (i < headings ? 0 : before);
+      at = b + bytes(t) + after;
       return i < headings ? { b, t, heading: true } : { b, t };
     });
     segments.push({ start, end: at, chapter, ...(continued && { continued }), paragraphs });
@@ -174,6 +184,26 @@ function write(shape: Shape, how?: string): Segment[] {
       turn += 1;
       return `${sentences[(turn * 7) % sentences.length]} ${turn}번째 밤이었다.`;
     }).join(' ');
+  /** 줄 `count`개짜리 문단. Rust처럼 줄바꿈은 LF로, 줄머리와 줄 끝의 빈칸은 파일대로 둔다. */
+  const broken = (count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const kind = i % 6;
+      if (kind === 3) return paragraph(3);
+      turn += 1;
+      if (kind === 0) return `"${turn}번째 등불이 보여?"`;
+      if (kind === 1) return `이안이 ${turn}번째로 물었다.   `;
+      if (kind === 2) return `     ${turn}번째 별 하나`;
+      if (kind === 4) return `\t${turn}번째 별 둘${' '.repeat(80)}`;
+      return `노인은 ${turn}번째에도 대답하지 않았다.\u3000`;
+    })
+      .join('\n')
+      // 문단의 앞뒤 빈칸은 Rust가 뺀다.
+      .trim();
+  const shortLines = (count: number) =>
+    Array.from({ length: count }, () => {
+      turn += 1;
+      return `${turn}번째 별이 떴다.`;
+    }).join('\n');
 
   const titleOf = (chapter: number) =>
     shape.title?.(chapter) ?? `제${chapter + 1}화 ${chapter + 1}번째 정류장`;
@@ -188,6 +218,12 @@ function write(shape: Shape, how?: string): Segment[] {
         chapter,
         Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1)),
       );
+    } else if (shape.breaks && shape.long && chapter === 1) {
+      add(chapter, [title, shortLines(2_800)], { headings: 1 });
+      add(chapter, [shortLines(1_200)], { continued: true });
+    } else if (shape.breaks) {
+      const body = Array.from({ length: shape.paragraphs }, (_, i) => broken((i % 7) + 1));
+      add(chapter, [title, ...body], { headings: 1 });
     } else if (shape.long && chapter === 1) {
       add(chapter, [title, `${paragraph(60)} ${'moonlight'.repeat(30)} ${paragraph(20)}`], {
         headings: 1,
@@ -324,6 +360,8 @@ function misread(text: string, encoding: string): { t: string; starts: number[] 
 const splitLines = (paragraphs: Paragraph[]): Paragraph[] =>
   paragraphs.flatMap(({ b, t, heading }) => {
     if (heading) return [{ b, t, heading }];
+    // 문단 안의 줄바꿈이 남은 글은 하드 랩으로 보지 않은 것이라 이은 줄도 없다.
+    if (t.includes('\n')) return [{ b, t }];
     let at = b;
     return t.split(/(?<=[.?!]"?) /).map((line) => {
       const one = { b: at, t: line };
