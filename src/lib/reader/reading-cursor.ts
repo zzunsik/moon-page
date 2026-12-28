@@ -33,7 +33,7 @@ function hold(paragraph: HTMLElement) {
   focusAside(paragraph);
   timer = setTimeout(release, HOLD_MS);
   // 독자가 먼저 움직이면 초점을 주지 않았을 때와 같게 한다. 브라우저가 그 키나 누르기를 처리하기 전에 거둔다.
-  addEventListener('keydown', release, true);
+  addEventListener('keydown', releaseOnKey, true);
   addEventListener('pointerdown', release, true);
 }
 
@@ -42,12 +42,21 @@ function release() {
   const paragraph = held;
   held = null;
   clearTimeout(timer);
-  removeEventListener('keydown', release, true);
+  removeEventListener('keydown', releaseOnKey, true);
   removeEventListener('pointerdown', release, true);
   const kept = document.activeElement === paragraph;
   if (kept) paragraph.blur();
   paragraph.removeAttribute('tabindex');
   if (!kept) return;
-  // 거두기만 하면 다음 Tab이 전에 시작하던 자리가 아니라 이 문단의 뒤에서 시작한다.
-  restoreTabStart();
+  // 다음 Tab이 시작할 자리는 `tab-start.ts`가 되살린다.
+  const { body } = document;
+  body.tabIndex = -1;
+  focusAside(body);
+  body.removeAttribute('tabindex');
+}
+
+function releaseOnKey(event: KeyboardEvent) {
+  release();
+  // App이 이 키를 볼 때는 문단이 아직 초점을 갖고 있었다.
+  restoreTabStart(event);
 }

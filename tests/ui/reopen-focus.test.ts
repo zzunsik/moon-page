@@ -13,6 +13,8 @@ const starts = book.segments.map(({ start }) => String(start));
 interface Watched {
   /** 초점을 받은 문단. `조각:문단`이다. */
   paragraphs: string[];
+  /** 문단이 아닌 것이 초점을 받은 차례. */
+  others: string[];
   /** 문단이 초점을 갖고 있던 시간(ms). */
   held: number[];
   /** 초점을 받을 때 화면에 없던 문단. */
@@ -26,7 +28,14 @@ interface Watched {
 /** 화면을 처음 그릴 때부터 초점과 쪽을 지켜본다. 페이지를 열기 전에 부른다. */
 const watch = (page: Page) =>
   page.addInitScript(() => {
-    const watched: Watched = { paragraphs: [], held: [], unseen: [], outlines: [], spots: [] };
+    const watched: Watched = {
+      paragraphs: [],
+      others: [],
+      held: [],
+      unseen: [],
+      outlines: [],
+      spots: [],
+    };
     (window as unknown as { watched: Watched }).watched = watched;
     const paragraphOf = (element: Element | null) => element?.closest<HTMLElement>('[data-p]');
     const nameOf = (paragraph: HTMLElement) =>
@@ -43,7 +52,10 @@ const watch = (page: Page) =>
       'focusin',
       ({ target }) => {
         const paragraph = paragraphOf(target as Element);
-        if (!paragraph) return;
+        if (!paragraph) {
+          watched.others.push((target as Element).localName);
+          return;
+        }
         watched.paragraphs.push(nameOf(paragraph));
         const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
         const seen = [...paragraph.getClientRects()].some(
@@ -569,6 +581,8 @@ test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하�
   async function released(page: Page) {
     await expect.poll(async () => (await watched(page)).held.length).toBe(1);
     expect(await focused(page)).toBe('body');
+    // Tab을 누르기 전에 다른 요소를 거치면 NVDA의 읽는 곳이 그리로 옮겨 가기도 한다.
+    expect((await watched(page)).others, '문단 말고 초점을 받은 것').toEqual(['body']);
     expect(await leftovers(page)).toBe(0);
   }
 

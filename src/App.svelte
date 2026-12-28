@@ -12,7 +12,7 @@
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
   import { actionOf } from './lib/keys/key-map';
-  import { followTabStart } from './lib/reader/tab-start';
+  import { followTabStart, restoreTabStart } from './lib/reader/tab-start';
   import { alerts } from './lib/state/alerts.svelte';
   import { files } from './lib/state/files.svelte';
   import { fonts } from './lib/state/fonts.svelte';
@@ -82,6 +82,7 @@
   onkeydowncapture={(event) => {
     composedKey.keydown(event);
     heldPress.keydown(event);
+    restoreTabStart(event);
   }}
   onkeyupcapture={composedKey.keyup}
   onfocusincapture={followTabStart}
