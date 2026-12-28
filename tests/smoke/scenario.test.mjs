@@ -323,6 +323,42 @@ describe('떠 있는 실제 앱', { skip: !windows }, () => {
     assert.deepEqual(split, []);
   });
 
+  // 대사와 지문을 한 줄씩 쓰고 장면 사이에만 빈 줄을 넣은 파일(#239).
+  test('문단 안에서 바꾼 줄이 파일대로 새 줄에서 시작한다', async () => {
+    const path = join(novels, '줄을 바꾼 책.txt');
+    const scenes = [
+      ['"저 배가 보여?"', '이안이 물었다.', '노인은 대답하지 않았다.'],
+      ['항구에는 안개가 끼어 있었다.', '등불은 하나뿐이었다.'],
+    ];
+    writeFileSync(path, `${scenes.map((lines) => lines.join('\r\n')).join('\r\n\r\n')}\r\n`);
+    await openFile(dataDir, path);
+    await waitForText(app.driver, '노인은 대답하지 않았다.');
+    const shown = await app.driver.executeAsyncScript(`
+      const done = arguments[0];
+      document.fonts.ready.then(() => {
+        const range = document.createRange();
+        // 문단마다, 화면에서 같은 높이에 놓인 글자끼리 묶는다.
+        done([...document.querySelectorAll('.clip:not(.hidden) [data-p]')].map((paragraph) => {
+          const rows = new Map();
+          const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            for (let i = 0; i < node.length; i += 1) {
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              const rect = [...range.getClientRects()].find(({ width }) => width > 0);
+              if (!rect) continue;
+              const top = Math.round(rect.top);
+              rows.set(top, (rows.get(top) ?? '') + node.data[i]);
+            }
+          }
+          return [...rows.values()].map((row) => row.trim());
+        }));
+      });`);
+    await app.capture('line-breaks');
+    assert.deepEqual(shown, scenes);
+  });
+
   // 책을 연 채로 멈춰, 웹뷰가 읽던 위치를 보내지 못한다.
   test('웹뷰가 멈췄어도 창이 닫힌다', async () => {
     // 바로 멈추면 드라이버가 이 스크립트의 답을 받지 못하고 5분을 기다린다. 답한 뒤에 멈추게 한다.
