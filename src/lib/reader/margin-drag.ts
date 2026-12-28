@@ -67,9 +67,10 @@ function snap([node, offset]: Spot, count: number, end: boolean): Spot {
   const paragraph = count > 2 && element?.closest('[data-p]');
   if (paragraph) return edgeOf(paragraph, end);
   if (!(node instanceof Text)) return [node, offset];
+  // Chromium처럼, 뒤로 고르다 낱말 바로 앞에 멈추면 그 낱말까지 고른다.
   const words = new Intl.Segmenter('ko', { granularity: 'word' });
   const word = words.segment(node.data).containing(offset);
-  if (!word || word.index === offset) return [node, offset];
+  if (!word) return [node, offset];
   return [node, end ? word.index + word.segment.length : word.index];
 }
 
@@ -89,7 +90,7 @@ export function keepDragInPage(view: HTMLElement, shown: () => Shown): () => voi
     if (inText && !(press.changed && count > 1)) return;
 
     let spot: Spot | null = [selection.focusNode, selection.focusOffset];
-    if (inText) spot = snap(spot, count, picked.comparePoint(...spot) > 0);
+    if (inText) spot = snap(spot, count, picked.comparePoint(...spot) >= 0);
     else spot = spotIn(view.getBoundingClientRect(), now, at.x, at.y, picked);
     if (!spot) return;
     press.changed = true;

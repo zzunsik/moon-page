@@ -223,6 +223,43 @@ for (const [name, clicks] of [
   });
 }
 
+for (const [name, clicks] of [
+  ['두 번', 2],
+  ['세 번', 3],
+] as const) {
+  // 낱말의 처음, 가운데, 끝을 모두 지난다. 어느 글자가 어디 오는지는 OS마다 다르다.
+  test(`${name} 눌러 여백에 나갔다가 앞뒤의 어느 글자로 돌아와도 나가지 않은 때와 같다`, async ({
+    page,
+  }) => {
+    await open(page, '1');
+    await press(page, 'PageDown');
+    const all = await glyphs(page);
+    const from = pressAt(all, 0);
+    const [out] = await margins(page, all, from);
+    const pick = async (to: Point, through?: Point) => {
+      await page.mouse.move(all[from].x, all[from].y);
+      for (let count = 1; count <= clicks; count += 1) {
+        if (count > 1) await page.mouse.up({ clickCount: count - 1 });
+        await page.mouse.down({ clickCount: count });
+      }
+      if (through) await page.mouse.move(through.x, through.y, { steps: 2 });
+      await page.mouse.move(to.x, to.y, { steps: 2 });
+      const { text } = await chosen(page);
+      await page.mouse.up({ clickCount: clicks });
+      await unselect(page);
+      return text;
+    };
+    const [straight, returned]: Record<string, string>[] = [{}, {}];
+    for (let far = -20; far <= 20; far += 1) {
+      const glyph = all[from + far];
+      const name = `${far}번째 ${glyph.text}`;
+      straight[name] = await pick(glyph);
+      returned[name] = await pick(glyph, out.to);
+    }
+    expect(returned).toEqual(straight);
+  });
+}
+
 test('장의 마지막 쪽에서 아래로 끌면 장의 끝까지만 골라진다', async ({ page }) => {
   await open(page, '1');
   const last = page.locator('.clip:not(.hidden) [data-p]').last();
