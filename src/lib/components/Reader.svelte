@@ -425,10 +425,11 @@
   async function goBack() {
     book.move('back');
     if (book.returns.length > 0) return;
-    // 누른 단추가 사라진다.
+    // 누른 단추가 사라져 초점을 잃었을 때만 본문으로 간다. 초점이 막대에 남아 있으면 막대는 숨지 않는다.
     await tick();
+    if (document.activeElement !== document.body) return;
     focusInBar = false;
-    if (document.activeElement === document.body) focusBody();
+    focusBody();
   }
 
   /** 글을 끌어 고르는 중이거나 대화 상자가 떠 있으면 막대를 부르지 않는다. */
