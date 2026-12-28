@@ -13,6 +13,7 @@ import { cleanUp } from '../clean-up.mjs';
 import { powershell } from '../connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
 import { addManyBooks, drawnBooks, scrollToBook } from '../many-books.mjs';
+import { invoke, openBook, writeBook } from '../reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -156,5 +157,40 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
       for (let i = 0; i < 20; i++) await press('Tab');
     });
     hears(phrases, ...next.map(({ title }) => title));
+  });
+
+  // 다음 파일 카드는 마지막 쪽을 넘겨야 나오는데, 탐색 모드에서는 넘기는 키가 앱에 오지 않는다(#204).
+  test('작품의 파일을 끝까지 읽으면 다음 파일과 단추를 읽고, Enter로 연다', async (t) => {
+    const names = ['가로등 1권', '가로등 2권'];
+    // 첫 권을 나중에 열어 둔다.
+    for (const name of [...names].reverse()) {
+      await openBook(app.driver, dataDir, writeBook(novels, name, { chapters: 1, lines: 3 }));
+    }
+    const { items } = await invoke(app.driver, 'library_list', { sort: 'title' });
+    const books = names.map((name) => items.find(({ title }) => title === name).book);
+    await invoke(app.driver, 'work_create', { title: '가로등', books });
+    await press('Control+w');
+    await openBook(app.driver, dataDir, join(novels, `${names[0]}.txt`));
+    assert.equal(bringToFront(), 'True');
+
+    await press('Control+Home');
+    const phrases = await spoken(t, async () => {
+      // 알림 띠가 떠 있으면 본문보다 먼저 읽혀 몇 번 만에 닿을지 모른다.
+      for (let i = 0; i < 15; i++) {
+        await nvda.next();
+        if ((await nvda.lastSpokenPhrase()).includes(text('next.open'))) break;
+      }
+    });
+    hears(
+      phrases,
+      `3번째 등불이 ${names[0]}에 켜졌다.`,
+      text('next.finished', { name: names[0] }),
+      text('next.file', { name: names[1] }),
+      `button, ${text('next.open')}`,
+    );
+    await press('Enter');
+    const title = `return document.querySelector('main h1')?.textContent`;
+    const opened = async () => (await app.driver.executeScript(title)) === names[1];
+    await app.driver.wait(opened, 5_000, '다음 파일이 열리지 않았다');
   });
 });

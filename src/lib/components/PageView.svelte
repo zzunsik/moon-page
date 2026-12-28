@@ -3,7 +3,7 @@
   것만 바꾼다. 화면 읽기 프로그램은 틀 밖의 글도 이어서 읽는다.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -39,13 +39,30 @@
      * 넘겨서 온 것이다.
      */
     onseen: (end: number | null, byReader: boolean) => void;
+    /** 책의 마지막 조각을 폈다. */
+    onend: () => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
+    /** 책의 끝에 이어 화면 읽기 프로그램에만 읽힐 것. */
+    tail?: Snippet;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, typo, slide, load, onmove, onseen, onpast, onerror }: Props =
-    $props();
+  let {
+    start,
+    landing,
+    box,
+    spread,
+    typo,
+    slide,
+    load,
+    onmove,
+    onseen,
+    onend,
+    onpast,
+    tail,
+    onerror,
+  }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
@@ -74,6 +91,12 @@
   let view: HTMLElement;
 
   const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
+
+  /** 뒤에 글이 더 없는 조각인지. */
+  const atLast = $derived(around.next === null);
+  $effect(() => {
+    if (atLast) untrack(onend);
+  });
 
   /** 한 쪽 넘길 때 옮기는 너비. */
   const step = $derived(box.width + spread.gap);
@@ -105,6 +128,34 @@
   $effect(() => {
     void [box.width, box.height, spread, typo];
     untrack(settle);
+  });
+
+  /** 화면에 보이지 않는 `tail`. */
+  let after = $state<HTMLElement>();
+  /** `after`에 초점이 왔을 때 보이던 글. */
+  let shownThen = '';
+
+  /** 편 쪽과 다음 쪽의 첫 글자. 쪽 번호가 같아도 글을 다시 배치하면 달라진다. */
+  function shownText(): string {
+    const article = articleOf(current);
+    const first = (at: number) =>
+      firstPlace(
+        article,
+        (rect) => pageOf(article, rect) < at,
+        (rect) => pageOf(article, rect) > at,
+      )?.place;
+    return JSON.stringify([current.start, first(page), first(page + 1)]);
+  }
+
+  // 보이지 않는 단추에 초점이 남으면, 쪽을 옮겨 읽다가 누른 Space가 그 단추를 누른다. 읽기 프로그램이 단추를
+  // 읽는 동안에는 쪽이 그대로라 초점을 두고, 다른 글이 보일 때만 놓는다. 앞 장으로 가서 단추가 사라졌을 때와
+  // 같다(#204).
+  $effect(() => {
+    void [current, page, box.width, box.height, spread, typo];
+    untrack(() => {
+      const focused = document.activeElement;
+      if (after?.contains(focused) && shownText() !== shownThen) (focused as HTMLElement).blur();
+    });
   });
 
   function fetchSide(direction: Direction): Promise<void> {
@@ -404,6 +455,11 @@
       </article>
     </div>
   {/each}
+  {#if atLast && tail}
+    <div class="tail" bind:this={after} onfocusin={() => (shownThen = shownText())}>
+      {@render tail()}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -432,6 +488,26 @@
     width: 4000000px;
     height: 1px;
     content: '';
+  }
+
+  /*
+    책의 끝에 이어 읽힐 것. 화면에는 보이지 않는다. 조각의 틀(.clip) 안에 두지 않는다. 읽기 프로그램에서
+    단추로 건너뛰기만 해도 틀이 스크롤되어 마지막 쪽이 펴지고, 읽던 자리를 잃고 다 읽은 책이 된다(#204).
+  */
+  .tail {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  /* 문단을 흐름에 두면 마지막 문단을 골라 복사할 때 끝에 줄바꿈이 더 붙는다(Chromium). */
+  .tail :global(p) {
+    position: absolute;
   }
 
   /*
