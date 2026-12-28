@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { showModal } from '../modal';
   import type { Alert } from '../state/alerts.svelte';
   import { ProblemReportCopy } from '../state/problem-report.svelte';
   import { text } from '../strings/ko';
@@ -18,10 +19,10 @@
   const primary = $derived(alert.primary);
   let dialog: HTMLDialogElement;
 
-  // showModal이 초점을 가두고, Esc로 닫고, 닫으면 초점을 연 곳으로 돌려준다.
   onMount(() => {
-    dialog.showModal();
+    const gone = showModal(dialog);
     alert.isClosed = () => !dialog.open;
+    return gone;
   });
 
   function act(run: () => void) {

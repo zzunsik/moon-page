@@ -303,6 +303,9 @@ describe('Windows의 애니메이션 효과 설정', { skip: !ci }, () => {
   test('끄면 앱을 다시 켜지 않아도 움직임을 줄이고, 켜면 되돌아온다', async () => {
     assert.equal(read(), '1');
     app = await launchApp();
+    // 드라이버는 앱의 화면을 불러오기 전의 빈 문서에도 붙고, 거기서도 값은 false다(#207). 앱의 화면이 나온 뒤에
+    // 바꿔야 켜 둔 앱이 따라가는지 본다.
+    await app.driver.wait(until.elementLocated(By.css('h1')), 15_000, '첫 화면이 나오지 않았다');
     await waitForReduced(false);
     animate(false);
     assert.equal(read(), '0');
