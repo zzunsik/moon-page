@@ -4,8 +4,16 @@
   import { foundIn, getFound } from '../reader/found';
   import { splitNumber } from '../reader/headings';
   import { rangeOf } from '../reader/places';
+  import { readingLines } from '../reader/reading-lines';
 
   let { segment }: { segment: Segment } = $props();
+
+  /** 줄이 이보다 많은 문단은 이만큼씩 묶는다. */
+  const GROUP = 200;
+  const groupsOf = (lines: string[]) =>
+    Array.from({ length: Math.ceil(lines.length / GROUP) }, (_, i) =>
+      lines.slice(i * GROUP, (i + 1) * GROUP),
+    );
 
   const HIGHLIGHT = 'found';
   const found = getFound();
@@ -24,7 +32,15 @@
   });
 </script>
 
-<!-- 글자 위치를 세므로 요소 사이에 빈칸을 넣지 않는다. -->
+<!--
+  글자 위치를 세므로 요소 사이에 빈칸을 넣지 않는다. NVDA가 여러 줄로 읽는 문단은 줄마다 접근성 트리에 따로
+  나오게 해, 어느 줄을 읽는지 스크롤로 알 수 있게 한다(#212). `aria-atomic`은 기본값이라 뜻이 없다. 전역 ARIA
+  속성이 하나는 있어야 트리에 나온다(https://www.w3.org/TR/wai-aria-1.2/#tree_inclusion).
+-->
+{#snippet each(lines: string[])}
+  {#each lines as line, at (at)}<span aria-atomic="false" data-line>{line}</span>{/each}
+{/snippet}
+
 {#each segment.paragraphs as { b, t, heading }, i (i)}
   {#if heading}
     {const parts = $derived(splitNumber(t))}
@@ -32,18 +48,45 @@
       {#if parts}<span class="number">{parts[0]}</span>{parts[1]}{:else}{t}{/if}
     </h2>
   {:else}
-    <p data-b={b} data-p={i} class={{ continued: i === 0 && segment.continued }}>{t}</p>
+    {const lines = $derived(readingLines(t))}
+    {const continued = $derived(i === 0 && segment.continued)}
+    {#if lines.length > 1}
+      <p data-b={b} data-p={i} class={{ continued }}>
+        {#if lines.length > GROUP}
+          {#each groupsOf(lines) as group, at (at)}<span class="group">
+              {@render each(group)}
+            </span>{/each}
+        {:else}{@render each(lines)}{/if}
+      </p>
+    {:else}
+      <p data-b={b} data-p={i} class={{ continued }}>{t}</p>
+    {/if}
   {/if}
 {/each}
 
 <style>
+  /* 화면 읽기 프로그램이 읽을 곳을 알리느라 잠깐만 초점을 받는다(reading-cursor.ts). */
+  :is(p, h2, span):focus {
+    outline: none;
+  }
+
   p {
     margin: 0;
     text-indent: var(--indent);
+    /* 파일이 문단 안에서 줄을 바꾼 곳(LF)에서 줄을 바꾼다. 그 앞뒤의 빈칸은 그리지 않는다(#239). */
+    white-space: pre-line;
   }
 
   p + p {
     margin-top: var(--paragraph-gap);
+  }
+
+  /*
+    선택이 바뀔 때마다 Chromium은 단마다 문단의 요소를 모두 훑는다. 상자가 있는 요소는 그 단에 없으면 건너뛰므로,
+    보이지 않는 그림자로 상자를 만든다. 줄이 2,800개인 문단에서 62ms가 3ms쯤으로 준다.
+  */
+  .group {
+    box-shadow: 0 0 transparent;
   }
 
   .continued {

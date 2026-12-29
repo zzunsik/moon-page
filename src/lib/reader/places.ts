@@ -1,7 +1,8 @@
 /**
  * 화면의 자리와 글자 사이를 오간다(docs/architecture.md 4.4절).
  *
- * 문단 요소에는 `data-p`(조각 안 문단 번호)가 있다. `Article.svelte`가 적는다.
+ * 문단 요소에는 `data-p`(조각 안 문단 번호)가 있다. NVDA가 여러 줄로 읽는 문단의 글은 `data-line`이 있는
+ * 요소로 나뉜다. `Article.svelte`가 적는다.
  */
 
 /** 조각 안의 자리. `ch`는 문자열 인덱스(UTF-16)다. */
@@ -91,6 +92,15 @@ export function rangeOf(article: Element, { para, ch }: Place, length: number): 
     before += node.length;
   }
   return range.collapsed ? null : range;
+}
+
+/** 그 글자를 화면 읽기 프로그램이 읽는 줄. 한 줄로 읽는 문단이면 문단이다. */
+export function readingLineAt(article: Element, place: Place): HTMLElement | null {
+  const node = rangeOf(article, place, 1)?.startContainer;
+  return (
+    node?.parentElement?.closest<HTMLElement>('[data-line]') ??
+    article.querySelector<HTMLElement>(`[data-p="${place.para}"]`)
+  );
 }
 
 /** `from`부터 `to` 앞까지에서 `test`가 처음 참이 되는 수. 한 번 참이면 뒤로도 참이어야 한다. */

@@ -9,8 +9,8 @@ import { powershell } from './connections.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
-import { waitForPlace } from './place.mjs';
-import { click, invoke, openBook, writeBook } from './reading.mjs';
+import { putWindow, waitForPlace } from './place.mjs';
+import { click, invoke, openBook, shown, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 /** 빠르기마다 몇 번 올려 볼지. */
@@ -120,6 +120,60 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await gone(bar, '막대가 닫히지 않았다');
   };
 
+  // 막대나 패널을 닫으면 초점은 본문이 아니라 문서(body)에 있다(#216). 키와 Tab은 본문에 있을 때와 같아야 한다.
+  test('막대와 패널을 닫은 뒤에도 앱의 키가 듣고 Tab이 본문부터 이어진다', async () => {
+    const run = (script) => app.driver.executeScript(script);
+    const focused = () =>
+      run(`const { activeElement: at } = document;
+        return at === document.body ? 'body' : at.getAttribute('aria-label') ?? at.localName;`);
+    const seen = async () => (await shown(app.driver)).join();
+    const turns = async (key) => {
+      const before = await seen();
+      await input.press(key);
+      await app.driver.wait(async () => (await seen()) !== before, 5_000, `${key}가 듣지 않는다`);
+    };
+    for (const mode of ['page', 'scroll']) {
+      for (const [open, css] of [
+        ['Enter', bar],
+        ['Control+t', 'aside'],
+        ['Control+Comma', 'aside'],
+      ]) {
+        const where = `${mode}, ${open}`;
+        await input.press(open);
+        await appears(css, `${where}: 열리지 않았다`);
+        await app.driver.sleep(300);
+        await input.press('Escape');
+        await gone(css, `${where}: 닫히지 않았다`);
+        await hideBar();
+        await app.driver.sleep(500);
+        assert.equal(await focused(), 'body', where);
+        await turns('PageDown');
+        await turns('PageUp');
+        await turns('Space');
+        await turns('Shift+Space');
+      }
+      // 서랍을 마우스로 닫으면 막대는 남고, 본문은 막대의 다음이다.
+      await input.press('Control+t');
+      await appears('aside', '서랍이 열리지 않았다');
+      await (await app.driver.findElement(By.css('aside header button'))).click();
+      await gone('aside', '서랍이 닫히지 않았다');
+      await app.driver.sleep(500);
+      assert.equal(await focused(), 'body', mode);
+      if (mode === 'scroll') {
+        await input.press('Tab');
+        assert.equal(await focused(), text('reader.body'));
+      }
+      await input.press('Shift+Tab');
+      assert.ok(
+        await run(`return document.activeElement.closest('[role="toolbar"]') !== null`),
+        `${mode}: Shift+Tab이 막대로 가지 않았다`,
+      );
+      await hideBar();
+      await input.press('Control+m');
+      await app.driver.sleep(1_000);
+    }
+  });
+
   test('최대화한 창에서 포인터를 어떤 빠르기로 맨 위까지 올려도 막대가 나온다', async (t) => {
     await app.driver.manage().window().maximize();
     await input.front();
@@ -165,12 +219,11 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
   });
 
   test('옆이나 아래로 빠르게 나가면 막대가 나오지 않는다', async () => {
-    await app.driver.manage().window().setRect({ x: 400, y: 200, width: 1000, height: 700 });
+    await input.restore();
+    await place(({ maximized }) => !maximized, '최대화를 풀지 못했다');
+    // 나가는 자리가 모두 화면 안이어야 한다. 창이 화면 끝에 있으면 포인터가 창을 벗어나지 못한다.
+    const { left, top, right, bottom } = await putWindow(app.driver, input, [400, 200, 1000, 700]);
     await input.front();
-    const { left, top, right, bottom } = await place(
-      ({ maximized }) => !maximized,
-      '최대화를 풀지 못했다',
-    );
     const middle = [(left + right) / 2, (top + bottom) / 2];
     for (const to of [
       [left - 200, middle[1]],
@@ -184,5 +237,76 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
       }
     }
     await input.move([right + 200, middle[1]], middle, 20_000);
+  });
+
+  test('글을 끌다가 네 여백이나 창 밖으로 나가도, 조금 비스듬해도 보이는 글만 골라지고 복사된다', async (t) => {
+    const at = await putWindow(app.driver, input, [400, 200, 1000, 700]);
+    await input.front();
+    await hideBar();
+    const before = (await shown(app.driver))[0];
+    await input.press('PageDown');
+    await app.driver.wait(
+      async () => (await shown(app.driver))[0] > before,
+      5_000,
+      '쪽이 넘어가지 않았다',
+    );
+    // 가운데 줄의 다섯째 글자를 누른다. 문단은 모두 한 줄이다.
+    const { press, view, lines, middle, ratio } = await app.driver.executeScript(`
+      const box = document.querySelector('.view').getBoundingClientRect();
+      const seen = [...document.querySelectorAll('.clip:not(.hidden) [data-p]')].filter((each) => {
+        const { left, top, bottom } = each.getBoundingClientRect();
+        return left >= box.left - 1 && left < box.right && top >= box.top - 1 && bottom <= box.bottom + 1;
+      });
+      const middle = Math.floor(seen.length / 2);
+      const range = document.createRange();
+      range.setStart(seen[middle].firstChild, 4);
+      range.setEnd(seen[middle].firstChild, 5);
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      return {
+        press: [left + (right - left) / 4, (top + bottom) / 2],
+        view: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
+        lines: seen.map((each) => each.textContent),
+        middle,
+        ratio: devicePixelRatio,
+      };`);
+    assert.ok(middle > 0 && middle < lines.length - 1, '위아래에 글이 있어야 한다');
+    const plain = (some) => some.join('').replace(/\s/g, '');
+    const [head, tail] = [lines[middle].slice(0, 4), lines[middle].slice(4)];
+    const above = plain([...lines.slice(0, middle), head]);
+    const below = plain([tail, ...lines.slice(middle + 1)]);
+    const [x, y] = press;
+    const [width, height] = [(at.right - at.left) / ratio, (at.bottom - at.top) / ratio];
+    const screen = ([x, y]) => [Math.round(at.left + x * ratio), Math.round(at.top + y * ratio)];
+    for (const [name, to, expected] of [
+      ['오른쪽 여백', [(view.right + width) / 2, y], plain([tail])],
+      ['왼쪽 여백', [view.left / 2, y], plain([head])],
+      ['아래 여백', [x, (view.bottom + height) / 2], below],
+      ['위 여백', [x, (view.top + 20) / 2 + 10], above],
+      // 손은 똑바로 옆으로 가지 않는다. 줄이 차지하는 높이(35px) 안에서 벗어난다.
+      ['오른쪽 여백, 14px 위', [(view.right + width) / 2, y - 14], plain([tail])],
+      ['오른쪽 여백, 14px 아래', [(view.right + width) / 2, y + 14], plain([tail])],
+      ['왼쪽 여백, 14px 위', [view.left / 2, y - 14], plain([head])],
+      ['왼쪽 여백, 14px 아래', [view.left / 2, y + 14], plain([head])],
+      ['창 밖 오른쪽', [width + 100, y], plain([tail])],
+      ['창 밖 왼쪽', [-100, y], plain([head])],
+      ['창 밖 아래', [x, height + 60], below],
+      ['창 밖 위', [x, -100], above],
+    ]) {
+      for (const speed of [600, 6_000]) {
+        await app.driver.executeScript('getSelection().removeAllRanges()');
+        await app.driver.sleep(700); // 같은 자리를 이어 누르면 두 번 누르기가 된다
+        await input.drag(screen(press), screen(to), speed);
+        const where = `${name}, ${speed}px/s`;
+        const selected = await app.driver.executeScript('return String(getSelection())');
+        assert.equal(plain([selected]), expected, where);
+        await input.press('Control+c');
+        await app.driver.sleep(200);
+        const copied = await input.call(`(Get-Clipboard -Raw) -replace '\\s', ''`);
+        assert.equal(copied, expected, `${where}, 복사`);
+      }
+      t.diagnostic(`${name}: ${expected.length}자`);
+    }
+    assert.ok(!(await exists(bar)), '끄는 동안 막대가 나왔다');
+    await app.driver.executeScript('getSelection().removeAllRanges()');
   });
 });

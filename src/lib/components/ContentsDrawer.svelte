@@ -38,6 +38,8 @@
     onfound: (index: number, byMouse: boolean) => void;
     onremove: (bookmark: Bookmark) => Promise<void>;
     onclose: (byMouse: boolean) => void;
+    /** 닫힐 때 초점을 연 단추로 돌려줄지. */
+    returnsFocus: () => boolean;
   }
 
   let {
@@ -54,6 +56,7 @@
     onfound,
     onremove,
     onclose,
+    returnsFocus,
   }: Props = $props();
 
   const id = $props.id();
@@ -92,6 +95,7 @@
   {width}
   {covering}
   {onclose}
+  {returnsFocus}
   {tabs}
   footer={tab === 'toc' && typeof toc === 'object' ? footer : undefined}
 >

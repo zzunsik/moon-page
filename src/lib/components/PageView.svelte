@@ -3,7 +3,7 @@
   것만 바꾼다. 화면 읽기 프로그램은 틀 밖의 글도 이어서 읽는다.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { Segment } from '../ipc/types/Segment';
   import type { SegmentAt } from '../ipc/types/SegmentAt';
   import {
@@ -17,7 +17,9 @@
   } from '../reader/layout';
   import { getFound } from '../reader/found';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
+  import { keepDragInPage } from '../reader/margin-drag';
   import { firstPlace, lastRect, rectAt, type Place } from '../reader/places';
+  import { pauseAfter, ReadingPace, withinLimit } from '../reader/reading-pace';
   import Article from './Article.svelte';
 
   interface Props {
@@ -38,19 +40,42 @@
      * 넘겨서 온 것이다.
      */
     onseen: (end: number | null, byReader: boolean) => void;
+    /** 책의 마지막 조각을 폈다. */
+    onend: () => void;
     /** 책의 마지막 쪽에서 다음으로 넘겼다. */
     onpast: () => void;
+    /** 책의 끝에 이어 화면 읽기 프로그램에만 읽힐 것. */
+    tail?: Snippet;
     onerror: (reason: unknown, retry: () => void) => void;
   }
 
-  let { start, landing, box, spread, typo, slide, load, onmove, onseen, onpast, onerror }: Props =
-    $props();
+  let {
+    start,
+    landing,
+    box,
+    spread,
+    typo,
+    slide,
+    load,
+    onmove,
+    onseen,
+    onend,
+    onpast,
+    tail,
+    onerror,
+  }: Props = $props();
 
   // 받은 조각이 없으면 책의 끝이라 `null`, 아직 받지 못했으면 `undefined`다.
   type Around = Partial<Record<Direction, Segment | null>>;
 
   let current = $state.raw(untrack(() => start.segment));
   let around = $state.raw<Around>({});
+  /** 화면 읽기 프로그램으로 빠르게 지나와 아직 빼지 않은 조각. `around.prev`보다 앞의 것이다. */
+  let behind = $state.raw<Segment[]>([]);
+  /** 앞 조각 가운데 마지막 열 문단만이 아니라 모두 읽히는 것. 빠르게 지나온 것이다. */
+  let whole = $state.raw<ReadonlySet<Segment>>(new Set());
+  let clearing: ReturnType<typeof setTimeout> | undefined;
+  const pace = new ReadingPace();
   /** 밀려 나가는 동안만 보이는 앞의 조각. */
   let leaving = $state.raw<Segment | null>(null);
   /** `leaving`을 밀어내는 움직임. */
@@ -72,7 +97,15 @@
   let alive = true;
   let view: HTMLElement;
 
-  const shown = $derived([around.prev, current, around.next].filter((each) => !!each));
+  const shown: Segment[] = $derived(
+    [...behind, around.prev, current, around.next].filter((each) => !!each),
+  );
+
+  /** 뒤에 글이 더 없는 조각인지. */
+  const atLast = $derived(around.next === null);
+  $effect(() => {
+    if (atLast) untrack(onend);
+  });
 
   /** 한 쪽 넘길 때 옮기는 너비. */
   const step = $derived(box.width + spread.gap);
@@ -104,6 +137,34 @@
   $effect(() => {
     void [box.width, box.height, spread, typo];
     untrack(settle);
+  });
+
+  /** 화면에 보이지 않는 `tail`. */
+  let after = $state<HTMLElement>();
+  /** `after`에 초점이 왔을 때 보이던 글. */
+  let shownThen = '';
+
+  /** 편 쪽과 다음 쪽의 첫 글자. 쪽 번호가 같아도 글을 다시 배치하면 달라진다. */
+  function shownText(): string {
+    const article = articleOf(current);
+    const first = (at: number) =>
+      firstPlace(
+        article,
+        (rect) => pageOf(article, rect) < at,
+        (rect) => pageOf(article, rect) > at,
+      )?.place;
+    return JSON.stringify([current.start, first(page), first(page + 1)]);
+  }
+
+  // 보이지 않는 단추에 초점이 남으면, 쪽을 옮겨 읽다가 누른 Space가 그 단추를 누른다. 읽기 프로그램이 단추를
+  // 읽는 동안에는 쪽이 그대로라 초점을 두고, 다른 글이 보일 때만 놓는다. 앞 장으로 가서 단추가 사라졌을 때와
+  // 같다(#204).
+  $effect(() => {
+    void [current, page, box.width, box.height, spread, typo];
+    untrack(() => {
+      const focused = document.activeElement;
+      if (after?.contains(focused) && shownText() !== shownThen) (focused as HTMLElement).blur();
+    });
   });
 
   function fetchSide(direction: Direction): Promise<void> {
@@ -138,7 +199,11 @@
   });
   // 글꼴이 늦게 오면 쪽이 달라진다.
   onMount(() => onFontsArrive(settle));
-  onDestroy(() => (alive = false));
+  onMount(() => keepDragInPage(view, () => ({ article: articleOf(current), spread })));
+  onDestroy(() => {
+    alive = false;
+    clearTimeout(clearing);
+  });
 
   /** 밀던 것을 멈추고 넘긴 쪽을 바로 보인다. */
   function stopSliding() {
@@ -243,12 +308,33 @@
     return true;
   }
 
-  /** 앞이나 뒤의 조각으로 넘어간다. */
-  function enter(segment: Segment) {
-    around = segment === around.next ? { prev: current } : { next: current };
+  /** 앞이나 뒤의 조각으로 넘어간다. `quick`이면 읽는 곳보다 앞의 글을 그대로 둔다(`keepBehind`). */
+  function enter(segment: Segment, quick = false) {
+    const all = shown;
+    const at = all.indexOf(segment);
+    if (quick) keepBehind(all.slice(0, at), all.slice(all.indexOf(current), at));
+    else dropBehind();
+    around = { prev: all[at - 1], next: all[at + 1] };
     current = segment;
     loading = {};
     prefetch();
+  }
+
+  /**
+   * NVDA는 읽는 자리를 글의 맨 앞부터 센 글자 수로 안다. 키를 처리하는 사이에 앞의 글이 빠지면 빠진 만큼 뒤로
+   * 튄다. 빠르게 읽는 동안에는 지나온 글을 빼지 않고, 천천히 읽거나 멈추면 뺀다(#214). `before`는 읽는 곳보다 앞의
+   * 조각, `passed`는 그 가운데 방금 지나온 것이다.
+   */
+  function keepBehind(before: Segment[], passed: Segment[]) {
+    behind = withinLimit(before.slice(0, -1));
+    const kept = [...behind, ...before.slice(-1)];
+    whole = new Set(kept.filter((each) => whole.has(each) || passed.includes(each)));
+  }
+
+  function dropBehind() {
+    clearTimeout(clearing);
+    if (behind.length > 0) behind = [];
+    if (whole.size > 0) whole = new Set();
   }
 
   /** `turned`가 거짓이면 쪽은 그대로인데 자리만 알리는 것이다. */
@@ -287,17 +373,41 @@
     clip.scrollLeft = room;
   };
 
+  /** 읽기 프로그램이 한 번에 읽는 것. 여러 줄로 읽는 문단은 줄마다, 아니면 문단이다. */
+  const linesIn = (article: HTMLElement) => [
+    ...article.querySelectorAll<HTMLElement>('[data-line], [data-p]:not(:has([data-line]))'),
+  ];
+
   /**
-   * 화면 읽기 프로그램이 읽는 문단이 시작하는 쪽. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다.
-   * `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   * 화면 읽기 프로그램이 읽는 줄이나 문단. 읽기 프로그램은 줄(한 줄로 읽는 문단이면 문단)의 가운데를 화면
+   * 가운데에 놓는다. `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
    */
-  function pageRead(article: HTMLElement, middle: number): number {
+  function lineRead(article: HTMLElement, middle: number): HTMLElement | undefined {
     const { left } = article.getBoundingClientRect();
-    const read = [...article.querySelectorAll('[data-p]')].find((paragraph) => {
-      const rect = paragraph.getBoundingClientRect();
-      return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
-    });
-    if (read) return pageOf(article, read.getClientRects()[0]);
+    // 한 쪽의 줄은 가운데가 모두 같다. 빠르기를 셀 수 있게 차례로 보아 늘 그 쪽의 첫 줄을 고른다. 다른 읽기
+    // 프로그램은 나뉜 줄이 아니라 문단에 맞추기도 한다.
+    return [...linesIn(article), ...article.querySelectorAll<HTMLElement>('[data-p]')].find(
+      (line) => {
+        const rect = line.getBoundingClientRect();
+        return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
+      },
+    );
+  }
+
+  /** `at`쪽에 걸친 줄의 수. */
+  const linesOn = (article: HTMLElement, at: number) =>
+    linesIn(article).filter((line) => {
+      const rects = line.getClientRects();
+      const [first, last] = [rects[0], rects[rects.length - 1]];
+      return first && pageOf(article, first) <= at && pageOf(article, last) >= at;
+    }).length;
+
+  /** 읽는 줄이 있는 쪽. 편 쪽에 걸쳐 있으면 그 쪽이고, 아니면 줄이 시작하는 쪽이다. */
+  function pageRead(article: HTMLElement, middle: number, read?: HTMLElement): number {
+    if (read) {
+      const pages = [...read.getClientRects()].map((rect) => pageOf(article, rect));
+      return article === articleOf(current) && pages.includes(page) ? page : pages[0];
+    }
     // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
     return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
   }
@@ -315,17 +425,33 @@
     const moved = clip.scrollLeft - room;
     if (Math.abs(moved) <= 1) return;
     followed = true;
-    const to = pageRead(articleOf(segment), at * step + moved + box.width / 2);
+    const article = articleOf(segment);
+    const middle = at * step + moved + box.width / 2;
+    const read = lineRead(article, middle);
+    const to = pageRead(article, middle, read);
     clip.scrollLeft = room;
+    const paragraph = read?.closest<HTMLElement>('[data-p]');
+    // 문단에 맞췄으면 -1이라 첫 줄로 센다.
+    const line = [...(paragraph?.querySelectorAll('[data-line]') ?? [])].indexOf(read!);
+    const quick = pace.isQuick(shown, segment, {
+      para: Number(paragraph?.dataset.p ?? 0),
+      line: Math.max(0, line),
+    });
     if (to === at) return;
     // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
     turns += 1;
     rest = 0;
     stopSliding();
-    if (segment !== current) enter(segment);
+    if (segment !== current) enter(segment, quick);
+    else if (!quick) dropBehind();
     page = to;
+    clearTimeout(clearing);
+    if (quick) clearing = setTimeout(dropBehind, pauseAfter(linesOn(articleOf(segment), to)));
     report();
   }
+
+  /** 스크롤 모드와 달리 붙이는 조각이 보이는 글을 밀지 않는다. */
+  export const settled = () => true;
 
   /** 지금 화면에 걸친 조각. */
   export function shownSegments(): Segment[] {
@@ -380,7 +506,8 @@
         'clip',
         {
           hidden: segment !== current,
-          before: segment === around.prev,
+          before: segment === around.prev || behind.includes(segment),
+          whole: whole.has(segment),
           silent: segment === around.prev && !followed,
           leaving: segment === leaving,
         },
@@ -399,6 +526,11 @@
       </article>
     </div>
   {/each}
+  {#if atLast && tail}
+    <div class="tail" bind:this={after} onfocusin={() => (shownThen = shownText())}>
+      {@render tail()}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -430,6 +562,26 @@
   }
 
   /*
+    책의 끝에 이어 읽힐 것. 화면에는 보이지 않는다. 조각의 틀(.clip) 안에 두지 않는다. 읽기 프로그램에서
+    단추로 건너뛰기만 해도 틀이 스크롤되어 마지막 쪽이 펴지고, 읽던 자리를 잃고 다 읽은 책이 된다(#204).
+  */
+  .tail {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+  }
+
+  /* 문단을 흐름에 두면 마지막 문단을 골라 복사할 때 끝에 줄바꿈이 더 붙는다(Chromium). */
+  .tail :global(p) {
+    position: absolute;
+  }
+
+  /*
     화면 읽기 프로그램이 장을 넘어 이어 읽게 앞뒤 조각을 숨기지 않는다(#151). 틀 밖에 있어 보이지 않는다.
     마우스와 글자 선택에는 걸리지 않게 한다. article만 숨기고 문단을 보이게 두면, 그 장으로 넘어갔을 때
     NVDA가 가운데 문단을 건너뛴다.
@@ -445,7 +597,7 @@
     빠르게 눌러 넘어갈 때 나머지가 NVDA에 닿기 전에 다음 ↑가 와서 책 제목으로 튄다.
   */
   .silent:not(.leaving) :global([data-p]),
-  .before:not(.leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
+  .before:not(.whole, .leaving) :global([data-p]:not(:nth-last-child(-n + 10))) {
     visibility: hidden;
   }
 

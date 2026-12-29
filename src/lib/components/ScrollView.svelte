@@ -258,6 +258,9 @@
     return segment ? { segment, ...found.place } : null;
   }
 
+  /** 화면 앞뒤로 붙일 조각을 다 붙였는지. */
+  export const settled = () => !filling;
+
   /** 지금 화면에 걸친 조각. */
   export function shownSegments(): Segment[] {
     const { top, bottom } = scroller.getBoundingClientRect();
@@ -300,6 +303,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class="scroller"
+  data-reading-scroller
   bind:this={scroller}
   {onscroll}
   tabindex="0"

@@ -10,6 +10,7 @@ import { cleanUp } from './clean-up.mjs';
 import * as display from './display.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir, waitForNoApp } from './launch.mjs';
+import { putWindow } from './place.mjs';
 import { click, invoke, openBook, shown, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
@@ -72,8 +73,8 @@ describe('껐다 켠 실제 앱', { skip: !ci }, () => {
 
   test('배율을 100%에서 150%로 바꾸고 켜면 보이는 크기가 같다', async (t) => {
     await start();
-    await input.call('[Device]::Put(100, 60, 1000, 640)');
-    await app.driver.sleep(1_000);
+    await putWindow(app.driver, input, [100, 60, 1000, 640]);
+    await app.driver.sleep(1_000); // 앱이 바뀐 자리를 저장할 때까지. 0.3초 가만히 있으면 저장한다
     const [before, view] = [await place(), await inner()];
     await quit();
     display.setScale(2);
@@ -89,8 +90,7 @@ describe('껐다 켠 실제 앱', { skip: !ci }, () => {
     await start();
     await click(app.driver, 'update.ask.no');
     await openBook(app.driver, dataDir, novel);
-    await input.call('[Device]::Put(120, 80, 1000, 700)');
-    await app.driver.sleep(1_000);
+    await putWindow(app.driver, input, [120, 80, 1000, 700]);
     await input.front();
     for (let i = 0; i < 3; i++) {
       await input.press('PageDown');

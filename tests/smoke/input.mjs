@@ -20,6 +20,7 @@ public static class Device {
     [FieldOffset(0)] public int type;
     [FieldOffset(8)] public int x;
     [FieldOffset(12)] public int y;
+    [FieldOffset(16)] public int wheel;
     [FieldOffset(20)] public uint mouseFlags;
     [FieldOffset(8)] public ushort key;
     [FieldOffset(10)] public ushort scan;
@@ -34,6 +35,7 @@ public static class Device {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
   [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
   [DllImport("user32.dll")]
   static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr answer);
@@ -95,6 +97,8 @@ public static class Device {
     return rect.L + " " + rect.T + " " + rect.R + " " + rect.B;
   }
   public static void Put(int x, int y, int width, int height) { MoveWindow(App(), x, y, width, height, true); }
+  /** 최대화를 푼다. */
+  public static void Restore() { ShowWindow(App(), 9); } // SW_RESTORE
   /** 제목 표시줄의 닫기를 누른 것처럼 닫는다. */
   public static void Close() { PostMessage(App(), 0x10, IntPtr.Zero, IntPtr.Zero); }
   /** Windows를 끝낼 때처럼 앱의 모든 창에 WM_QUERYENDSESSION과 WM_ENDSESSION을 보낸다. */
@@ -165,6 +169,12 @@ public static class Device {
     input.mouseFlags = 0x8001; // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
     Send(input);
   }
+  /** 마우스의 왼쪽 단추를 누르거나 뗀다. */
+  public static void Button(bool up) {
+    var input = new Input();
+    input.mouseFlags = up ? 4u : 2u; // MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN
+    Send(input);
+  }
   /** 두 점 사이를 1초에 speed 픽셀로 옮긴다. 보통 마우스처럼 8ms마다 자리를 알린다. */
   public static void Move(double x0, double y0, double x1, double y1, double speed) {
     double length = Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
@@ -178,13 +188,34 @@ public static class Device {
       if (part == 1) return;
     }
   }
+  /** 화면의 (x, y)로 포인터를 옮겨 휠을 delta만큼 굴린다. 한 칸은 120이고 음수가 아래쪽이다. control이면 Ctrl을 누른 채 굴린다. */
+  public static void Roll(double x, double y, int delta, bool control) {
+    MoveTo(x, y);
+    Thread.Sleep(100);
+    var input = new Input();
+    input.wheel = delta;
+    input.mouseFlags = 0x800; // MOUSEEVENTF_WHEEL
+    if (control) { Key(17, false); Thread.Sleep(50); }
+    try { Send(input); }
+    finally { if (control) { Thread.Sleep(200); Key(17, true); } }
+  }
 }`;
 
 /** 표기와 Windows의 가상 키 번호. 글자와 숫자는 그 글자의 번호다. */
 const keys = {
   ...{ Shift: 16, Control: 17, Alt: 18, Enter: 13, Escape: 27, Space: 32, Tab: 9 },
   ...{ PageUp: 33, PageDown: 34, End: 35, Home: 36, Left: 37, Up: 38, Right: 39, Down: 40 },
-  ...{ Backspace: 8, Numpad0: 96, NumpadAdd: 107, NumpadSubtract: 109, F1: 112, F11: 122 },
+  ...{
+    Backspace: 8,
+    Numpad0: 96,
+    NumpadAdd: 107,
+    NumpadSubtract: 109,
+    F1: 112,
+    F3: 114,
+    F4: 115,
+    F5: 116,
+    F11: 122,
+  },
   ...{ Comma: 188, Equal: 187, Minus: 189, Hangul: 21, Hanja: 25 },
 };
 const codes = (combo) =>
@@ -226,12 +257,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         throw new Error(`앱이 맨 앞에 오지 않았습니다: ${window}`);
     },
     foreground: () => call('[Device]::Foreground()'),
-    /** 테두리와 제목 표시줄을 뺀 창의 자리(화면의 px)와 최대화했는지. */
+    /** 테두리와 제목 표시줄을 뺀 창의 자리(화면의 px), 최대화했는지, 테두리를 포함한 창의 자리(`outer`). */
     async place() {
-      const client = (await call('[Device]::Client()')).split(' ').map(Number);
-      const [left, top, right, bottom, zoomed] = client;
-      return { left, top, right, bottom, maximized: zoomed === 1 };
+      const both = (await call('[Device]::Client(); [Device]::Place()')).split(' ').map(Number);
+      const [left, top, right, bottom, zoomed, ...outer] = both;
+      return { left, top, right, bottom, maximized: zoomed === 1, outer };
     },
+    /** 창을 옮기라고만 한다. 옮겨졌는지는 `putWindow`(place.mjs)가 본다. */
+    put: (x, y, width, height) => call(`[Device]::Put(${[x, y, width, height].join()})`),
+    /** 최대화를 풀라고만 한다. */
+    restore: () => call('[Device]::Restore()'),
     /** `Control+Shift+b`처럼 적은 키를 누른다. `hold`(ms)만큼 누르고 있을 수 있다. */
     press: (combo, { hold = 0 } = {}) =>
       call(`[Device]::Press(@(${codes(combo).join()}), ${hold})`),
@@ -241,6 +276,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     },
     /** 화면의 픽셀 `from`에서 `to`까지 1초에 `speed` 픽셀로 옮긴다. */
     move: (from, to, speed = 1_500) => call(`[Device]::Move(${[...from, ...to, speed].join()})`),
+    /** `from`에서 왼쪽 단추를 누른 채 `to`까지 옮기고 놓는다. */
+    async drag(from, to, speed = 1_500) {
+      await call(`[Device]::Move(${[...from, ...from.map((px) => px + 1), speed].join()})`);
+      await call('[Device]::Button($false)');
+      try {
+        await call(`[Device]::Move(${[...from, ...to, speed].join()})`);
+      } finally {
+        await call('[Device]::Button($true)');
+      }
+    },
+    /** 화면의 픽셀 `at`에서 휠을 굴린다. 한 칸은 120이고 음수가 아래쪽이다. `control`이면 Ctrl을 누른 채 굴린다. */
+    roll: (at, delta, { control = false } = {}) =>
+      call(`[Device]::Roll(${[...at, delta, control ? '$true' : '$false'].join()})`),
     async close() {
       shell.stdin.end();
       await exited;

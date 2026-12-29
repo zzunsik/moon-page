@@ -1,5 +1,6 @@
 // 검색 결과 목록의 자리(#116). 다시 열거나 크기가 바뀌어도 고른 결과가 보인다.
 import type { Page } from '@playwright/test';
+import { focusReturned } from './reading';
 import { resizeWindow, scaledTest } from './scaled';
 import { expect, test } from './screens';
 
@@ -356,7 +357,7 @@ test('마우스로 고른 결과도 크기가 바뀐 뒤에 보이고, 목록을
   const number = await firstVisible(page);
   await line(page, number + 3).click();
   await expect(picked(page)).toHaveAttribute('aria-posinset', String(number + 3));
-  await expect(page.getByRole('main')).toBeFocused();
+  await focusReturned(page);
   for (const size of ['200%', '100%']) {
     await textSize(page, size);
     expect(await out(page), size).toBeLessThanOrEqual(1);

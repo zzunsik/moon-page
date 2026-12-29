@@ -118,3 +118,6 @@ export async function press(page: Page, key: 'PageDown' | 'PageUp', times = 1) {
     await expect.poll(() => spot(page)).not.toBe(before);
   }
 }
+
+/** 막대, 서랍, 카드에 있던 초점이 본문으로 돌아왔는지. `main`에 두면 NVDA가 책 제목부터 읽는다(#216). */
+export const focusReturned = (page: Page) => expect(page.locator('body')).toBeFocused();

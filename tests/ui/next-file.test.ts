@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
+import { focusReturned } from './reading';
 import { expect, test } from './screens';
 
 // 시트와 서랍이 본문을 덮지 않고 비키는 너비다.
@@ -104,7 +105,7 @@ for (const mode of ['page', 'scroll']) {
         const before = (await positions(page))[7];
         await page.keyboard.press(key);
 
-        await expect(page.getByRole('main')).toBeFocused();
+        await focusReturned(page);
         if (mode === 'page') {
           await expect(card(page)).toHaveCount(0);
           await expect(shown(page)).toHaveCount(1);
@@ -240,7 +241,7 @@ test('카드가 나온 채로 북마크를 고르면 카드가 닫히고 그 자
 
   await expect(card(page)).toHaveCount(0);
   await expect.poll(async () => (await positions(page))[7]).toBe(0);
-  await expect(page.getByRole('main')).toBeFocused();
+  await focusReturned(page);
   await lit(page, true);
 });
 
@@ -512,7 +513,7 @@ for (const [key, percent] of [
 
     await expect(card(page)).toHaveCount(0);
     await expect(shown(page)).toHaveCount(1);
-    await expect(page.getByRole('main')).toBeFocused();
+    await focusReturned(page);
     const at = expect.poll(async () => (await positions(page))[7] / size);
     if (percent === 0) await at.toBe(0);
     else await at.toBeGreaterThan(percent);

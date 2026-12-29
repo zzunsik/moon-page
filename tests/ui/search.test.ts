@@ -1,6 +1,7 @@
 // 책 안 검색(#40): 결과 목록, 다음·이전, 강조, 원래 자리로, 취소, 한글 조합.
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
+import { focusReturned } from './reading';
 import { expect, test } from './screens';
 
 // 서랍이 본문을 덮지 않고 비키는 너비다.
@@ -503,7 +504,7 @@ for (const mode of ['page', 'scroll'] as const) {
       await expect.poll(() => savedIn(page, 7)).toBe(lamps[0].byte);
       await expect.poll(() => highlighted(page)).toEqual([['붉은 실', true]]);
       if (mode === 'page') await expect(card(page)).toHaveCount(0);
-      await expect(page.getByRole('main')).toBeFocused();
+      await focusReturned(page);
       await page.keyboard.press('Alt+ArrowLeft');
       await expect.poll(() => savedIn(page, 7)).toBe(end);
     });

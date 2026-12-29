@@ -20,6 +20,8 @@
     covering: boolean;
     /** `byMouse`는 키보드가 아니라 마우스로 닫았는지다. */
     onclose: (byMouse: boolean) => void;
+    /** 닫힐 때 초점을 연 단추로 돌려줄지. 적지 않으면 돌려준다. */
+    returnsFocus?: () => boolean;
     children: Snippet;
   }
 
@@ -32,11 +34,15 @@
     width,
     covering,
     onclose,
+    returnsFocus = () => true,
     children,
   }: Props = $props();
 
-  /** 컨트롤 밖에 그리는 초점 표시의 너비(px). 간격 2px과 선 2px이다. */
-  const FOCUS_RING = 4;
+  /**
+   * 초점이 있는 컨트롤의 위아래로 비워 둘 자리(px). 초점 표시의 간격 2px과 선 2px에 1px을 더했다. 라디오의
+   * 표시는 테두리 1px만큼 더 큰 줄이나 타일에 그리고, 스크롤한 자리도 1px 안에서 어긋난다(#236).
+   */
+  const FOCUS_RING = 5;
 
   const id = $props.id();
   let panel: HTMLElement;
@@ -94,10 +100,12 @@
     // 안의 내용이 스스로 초점을 가져갔으면 그대로 둔다.
     if (!panel.contains(document.activeElement)) close.focus();
     // 덮인 본문의 inert가 풀린 뒤에야 연 단추가 초점을 받는다. 다른 패널로 바뀌었으면 그 패널에 둔다.
-    return () =>
+    return () => {
+      if (!returnsFocus()) return;
       void tick().then(() => {
         if (document.activeElement === document.body) opener?.focus();
       });
+    };
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -124,6 +132,7 @@
   aria-labelledby="{id}-title"
   style:width="{width}px"
   style:--above="{above}px"
+  style:scroll-padding-top={side === 'right' ? `${FOCUS_RING}px` : undefined}
   style:scroll-padding-bottom={side === 'right' ? `${footerHeight + FOCUS_RING}px` : undefined}
 >
   <header>
