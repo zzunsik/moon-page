@@ -814,7 +814,11 @@
               slide={turnMs}
               label={text('reader.body')}
               load={(from, direction) => book.segment(from, direction)}
-              onmove={(at, byReader) => book.moved(at, byReader)}
+              onmove={(at, byReader) => {
+                // 다음 파일을 다시 묻는 동안 카드가 없을 때 쪽을 옮기면, 답이 와도 책 중간에 띄우지 않는다.
+                if (byReader) passed = false;
+                book.moved(at, byReader);
+              }}
               onseen={(end, byReader) => book.seen(end, byReader)}
               onend={() => void (mode === 'page' ? book.prepareNext() : book.loadNext())}
               onpast={() => void past()}

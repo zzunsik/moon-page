@@ -70,8 +70,11 @@ async function afterBook(page: Page): Promise<string[]> {
     .slice(at + 1)
     .filter((each) => !/^(제\d화 \d번째 정류장|[· ]*\d+%|·)+$/.test(each.trim()));
 }
-const expectAfterBook = (page: Page, expected: string[]) =>
-  expect.poll(() => afterBook(page), { timeout: 15_000 }).toEqual(expected);
+async function expectAfterBook(page: Page, expected: string[]) {
+  // 앞 장을 폈으면 마지막 장은 화면을 그린 뒤에 온다.
+  await expect.poll(() => heard(page), { timeout: 15_000 }).toContain(lastText);
+  await expect.poll(() => afterBook(page), { timeout: 15_000 }).toEqual(expected);
+}
 
 /**
  * 읽기 프로그램이 그 글을 읽는다. 앱에 오는 것은 글을 품은 틀마다의 스크롤뿐이다. 보이지 않으면 가운데가 틀의
@@ -437,6 +440,108 @@ test('마지막 장을 편 책이 다른 책에 합쳐지면 그 책의 다음 �
     '다음 파일: 소금바람 연대기 201-250화',
     '단추: 이어 읽기',
   ]);
+});
+
+/** 책을 확인했다. `book`이 연 책과 다르면 그 책에 합쳤다. */
+const identified = (page: Page, book: number) =>
+  page.evaluate(
+    (detail) => dispatchEvent(new CustomEvent('book-event', { detail })),
+    book === 7
+      ? { type: 'identity', kind: 'same', book, saved_byte: null }
+      : { type: 'identity', kind: 'merged', book, saved_byte: null },
+  );
+
+test('책이 다른 책에 합쳐지면 새 답이 올 때까지 앞의 다음 파일이 읽히지 않는다', async ({
+  page,
+}) => {
+  await open(page, { query: '&next_ms=1500' });
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await identified(page, 8);
+  await expect.poll(() => afterBook(page), { timeout: 1000 }).toEqual([]);
+  await expectAfterBook(page, [
+    '소금바람 연대기 101-200화 파일을 다 읽었습니다.',
+    '다음 파일: 소금바람 연대기 201-250화',
+    '단추: 이어 읽기',
+  ]);
+});
+
+test('같은 책으로 확인되면 읽던 단추와 초점이 그대로다', async ({ page }) => {
+  await open(page, { query: '&next_ms=500' });
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await button(page, '이어 읽기').focus();
+  await identified(page, 7);
+  await page.waitForTimeout(200);
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  await page.waitForTimeout(800);
+  await expect(button(page, '이어 읽기')).toBeFocused();
+});
+
+test('카드가 나온 채로 다른 책에 합쳐지면 새 다음 파일의 카드로 바뀐다', async ({ page }) => {
+  await open(page, { query: '&next_ms=700' });
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toContainText('소금바람 연대기 101-200화');
+  await identified(page, 8);
+  await expect(card(page)).toHaveCount(0);
+  await expect(card(page)).toContainText('소금바람 연대기 201-250화');
+});
+
+for (const [name, late] of [
+  ['새 답보다 먼저', { 2: 600, 3: 1500 }],
+  ['새 답보다 늦게', { 2: 1500 }],
+] as const) {
+  test(`끝을 넘겨 묻는 동안 다른 책에 합쳐지면, 앞의 답이 ${name} 와도 새 다음 파일의 카드만 나온다`, async ({
+    page,
+  }) => {
+    await open(page, { query: `&next_late=${encodeURIComponent(JSON.stringify(late))}` });
+    await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        const text = document.querySelector('[role="region"], section')?.textContent;
+        const found = text?.match(/다음 파일: 소금바람 연대기 \S+화/);
+        if (found) seen.add(found[0]);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    await page.keyboard.press('PageDown');
+    await identified(page, 8);
+    await expect(card(page)).toContainText('소금바람 연대기 201-250화');
+    await page.waitForTimeout(1800);
+    await expect(card(page)).toContainText('소금바람 연대기 201-250화');
+    expect(
+      await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]),
+    ).toEqual(['다음 파일: 소금바람 연대기 201-250화']);
+  });
+}
+
+test('다른 책에 합쳐져 다시 묻는 동안 앞 쪽으로 넘기면 카드가 나오지 않는다', async ({ page }) => {
+  await open(page, { query: '&next_ms=1000' });
+  await page.keyboard.press('PageDown');
+  await expect(card(page)).toBeVisible();
+  await identified(page, 8);
+  await expect(card(page)).toHaveCount(0);
+  await press(page, 'PageUp');
+  const before = await visible(page);
+  await page.waitForTimeout(1300);
+  await expect(card(page)).toHaveCount(0);
+  expect(await visible(page)).toEqual(before);
+});
+
+test('단추에 초점이 있다가 쪽 번호는 그대로인데 글만 바뀐 뒤의 Space는 다음 파일을 열지 않는다', async ({
+  page,
+}) => {
+  await open(page, { at: last.start });
+  await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
+  await button(page, '이어 읽기').focus();
+  const [place, before] = [await spot(page), await visible(page)];
+  // 장의 첫 쪽이라 낮춰도 첫 쪽이고 첫 글자도 같다. 쪽의 끝만 달라진다.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
+  await expect.poll(async () => (await visible(page)).text).not.toBe(before.text);
+  expect(await spot(page)).toBe(place);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  expect(await opens(page)).toEqual([7]);
 });
 
 test('마지막 문단만 골라 복사하면 다음 파일이 읽히지 않을 때와 같다', async ({ page, context }) => {
