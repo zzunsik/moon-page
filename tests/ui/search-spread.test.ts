@@ -1,6 +1,6 @@
 // 검색(#40)과 2단·시트·넘김 애니메이션(#31)을 함께 쓸 때.
 import type { Page } from '@playwright/test';
-import { lastSaved, openBook, plain, press, shows, spot, visible } from './reading';
+import { lastSaved, openBook, plain, press, shows, spot, visible, focusReturned } from './reading';
 import { expect, test } from './screens';
 
 const field = (page: Page) => page.getByRole('textbox', { name: '찾을 말' });
@@ -151,7 +151,7 @@ test('패널이 본문을 덮는 창에서 결과를 고르면 서랍이 닫히�
   await page.keyboard.press('Enter');
   await rows(page).last().click();
   await expect(page.locator('.side')).toHaveCount(0);
-  await expect(page.locator('main')).toBeFocused();
+  await focusReturned(page);
   await expect.poll(() => columnsOf(page)).toBe(2);
   await expect.poll(() => highlighted(page)).toEqual(once('붉은 실'));
 });

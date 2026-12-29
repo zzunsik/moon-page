@@ -1,6 +1,6 @@
 // Enter로 열고 닫는 도구 막대(#222, docs/DESIGN.md 7.2절).
 import type { Page } from '@playwright/test';
-import { lastSaved, openBook, spot } from './reading';
+import { focusReturned, lastSaved, openBook, spot } from './reading';
 import { expect, settled, test } from './screens';
 
 // 서랍과 시트가 본문을 덮지 않고 비키는 창이다(docs/DESIGN.md 6.1절).
@@ -35,7 +35,7 @@ for (const mode of ['page', 'scroll'] as const) {
     await enterBar(page);
     await page.keyboard.press('Enter');
     await expect(bar(page)).toHaveCount(0);
-    await expect(text(page)).toBeFocused();
+    await focusReturned(page);
     await enterBar(page);
     await page.keyboard.press('Enter');
     await expect(bar(page)).toHaveCount(0);
@@ -130,7 +130,7 @@ test('Esc로도 닫히고 초점이 본문으로 간다', async ({ page }) => {
   await enterBar(page);
   await page.keyboard.press('Escape');
   await expect(bar(page)).toHaveCount(0);
-  await expect(text(page)).toBeFocused();
+  await focusReturned(page);
 });
 
 test('다음 파일 카드가 있으면 막대를 닫은 초점이 카드로 가고, 파일은 열리지 않는다', async ({
@@ -267,7 +267,7 @@ test.describe('Alt+←로 되돌아간 뒤에도 초점이 막대에 있으면 �
       await expect(back(page)).toBeFocused();
       await page.keyboard.press(key);
       await expect(back(page)).toHaveCount(0);
-      await expect(text(page)).toBeFocused();
+      await focusReturned(page);
       await expect(bar(page)).toBeVisible();
       await page.clock.runFor(4000);
       await expect(bar(page)).toHaveCount(0);

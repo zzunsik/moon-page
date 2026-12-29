@@ -20,6 +20,8 @@
     covering: boolean;
     /** `byMouse`는 키보드가 아니라 마우스로 닫았는지다. */
     onclose: (byMouse: boolean) => void;
+    /** 닫힐 때 초점을 연 단추로 돌려줄지. 적지 않으면 돌려준다. */
+    returnsFocus?: () => boolean;
     children: Snippet;
   }
 
@@ -32,6 +34,7 @@
     width,
     covering,
     onclose,
+    returnsFocus = () => true,
     children,
   }: Props = $props();
 
@@ -97,10 +100,12 @@
     // 안의 내용이 스스로 초점을 가져갔으면 그대로 둔다.
     if (!panel.contains(document.activeElement)) close.focus();
     // 덮인 본문의 inert가 풀린 뒤에야 연 단추가 초점을 받는다. 다른 패널로 바뀌었으면 그 패널에 둔다.
-    return () =>
+    return () => {
+      if (!returnsFocus()) return;
       void tick().then(() => {
         if (document.activeElement === document.body) opener?.focus();
       });
+    };
   });
 
   function onkeydown(event: KeyboardEvent) {

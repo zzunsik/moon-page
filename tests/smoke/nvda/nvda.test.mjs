@@ -6,14 +6,16 @@ import { execFile } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { By, until } from 'selenium-webdriver';
+import { readingLines } from '../../../src/lib/reader/reading-lines.ts';
 import { text } from '../../../src/lib/strings/ko.ts';
 import { cleanUp } from '../clean-up.mjs';
 import { powershell } from '../connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
 import { addManyBooks, drawnBooks, scrollToBook } from '../many-books.mjs';
-import { invoke, openBook, writeBook } from '../reading.mjs';
+import { invoke, openBook, shown, writeBook } from '../reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -157,6 +159,138 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
       for (let i = 0; i < 20; i++) await press('Tab');
     });
     hears(phrases, ...next.map(({ title }) => title));
+  });
+
+  // NVDA가 긴 문단을 나누는 자리를 앱도 똑같이 센다. NVDA가 규칙을 바꾸면 여기서 실패한다(#212).
+  test('긴 문단의 중간에서 다시 열면 보이는 줄에서 앞뒤로 한 줄씩 이어 읽는다', async (t) => {
+    const path = join(novels, '긴 골목.txt');
+    // 문단마다 200자쯤이고, 셋에 하나는 안에서 줄을 바꾼다.
+    const body = Array.from({ length: 12 }, (_, i) =>
+      Array.from(
+        { length: 7 },
+        (_, k) => `${i * 7 + k + 1}번 등불이 켜지고 노인은 찻잔을 내려놓았다.`,
+      ).join(i % 3 === 2 ? '\n' : ' '),
+    );
+    writeFileSync(path, ['제1화 긴 골목', ...body].join('\n\n'));
+    const lines = body.flatMap(readingLines).map((line) => line.replace(/\s/g, ''));
+
+    /** 편 쪽과, 그 쪽에 있는 줄의 번호. */
+    const shownLines = () =>
+      app.driver.executeScript(`
+        const view = document.querySelector('.view').getBoundingClientRect();
+        const article = document.querySelector('.clip:not(.hidden) article');
+        const inside = ({ left }) => left >= view.left - 1 && left < view.right;
+        const lines = [...article.querySelectorAll('[data-line]')];
+        return {
+          page: article.style.transform,
+          lines: lines.flatMap((line, i) => ([...line.getClientRects()].some(inside) ? [i] : [])),
+          middle: lines.findIndex((line) => inside(line.getClientRects()[0])) > 0 &&
+            !!lines.find((line) => inside(line.getClientRects()[0])).previousSibling,
+        };`);
+    await press('Control+w');
+    await openBook(app.driver, dataDir, path);
+    let before = await shownLines();
+    for (let i = 0; i < 6 && (i === 0 || !before.middle); i++) {
+      await app.driver.executeScript(`
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', bubbles: true }),
+        );`);
+      await setTimeout(500);
+      before = await shownLines();
+    }
+    assert.ok(before.middle, '문단의 중간에서 시작하는 쪽이 없다');
+
+    for (const [key, step] of [
+      ['Down', 1],
+      ['Up', -1],
+    ]) {
+      await press('Control+w');
+      await openBook(app.driver, dataDir, path);
+      assert.equal(bringToFront(), 'True');
+      // NVDA가 새 글을 받아들이고, 초점을 받은 줄을 읽을 때까지 기다린다.
+      await setTimeout(3000);
+      const { page, lines: seen } = await shownLines();
+      assert.equal(page, before.page, '다시 열면 읽던 쪽이다');
+      const phrases = [];
+      for (let i = 1; i <= 4; i++) {
+        phrases.push((await spoken(t, () => press(key))).join(''));
+        const now = await shownLines();
+        const at = seen[0] + i * step;
+        assert.ok(now.lines.includes(at), `${key} ${i}번: 읽는 줄이 화면에 없다`);
+        if (seen.includes(at)) assert.equal(now.page, page, `${key} ${i}번: 쪽이 바뀌었다`);
+      }
+      assert.deepEqual(
+        phrases,
+        [1, 2, 3, 4].map((i) => lines[seen[0] + i * step]),
+      );
+    }
+  });
+
+  // 막대나 패널을 닫을 때 `main`에 초점을 주면 NVDA가 책 제목으로 가서, 다음 ↓에 장의 첫 쪽으로 돌아간다(#216).
+  test('옮기거나 막대와 패널을 닫은 뒤 보이는 자리부터 이어 읽는다', async (t) => {
+    const run = (script) => app.driver.executeScript(script);
+    const gone = (css) =>
+      app.driver.wait(
+        () => run(`return !document.querySelector('${css}')`),
+        5_000,
+        `닫히지 않았다: ${css}`,
+      );
+    /** 앱의 단축키. 탐색 모드의 NVDA가 가로채지 않게 웹뷰에 바로 넣는다. */
+    const key = async (name, ctrlKey = false) => {
+      await app.driver.executeScript(
+        `const [key, ctrlKey] = arguments;
+         const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
+         document.activeElement.dispatchEvent(
+           new KeyboardEvent('keydown', { key, code, ctrlKey, bubbles: true, cancelable: true }),
+         );`,
+        name,
+        ctrlKey,
+      );
+      await setTimeout(700);
+    };
+    await press('Control+w');
+    await openBook(app.driver, dataDir, writeBook(novels, '돌다리'));
+    assert.equal(bringToFront(), 'True');
+
+    /** 둘째 장의 둘째 쪽으로 간다. */
+    const toMiddle = async () => {
+      await key('Home', true);
+      await key('PageDown', true);
+      await key('PageDown');
+      return shown(app.driver);
+    };
+    const next = async (count) =>
+      spoken(t, async () => {
+        for (let i = 0; i < count; i++) await press('Down');
+      });
+
+    for (const [open, css] of [
+      [() => key('Enter'), '[role="toolbar"]'],
+      [() => key('t', true), 'aside'],
+    ]) {
+      const [first] = await toMiddle();
+      assert.ok(first > 41, `둘째 장의 둘째 쪽이 아니다: ${first}`);
+      await open();
+      await press('Escape');
+      await gone(css);
+      if (css === 'aside') {
+        await press('Escape');
+        await gone('[role="toolbar"]');
+      }
+      await setTimeout(1500);
+      hears(await next(1), `${first + 1}번째 등불`);
+      assert.equal((await shown(app.driver))[0], first, `${css}: 쪽이 바뀌었다`);
+    }
+
+    await toMiddle();
+    await key('t', true);
+    await run(`document.querySelectorAll('aside ol button')[2].focus()`);
+    await press('Enter');
+    await gone('aside');
+    await setTimeout(1500);
+    // 장 제목에 읽을 줄이 남아 있으면 그것부터 읽는다.
+    hears(await next(3), '81번째 등불', '82번째 등불');
+    assert.equal((await shown(app.driver))[0], 81);
   });
 
   // 다음 파일 카드는 마지막 쪽을 넘겨야 나오는데, 탐색 모드에서는 넘기는 키가 앱에 오지 않는다(#204).

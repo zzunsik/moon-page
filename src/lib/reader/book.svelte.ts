@@ -153,6 +153,8 @@ export class OpenBook {
    * `start`로 돌아간다. 그 뒤에 모드를 바꿔 화면을 새로 만들면 `at`은 화면 맨 위의 글자다.
    */
   landing: 'start' | 'end' = 'start';
+  /** 목차, 북마크, 검색 결과로 옮겨 온 자리. 독자가 움직이거나 장이나 책의 끝으로 갔으면 `null`이다. */
+  target: SegmentAt | null = null;
   /** 목차. 장 색인이 끝나기 전이면 `pending`, 만들지 못했으면 `failed`다. */
   toc = $state.raw<Contents | 'pending' | 'failed'>('pending');
   /** 지금 읽는 자리의 원본 바이트. */
@@ -226,8 +228,9 @@ export class OpenBook {
   #askedNext = false;
   /** 책의 마지막 조각을 펴서 다음 파일을 미리 물었는지. */
   #preparedNext = false;
-  /** 다음 파일을 물은 횟수. 미리 물은 답은 뒤에 또 물었으면 버린다. */
+  /** 다음 파일을 물은 횟수와 마지막으로 물은 것. 앞서 물은 답은 버린다. */
   #nextAsks = 0;
+  #asking: Promise<NextFile | null> = Promise.resolve(null);
   /** 자리를 옮긴 횟수. 응답을 기다리는 동안 또 옮기면 앞의 것은 그만둔다. */
   #goes = 0;
   /** 검색 결과로 옮기는 중이면 그것이 몇 번째로 옮긴 것인지. */
@@ -367,7 +370,10 @@ export class OpenBook {
       this.#missed = at;
       return;
     }
-    if (byReader) this.#arrived = null;
+    if (byReader) {
+      this.#arrived = null;
+      this.target = null;
+    }
     this.#place(at);
   }
 
@@ -434,18 +440,30 @@ export class OpenBook {
 
   /**
    * 다음 파일을 물어 `next`에 두고 돌려준다. 없으면 `null`이다. 실패해도 `null`이고, 알린 뒤 다시
-   * 시도하면 `retry`를 부른다.
+   * 시도하면 `retry`를 부른다. 답을 기다리는 동안 또 물었으면 나중에 물은 답을 돌려준다.
    */
-  async loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
+  loadNext(retry: () => void = () => void this.loadNext()): Promise<NextFile | null> {
     this.#askedNext = true;
+    return this.#askNext((reason) => this.failed(reason, retry));
+  }
+
+  #askNext(onerror: (reason: unknown) => void): Promise<NextFile | null> {
     this.#nextAsks += 1;
+    this.#asking = this.#nextAnswer(this.#nextAsks, onerror);
+    return this.#asking;
+  }
+
+  async #nextAnswer(mine: number, onerror: (reason: unknown) => void): Promise<NextFile | null> {
     try {
       const next = await readerNextFile(this.#session!);
       if (this.#closed) return null;
+      // 그사이 다른 책에 합쳤을 수 있다. 앞의 답을 쓰면 다른 파일이 열린다.
+      if (mine !== this.#nextAsks) return this.#asking;
       this.next = next;
       return next;
     } catch (reason) {
-      this.failed(reason, retry);
+      if (mine !== this.#nextAsks) return this.#asking;
+      onerror(reason);
       return null;
     }
   }
@@ -456,14 +474,8 @@ export class OpenBook {
    */
   async prepareNext(): Promise<void> {
     this.#preparedNext = true;
-    this.#nextAsks += 1;
-    const mine = this.#nextAsks;
-    try {
-      const next = await readerNextFile(this.#session!);
-      if (!this.#closed && mine === this.#nextAsks) this.next = next;
-    } catch {
-      // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
-    }
+    // 까닭은 Rust가 로그에 남긴다. 앞서 받은 답이 있으면 그대로 둔다.
+    await this.#askNext(() => {});
   }
 
   /**
@@ -497,6 +509,7 @@ export class OpenBook {
       if (this.#closed || mine !== this.#goes) return null;
       if (options.found && this.#options.screen.shows(at, true)) {
         this.#heading = null;
+        this.target = at;
         return at;
       }
       if (options.far) this.#leave(at, options.found ?? false);
@@ -504,6 +517,7 @@ export class OpenBook {
       const place = this.#place(at);
       this.landing = options.landing ?? 'start';
       const toEnd = this.landing === 'end';
+      this.target = toEnd ? null : at;
       this.#landed = toEnd ? place : null;
       this.#arrived = toEnd ? heading : null;
       this.#earlyEnd = toEnd && !indexed ? at.segment : null;
@@ -638,6 +652,7 @@ export class OpenBook {
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
+      this.target = null;
       this.#arrived = null;
       this.toc = 'pending';
       this.jumps += 1;
@@ -809,8 +824,9 @@ export class OpenBook {
   #handle(event: BookEvent): void {
     switch (event.type) {
       case 'identity':
+        // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다. 새 답이 오기 전에 앞의 답으로 다른 파일을 열지 않게 한다.
+        if (event.book !== this.#book) this.next = null;
         this.#book = event.book;
-        // 다른 책에 합쳤으면 작품의 다른 자리일 수 있다.
         if (this.#askedNext) void this.loadNext();
         else if (this.#preparedNext) void this.prepareNext();
         if (event.kind === 'new_edition') {
