@@ -40,6 +40,11 @@ async function heard(page: Page): Promise<string[]> {
   await client.detach();
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const read: string[] = [];
+  const textOf = (id: string): string => {
+    const { role, name, childIds } = byId.get(id) ?? {};
+    if (role?.value === 'StaticText') return String(name?.value ?? '');
+    return (childIds ?? []).map(textOf).join('');
+  };
   const walk = (node: (typeof nodes)[number], inside: boolean) => {
     const role = node.ignored ? undefined : node.role?.value;
     inside ||= role === 'main';
@@ -47,7 +52,9 @@ async function heard(page: Page): Promise<string[]> {
     if (inside && (button || role === 'StaticText')) {
       read.push(`${button ? '단추: ' : ''}${node.name?.value}`);
     }
-    if (button) return;
+    // 긴 문단은 읽는 줄마다 나뉘어 있다.
+    if (inside && role === 'paragraph') read.push(textOf(node.nodeId));
+    if (button || role === 'paragraph') return;
     for (const id of node.childIds ?? []) if (byId.has(id)) walk(byId.get(id)!, inside);
   };
   walk(nodes[0], false);
@@ -61,7 +68,7 @@ async function afterBook(page: Page): Promise<string[]> {
   expect(at, '마지막 문단이 읽힌다').toBeGreaterThan(-1);
   return read
     .slice(at + 1)
-    .filter((each) => !/^(제\d화 \d번째 정류장|[· ]*\d+%|·)$/.test(each.trim()));
+    .filter((each) => !/^(제\d화 \d번째 정류장|[· ]*\d+%|·)+$/.test(each.trim()));
 }
 async function expectAfterBook(page: Page, expected: string[]) {
   // 앞 장을 폈으면 마지막 장은 화면을 그린 뒤에 온다.

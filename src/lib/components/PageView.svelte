@@ -373,31 +373,41 @@
     clip.scrollLeft = room;
   };
 
+  /** 읽기 프로그램이 한 번에 읽는 것. 여러 줄로 읽는 문단은 줄마다, 아니면 문단이다. */
+  const linesIn = (article: HTMLElement) => [
+    ...article.querySelectorAll<HTMLElement>('[data-line], [data-p]:not(:has([data-line]))'),
+  ];
+
   /**
-   * 화면 읽기 프로그램이 읽는 문단. 읽기 프로그램은 문단의 가운데를 화면 가운데에 놓는다. `middle`은 그때 화면
-   * 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
+   * 화면 읽기 프로그램이 읽는 줄이나 문단. 읽기 프로그램은 줄(한 줄로 읽는 문단이면 문단)의 가운데를 화면
+   * 가운데에 놓는다. `middle`은 그때 화면 가운데에 온 곳을 조각의 왼쪽부터 잰 거리다.
    */
-  function paragraphRead(article: HTMLElement, middle: number): HTMLElement | undefined {
+  function lineRead(article: HTMLElement, middle: number): HTMLElement | undefined {
     const { left } = article.getBoundingClientRect();
-    return [...article.querySelectorAll<HTMLElement>('[data-p]')].find((paragraph) => {
-      const rect = paragraph.getBoundingClientRect();
-      return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
-    });
+    // 한 쪽의 줄은 가운데가 모두 같다. 빠르기를 셀 수 있게 차례로 보아 늘 그 쪽의 첫 줄을 고른다. 다른 읽기
+    // 프로그램은 나뉜 줄이 아니라 문단에 맞추기도 한다.
+    return [...linesIn(article), ...article.querySelectorAll<HTMLElement>('[data-p]')].find(
+      (line) => {
+        const rect = line.getBoundingClientRect();
+        return Math.abs((rect.left + rect.right) / 2 - left - middle) <= 2;
+      },
+    );
   }
 
-  /** `at`쪽에 걸친 문단의 글. */
-  const textsOn = (article: HTMLElement, at: number) =>
-    [...article.querySelectorAll<HTMLElement>('[data-p]')]
-      .filter((paragraph) => {
-        const rects = paragraph.getClientRects();
-        const [first, last] = [rects[0], rects[rects.length - 1]];
-        return first && pageOf(article, first) <= at && pageOf(article, last) >= at;
-      })
-      .map((paragraph) => paragraph.textContent);
+  /** `at`쪽에 걸친 줄의 수. */
+  const linesOn = (article: HTMLElement, at: number) =>
+    linesIn(article).filter((line) => {
+      const rects = line.getClientRects();
+      const [first, last] = [rects[0], rects[rects.length - 1]];
+      return first && pageOf(article, first) <= at && pageOf(article, last) >= at;
+    }).length;
 
-  /** 읽는 문단이 시작하는 쪽. */
+  /** 읽는 줄이 있는 쪽. 편 쪽에 걸쳐 있으면 그 쪽이고, 아니면 줄이 시작하는 쪽이다. */
   function pageRead(article: HTMLElement, middle: number, read?: HTMLElement): number {
-    if (read) return pageOf(article, read.getClientRects()[0]);
+    if (read) {
+      const pages = [...read.getClientRects()].map((rect) => pageOf(article, rect));
+      return article === articleOf(current) && pages.includes(page) ? page : pages[0];
+    }
     // 문단이 아닌 것을 읽었으면 가운데가 있는 쪽이다.
     return Math.min(Math.max(0, Math.floor(middle / step)), pagesOf(article) - 1);
   }
@@ -417,10 +427,16 @@
     followed = true;
     const article = articleOf(segment);
     const middle = at * step + moved + box.width / 2;
-    const read = paragraphRead(article, middle);
+    const read = lineRead(article, middle);
     const to = pageRead(article, middle, read);
     clip.scrollLeft = room;
-    const quick = pace.isQuick(shown, segment, Number(read?.dataset.p ?? 0));
+    const paragraph = read?.closest<HTMLElement>('[data-p]');
+    // 문단에 맞췄으면 -1이라 첫 줄로 센다.
+    const line = [...(paragraph?.querySelectorAll('[data-line]') ?? [])].indexOf(read!);
+    const quick = pace.isQuick(shown, segment, {
+      para: Number(paragraph?.dataset.p ?? 0),
+      line: Math.max(0, line),
+    });
     if (to === at) return;
     // 다음 조각을 기다리던 넘기기는 그만둔다. 나중에 움직인 쪽을 따른다.
     turns += 1;
@@ -430,7 +446,7 @@
     else if (!quick) dropBehind();
     page = to;
     clearTimeout(clearing);
-    if (quick) clearing = setTimeout(dropBehind, pauseAfter(textsOn(articleOf(segment), to)));
+    if (quick) clearing = setTimeout(dropBehind, pauseAfter(linesOn(articleOf(segment), to)));
     report();
   }
 
