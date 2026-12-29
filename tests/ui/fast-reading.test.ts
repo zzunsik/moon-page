@@ -2,6 +2,7 @@
 // 읽는 자리를 글의 맨 앞부터 센 글자 수로 알아서, 키를 처리하는 사이에 앞의 글이 빠지면 그만큼 건너뛴다.
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
+import { readingLines } from '../../src/lib/reader/reading-lines';
 import { openBook, press, visible } from './reading';
 import { expect, test } from './screens';
 
@@ -37,15 +38,19 @@ const readable = (page: Page) =>
   );
 
 /**
- * `from`번째 문단부터 `to`번째까지 한 문단에 `ms`씩 읽는다. 앱에 오는 것은 보이지 않는 문단을 가운데로 옮기는
- * 스크롤뿐이다. 읽는 문단보다 앞에 있다가 빠진 문단을 돌려준다.
+ * `from`번째 문단부터 `to`번째까지 한 문단에 `ms`씩 읽는다. 이름에 줄 번호까지 있으면 문단이 아니라 줄이다.
+ * 앱에 오는 것은 보이지 않는 문단을 가운데로 옮기는 스크롤뿐이다. 읽는 문단보다 앞에 있다가 빠진 문단을 돌려준다.
  */
 const walk = (page: Page, from: number, to: number, ms: number, of = names) =>
   page.evaluate(
     async ([names, from, to, ms]) => {
       const find = (name: string) => {
-        const [seg, para] = name.split(':');
-        const found = document.querySelector<HTMLElement>(`[data-seg="${seg}"] [data-p="${para}"]`);
+        const [seg, para, line] = name.split(':');
+        const paragraph = document.querySelector<HTMLElement>(
+          `[data-seg="${seg}"] [data-p="${para}"]`,
+        );
+        const lines = paragraph?.querySelectorAll<HTMLElement>('[data-line]');
+        const found = lines?.[Number(line ?? NaN)] ?? paragraph;
         return found && getComputedStyle(found).visibility === 'visible' ? found : null;
       };
       const lost = new Set<string>();
@@ -95,6 +100,28 @@ test('장이 10문단보다 길어도 빠르게 읽는 동안에는 지나온 �
   expect(await readable(page)).toEqual(long.names);
   await expect.poll(() => readable(page), { timeout: 15_000 }).toEqual(long.settled(2));
 });
+
+// 한 문단을 읽는 동안 쪽이 몇 번 넘어간다. 문단 안의 줄까지 세지 않으면 그 사이를 느리게 읽은 것으로 본다.
+for (const ms of [40, 90, 150]) {
+  test(`여러 쪽에 걸친 문단이 있어도 한 줄에 ${ms}ms로 읽는 동안에는 지나온 글이 빠지지 않는다`, async ({
+    page,
+  }) => {
+    const { segments } = mockBook('rows');
+    const chapters = segments.map(({ start, paragraphs }) =>
+      paragraphs.flatMap(({ t }, para) => readingLines(t).map((_, i) => `${start}:${para}:${i}`)),
+    );
+    const lines = chapters.flat();
+    await openBook(page, 'rows');
+    const pages = await page
+      .locator('[data-p="2"]')
+      .first()
+      .evaluate((each) => new Set([...each.getClientRects()].map(({ left }) => left)).size);
+    expect(pages).toBeGreaterThan(2);
+    // 장을 두 번 넘은 뒤에야 빠질 글이 있다.
+    const [from, to] = [chapters[1][0], chapters[3][0]].map((each) => lines.indexOf(each));
+    expect(await walk(page, from - 3, to - 1, ms, lines)).toEqual([]);
+  });
+}
 
 // 넓은 화면은 한 번에 많이 보여, 빠르게 읽어도 다음 쪽까지 몇 초씩 걸린다.
 for (const [width, height] of [

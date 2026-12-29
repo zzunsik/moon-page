@@ -46,6 +46,8 @@ interface Shape {
   contents?: boolean;
   /** 장 몇 개마다 장 제목 바로 위에 부 제목이 붙는다. */
   sections?: number;
+  /** 장마다 짧은 줄을 이만큼 이은 문단이 하나 있다. */
+  rows?: number;
   /** 문단 안에서도 줄을 바꾼다. `blank`는 빈 줄로, `indent`는 전각 빈칸 들여쓰기로 문단을 나눈 파일이다. */
   breaks?: 'blank' | 'indent';
 }
@@ -64,6 +66,8 @@ const shapes = {
   long: { chapters: 3, paragraphs: 8, long: true },
   /** 조각 하나가 실제 상한(43,000자)에 가깝다. */
   full: { chapters: 6, paragraphs: 540, long: false },
+  /** 장마다 짧은 줄로 된, 두 쪽이 넘는 문단이 있다. 줄이 쪽의 경계에 걸치지 않는다. */
+  rows: { chapters: 4, paragraphs: 3, long: false, rows: 60 },
   /** 목차가 서랍보다 길다. */
   serial: { chapters: 40, paragraphs: 6, long: false },
   /** 장이 수천 개다. */
@@ -230,7 +234,9 @@ function write(shape: Shape, how?: string): Segment[] {
       });
       add(chapter, [paragraph(40), paragraph(2)], { continued: true });
     } else {
-      const body = Array.from({ length: shape.paragraphs }, (_, i) => paragraph((i % 3) + 1));
+      const body = Array.from({ length: shape.paragraphs }, (_, i) =>
+        shape.rows && i === 1 ? shortLines(shape.rows) : paragraph((i % 3) + 1),
+      );
       const section =
         shape.sections && chapter % shape.sections === 0
           ? [`제${chapter / shape.sections + 1}부 긴 겨울`]
