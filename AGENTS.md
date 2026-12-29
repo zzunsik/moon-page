@@ -290,7 +290,7 @@ GitHub에 걸려 있는 값이다(2026-12-22에 `gh api`로 읽음, [#5](https:/
 
 1. `node scripts/release.mjs prepare`가 제안하는 버전을 보고 정한다.
 2. `develop`에서 작업 브랜치를 만들고 `node scripts/release.mjs prepare <버전>`을 실행한다. 버전을 모두 바꾸고 `docs/releases/v<버전>.md`(릴리스 노트)를 만든다. 정식 버전이면 `CHANGELOG.md`에도 적고 조각을 지운다. 시험판은 조각을 남긴다.
-3. 릴리스 노트를 읽고 문장을 다듬는다. `{{SHA256}}`은 CI가 채우므로 그대로 둔다. v0.1.0을 준비하는 PR에서는 README "상태"의 "아직 정식으로 낸 버전은 없습니다"도 고친다. `chore` PR로 `develop`에 머지한다.
+3. 릴리스 노트를 읽고 문장을 다듬는다. `{{SHA256}}`은 CI가 채우므로 그대로 둔다. `chore` PR로 `develop`에 머지한다.
 4. `develop` → `main` PR을 머지 커밋으로 머지한다. 앞 릴리스 뒤에 핫픽스를 냈으면 아래 "핫픽스 다음 릴리스"대로 한다.
 5. 소유자가 `main`의 머지 커밋에 태그를 달고 올린다: `git fetch && git tag -a v<버전> -m v<버전> origin/main && git push origin v<버전>`
 6. `release.yml`이 태그, 버전, 릴리스 노트, `ci-passed`를 확인하고, 설치 파일을 만들어 시험한 뒤 GitHub Releases에 올린다. `ci-passed`가 아직 돌고 있으면 60분까지 기다린다.
