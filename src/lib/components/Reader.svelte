@@ -20,6 +20,7 @@
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
   import { readingLineAt } from '../reader/places';
   import { readFrom } from '../reader/reading-cursor';
+  import { dropFocusAt } from '../reader/tab-start';
   import {
     defaultTypo,
     margins,
@@ -43,6 +44,7 @@
   import CandidateDialog from './CandidateDialog.svelte';
   import type { EncodingPreview } from '../ipc/types/EncodingPreview';
   import type { SeekTo } from '../ipc/types/SeekTo';
+  import type { SegmentAt } from '../ipc/types/SegmentAt';
   import ContentsDrawer, { type DrawerTab } from './ContentsDrawer.svelte';
   import EncodingBand from './EncodingBand.svelte';
   import EncodingDialog from './EncodingDialog.svelte';
@@ -94,6 +96,8 @@
   /** 목차 서랍에서 고른 탭. */
   let tab = $state<DrawerTab>('toc');
   let drawer = $state<ContentsDrawer>();
+  /** 서랍을 닫고 본문으로 가는 중이다. 서랍이 연 단추에 초점을 돌려주지 않게 한다. */
+  let toBody = false;
   /** 화면 읽기 프로그램에 알릴 말. */
   let notice = $state('');
   let guide = $state(false);
@@ -213,8 +217,7 @@
     if (!nextPage) return;
     return () =>
       void tick().then(() => {
-        if (!nextPage && document.activeElement === document.body)
-          main?.focus({ preventScroll: true });
+        if (main && !nextPage && document.activeElement === document.body) focusBody();
       });
   });
 
@@ -306,22 +309,46 @@
     if (focused) focusBody();
   }
 
-  /** 다음 파일 카드가 나와 있으면 Enter로 넘어가게 카드의 단추에 둔다. */
+  /**
+   * 초점을 본문으로 돌려준다. `main`에 초점을 주면 NVDA가 책 제목부터 읽으므로, 초점은 두지 않고 읽는 곳만
+   * 옮긴다(#216). 키는 창에서 듣는다. 다음 파일 카드가 나와 있으면 Enter로 넘어가게 카드의 단추에 둔다.
+   */
   function focusBody() {
-    const place = nextPlace?.querySelector('button') ?? main;
-    place.focus({ preventScroll: true });
+    const button = nextPlace?.querySelector('button');
+    if (button) return button.focus({ preventScroll: true });
+    dropFocusAt(main);
+    readHere();
   }
 
-  // 본문을 새로 그렸으면 화면 읽기 프로그램이 책 제목이 아니라 보이는 첫 줄부터 읽게 한다.
-  $effect(() => {
-    if (!content) return;
-    return readFrom(() => {
+  let stopReading = () => {};
+  onDestroy(() => stopReading());
+
+  /** 화면 읽기 프로그램이 책 제목이 아니라 옮겨 온 자리나 보이는 첫 줄부터 읽게 한다. */
+  function readHere() {
+    stopReading();
+    stopReading = readFrom(() => {
       // 문단이 초점을 갖고 있는 동안 위에 글이 붙으면 NVDA가 그 글로 간다.
-      if (!content?.settled()) return 'later';
-      const top = settledContent()?.top();
-      const article = top && main?.querySelector(`[data-seg="${top.segment.start}"]`);
-      return article && readingLineAt(article, top);
+      if (content && !content.settled()) return 'later';
+      const view = settledContent();
+      const lineOf = (at: SegmentAt | null | undefined) => {
+        const article = at && main?.querySelector(`[data-seg="${at.segment.start}"]`);
+        return article && readingLineAt(article, at);
+      };
+      const { target } = book;
+      return (target && view?.shows(target, true) && lineOf(target)) || lineOf(view?.top());
     });
+  }
+
+  // 본문을 새로 그렸거나, 이미 보이는 검색 결과를 골라 본문은 그대로다.
+  $effect(() => {
+    void [content, book.found];
+    untrack(readHere);
+  });
+
+  // 닫힌 패널에 초점이 있었으면 읽기 프로그램의 읽는 곳도 사라진다. 연 단추가 초점을 받으면 그대로 둔다.
+  $effect(() => {
+    if (panel === null) return;
+    return () => void tick().then(() => main && panel === null && readHere());
   });
 
   async function closeGuide() {
@@ -334,6 +361,7 @@
     if (name === 'toc' && !book.ready) return;
     const same = panel === name && (name !== 'toc' || tab === on);
     if (panel !== name) panelTypo = typo;
+    toBody = false;
     panel = same ? null : name;
     tab = on;
     openBar();
@@ -346,6 +374,7 @@
   }
 
   async function closeDrawer(byMouse: boolean) {
+    toBody = byMouse;
     panel = null;
     if (!byMouse) return;
     // 덮인 본문의 inert가 풀린 뒤에야 초점을 받는다.
@@ -382,6 +411,7 @@
   async function leaveDrawer(byMouse: boolean) {
     const covering = covered;
     if (covering) {
+      toBody = true;
       panel = null;
       await tick();
       closeBar();
@@ -731,6 +761,7 @@
         onfound={(index, byMouse) => void pickFound(index, byMouse)}
         onremove={(bookmark) => book.bookmarks.remove(bookmark)}
         onclose={(byMouse) => void closeDrawer(byMouse)}
+        returnsFocus={() => !toBody}
       />
     </div>
   {:else if panel === 'settings'}

@@ -303,6 +303,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class="scroller"
+  data-reading-scroller
   bind:this={scroller}
   {onscroll}
   tabindex="0"

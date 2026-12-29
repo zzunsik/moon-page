@@ -153,6 +153,8 @@ export class OpenBook {
    * `start`로 돌아간다. 그 뒤에 모드를 바꿔 화면을 새로 만들면 `at`은 화면 맨 위의 글자다.
    */
   landing: 'start' | 'end' = 'start';
+  /** 목차, 북마크, 검색 결과로 옮겨 온 자리. 독자가 움직이거나 장이나 책의 끝으로 갔으면 `null`이다. */
+  target: SegmentAt | null = null;
   /** 목차. 장 색인이 끝나기 전이면 `pending`, 만들지 못했으면 `failed`다. */
   toc = $state.raw<Contents | 'pending' | 'failed'>('pending');
   /** 지금 읽는 자리의 원본 바이트. */
@@ -367,7 +369,10 @@ export class OpenBook {
       this.#missed = at;
       return;
     }
-    if (byReader) this.#arrived = null;
+    if (byReader) {
+      this.#arrived = null;
+      this.target = null;
+    }
     this.#place(at);
   }
 
@@ -497,6 +502,7 @@ export class OpenBook {
       if (this.#closed || mine !== this.#goes) return null;
       if (options.found && this.#options.screen.shows(at, true)) {
         this.#heading = null;
+        this.target = at;
         return at;
       }
       if (options.far) this.#leave(at, options.found ?? false);
@@ -504,6 +510,7 @@ export class OpenBook {
       const place = this.#place(at);
       this.landing = options.landing ?? 'start';
       const toEnd = this.landing === 'end';
+      this.target = toEnd ? null : at;
       this.#landed = toEnd ? place : null;
       this.#arrived = toEnd ? heading : null;
       this.#earlyEnd = toEnd && !indexed ? at.segment : null;
@@ -638,6 +645,7 @@ export class OpenBook {
       if (this.#closed) return false;
       this.at = at;
       this.landing = 'start';
+      this.target = null;
       this.#arrived = null;
       this.toc = 'pending';
       this.jumps += 1;

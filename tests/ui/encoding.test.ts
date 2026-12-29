@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook, type Reading } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { focusReturned } from './reading';
 import { expect, test } from './screens';
 
 // 이보다 좁은 창에서는 옆 패널이 본문과 배너를 덮어 배너를 누를 수 없다(#31).
@@ -122,7 +123,7 @@ test('후보마다 첫 몇 줄을 보이고, 고르면 그 책에 저장하고 �
   expect(await chosen(page)).toEqual({ encoding: 'UTF-8' });
   expect(await savedByte(page)).toBe(5000);
   // 배너가 사라져도 바로 키로 넘길 수 있다.
-  await expect(body(page)).toBeFocused();
+  await focusReturned(page);
   await page.keyboard.press('PageDown');
   await expect.poll(() => savedByte(page)).toBeGreaterThan(5000);
 
@@ -153,7 +154,7 @@ test('배너를 닫으면 지금 인코딩으로 적어 두고 다시 열어도 
   await openBook(page, 'short&detected=EUC-KR&at=5000&library=3&open=1');
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await expect(banner(page)).toBeHidden();
-  await expect(body(page)).toBeFocused();
+  await focusReturned(page);
   await expect.poll(() => chosen(page)).toEqual({ encoding: 'EUC-KR' });
   expect(await savedByte(page)).toBe(5000);
   expect(await visible(page)).toContain('?');

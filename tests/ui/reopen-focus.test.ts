@@ -280,6 +280,17 @@ test.describe('보이는 쪽의 첫 문단이 잠깐 초점을 받는다', () =>
     });
   }
 
+  for (const mode of ['page', 'scroll'] as const) {
+    test(`초점이 본문에 있는 채로 장을 옮길 때: ${mode}`, async ({ page }) => {
+      await open(page, 'short', { 'reader.mode': mode });
+      await settle(page);
+      await page.locator('main').focus();
+      await forget(page);
+      await toChapter(page, 'PageDown', starts[1]);
+      await pointsAtPage(page);
+    });
+  }
+
   test('앱을 켜며 읽던 책을 열 때', async ({ page }) => {
     const { b } = book.segments[1].paragraphs[14];
     await openBook(page, `short&at=${b}`);
@@ -413,19 +424,6 @@ test.describe('초점이 다른 곳에 있으면 빼앗지 않는다', () => {
       await settle(page);
       expect((await watched(page)).paragraphs).toEqual([]);
       expect(await focused(page)).toBe(at);
-    });
-  }
-
-  for (const mode of ['page', 'scroll'] as const) {
-    test(`장을 옮길 때: 본문, ${mode}`, async ({ page }) => {
-      await open(page, 'short', { 'reader.mode': mode });
-      await settle(page);
-      await page.locator('main').focus();
-      await forget(page);
-      await toChapter(page, 'PageDown', starts[1]);
-      await settle(page);
-      expect((await watched(page)).paragraphs).toEqual([]);
-      expect(await focused(page)).toBe('main');
     });
   }
 

@@ -82,6 +82,13 @@ export function focusAside(element: HTMLElement): void {
   lost = true;
 }
 
+/** 초점을 어디에도 두지 않는다. 다음 Tab은 `element`에 초점이 있던 것처럼 시작한다. */
+export function dropFocusAt(element: HTMLElement): void {
+  startAt(element);
+  (document.activeElement as HTMLElement).blur();
+  lost = true;
+}
+
 /**
  * 키를 누를 때마다 부른다. Tab이면 브라우저가 처리하기 전에 시작하던 자리를 되살린다. 그 자리에 초점을 주었다가 거둔다.
  *
