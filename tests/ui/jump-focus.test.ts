@@ -82,6 +82,12 @@ async function readsFrom(page: Page, place: string) {
   await expect(page.locator('body[tabindex]')).toHaveCount(0);
 }
 
+const send = (page: Page, name: string, detail: unknown) =>
+  page.evaluate(([name, detail]) => dispatchEvent(new CustomEvent(name as string, { detail })), [
+    name,
+    detail,
+  ] as const);
+
 const bar = (page: Page) => page.getByRole('toolbar');
 const drawer = (page: Page) => page.locator('aside');
 const button = (page: Page, name: string) => bar(page).getByRole('button', { name });
@@ -397,5 +403,59 @@ for (const mode of modes) {
       }
       expect(await hit(page)).toEqual(found);
     });
+  });
+
+  test.describe(`급하게 움직여도: ${mode}`, () => {
+    test('패널과 막대를 연달아 여닫으면 보이는 첫 문단만 초점을 받는다', async ({ page }) => {
+      await open(page, mode);
+      await toMiddle(page);
+      const first = await firstShown(page);
+      for (let i = 0; i < 6; i += 1) {
+        await page.keyboard.press('Control+t');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+      }
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(bar(page)).toHaveCount(0);
+      await readsFrom(page, first);
+      expect(await firstShown(page)).toBe(first);
+    });
+
+    test('옮기자마자 다른 장으로 옮기면 마지막에 간 장의 처음', async ({ page }) => {
+      await open(page, mode);
+      await toMiddle(page);
+      await page.keyboard.press('Control+t');
+      await drawer(page).locator('ol button').nth(0).press('Enter');
+      await page.keyboard.press('Control+PageDown');
+      await page.keyboard.press('Control+PageDown');
+      await expect.poll(async () => (await firstShown(page)).split(':')[0]).toBe(starts[2]);
+      await settle(page);
+      expect((await reads(page)).at(-1)!.place).toBe(await firstShown(page));
+      await focusReturned(page);
+    });
+
+    for (const [name, leave] of [
+      ['막대를 닫자마자', ['Enter', 'Escape']],
+      ['패널을 닫자마자', ['Control+t', 'Escape']],
+      ['패널을 연 채', ['Control+t']],
+    ] as const) {
+      test(`${name} 서재로 나갔다가 다시 열어도 읽던 자리다`, async ({ page }) => {
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await open(page, mode);
+        await toMiddle(page);
+        const first = await firstShown(page);
+        for (const key of leave) await page.keyboard.press(key);
+        await page.keyboard.press('Control+w');
+        await expect(page.getByRole('heading', { name: '서재', exact: true })).toBeVisible();
+        await settle(page);
+        await expect(page.locator('body[tabindex]')).toHaveCount(0);
+        await forget(page);
+        await send(page, 'app-event', { type: 'open_requested', book: 3 });
+        await expect.poll(() => firstShown(page)).toBe(first);
+        await readsFrom(page, first);
+        expect(errors).toEqual([]);
+      });
+    }
   });
 }

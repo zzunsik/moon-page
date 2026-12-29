@@ -803,7 +803,10 @@ test.describe('초점을 거둔 뒤의 Tab은 초점을 주기 전에 시작하�
       for (let i = 0; i < 20 && (await focused(page)) !== 'body'; i += 1) {
         await page.keyboard.press('Tab');
       }
+      await forget(page);
       await page.keyboard.press('Escape');
+      // 서랍을 닫아도 보이는 첫 문단이 초점을 받는다(#216).
+      await released(page);
       await move(page);
       await showBar(page);
       await page.keyboard.press('Tab');
