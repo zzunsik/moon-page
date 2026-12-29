@@ -4,6 +4,10 @@ import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { openBook, press, spot } from './reading';
 import { expect, test } from './screens';
 
+// 추적은 동작마다 DOM을 통째로 적는다. 줄이 수천 개인 문단은 읽는 줄마다 요소가 있어, 느린 러너에서는 끄는 데 드는
+// 시간보다 적는 데 더 걸린다(#212). 화면 사진과 동작은 그대로 남긴다.
+test.use({ trace: { mode: 'retain-on-failure', snapshots: false } });
+
 interface Point {
   x: number;
   y: number;

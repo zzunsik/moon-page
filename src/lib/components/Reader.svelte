@@ -18,6 +18,7 @@
   import { OpenBook } from '../reader/book.svelte';
   import { setFound } from '../reader/found';
   import { catchUpFonts, onFontsArrive } from '../reader/late-fonts';
+  import { readingLineAt } from '../reader/places';
   import { readFrom } from '../reader/reading-cursor';
   import {
     defaultTypo,
@@ -311,17 +312,15 @@
     place.focus({ preventScroll: true });
   }
 
-  // 본문을 새로 그렸으면 화면 읽기 프로그램이 책 제목이 아니라 보이는 첫 문단부터 읽게 한다.
+  // 본문을 새로 그렸으면 화면 읽기 프로그램이 책 제목이 아니라 보이는 첫 줄부터 읽게 한다.
   $effect(() => {
     if (!content) return;
     return readFrom(() => {
       // 문단이 초점을 갖고 있는 동안 위에 글이 붙으면 NVDA가 그 글로 간다.
       if (!content?.settled()) return 'later';
       const top = settledContent()?.top();
-      return (
-        top &&
-        main?.querySelector<HTMLElement>(`[data-seg="${top.segment.start}"] [data-p="${top.para}"]`)
-      );
+      const article = top && main?.querySelector(`[data-seg="${top.segment.start}"]`);
+      return article && readingLineAt(article, top);
     });
   });
 

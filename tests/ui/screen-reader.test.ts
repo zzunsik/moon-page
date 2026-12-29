@@ -214,6 +214,35 @@ test('가운데가 뒤 쪽에 있는 문단으로 건너뛰어도 글이 시작�
   expect(jumps).toBeGreaterThan(0);
 });
 
+test('줄마다 나눈 문단의 가운데로 스크롤해도 문단이 시작하는 쪽이 펴진다', async ({ page }) => {
+  const missed: string[] = [];
+  let jumps = 0;
+  for (const height of [720, 660, 600, 540]) {
+    await page.setViewportSize({ width: 801, height });
+    await openBook(page, 'lines', { 'reader.columns': '2', 'typo.size': 32 });
+    const article = page.locator('.clip:not(.hidden) article');
+    await expect(article).toHaveCSS('font-size', '32px');
+    // 문단과 가운데가 같은 줄이 있으면 그 줄을 읽는 것과 구별되지 않는다.
+    const apart = await article.evaluate((article) => {
+      const middle = (element: Element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return (left + right) / 2;
+      };
+      const lines = [...article.querySelectorAll('[data-line]')].map(middle);
+      return [...article.querySelectorAll<HTMLElement>('p:has([data-line])')]
+        .filter((paragraph) => lines.every((line) => Math.abs(line - middle(paragraph)) > 2))
+        .map(({ dataset }) => Number(dataset.p));
+    });
+    for (const para of await centeredOnLaterPage(page)) {
+      if (!apart.includes(para)) continue;
+      jumps += 1;
+      if (!(await jumpShowsStart(page, para))) missed.push(`높이 ${height}, ${para}번째 문단`);
+    }
+  }
+  expect(missed).toEqual([]);
+  expect(jumps).toBeGreaterThan(0);
+});
+
 test('장의 끝에 빈 칸이 읽히거나 골라지지 않는다', async ({ page }) => {
   await openBook(page, 'short');
   await page.keyboard.press('End');
@@ -231,7 +260,12 @@ test('장의 끝에 빈 칸이 읽히거나 골라지지 않는다', async ({ pa
   // 마지막 글자부터 선택을 늘리면 글 바로 밖의 빈 칸에 멈추지 않는다.
   const stopped = await page.evaluate(() => {
     const clip = document.querySelector('.clip:not(.hidden)')!;
-    const text = [...clip.querySelectorAll('[data-p]')].at(-1)!.lastChild as Text;
+    const walker = document.createTreeWalker(clip.querySelector('article')!, NodeFilter.SHOW_TEXT);
+    // 긴 문단의 글은 읽는 줄마다 나뉘어 있고, 그 뒤에 빈 노드가 있기도 하다.
+    let text!: Text;
+    while (walker.nextNode()) {
+      if ((walker.currentNode as Text).data.trim()) text = walker.currentNode as Text;
+    }
     const selection = getSelection()!;
     selection.setBaseAndExtent(text, text.length - 3, text, text.length - 1);
     return [1, 2, 3].map(() => {
