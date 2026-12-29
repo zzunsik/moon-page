@@ -120,6 +120,60 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     await gone(bar, '막대가 닫히지 않았다');
   };
 
+  // 막대나 패널을 닫으면 초점은 본문이 아니라 문서(body)에 있다(#216). 키와 Tab은 본문에 있을 때와 같아야 한다.
+  test('막대와 패널을 닫은 뒤에도 앱의 키가 듣고 Tab이 본문부터 이어진다', async () => {
+    const run = (script) => app.driver.executeScript(script);
+    const focused = () =>
+      run(`const { activeElement: at } = document;
+        return at === document.body ? 'body' : at.getAttribute('aria-label') ?? at.localName;`);
+    const seen = async () => (await shown(app.driver)).join();
+    const turns = async (key) => {
+      const before = await seen();
+      await input.press(key);
+      await app.driver.wait(async () => (await seen()) !== before, 5_000, `${key}가 듣지 않는다`);
+    };
+    for (const mode of ['page', 'scroll']) {
+      for (const [open, css] of [
+        ['Enter', bar],
+        ['Control+t', 'aside'],
+        ['Control+Comma', 'aside'],
+      ]) {
+        const where = `${mode}, ${open}`;
+        await input.press(open);
+        await appears(css, `${where}: 열리지 않았다`);
+        await app.driver.sleep(300);
+        await input.press('Escape');
+        await gone(css, `${where}: 닫히지 않았다`);
+        await hideBar();
+        await app.driver.sleep(500);
+        assert.equal(await focused(), 'body', where);
+        await turns('PageDown');
+        await turns('PageUp');
+        await turns('Space');
+        await turns('Shift+Space');
+      }
+      // 서랍을 마우스로 닫으면 막대는 남고, 본문은 막대의 다음이다.
+      await input.press('Control+t');
+      await appears('aside', '서랍이 열리지 않았다');
+      await (await app.driver.findElement(By.css('aside header button'))).click();
+      await gone('aside', '서랍이 닫히지 않았다');
+      await app.driver.sleep(500);
+      assert.equal(await focused(), 'body', mode);
+      if (mode === 'scroll') {
+        await input.press('Tab');
+        assert.equal(await focused(), text('reader.body'));
+      }
+      await input.press('Shift+Tab');
+      assert.ok(
+        await run(`return document.activeElement.closest('[role="toolbar"]') !== null`),
+        `${mode}: Shift+Tab이 막대로 가지 않았다`,
+      );
+      await hideBar();
+      await input.press('Control+m');
+      await app.driver.sleep(1_000);
+    }
+  });
+
   test('최대화한 창에서 포인터를 어떤 빠르기로 맨 위까지 올려도 막대가 나온다', async (t) => {
     await app.driver.manage().window().maximize();
     await input.front();

@@ -15,7 +15,7 @@ import { cleanUp } from '../clean-up.mjs';
 import { powershell } from '../connections.mjs';
 import { application, launchApp, makeDataDir, removeDataDir } from '../launch.mjs';
 import { addManyBooks, drawnBooks, scrollToBook } from '../many-books.mjs';
-import { invoke, openBook, writeBook } from '../reading.mjs';
+import { invoke, openBook, shown, writeBook } from '../reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -224,6 +224,73 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
         [1, 2, 3, 4].map((i) => lines[seen[0] + i * step]),
       );
     }
+  });
+
+  // 막대나 패널을 닫을 때 `main`에 초점을 주면 NVDA가 책 제목으로 가서, 다음 ↓에 장의 첫 쪽으로 돌아간다(#216).
+  test('옮기거나 막대와 패널을 닫은 뒤 보이는 자리부터 이어 읽는다', async (t) => {
+    const run = (script) => app.driver.executeScript(script);
+    const gone = (css) =>
+      app.driver.wait(
+        () => run(`return !document.querySelector('${css}')`),
+        5_000,
+        `닫히지 않았다: ${css}`,
+      );
+    /** 앱의 단축키. 탐색 모드의 NVDA가 가로채지 않게 웹뷰에 바로 넣는다. */
+    const key = async (name, ctrlKey = false) => {
+      await app.driver.executeScript(
+        `const [key, ctrlKey] = arguments;
+         const code = key.length === 1 ? 'Key' + key.toUpperCase() : key;
+         document.activeElement.dispatchEvent(
+           new KeyboardEvent('keydown', { key, code, ctrlKey, bubbles: true, cancelable: true }),
+         );`,
+        name,
+        ctrlKey,
+      );
+      await setTimeout(700);
+    };
+    await press('Control+w');
+    await openBook(app.driver, dataDir, writeBook(novels, '돌다리'));
+    assert.equal(bringToFront(), 'True');
+
+    /** 둘째 장의 둘째 쪽으로 간다. */
+    const toMiddle = async () => {
+      await key('Home', true);
+      await key('PageDown', true);
+      await key('PageDown');
+      return shown(app.driver);
+    };
+    const next = async (count) =>
+      spoken(t, async () => {
+        for (let i = 0; i < count; i++) await press('Down');
+      });
+
+    for (const [open, css] of [
+      [() => key('Enter'), '[role="toolbar"]'],
+      [() => key('t', true), 'aside'],
+    ]) {
+      const [first] = await toMiddle();
+      assert.ok(first > 41, `둘째 장의 둘째 쪽이 아니다: ${first}`);
+      await open();
+      await press('Escape');
+      await gone(css);
+      if (css === 'aside') {
+        await press('Escape');
+        await gone('[role="toolbar"]');
+      }
+      await setTimeout(1500);
+      hears(await next(1), `${first + 1}번째 등불`);
+      assert.equal((await shown(app.driver))[0], first, `${css}: 쪽이 바뀌었다`);
+    }
+
+    await toMiddle();
+    await key('t', true);
+    await run(`document.querySelectorAll('aside ol button')[2].focus()`);
+    await press('Enter');
+    await gone('aside');
+    await setTimeout(1500);
+    // 장 제목에 읽을 줄이 남아 있으면 그것부터 읽는다.
+    hears(await next(3), '81번째 등불', '82번째 등불');
+    assert.equal((await shown(app.driver))[0], 81);
   });
 
   // 다음 파일 카드는 마지막 쪽을 넘겨야 나오는데, 탐색 모드에서는 넘기는 키가 앱에 오지 않는다(#204).

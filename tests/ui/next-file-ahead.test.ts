@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
-import { change, press, spot, visible } from './reading';
+import { change, press, spot, visible, focusReturned } from './reading';
 import { expect, test } from './screens';
 
 const book = mockBook('short');
@@ -319,7 +319,7 @@ test('초점이 가 있는 채로 쪽을 넘기면 본문이나 카드로 초점
   await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
   await button(page, '이어 읽기').focus();
   await page.keyboard.press('Shift+Space');
-  await expect(page.getByRole('main')).toBeFocused();
+  await focusReturned(page);
   expect(await opens(page)).toEqual([7]);
   await page.keyboard.press('Control+End');
   await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
@@ -334,7 +334,7 @@ test('초점이 가 있는 채로 읽다가 누른 Enter는 다음 파일을 열
   await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
   await button(page, '이어 읽기').focus();
   await press(page, 'PageDown');
-  await expect(page.getByRole('main')).toBeFocused();
+  await focusReturned(page);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('toolbar')).toBeVisible();
   expect(await opens(page)).toEqual([7]);

@@ -8,6 +8,8 @@ let start: Range | null = null;
 let lastTab: KeyboardEvent | null = null;
 /** 누르는 중인지. 누르기로 옮겨진 초점보다 누른 곳이 앞선다. */
 let pressing = false;
+/** 누르기로 초점을 받은 요소. 그 뒤에 Tab으로 받았으면 뺀다. */
+const pressed = new WeakSet<Element>();
 /** 앱이 잠깐 준 초점을 따라가지 않게 한다. */
 let paused = false;
 /** 앱이 잠깐 준 초점 때문에 브라우저가 기억하는 자리가 `start`와 다른지. */
@@ -22,8 +24,20 @@ function startAt(node: Node) {
 
 /** 초점을 받은 요소를 적는다. */
 export function followFocus({ target }: FocusEvent): void {
-  if (!paused && !pressing && target instanceof Node) startAt(target);
+  if (paused || !(target instanceof Element)) return;
+  if (pressing) {
+    pressed.add(target);
+    return;
+  }
+  if (lastTab) pressed.delete(target);
+  startAt(target);
 }
+
+/**
+ * `element`의 초점이 누르기로 받은 것인지. 패널이나 대화 상자가 닫히며 돌려받은 것도 그렇다. `:focus-visible`로는
+ * 알 수 없다. 누르기로 받은 초점도 키를 누르는 순간 `:focus-visible`이 된다.
+ */
+export const focusedByPress = (element: Element): boolean => pressed.has(element);
 
 /** 마우스나 손가락으로 누른 곳을 적는다. */
 export function followPress(event: MouseEvent): void {
@@ -79,6 +93,13 @@ export function focusAside(element: HTMLElement): void {
   paused = true;
   element.focus({ preventScroll: true });
   paused = false;
+  lost = true;
+}
+
+/** 초점을 어디에도 두지 않는다. 다음 Tab은 `element`에 초점이 있던 것처럼 시작한다. */
+export function dropFocusAt(element: HTMLElement): void {
+  startAt(element);
+  (document.activeElement as HTMLElement).blur();
   lost = true;
 }
 
