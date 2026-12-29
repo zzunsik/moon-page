@@ -317,9 +317,9 @@ for (const mode of modes) {
     // 띠는 본문보다 앞에 있다. 자리를 잃고 문서의 처음에서 시작하면 띠의 첫 단추로 간다.
     // 기대값은 초점을 `main`에 두던 때(#216 전)의 결과다.
     for (const { name, wide, act } of closings) {
-      for (const [key, to] of [
-        ['Tab', mode === 'scroll' ? '본문' : 'body'],
-        ['Shift+Tab', wide ? '목차' : '확인하지 않기'],
+      for (const [key, to, next] of [
+        ['Tab', ...(mode === 'scroll' ? ['본문', 'body'] : ['body', '확인하기'])],
+        ['Shift+Tab', ...(wide ? ['목차', '확인하지 않기'] : ['확인하지 않기', '확인하기'])],
       ] as const) {
         for (const wait of [true, false]) {
           test(`${name}, ${wait ? '초점을 거둔 뒤' : '바로'} ${key}`, async ({ page }) => {
@@ -328,7 +328,11 @@ for (const mode of modes) {
             await act(page);
             if (wait) await settle(page);
             await page.keyboard.press(key);
+            // Tab으로 문서 밖에 나간 뒤에도 읽을 줄이 잠깐 초점을 받을 수 있다.
+            await settle(page);
             expect(await focused(page)).toBe(to);
+            await page.keyboard.press(key);
+            expect(await focused(page), '한 번 더 누른 뒤').toBe(next);
           });
         }
       }
@@ -392,7 +396,21 @@ for (const mode of modes) {
       await settle(page);
       expect(await hit(page)).toEqual(found);
 
-      await page.mouse.dblclick(650, 300);
+      // 글꼴마다 글자의 자리가 달라, 보이는 문단의 첫 글자를 재서 누른다.
+      const at = await page.evaluate(() => {
+        const view = document.querySelector('.view, .scroller')!.getBoundingClientRect();
+        const range = document.createRange();
+        for (const paragraph of document.querySelectorAll(
+          '.clip:not(.hidden) p[data-p], .scroller p[data-p]',
+        )) {
+          range.selectNodeContents(paragraph);
+          const { left, top } = range.getClientRects()[0];
+          if (left >= view.left && left < view.right && top > view.top + 100)
+            return { x: left + 5, y: top + 8 };
+        }
+        throw new Error('보이는 문단이 없다');
+      });
+      await page.mouse.dblclick(at.x, at.y);
       const selected = () => page.evaluate(() => String(getSelection()).trim());
       const word = await selected();
       expect(word).not.toBe('');
