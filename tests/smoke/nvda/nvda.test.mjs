@@ -143,6 +143,40 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     hears(phrases, '모든 책, list', '정류장', '퍼센트', 'button');
   });
 
+  // 여는 누름과 고르는 누름을 `detail`로 가른다(#238). NVDA가 보내는 누름이 어느 쪽인지 적는다.
+  test('책 칸에서 누른 Enter는 마우스의 누름이 아니다', async (t) => {
+    const presses = async (key) => {
+      await app.driver.executeScript(`
+        window.pressed = [];
+        window.stopWatching = new AbortController();
+        for (const type of ['keydown', 'pointerdown', 'mousedown', 'click', 'dblclick']) {
+          addEventListener(type, (event) => {
+            const { detail, pointerType, isTrusted, key } = event;
+            window.pressed.push({ type, detail, pointerType, isTrusted, key });
+            if (type !== 'click') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }, { capture: true, signal: window.stopWatching.signal });
+        }
+        document.querySelector('main li .open').focus();`);
+      await setTimeout(1000);
+      await press(key);
+      await setTimeout(1000);
+      const seen = await app.driver.executeScript(
+        'window.stopWatching.abort(); return window.pressed;',
+      );
+      t.diagnostic(`${key}: ${JSON.stringify(seen)}`);
+      return seen.filter(({ type }) => type === 'click');
+    };
+    for (const key of ['Enter', 'Space']) {
+      const clicks = await presses(key);
+      assert.deepEqual(
+        clicks.map(({ detail }) => detail),
+        [0],
+      );
+    }
+  });
+
   // 100칸을 넘으면 화면 근처의 칸만 그린다(#132). Tab으로 가는 동안 새 줄을 그리고 지난 줄을 지운다.
   test('책이 많은 서재의 가운데에서도 다음 책을 차례로 읽는다', async (t) => {
     const count = await addManyBooks(app.driver, dataDir, novels);
