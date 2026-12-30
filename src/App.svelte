@@ -11,7 +11,6 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
-  import { actionOf } from './lib/keys/key-map';
   import {
     endPress,
     followFocus,
@@ -23,6 +22,7 @@
   import { files } from './lib/state/files.svelte';
   import { fonts } from './lib/state/fonts.svelte';
   import { fullscreen } from './lib/state/fullscreen.svelte';
+  import { keys } from './lib/state/keys.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view, type View } from './lib/state/view.svelte';
@@ -57,7 +57,7 @@
   let shortcutsOver = $state.raw<View | null>(null);
 
   function onkeydown(event: KeyboardEvent) {
-    const action = actionOf(event);
+    const action = keys.current.actionOf(event);
     if (action === 'fullscreen') {
       event.preventDefault();
       if (!event.repeat) fullscreen.toggle();

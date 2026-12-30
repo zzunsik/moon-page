@@ -1061,6 +1061,125 @@ fn unknown_and_broken_rows_fall_back_to_defaults() {
     assert_eq!(loaded.invalid_keys, ["typo.line_height", "typo.size"]);
 }
 
+// 바꾼 단축키
+
+fn custom_keys(store: &Store) -> Value {
+    let settings = store.settings().expect("설정을 읽지 못했다").settings;
+    serde_json::to_value(settings).expect("JSON이 아니다")["keys.custom"].clone()
+}
+
+#[test]
+fn custom_keys_survive_reopen_until_every_action_is_reset() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(custom_keys(&store), json!({}), "저장한 적 없는 설정");
+
+    // 모르는 동작은 더 새 버전에서 고른 것일 수 있어 그대로 둔다.
+    let custom = json!({ "bookmark": ["Ctrl+D"], "mode": [], "from_the_future": ["F8"] });
+    store
+        .update_settings(&patch(json!({ "keys.custom": custom })))
+        .expect("키를 바꾸지 못했다");
+    drop(store);
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(custom_keys(&store), custom);
+
+    store
+        .update_settings(&patch(json!({ "typo.size": 22 })))
+        .expect("설정을 바꾸지 못했다");
+    assert_eq!(custom_keys(&store), custom, "다른 설정을 바꾼 뒤");
+
+    for reset in [json!({}), json!(null)] {
+        store
+            .update_settings(&patch(json!({ "keys.custom": custom })))
+            .expect("키를 바꾸지 못했다");
+        store
+            .update_settings(&patch(json!({ "keys.custom": reset })))
+            .expect("키를 되돌리지 못했다");
+        assert_eq!(custom_keys(&store), json!({}), "{reset}");
+        assert_eq!(
+            setting_rows(&store),
+            [("typo.size".to_owned(), "22".to_owned())],
+            "{reset}: 줄이 남았다"
+        );
+    }
+}
+
+/// 상한을 하나씩 넘긴 값.
+fn oversized_keys() -> [Value; 4] {
+    let actions = |count: usize| -> Map<String, Value> {
+        (0..count)
+            .map(|i| (format!("action{i}"), json!(["F8"])))
+            .collect()
+    };
+    [
+        Value::Object(actions(101)),
+        json!({ "next": vec!["F8"; 9] }),
+        json!({ "next": ["F".repeat(41)] }),
+        json!({ "n".repeat(41): ["F8"] }),
+    ]
+}
+
+#[test]
+fn custom_keys_are_refused_when_the_shape_or_size_is_wrong() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    let shapes = [
+        json!([]),
+        json!("Ctrl+D"),
+        json!({ "next": "F8" }),
+        json!({ "next": [8] }),
+        json!({ "next": null }),
+    ];
+    for bad in shapes.into_iter().chain(oversized_keys()) {
+        let result = store.update_settings(&patch(json!({ "keys.custom": bad })));
+        assert!(
+            matches!(result, Err(StoreError::InvalidSetting)),
+            "{bad}: {result:?}"
+        );
+    }
+    assert_eq!(setting_rows(&store), []);
+
+    let actions: Map<String, Value> = (0..100)
+        .map(|i| (format!("{i:가>40}"), json!(vec!["→".repeat(40); 8])))
+        .collect();
+    let largest = Value::Object(actions);
+    store
+        .update_settings(&patch(json!({ "keys.custom": largest })))
+        .expect("상한까지는 받는다");
+    assert_eq!(custom_keys(&store), largest);
+}
+
+#[test]
+fn broken_custom_keys_fall_back_alone() {
+    let broken = [
+        "{".to_owned(),
+        "[]".to_owned(),
+        r#"{"next":"F8"}"#.to_owned(),
+    ];
+    for text in broken
+        .into_iter()
+        .chain(oversized_keys().map(|value| value.to_string()))
+    {
+        let dir = temp_dir();
+        let store = open(dir.path(), "2026-01-01");
+        store
+            .conn
+            .execute(
+                "INSERT INTO setting (key, value) VALUES ('keys.custom', ?1), ('typo.size', '22')",
+                [&text],
+            )
+            .expect("줄을 넣지 못했다");
+
+        let loaded = store.settings().expect("설정을 읽지 못했다");
+        let expected = Settings {
+            typo_size: 22,
+            ..Settings::default()
+        };
+        assert_eq!(loaded.settings, expected, "{text}");
+        assert_eq!(loaded.invalid_keys, ["keys.custom"], "{text}");
+    }
+}
+
 // 업데이트 확인
 
 fn update_check(store: &Store) -> UpdateCheck {

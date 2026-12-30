@@ -24,6 +24,7 @@ export const mockSettings: Settings = {
   'theme.dark_pair': 'dark',
   'library.sort': 'recent',
   'update.enabled': true,
+  'keys.custom': {},
 };
 
 const between = (min: number, max: number) => (value: unknown) =>
@@ -34,6 +35,15 @@ const oneOf =
   (...names: unknown[]) =>
   (value: unknown) =>
     names.includes(value);
+
+const short = (value: unknown) => typeof value === 'string' && [...value].length <= 40;
+const customKeys = (value: unknown) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const all = Object.entries(value);
+  const fits = ([action, keys]: [string, unknown]) =>
+    short(action) && Array.isArray(keys) && keys.length <= 8 && keys.every(short);
+  return all.length <= 100 && all.every(fits);
+};
 
 /** Rust가 받는 값(crates/moon-library/src/store/settings.rs). 여기 없는 키는 확인하지 않는다. */
 const accepts: Partial<Record<keyof Settings, (value: unknown) => boolean>> = {
@@ -47,6 +57,7 @@ const accepts: Partial<Record<keyof Settings, (value: unknown) => boolean>> = {
   'typo.max_line': whole(30, 50),
   'typo.align': oneOf('left', 'justify'),
   'typo.indent': oneOf(true, false),
+  'keys.custom': customKeys,
 };
 
 /** `settings_set` 명령의 목 응답. 하나라도 잘못됐으면 아무것도 바꾸지 않고 거절한다. */
