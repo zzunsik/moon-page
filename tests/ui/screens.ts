@@ -74,6 +74,9 @@ export const screens = [
     ready: '모든 책',
     clicks: [['button', '달빛 정류장 42% · 어제']],
     until: '읽던 장',
+    // 창보다 긴 화면을 찍으면 창 너비가 잠깐 줄어 정보 칸이 다시 뜬다. 장 이름이 오기 전이 찍히지 않게 다 담는다.
+    width: 960,
+    height: 1500,
   },
   {
     name: 'library-narrow-selected',
