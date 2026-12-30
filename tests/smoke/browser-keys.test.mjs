@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { By, until } from 'selenium-webdriver';
-import { text } from '../../src/lib/strings/ko.ts';
+import { By, Key, until } from 'selenium-webdriver';
+import { keyAsMeans, keyAsObject, text } from '../../src/lib/strings/ko.ts';
 import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { openInput } from './input.mjs';
@@ -237,6 +237,95 @@ describe('웹뷰의 기본 단축키', { skip: !ci }, () => {
       assert.ok(!page.includes(text('recovered.title')), '비정상 종료로 알렸다');
       await openBook(app.driver, dataDir, novel);
       assert.deepEqual(await shown(app.driver), last);
+    });
+
+    // 앞 시험이 다시 띄운 앱에서 이어 본다(#227).
+    const press = async (combo) => {
+      await input.press(combo);
+      await app.driver.sleep(300);
+    };
+    const named = (label) => By.css(`dialog[open] button[aria-label="${label}"]`);
+    const choose = async (by) => {
+      await (
+        await app.driver.wait(until.elementLocated(by), 5_000, String(by))
+      ).sendKeys(Key.ENTER);
+      await app.driver.sleep(300);
+    };
+    const byText = (key) => By.xpath(`//dialog[@open]//button[normalize-space()='${text(key)}']`);
+    const status = () =>
+      run(
+        `return [...document.querySelectorAll('dialog[open] [role="status"]')].at(-1).textContent.trim()`,
+      );
+    const openKeysOf = async (action) => {
+      await input.front();
+      await press('F1');
+      await choose(byText('change_keys.open'));
+      await choose(named(text('change_keys.of', { action: text(`keys.${action}`) })));
+    };
+    const closeDialogs = async () => {
+      for (let i = 0; i < 3; i += 1) await press('Escape');
+      await gone('dialog[open]');
+    };
+
+    test('키 바꾸기 창이 웹뷰의 다른 기능에도 쓰이는 키를 받고, 바꾼 키가 쪽을 넘긴다', async (t) => {
+      await openKeysOf('next');
+      const taken = [
+        ['F6', 'F6'],
+        ['F7', 'F7'],
+        ['F9', 'F9'],
+        ['F12', 'F12'],
+      ];
+      for (const [combo, name] of taken) {
+        await choose(byText('change_keys.add'));
+        await press(combo);
+        t.diagnostic(`${combo}: ${await status()} / ${await input.foreground()}`);
+        assert.equal(await status(), text('change_keys.result.added', { key: keyAsObject(name) }));
+        assert.match(await input.foreground(), /^moon-page /, `${combo}가 다른 창을 열었다`);
+        assert.ok(await run('return document.hasFocus()'), `${combo}가 초점을 가져갔다`);
+      }
+      // 여덟 개를 채웠으므로 하나를 바꿔 Ctrl+Space를 넣는다. Shift+Space는 이전 쪽에서 옮겨 온다.
+      await choose(named(text('change_keys.change.key', { key: 'F9' })));
+      await press('Control+Space');
+      assert.equal(
+        await status(),
+        text('change_keys.result.changed', { key: keyAsMeans('Ctrl+Space') }),
+      );
+      await choose(named(text('change_keys.change.key', { key: '↓' })));
+      await press('Shift+Space');
+      assert.match(await status(), new RegExp(text('keys.prev')));
+      await press('Enter');
+      assert.equal(
+        await status(),
+        text('change_keys.result.changed', { key: keyAsMeans('Shift+Space') }),
+      );
+      await closeDialogs();
+
+      await press('Control+Home');
+      for (const combo of ['F6', 'F7', 'F12', 'Control+Space', 'Shift+Space']) {
+        const [from] = await shown(app.driver);
+        const seen = await pressEach([combo]);
+        assert.deepEqual(seen, allQuiet([combo]));
+        const [to] = await shown(app.driver);
+        t.diagnostic(`${combo}: ${from} → ${to}`);
+        assert.ok(to > from, `${combo}: ${from}에서 ${to}로 갔다`);
+      }
+    });
+
+    test('키를 바꾸자마자 Alt+F4로 닫아도 다시 켜면 바꾼 키가 듣는다', async () => {
+      await openKeysOf('open_bar');
+      await choose(byText('change_keys.add'));
+      await input.press('F2');
+      await input.press('Alt+F4');
+      await waitForNoApp();
+      const closed = app;
+      app = undefined;
+      await closed.close().catch(() => {}); // 앱은 이미 끝났다. 드라이버만 닫는다
+
+      app = await launchApp(dataDir);
+      await openBook(app.driver, dataDir, novel);
+      await input.front();
+      await press('F2');
+      assert.equal(await run(`return document.querySelectorAll('[role="toolbar"]').length`), 1);
     });
   });
 });

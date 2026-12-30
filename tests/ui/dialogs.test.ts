@@ -27,6 +27,11 @@ async function openAbout(page: Page) {
   await expect(button(page, '라이선스 고지')).toBeVisible();
 }
 
+async function openKeys(page: Page) {
+  await page.keyboard.press('F1');
+  await button(page, '키 바꾸기').click();
+}
+
 const onShelf: Record<string, Case> = {
   '앱 정보': {
     path: shelf + notices,
@@ -49,6 +54,24 @@ const onShelf: Record<string, Case> = {
     ready: '모든 책',
     open: (page) => page.keyboard.press('F1'),
     title: '단축키',
+  },
+  '동작 하나의 키': {
+    path: shelf,
+    ready: '모든 책',
+    open: async (page) => {
+      await openKeys(page);
+      await button(page, '다음 쪽 키 바꾸기').click();
+    },
+    title: '다음 쪽 키 바꾸기',
+  },
+  '모두 기본값으로': {
+    path: shelf,
+    ready: '모든 책',
+    open: async (page) => {
+      await openKeys(page);
+      await button(page, '모두 기본값으로').click();
+    },
+    title: '단축키를 모두 기본값으로 되돌릴까요?',
   },
   오류: {
     path: `${shelf}&error=file_locked`,

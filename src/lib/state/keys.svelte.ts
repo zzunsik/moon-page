@@ -21,6 +21,13 @@ class Keys {
     }
     return settings.save({ 'keys.custom': custom });
   }
+
+  /** 바꾼 키를 모두 지운다. 모르는 동작의 것도 지운다. 저장했는지를 돌려준다. */
+  reset(): Promise<boolean> {
+    if (!settings.current) return Promise.resolve(false);
+    // null로 보내면 답을 기다리는 동안 바꾼 키가 그대로 보인다. Rust는 기본값과 같은 값도 지운다.
+    return settings.save({ 'keys.custom': {} });
+  }
 }
 
 export const keys = new Keys();

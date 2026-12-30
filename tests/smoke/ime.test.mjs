@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { By, until } from 'selenium-webdriver';
-import { text } from '../../src/lib/strings/ko.ts';
+import { keyAsObject, text } from '../../src/lib/strings/ko.ts';
 import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { openInput } from './input.mjs';
@@ -216,5 +216,42 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
     assert.equal(await bookmarks(), 1, '한글 상태의 Ctrl+D를 듣지 않았다');
     await press('Control+b');
     assert.equal(await bookmarks(), 1, '바꾸기 전의 Ctrl+B를 들었다');
+  });
+
+  test('한글 상태에서 새 키를 누르면 자판의 자리로 적고, 바로 듣는다(#227)', async (t) => {
+    const choose = async (label) => {
+      const by = By.xpath(
+        `//dialog[@open]//button[@aria-label='${label}' or normalize-space()='${label}']`,
+      );
+      await (await find(by, label)).click();
+      await app.driver.sleep(300);
+    };
+    await input.front();
+    await press('F1');
+    await choose(text('change_keys.open'));
+    await choose(text('change_keys.of', { action: text('keys.toc') }));
+    // 한/영을 눌러 두 상태에서 모두 본다.
+    for (const [key, name] of [
+      ['Control+j', 'Ctrl+J'],
+      ['Control+k', 'Ctrl+K'],
+    ]) {
+      await choose(text('change_keys.add'));
+      t.diagnostic(await input.call('[Device]::Korean()'));
+      await press(key);
+      t.diagnostic(await came());
+      const said = await app.driver.executeScript(
+        `return [...document.querySelectorAll('dialog[open] [role="status"]')].at(-1).textContent.trim()`,
+      );
+      assert.equal(said, text('change_keys.result.added', { key: keyAsObject(name) }));
+      await press('Hangul');
+    }
+    for (let i = 0; i < 3 && (await count('dialog[open]')) > 0; i++) await press('Escape');
+    for (const key of ['Control+j', 'Control+k']) {
+      await press(key);
+      const tab = await find(By.css('aside [role="tab"][aria-selected="true"]'), key);
+      assert.equal(await tab.getText(), text('keys.toc'));
+      await press('Escape');
+      assert.equal(await count('aside [role="tab"]'), 0, '목차가 닫히지 않았다');
+    }
   });
 });

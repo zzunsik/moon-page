@@ -265,3 +265,65 @@ test('일부가 깨진 값이면 그 부분만 버리고 나머지 키로 읽는
   await expect(page.locator('.scroller')).toBeVisible();
   expect(await bookmarks(page)).toBe(0);
 });
+
+test('다음·이전 결과의 키를 바꾸면 그 키로 결과를 옮기고, 전의 키는 듣지 않는다', async ({
+  page,
+}) => {
+  await read(page, { next_result: ['F7'], prev_result: ['Ctrl+J'] });
+  await page.keyboard.press('Control+f');
+  await query(page).fill('지도');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('개를 찾았습니다.')).toBeVisible();
+  const picked = page.locator('aside li:has([aria-current="true"])');
+  const place = async () => Number(await picked.getAttribute('aria-posinset'));
+  await page.keyboard.press('F7');
+  await expect(picked).toHaveCount(1);
+  const first = await place();
+  await page.keyboard.press('F7');
+  await expect.poll(place).toBe(first + 1);
+  for (const key of ['F3', 'Shift+F3']) await page.keyboard.press(key);
+  await settled(page);
+  expect(await place()).toBe(first + 1);
+  await page.keyboard.press('Control+j');
+  await expect.poll(place).toBe(first);
+});
+
+test('Ctrl+Space로 바꾼 키는 켜진 테마 타일을 함께 고르지 않는다', async ({ page }) => {
+  await openBook(page, `short&at=${middle}`, {
+    'keys.custom': { next: ['Ctrl+Space', '→'] },
+    'theme.follow_os': true,
+  });
+  await page.keyboard.press('Control+,');
+  const follow = page.getByRole('switch', { name: 'OS 따르기' });
+  await expect(follow).toBeChecked();
+  await page.locator('aside input[name$="-theme"]:checked').focus();
+  await turns(page, 'Control+Space');
+  await settled(page);
+  await expect(follow).toBeChecked();
+  // 혼자 누른 Space는 그대로 타일을 고른다.
+  await page.locator('aside input[name$="-theme"]:checked').focus();
+  await page.keyboard.press('Space');
+  await expect(follow).not.toBeChecked();
+});
+
+test('단추에 초점을 두고 Ctrl+Space를 누르고 있어도 쪽이 이어서 넘어가고 단추는 눌리지 않는다', async ({
+  page,
+}) => {
+  await read(page, { next: ['Ctrl+Space', '→'] }, 'short');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await expect(button(page, '서재')).toBeFocused();
+  const seen = new Set([await spot(page)]);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 4; i += 1) {
+    const before = await spot(page);
+    await page.keyboard.down('Space');
+    await expect.poll(() => spot(page)).not.toBe(before);
+    seen.add(await spot(page));
+  }
+  await page.keyboard.up('Space');
+  await page.keyboard.up('Control');
+  expect(seen.size).toBe(5);
+  await settled(page);
+  await expect(button(page, '서재')).toBeFocused();
+});

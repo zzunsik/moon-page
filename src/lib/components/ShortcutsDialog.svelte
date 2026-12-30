@@ -1,34 +1,60 @@
-<!-- 단축키 목록(F1과 설정의 [단축키 보기], docs/DESIGN.md 8장, KEY-03). 지금 듣는 키를 그대로 보인다. -->
+<!-- 단축키 목록(F1과 설정의 [단축키 보기])과 키를 바꿀 동작 고르기(docs/DESIGN.md 8장, KEY-03, KEY-04). -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { keyNames } from '../keys/key-map';
+  import { onMount, tick } from 'svelte';
+  import { isChanged } from '../keys/change-keys';
+  import type { Action } from '../keys/key-map';
   import { showModal } from '../modal';
   import { keys } from '../state/keys.svelte';
-  import { text } from '../strings/ko';
+  import { settings } from '../state/settings.svelte';
+  import { actionName, text } from '../strings/ko';
   import Button from './Button.svelte';
+  import ChangeKeysDialog from './ChangeKeysDialog.svelte';
   import Icon from './Icon.svelte';
+  import KeyCaps from './KeyCaps.svelte';
+  import ResetKeysDialog from './ResetKeysDialog.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
   const id = $props.id();
   const opener = $derived(keys.current.keyText('shortcuts'));
+  /** 동작마다 [바꾸기]를 보이는지. */
+  let editing = $state(false);
+  /** 키를 바꾸고 있는 동작. */
+  let changing = $state<Action | null>(null);
+  /** 모두 되돌릴지 묻고 있는지. */
+  let resetting = $state(false);
+  let result = $state('');
   let dialog: HTMLDialogElement;
 
   onMount(() => showModal(dialog));
+
+  /** 누른 단추가 사라지므로 초점을 새 모양의 단추로 옮긴다. */
+  async function edit(on: boolean) {
+    editing = on;
+    result = '';
+    await tick();
+    if (on) dialog.scrollTop = 0;
+    dialog.querySelector<HTMLElement>(on ? 'dl button' : '[data-edit]')?.focus();
+  }
+
+  async function resetAll() {
+    result = '';
+    if (await keys.reset()) result = text('change_keys.reset_all.result');
+  }
 </script>
 
-{#snippet combo(pressed: string)}
-  <span class="combo">
-    {#each keyNames(pressed) as name, i (i)}
-      {#if i > 0}<span class="plus">+</span>{/if}<kbd>{name}</kbd>
-    {/each}
-  </span>
+{#snippet combosOf(combos: readonly string[])}
+  {#each combos as combo (combo)}
+    <KeyCaps {combo} />
+  {:else}
+    <span class="none">{text('keys.none')}</span>
+  {/each}
 {/snippet}
 
 <dialog bind:this={dialog} {onclose} aria-labelledby="{id}-title">
   <header>
-    <h2 id="{id}-title">{text('keys.title')}</h2>
-    {#if opener !== null}{@render combo(opener)}{/if}
+    <h2 id="{id}-title">{text(editing ? 'change_keys.title' : 'keys.title')}</h2>
+    {#if opener !== null && !editing}<KeyCaps combo={opener} />{/if}
     <button
       class="close"
       type="button"
@@ -42,30 +68,67 @@
     {#each keys.current.sections as { section, rows } (section)}
       <section aria-labelledby="{id}-{section}">
         <h3 id="{id}-{section}">{text(`keys.section.${section}`)}</h3>
-        <dl>
-          {#each rows as row, i (i)}
-            <div>
-              <dt>{row.map(({ action }) => text(`keys.${action}`)).join(' · ')}</dt>
-              <dd>
-                {#each row as { action, keys: combos } (action)}
-                  {#each combos as pressed (pressed)}
-                    {@render combo(pressed)}
+        <dl class={{ editing }}>
+          {#if editing}
+            {#each rows.flat() as { action, keys: combos } (action)}
+              <div>
+                <dt>
+                  {actionName(action)}
+                  {#if isChanged(keys.current, action)}
+                    <span class="changed">{text('change_keys.changed')}</span>
+                  {/if}
+                </dt>
+                <dd>{@render combosOf(combos)}</dd>
+                <dd class="change">
+                  {#if action === 'close'}
+                    <span class="none">{text('change_keys.fixed')}</span>
                   {:else}
-                    <span class="none">{text('keys.none')}</span>
-                  {/each}
-                {/each}
-              </dd>
-            </div>
-          {/each}
+                    <Button
+                      aria-label={text('change_keys.of', { action: actionName(action) })}
+                      onclick={() => (changing = action)}
+                    >
+                      {text('change_keys.change')}
+                    </Button>
+                  {/if}
+                </dd>
+              </div>
+            {/each}
+          {:else}
+            {#each rows as row, i (i)}
+              <div>
+                <dt>{row.map(({ action }) => text(`keys.${action}`)).join(' · ')}</dt>
+                <dd>
+                  {#each row as { action, keys: combos } (action)}{@render combosOf(combos)}{/each}
+                </dd>
+              </div>
+            {/each}
+          {/if}
         </dl>
       </section>
     {/each}
   </div>
   <footer>
-    <p>{text('keys.note')}</p>
-    <Button onclick={() => dialog.close()}>{text('action.close')}</Button>
+    {#if editing}
+      <p role="status">{result}</p>
+      <Button onclick={() => (resetting = true)}>{text('change_keys.reset_all')}</Button>
+      <Button onclick={() => void edit(false)}>{text('change_keys.done')}</Button>
+    {:else}
+      <p>{text('keys.note')}</p>
+      <!-- 설정을 읽지 못했으면 바꾼 키를 저장할 수 없다. -->
+      {#if settings.current}
+        <Button data-edit onclick={() => void edit(true)}>{text('change_keys.open')}</Button>
+      {/if}
+      <Button onclick={() => dialog.close()}>{text('action.close')}</Button>
+    {/if}
   </footer>
 </dialog>
+
+{#if changing}
+  <ChangeKeysDialog action={changing} onclose={() => (changing = null)} />
+{/if}
+{#if resetting}
+  <ResetKeysDialog onconfirm={() => void resetAll()} onclose={() => (resetting = false)} />
+{/if}
 
 <style>
   dialog {
@@ -153,46 +216,41 @@
     gap: var(--space-4) var(--space-12);
   }
 
-  .combo {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-    white-space: nowrap;
-  }
-
   .none {
     color: var(--muted);
   }
 
-  .plus {
-    color: var(--muted);
-    font-size: var(--ui-xs);
+  .editing div {
+    padding: var(--space-4) 0;
   }
 
-  kbd {
-    min-width: 1.5em;
-    box-sizing: border-box;
-    padding: 1px var(--space-8);
-    border: 1px solid var(--line);
-    border-bottom-width: 2px;
-    border-radius: var(--radius-control);
-    background: var(--panel);
-    font-family: var(--font-ui);
-    font-size: var(--ui-sm);
-    text-align: center;
+  /* 키가 많으면 단추를 밀어내지 않고 제자리에서 줄을 바꾼다. */
+  .editing dd {
+    flex: 1 1 min-content;
+    justify-content: flex-end;
+  }
+
+  .editing .change {
+    flex: none;
+  }
+
+  .changed {
+    margin-left: var(--space-4);
+    color: var(--accent);
+    font-size: var(--ui-xs);
   }
 
   footer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: var(--space-8);
     margin-top: var(--space-16);
   }
 
   footer p {
-    margin: 0;
+    margin: 0 auto 0 0;
     color: var(--muted);
     font-size: var(--ui-sm);
   }

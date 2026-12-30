@@ -1,3 +1,5 @@
+import type { Action } from '../keys/key-map';
+
 /**
  * 화면 문구 전부. 화면에 보이는 글자는 이 파일에만 둔다(APP-01).
  *
@@ -312,6 +314,57 @@ export const ko = {
   'keys.shortcuts': '단축키 목록',
   'keys.volume_up': '고른 파일을 위로',
   'keys.volume_down': '아래로 옮기기',
+  // 한 줄에 동작 하나만 적을 때의 이름. 없으면 위의 이름이다.
+  'keys.smaller.alone': '글자 크기 줄이기',
+  'keys.volume_up.alone': '고른 파일을 위로 옮기기',
+  'keys.volume_down.alone': '고른 파일을 아래로 옮기기',
+
+  'change_keys.open': '키 바꾸기',
+  'change_keys.title': '단축키 바꾸기',
+  'change_keys.of': '{action} 키 바꾸기',
+  'change_keys.changed': '바꿈',
+  'change_keys.fixed': '바꿀 수 없음',
+  'change_keys.done': '완료',
+  'change_keys.change': '바꾸기',
+  'change_keys.change.key': '{key} 바꾸기',
+  'change_keys.remove': '빼기',
+  'change_keys.remove.key': '{key} 빼기',
+  'change_keys.add': '키 더하기',
+  'change_keys.reset': '기본값으로 되돌리기',
+  'change_keys.stop': '그만두기',
+  'change_keys.move': '옮기기',
+  'change_keys.waiting': '새 키를 누르세요',
+  'change_keys.waiting.note':
+    '새 키를 누르세요. 그만두려면 Esc를 누르세요. 아무 반응이 없으면 Windows나 다른 프로그램이 쓰는 키입니다.',
+  'change_keys.taken': '{key} {action}에서 쓰고 있습니다.',
+  'change_keys.taken.ask': '이 기능으로 옮길까요?',
+  'change_keys.result.changed': '{key} 바꿨습니다.',
+  'change_keys.result.added': '{key} 더했습니다.',
+  'change_keys.result.removed': '{key} 뺐습니다.',
+  'change_keys.result.reset': '기본값으로 되돌렸습니다.',
+  'change_keys.result.same': '키를 바꾸지 않았습니다.',
+  'change_keys.refused.leave':
+    'Esc와 Tab은 창을 닫거나 단추 사이를 옮겨 다니는 데 쓰므로 다른 키를 누르세요.',
+  'change_keys.refused.system': 'Windows나 화면 읽기 프로그램이 쓰는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.ime': '한글이나 특수 문자를 입력할 때 쓰는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.edit': '글을 고치거나 고를 때 쓰는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.single':
+    '글을 쓸 때 누르는 키이므로 Ctrl과 함께 누르거나 F2 같은 F 키를 누르세요.',
+  'change_keys.refused.move':
+    '쪽을 넘기거나 자리를 옮기는 기능에만 쓸 수 있는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.enter': '단추를 누를 때 쓰는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.other':
+    '단축키로 쓸 수 없는 키이므로 Ctrl과 글자를 함께 누르거나 F2 같은 F 키를 누르세요.',
+  'change_keys.refused.already': '이 기능에 이미 있는 키이므로 다른 키를 누르세요.',
+  'change_keys.refused.stuck':
+    '{key} {action}의 하나뿐인 키이므로 먼저 {action}에 다른 키를 더하세요.',
+  'change_keys.refused.last': '이 기능에는 키가 하나는 있어야 하므로 먼저 다른 키를 더하세요.',
+  'change_keys.refused.full': '키는 {count}개까지 넣을 수 있으므로 먼저 하나를 빼세요.',
+  'change_keys.reset_all': '모두 기본값으로',
+  'change_keys.reset_all.title': '단축키를 모두 기본값으로 되돌릴까요?',
+  'change_keys.reset_all.note': '직접 바꾼 키가 모두 사라집니다.',
+  'change_keys.reset_all.yes': '모두 되돌리기',
+  'change_keys.reset_all.result': '모두 기본값으로 되돌렸습니다.',
 
   'action.close': '닫기',
   'action.cancel': '취소',
@@ -400,8 +453,18 @@ const closed = /(?:[MN036;]|PgUp|PgDn|Home)$/;
 export const keyAsObject = (key: string): string =>
   key + (rieul.test(key) || closed.test(key) ? '을' : '를');
 
+/** 키 이름에 "은"이나 "는"을 붙인다: "Enter는", "Ctrl+M은". */
+export const keyAsTopic = (key: string): string =>
+  key + (rieul.test(key) || closed.test(key) ? '은' : '는');
+
 /** 키 이름에 "로"나 "으로"를 붙인다: "Alt+↑로", "F8로", "F3으로". */
 export const keyAsMeans = (key: string): string => key + (closed.test(key) ? '으로' : '로');
+
+/** 동작 하나만 적을 때의 이름. 목록의 "줄이기"처럼 앞의 이름에 기댄 것은 온전한 이름으로 바꾼다. */
+export function actionName(action: Action): string {
+  const alone = `keys.${action}.alone`;
+  return text(alone in ko ? (alone as StringKey) : `keys.${action}`);
+}
 
 /** 인코딩의 이름. 목록에 없는 것은 표준 이름 그대로 보인다. */
 const encodings: Record<string, string> = {

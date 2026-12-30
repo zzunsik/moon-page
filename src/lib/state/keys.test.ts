@@ -182,3 +182,13 @@ it('조합을 끝낸 키는 동작이 아니라 키의 종류로 가른다', asy
     expect(blocked(combo, code), combo).toBe(false);
   }
 });
+
+it('모두 되돌리면 모르는 동작의 것까지 지우고, 답을 기다리는 동안에도 기본 키로 듣는다', async () => {
+  await start({ bookmark: ['Ctrl+D'], from_the_future: ['F9'] });
+  const saved = keys.reset();
+  expect(keys.current.actionOf(ctrlB)).toBe('bookmark');
+  expect(await saved).toBe(true);
+  expect(stored['keys.custom']).toEqual({});
+  settings.current = null;
+  expect(await keys.reset()).toBe(false);
+});
