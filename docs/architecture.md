@@ -748,7 +748,9 @@ flowchart TD
 | `migrations_validate` | rusqlite_migration의 `validate()`로 빈 DB에 모든 마이그레이션을 적용한다 | SQL 문법 오류, 순서 오류 |
 | `schema_snapshot` | 적용 뒤 `sqlite_schema`를 정렬해 `migrations/schema.sql`과 비교한다. 다르면 실패하고 새 스냅숏을 출력한다 | 스키마가 바뀐 것을 PR diff에 드러낸다. 리뷰어는 `schema.sql` diff만 보면 된다 |
 | `migrations_frozen` | `migrations/LOCK`(파일 이름과 BLAKE3 해시 목록)과 실제 파일을 비교한다. 목록에 있는 파일의 해시가 다르면 실패한다. 새 파일은 목록에 더해야 통과한다 | 규칙 2(머지된 파일 고치기) |
-| `upgrade_from_released` | 릴리스한 판마다 그 판의 스키마로 만든 시험 DB(지어낸 책·위치·북마크 몇 줄)를 `tests/fixtures/db/`에 두고, 최신으로 올린 뒤 값이 남았는지 본다. 첫 릴리스 뒤에 더한다 | 데이터를 잃는 마이그레이션 |
+| `released_library_*` | 릴리스한 판마다 그 판의 앱이 만든 시험 DB(지어낸 책·위치·북마크 몇 줄)를 `tests/fixtures/db/`에 두고, 지금 앱으로 연 뒤 값이 남았는지 본다. 판 1은 `open/tests/finished.rs`, 판 2는 `open/tests/released.rs`에 있다 | 데이터를 잃는 마이그레이션 |
+
+시험 DB는 `library-v<판>.db`다. 만드는 규칙과 방법은 [testing.md](testing.md) "릴리스한 서재 DB"에 있다.
 
 `cache.db`는 `meta`의 판 번호와 `RULES_VERSION`만 시험한다.
 
@@ -1236,4 +1238,5 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-29: #212 반영. 4.2에 내레이터가 긴 문단을 줄마다 읽는 것과 그것을 받아들인 까닭을 적음.
 - 2026-12-29: #214 반영. 4.2에 화면 읽기 프로그램으로 빠르게 읽는 동안 지나온 글을 남기는 방법, 기다리는 시간과 상한의 근거, ↑·스크롤 모드의 한계를 적음. 줄마다 나눈 긴 문단(#212)에 맞춰 줄로 세는 방법을 더하고 다시 잰 값으로 고침.
 - 2026-12-29: #216 반영. 4.2에 목차나 검색으로 옮기거나 막대와 패널을 닫은 뒤 읽는 곳을 옮기는 방법을 적음.
+- 2026-12-30: #228 반영. 6.5의 `upgrade_from_released`를 실제 시험 이름으로 고치고, 판 2의 시험 DB를 적음.
 - 2026-12-30: #227 반영. 2.4에 바꾼 단축키를 합치는 곳, 6.3에 `keys.custom`의 모양과 Rust가 보는 것, 합치는 순서를 적음.
