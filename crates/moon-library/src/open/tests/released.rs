@@ -12,7 +12,7 @@ use rusqlite::types::Value;
 use serde_json::json;
 
 use super::{Cache, Day, Reader, Store, TestDbs, World, byte_of, shown, story};
-use crate::store::{BookId, LibrarySort, UpdateCheck, WindowState};
+use crate::store::{BookId, FontId, LibrarySort, UpdateCheck, UserFont, WindowState};
 
 /// `library-v2.db`를 만든 앱의 스키마 판.
 const RELEASED: i64 = 2;
@@ -136,6 +136,7 @@ fn released_library_v2_shows_the_same_shelf_and_settings() {
     assert_eq!(settings["reader.mode"], json!("scroll"));
     assert_eq!(settings["typo.size"], json!(22));
     assert_eq!(settings["library.sort"], json!("title"));
+    assert_eq!(settings["typo.font"], json!({ "user": 1 }));
     let last = Some(1_700_000_000);
     assert_eq!(store.update_check().unwrap(), UpdateCheck::On { last });
     assert!(!store.take_reader_guide().unwrap(), "안내를 다시 띄운다");
@@ -197,6 +198,24 @@ fn released_library_v2_opens_books_where_they_were_left() {
     );
 }
 
+/// 글꼴 둘을 불러와 하나를 지운 서재다. 고른 글꼴은 위의 시험이 본다.
+#[test]
+fn released_library_v2_keeps_fonts_and_does_not_reuse_a_removed_number() {
+    let world = upgraded();
+    let mut store = world.reader.dbs.store.lock().unwrap();
+
+    assert_eq!(
+        store.fonts().unwrap(),
+        [UserFont {
+            id: FontId(1),
+            family: "지어낸 바탕".to_owned(),
+            file_name: format!("{}.otf", "0123456789abcdef".repeat(4)),
+        }]
+    );
+    let added = store.add_font("지어낸 돋움", "새 글꼴.otf").unwrap();
+    assert_eq!(added.id, FontId(3), "지운 2번을 다시 썼다");
+}
+
 /// 앱이 화면에 내지 않는 값(해시, 시각, 지운 번호)까지 본다. 새로 생긴 표, 열, 줄은 보지 않는다.
 #[test]
 fn released_library_v2_loses_no_value() {
@@ -231,10 +250,10 @@ fn released_library_v2_loses_no_value() {
             "book 6",
             "book_path 6",
             "bookmark 3",
-            "font 0",
+            "font 1",
             "reading_position 4",
-            "setting 4",
-            "sqlite_sequence 4",
+            "setting 5",
+            "sqlite_sequence 5",
             "work 1",
         ]
     );
