@@ -3,6 +3,7 @@
   import type { CustomTheme } from '../ipc/types/CustomTheme';
   import type { Settings } from '../ipc/types/Settings';
   import type { Theme } from '../ipc/types/Theme';
+  import { winsOverControl } from '../reader/keys';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
@@ -84,8 +85,8 @@
           onchange={() => pick(value)}
           onclick={() => pickAgain(value)}
           onkeydown={(event) => {
-            // Chromium은 켜진 라디오에서 Space를 눌러도 click을 보내지 않는다.
-            if (event.key === ' ') pickAgain(value);
+            // Chromium은 켜진 라디오에서 Space를 눌러도 click을 보내지 않는다. Ctrl+Space는 단축키일 수 있다.
+            if (event.key === ' ' && !winsOverControl(event)) pickAgain(value);
           }}
         />
         {#if value === 'custom'}

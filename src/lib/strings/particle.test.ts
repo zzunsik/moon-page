@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { keyAsMeans, keyAsObject, text } from './ko';
+import { actionName, keyAsMeans, keyAsObject, keyAsTopic, text } from './ko';
 
 it('키 이름을 읽을 때의 받침에 맞는 조사를 붙인다', () => {
   const both = (key: string) => [keyAsObject(key), keyAsMeans(key)];
@@ -33,4 +33,22 @@ it('기본 키의 안내 문장은 그대로다', () => {
   expect(text('work.order.note', { keys: keyAsMeans('Alt+↑↓') })).toContain(
     '손잡이를 끌거나 Alt+↑↓로 순서를 바꿉니다.',
   );
+});
+
+it('"은"과 "는"도 받침에 맞춘다', () => {
+  expect(['Enter', 'Ctrl+T', 'F8', 'Ctrl+M'].map(keyAsTopic)).toEqual([
+    'Enter는',
+    'Ctrl+T는',
+    'F8은',
+    'Ctrl+M은',
+  ]);
+});
+
+it('동작 하나만 적을 때는 앞의 이름에 기대지 않는다', () => {
+  expect((['smaller', 'volume_up', 'volume_down', 'toc'] as const).map(actionName)).toEqual([
+    '글자 크기 줄이기',
+    '고른 파일을 위로 옮기기',
+    '고른 파일을 아래로 옮기기',
+    '목차',
+  ]);
 });

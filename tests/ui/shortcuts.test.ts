@@ -429,8 +429,12 @@ test.describe('단축키 목록', () => {
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     await expect.poll(columns).toBe(1);
     await page.keyboard.press('Tab');
+    await expect(button(page, '키 바꾸기')).toBeFocused();
+    await expect(button(page, '키 바꾸기')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
     await expect(button(page, '닫기').last()).toBeFocused();
     await expect(button(page, '닫기').last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(button(page, '닫기').first()).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('PageDown');

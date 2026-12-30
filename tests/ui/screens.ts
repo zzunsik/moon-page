@@ -155,6 +155,41 @@ export const screens = [
     width: 800,
     height: 600,
   },
+  // 키 바꾸기. 바꾼 키와 뺀 키가 하나씩 있다. 뒤의 둘은 새 키를 기다릴 때와 다른 기능의 키를 눌렀을 때다.
+  {
+    name: 'shortcuts-change',
+    path: '/app.html?library=6&settings={"keys.custom":{"bookmark":["Ctrl%2BD"],"mode":[]}}',
+    ready: '모든 책',
+    dialog: 'F1',
+    clicks: [['button', '키 바꾸기']],
+    width: 1280,
+    height: 860,
+  },
+  {
+    name: 'shortcuts-waiting',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    dialog: 'F1',
+    clicks: [
+      ['button', '키 바꾸기'],
+      ['button', '다음 쪽 키 바꾸기'],
+      ['button', '↓ 바꾸기'],
+    ],
+    until: '그만두려면 Esc를 누르세요.',
+  },
+  {
+    name: 'shortcuts-taken',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    dialog: 'F1',
+    clicks: [
+      ['button', '키 바꾸기'],
+      ['button', '북마크 추가 키 바꾸기'],
+      ['button', '키 더하기'],
+    ],
+    turn: 'Control+t',
+    until: 'Ctrl+T는 목차에서 쓰고 있습니다.',
+  },
   // 두 단은 넓은 창에서만 보인다.
   {
     name: 'reader-spread',
@@ -330,6 +365,9 @@ const contrastScreens: readonly Screen['name'][] = [
   'reader-search',
   'reader-edition',
   'shortcuts',
+  'shortcuts-change',
+  'shortcuts-waiting',
+  'shortcuts-taken',
   'folder-adding',
 ];
 

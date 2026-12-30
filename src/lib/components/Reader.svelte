@@ -551,9 +551,9 @@
 
   function onkeydown(event: KeyboardEvent) {
     // 한글을 조합하는 중이거나 대화 상자가 떠 있으면 읽기 화면의 키가 아니다.
-    if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) {
-      return;
-    }
+    if (event.isComposing || document.querySelector('dialog[open]')) return;
+    // 누르고 있는 Ctrl+Space는 초점이 있는 단추만 누르지 못하게 막혀 있다(held-press.ts). 쪽은 이어서 넘긴다.
+    if (event.defaultPrevented && !(event.repeat && winsOverControl(event))) return;
     // 보이지 않는 단추를 누르지 않게, 본문에서 누른 키로 듣는다.
     const away = isScrolledAway(event.target);
     if (away) focusBody();
