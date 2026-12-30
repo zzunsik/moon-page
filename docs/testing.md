@@ -40,6 +40,21 @@
 - 테스트 고정 파일은 `tests/fixtures/` 아래에 둔다. 이 폴더의 파일은 git이 줄바꿈을 바꾸지 않고 바이트 그대로 둔다(`.gitattributes`의 `tests/fixtures/** -text -diff`). 인코딩 시험용 CP949·UTF-16 원본을 위한 것이다.
 - 소설 본문이 필요한 시험은 `crates/moon-text/tests/common/`의 생성기로 돌 때 만든다. seed가 같으면 결과가 같다. 벤치(`crates/moon-text/benches/`)도 `#[path]`로 같은 생성기를 쓴다.
 
+### 릴리스한 서재 DB
+
+`tests/fixtures/db/library-v<판>.db`는 릴리스한 앱의 코드가 만든 지어낸 서재다. 마이그레이션이 사용자의 기록을 잃지 않는지 볼 때 쓴다(docs/architecture.md 6.5절, #228).
+
+| 파일 | 만든 코드 | 시험 | 든 것 |
+|---|---|---|---|
+| `library-v1.db` | 0.1.0을 내기 전의 첫 스키마(`0001`) | `open/tests/finished.rs` | 읽는 중, 작품, 새 책, 서재에서 뺀 책, 북마크, 설정 |
+| `library-v2.db` | 태그 `v0.1.0`. v0.1.1도 판 2다 | `open/tests/released.rs` | 위의 것에 다 읽은 책, 고른 인코딩과 줄 풀기, 기록까지 지운 책의 번호, 업데이트 확인과 첫 안내, 창 상태 |
+
+- 새 마이그레이션을 더한 판을 릴리스하면 그 판의 파일을 더한다. 있는 파일은 다시 만들거나 고치지 않는다.
+- 지금 코드로 만들지 않는다. 릴리스 태그를 임시 폴더에 복제해(`git clone --branch <태그>`) `crates/moon-library/examples/`에 만드는 프로그램을 넣고 돌린다. SQL로 줄을 넣지 않고 앱의 함수(`add_files`, `Reader`, `Store`)를 부른다. `library-v2.db`를 만든 프로그램은 이 파일을 더한 PR의 본문에 있다.
+- 책의 글은 `open/tests.rs`의 `story`로 짓는다. 시험이 같은 글을 다시 지어 해시와 자리를 맞춘다.
+- 다 만들면 경로를 `C:\novels\`로 바꾸고 `VACUUM`한다. 하지 않으면 지운 자리에 만든 PC의 경로가 남는다. 넣기 전에 파일 안에 사용자 이름과 폴더 이름이 없는지 글자로 찾아본다.
+- 시험은 파일을 임시 폴더에 복사해서 연다.
+
 ## 웹(Vitest)
 
 - 테스트 파일은 `src/**/*.test.ts`다. 이 모양만 돈다(`vite.config.ts`의 `test.include`).
