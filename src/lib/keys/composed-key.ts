@@ -1,14 +1,5 @@
-import { actionOf, type Action } from './key-map';
-
-/** 글자 칸이 커서를 옮기거나 빈칸을 넣는 데 쓰는 키의 동작. 막으면 입력이 사라진다. */
-const editing: readonly (Action | null)[] = [
-  'next',
-  'prev',
-  'chapter_start',
-  'chapter_end',
-  'book_start',
-  'book_end',
-];
+import { keys } from '../state/keys.svelte';
+import { comboOf, isEditing } from './key-map';
 
 /**
  * 한글 조합을 끝낸 키가 다른 일까지 하지 않게 한다(NF-ENV-06, docs/DESIGN.md 10장).
@@ -55,6 +46,5 @@ export class ComposedKey {
 /** 글을 고치는 것 말고 다른 일을 하는 키인지. Enter는 무엇과 함께 눌러도 폼을 제출한다. */
 function doesMore(event: KeyboardEvent): boolean {
   if (event.key === 'Enter' || event.key === 'Escape') return true;
-  const action = actionOf(event);
-  return action !== null && !editing.includes(action);
+  return keys.current.actionOf(event) !== null && !isEditing(comboOf(event));
 }

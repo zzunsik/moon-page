@@ -1,13 +1,16 @@
 <!-- 첫 실행 안내(docs/DESIGN.md 7.2절). 본문을 막지 않으므로 넘기는 키는 그대로 된다. -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { keys } from '../state/keys.svelte';
   import { activeTheme } from '../state/theme.svelte';
-  import { text } from '../strings/ko';
+  import { keyAsObject, text } from '../strings/ko';
   import Button from './Button.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
   const id = $props.id();
+  // 도구 막대의 키는 모두 뺄 수 없다.
+  const key = $derived(keyAsObject(keys.current.keyText('open_bar')!));
   let box: HTMLElement;
 
   onMount(() => {
@@ -17,7 +20,7 @@
 </script>
 
 <div bind:this={box} role="dialog" aria-labelledby={id} data-theme={activeTheme.base}>
-  <p {id}>{text('reader.guide')}</p>
+  <p {id}>{text('reader.guide', { key })}</p>
   <Button kind="primary" onclick={onclose}>{text('reader.guide.close')}</Button>
 </div>
 

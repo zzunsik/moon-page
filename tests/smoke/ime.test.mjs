@@ -8,7 +8,7 @@ import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
-import { click, openBook, writeBook } from './reading.mjs';
+import { click, invoke, openBook, shown, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -18,6 +18,13 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
   let input;
   let app;
   let languages;
+  /** 키가 온 차례를 적는다. 실패했을 때 입력기가 보낸 것을 본다. */
+  const record = () =>
+    app.driver.executeScript(`
+      window.came = [];
+      for (const type of ['keydown', 'keyup', 'compositionstart', 'compositionend'])
+        addEventListener(type, ({ code, key, data, isComposing }) =>
+          came.push([type, code ?? data, key, isComposing].filter((each) => each !== undefined).join(' ')), true);`);
   before(async () => {
     languages = powershell('(Get-WinUserLanguageList).LanguageTag -join ","');
     powershell('Set-WinUserLanguageList ko-KR -Force -WarningAction Ignore');
@@ -30,12 +37,7 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
     await openBook(app.driver, dataDir, writeBook(novels, '정류장'));
     await click(app.driver, 'reader.guide.close');
     await openBook(app.driver, dataDir, writeBook(novels, '등대'));
-    // 키가 온 차례를 적는다. 실패했을 때 입력기가 보낸 것을 본다.
-    await app.driver.executeScript(`
-      window.came = [];
-      for (const type of ['keydown', 'keyup', 'compositionstart', 'compositionend'])
-        addEventListener(type, ({ code, key, data, isComposing }) =>
-          came.push([type, code ?? data, key, isComposing].filter((each) => each !== undefined).join(' ')), true);`);
+    await record();
   });
   after(() =>
     cleanUp(
@@ -163,5 +165,56 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
       await (await find(By.css('main'))).getText(),
       new RegExp(text('work.place', { position: '\\d', count: 2 })),
     );
+  });
+
+  // 앱을 다시 띄우므로 맨 뒤에 둔다. 창이 좁아 검색 칸이 본문을 덮으므로, 덮어도 듣는 동작으로 조합을 본다.
+  test('저장한 바꾼 키를 다시 켠 앱이 듣고, 조합하는 중에는 글자만 확정한다(#227)', async (t) => {
+    const custom = {
+      next: ['→', 'Ctrl+1'],
+      bookmark: ['Ctrl+D'],
+      open_bar: ['Enter', 'F2'],
+      shortcuts: ['F1', 'F8'],
+    };
+    await invoke(app.driver, 'settings_set', { patch: { 'keys.custom': custom } });
+    await app.close();
+    app = undefined;
+    app = await launchApp(dataDir);
+    await openBook(app.driver, dataDir, writeBook(novels, '우체통'));
+    await record();
+    await input.front();
+
+    const first = async () => (await shown(app.driver))[0];
+    for (const key of ['Control+1', 'Control+Numpad1']) {
+      const from = await first();
+      await press(key);
+      assert.ok((await first()) > from, `${key}: ${from}에서 넘어가지 않았다`);
+    }
+    for (const open of [1, 0]) {
+      await press('F2');
+      assert.equal(await count('[role="toolbar"]'), open, 'F2로 막대를 열고 닫지 못했다');
+    }
+
+    await composeAndPress(t, 'F8');
+    assert.equal(await value(field), '가');
+    assert.equal(await count('dialog[open]'), 0, '조합하는 중의 F8을 들었다');
+    await press('F8');
+    assert.equal(await count('dialog[open]'), 1, '한 번 더 누른 F8을 듣지 않았다');
+    await press('Escape');
+
+    /** 북마크 탭을 열어 줄을 세고 닫는다. */
+    const bookmarks = async () => {
+      await press('Control+Shift+b');
+      await find(By.css('aside [role="tabpanel"]'), '북마크 탭');
+      const rows = await count('aside [role="tabpanel"] li');
+      await press('Control+Shift+b');
+      return rows;
+    };
+    await composeAndPress(t, 'Control+d');
+    assert.equal(await value(field), '가');
+    assert.equal(await bookmarks(), 0, '조합하는 중의 Ctrl+D를 들었다');
+    await press('Control+d');
+    assert.equal(await bookmarks(), 1, '한글 상태의 Ctrl+D를 듣지 않았다');
+    await press('Control+b');
+    assert.equal(await bookmarks(), 1, '바꾸기 전의 Ctrl+B를 들었다');
   });
 });

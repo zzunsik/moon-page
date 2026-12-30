@@ -2,8 +2,9 @@
 <script lang="ts">
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { WorkItem } from '../ipc/types/WorkItem';
+  import { keys } from '../state/keys.svelte';
   import { library } from '../state/library.svelte';
-  import { text } from '../strings/ko';
+  import { keyAsMeans, text } from '../strings/ko';
   import { workStatus } from '../work-entries';
   import Button from './Button.svelte';
   import Cover from './Cover.svelte';
@@ -36,6 +37,16 @@
       .join(' · '),
   );
 
+  /** 순서를 바꾸는 두 키. 화살표만 다르면 "Alt+↑↓"로 줄인다. */
+  const orderKeys = $derived.by(() => {
+    // 두 동작의 키는 모두 뺄 수 없다.
+    const [up, down] = (['volume_up', 'volume_down'] as const).map((action) =>
+      keys.current.keyText(action)!,
+    );
+    const paired = up.endsWith('↑') && down === `${up.slice(0, -1)}↓`;
+    return keyAsMeans(paired ? `${up}↓` : `${up}, ${down}`);
+  });
+
   async function dissolve() {
     if (await library.dissolveWork(work.work)) ondissolved();
   }
@@ -59,7 +70,7 @@
     {oninfo}
     onrelocate={(book) => library.relocate(book)}
   />
-  <p class="hint">{text('work.order.note')}</p>
+  <p class="hint">{text('work.order.note', { keys: orderKeys })}</p>
   <div class="actions">
     <Button onclick={onadd}><Icon name="plus" />{text('work.add')}</Button>
     <Button kind="ghost" onclick={() => (asking = true)}>{text('work.dissolve')}</Button>

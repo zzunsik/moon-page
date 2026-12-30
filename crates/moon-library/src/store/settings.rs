@@ -1,6 +1,8 @@
 //! 설정. 기본값은 여기 한 곳에만 있고 DB에는 바꾼 값만 키별 JSON으로 둔다.
 //! 근거: `docs/architecture.md` 6.3절. 기본값과 범위: `docs/DESIGN.md` 4.2절
 
+use std::collections::BTreeMap;
+
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -126,6 +128,11 @@ pub struct Settings {
     pub library_sort: LibrarySort,
     #[serde(rename = "update.enabled")]
     pub update_enabled: bool,
+    /// 사용자가 바꾼 단축키(KEY-04). 동작 이름과 그 키다. 바꾼 동작만 있고, 빈 목록은 키를 모두 뺀 것이다.
+    ///
+    /// 여기서는 모양과 크기만 본다. 어떤 동작과 키가 되는지는 키 지도가 있는 웹뷰가 정한다.
+    #[serde(rename = "keys.custom")]
+    pub keys_custom: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -149,6 +156,7 @@ impl Default for Settings {
             theme_dark_pair: Theme::Dark,
             library_sort: LibrarySort::Recent,
             update_enabled: true,
+            keys_custom: BTreeMap::new(),
         }
     }
 }
@@ -163,6 +171,7 @@ impl Settings {
                 .theme_custom
                 .as_ref()
                 .is_none_or(|c| is_hex_color(&c.background) && is_hex_color(&c.text))
+            && keys_fit(&self.keys_custom)
     }
 
     fn to_map(&self) -> Map<String, Value> {
@@ -180,6 +189,15 @@ impl Settings {
             .ok()
             .filter(Self::in_range)
     }
+}
+
+/// 바꾼 단축키가 지나치게 크지 않은지. 지금 쓰는 것보다 넉넉한 상한이다.
+fn keys_fit(custom: &BTreeMap<String, Vec<String>>) -> bool {
+    let short = |text: &String| text.chars().count() <= 40;
+    custom.len() <= 100
+        && custom
+            .iter()
+            .all(|(action, keys)| short(action) && keys.len() <= 8 && keys.iter().all(short))
 }
 
 fn is_hex_color(text: &str) -> bool {

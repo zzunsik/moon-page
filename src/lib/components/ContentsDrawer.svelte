@@ -6,10 +6,10 @@
 <script lang="ts">
   import type { Bookmark } from '../ipc/types/Bookmark';
   import type { SeekTo } from '../ipc/types/SeekTo';
-  import { keyText } from '../keys/key-map';
   import type { Contents } from '../reader/book.svelte';
   import type { BookSearch } from '../reader/search.svelte';
-  import { text } from '../strings/ko';
+  import { keys } from '../state/keys.svelte';
+  import { keyAsObject, text } from '../strings/ko';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import SearchPanel from './SearchPanel.svelte';
@@ -60,6 +60,7 @@
   }: Props = $props();
 
   const id = $props.id();
+  const bookmarkKey = $derived(keys.current.keyText('bookmark'));
   const count = $derived(bookmarks?.length.toLocaleString('ko'));
   const tabList = $derived([
     { id: 'toc', label: text('reader.toc') },
@@ -112,7 +113,11 @@
           {onremove}
         />
       {:else if bookmarks}
-        <p>{text('bookmark.empty', { key: keyText('bookmark') })}</p>
+        <p>
+          {bookmarkKey === null
+            ? text('bookmark.empty.no_key')
+            : text('bookmark.empty', { key: keyAsObject(bookmarkKey) })}
+        </p>
       {/if}
     {:else if typeof toc === 'object'}
       <ChapterList

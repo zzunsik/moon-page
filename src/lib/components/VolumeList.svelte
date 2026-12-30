@@ -2,7 +2,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Volume } from '../ipc/types/Volume';
-  import { actionOf, ariaKeys } from '../keys/key-map';
+  import { keys } from '../state/keys.svelte';
   import { text } from '../strings/ko';
   import { moved, volumeStatus } from '../work-entries';
   import Icon from './Icon.svelte';
@@ -86,7 +86,7 @@
   }
 
   function onkeydown(event: KeyboardEvent, book: number) {
-    const action = actionOf(event);
+    const action = keys.current.actionOf(event);
     if (action !== 'volume_up' && action !== 'volume_down') return;
     event.preventDefault();
     void move(book, action === 'volume_up' ? -1 : 1);
@@ -194,7 +194,7 @@
             type="button"
             aria-label={text('work.open', { name })}
             aria-describedby="{labelledby}-{item.book}"
-            aria-keyshortcuts={ariaKeys('volume_up', 'volume_down')}
+            aria-keyshortcuts={keys.current.ariaKeys('volume_up', 'volume_down')}
             onclick={() => onopen(item.book)}
           >
             {name}

@@ -5,14 +5,14 @@
   import { fly } from 'svelte/transition';
   import { appTakeReaderGuide } from '../ipc/commands';
   import { markPage } from '../perf';
-  import { actionOf } from '../keys/key-map';
   import {
-    belongsToControl,
     editsText,
     moveKey,
     resultKey,
     shortcut,
     turnKey,
+    winsOverControl,
+    yieldsToControl,
   } from '../reader/keys';
   import { ClickTurns, EDGE, TopExit, WheelTurns } from '../reader/pointer';
   import { OpenBook } from '../reader/book.svelte';
@@ -35,6 +35,7 @@
   } from '../reader/layout';
   import { fonts } from '../state/fonts.svelte';
   import { fullscreen } from '../state/fullscreen.svelte';
+  import { keys } from '../state/keys.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
   import { activeTheme } from '../state/theme.svelte';
@@ -578,7 +579,7 @@
       if (book.ready) stepFound(result);
       return;
     }
-    const action = actionOf(event);
+    const action = keys.current.actionOf(event);
     if (action === 'close') {
       // 패널은 스스로 닫는다. 안내, 막대, 전체 화면 순으로 하나씩 닫는다.
       if (panel !== null) return;
@@ -587,11 +588,11 @@
       else if (fullscreen.on) fullscreen.toggle();
       return;
     }
-    if (editsText(target, event.key)) return;
+    if (editsText(target, event)) return;
     const move = moveKey(event);
     // Home·End처럼 혼자 누르는 키는 초점이 있는 부품이 먼저 쓴다.
-    const plain = !event.ctrlKey && !event.altKey;
-    if (move && !(plain && belongsToControl(target, event.key))) {
+    const yields = yieldsToControl(target, event);
+    if (move && !yields) {
       event.preventDefault();
       // 패널에 가린 본문을 모르는 사이에 옮기지 않는다.
       if (covered) return;
@@ -604,8 +605,10 @@
       return;
     }
     if (action === 'open_bar') {
-      const onBar = target instanceof Element && target.matches(toolbar);
-      if (!onBar && belongsToControl(target, event.key)) return;
+      const bars = target instanceof Element ? target.closest(toolbar) : null;
+      // 막대의 단추에서 누른 Enter는 그 단추의 것이다. F2처럼 단추가 쓰지 않는 키는 막대를 닫는다.
+      const onBar = bars !== null && (target === bars || !yields);
+      if (!onBar && yields) return;
       event.preventDefault();
       if (event.repeat) return;
       if (!onBar) void enterBar();
@@ -621,8 +624,10 @@
       direction === 'prev' &&
       target instanceof Element &&
       (ahead || target.closest('[data-next-file], [data-suspect]') !== null);
+    // Ctrl+Space처럼 단추도 누르는 키가 덮은 패널의 단추를 누르지 않게 한다.
+    if (direction && covered && winsOverControl(event)) event.preventDefault();
     if (!direction || !content || covered) return;
-    if (!leaving && belongsToControl(target, event.key)) return;
+    if (!leaving && yields) return;
     event.preventDefault();
     turns += 1;
     held = event.repeat;

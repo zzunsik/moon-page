@@ -77,4 +77,17 @@ mod tests {
         assert_eq!(result, Err(AppError::from(ErrorCode::InvalidInput)));
         assert_eq!(read_after_restart(dir.path()), before);
     }
+
+    #[test]
+    fn custom_keys_are_read_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let custom = json!({ "bookmark": ["Ctrl+D"], "mode": [] });
+
+        Library::new(dir.path())
+            .with(|store| set(store, &patch(json!({ "keys.custom": custom }))))
+            .unwrap();
+
+        let json = to_value(read_after_restart(dir.path())).unwrap();
+        assert_eq!(json["keys.custom"], custom);
+    }
 }

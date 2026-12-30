@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Contents } from '../reader/book.svelte';
+  import { winsOverControl } from '../reader/keys';
   import type { BookSearch } from '../reader/search.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -61,6 +62,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'ArrowDown' || event.isComposing || search.hits.length === 0) return;
+    if (winsOverControl(event)) return;
     event.preventDefault();
     results?.focus();
   }
