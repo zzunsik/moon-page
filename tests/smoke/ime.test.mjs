@@ -8,7 +8,7 @@ import { cleanUp } from './clean-up.mjs';
 import { powershell } from './connections.mjs';
 import { openInput } from './input.mjs';
 import { launchApp, makeDataDir, removeDataDir } from './launch.mjs';
-import { click, openBook, writeBook } from './reading.mjs';
+import { click, invoke, openBook, shown, writeBook } from './reading.mjs';
 
 const ci = Boolean(process.env.CI) && process.platform === 'win32';
 
@@ -163,5 +163,123 @@ describe('Windows의 한국어 입력기', { skip: !ci }, () => {
       await (await find(By.css('main'))).getText(),
       new RegExp(text('work.place', { position: '\\d', count: 2 })),
     );
+  });
+});
+
+// 저장된 바꾼 키(#227)를 실제 키보드와 입력기로 누른다. 화면 시험은 브라우저가 만든 키로 본다.
+describe('바꾼 단축키', { skip: !ci }, () => {
+  const custom = {
+    next: ['→', 'F8', 'Ctrl+1'],
+    bookmark: ['Ctrl+D'],
+    open_bar: ['Enter', 'F2'],
+  };
+  let dataDir;
+  let novels;
+  let input;
+  let app;
+  let languages;
+  before(async () => {
+    languages = powershell('(Get-WinUserLanguageList).LanguageTag -join ","');
+    powershell('Set-WinUserLanguageList ko-KR -Force -WarningAction Ignore');
+    powershell('Start-Process ctfmon'); // 입력기를 앱에 잇는다. 러너에는 꺼져 있다
+    dataDir = makeDataDir();
+    novels = makeDataDir();
+    input = openInput();
+    app = await launchApp(dataDir);
+    await click(app.driver, 'update.ask.no');
+    await invoke(app.driver, 'settings_set', { patch: { 'keys.custom': custom } });
+    // 저장한 값을 다시 켠 앱이 읽어 듣는지 본다.
+    await app.close();
+    app = undefined;
+    app = await launchApp(dataDir);
+    await openBook(app.driver, dataDir, writeBook(novels, '정류장'));
+    await click(app.driver, 'reader.guide.close');
+  });
+  after(() =>
+    cleanUp(
+      () => app?.close(),
+      () => input?.close(),
+      () =>
+        languages &&
+        powershell(`Set-WinUserLanguageList ${languages} -Force -WarningAction Ignore`),
+      () => dataDir && removeDataDir(dataDir),
+      () => novels && removeDataDir(novels),
+    ),
+  );
+
+  const field = 'aside input';
+  const press = async (combo) => {
+    await input.front();
+    await input.press(combo);
+    await app.driver.sleep(500);
+  };
+  const first = async () => (await shown(app.driver))[0];
+  /** 누르면 다음 쪽으로 가는지. */
+  const turns = async (combo) => {
+    const from = await first();
+    await press(combo);
+    assert.ok((await first()) > from, `${combo}: ${from}에서 넘어가지 않았다`);
+  };
+  /** 저장된 북마크의 수. */
+  const bookmarks = async () => {
+    await press('Control+Shift+b');
+    const list = By.css('aside [role="tabpanel"]');
+    const panel = await app.driver.wait(until.elementLocated(list), 5_000, '북마크 탭');
+    await app.driver.sleep(300);
+    const count = (await panel.findElements(By.css('li'))).length;
+    await press('Control+Shift+b');
+    return count;
+  };
+  const value = () =>
+    app.driver.executeScript('return document.querySelector(arguments[0])?.value', field);
+  /** 검색 칸을 열어 비우고 "가"를 조합하는 중으로 둔다. */
+  const compose = async () => {
+    await press('Control+f');
+    await (await app.driver.wait(until.elementLocated(By.css(field)), 5_000, '검색 칸')).click();
+    const seen = [await input.call('[Device]::Korean()')];
+    for (let i = 0; i < 3; i += 1) {
+      await press('Control+a');
+      await press('Backspace');
+      await input.type('rk');
+      await app.driver.sleep(300);
+      seen.push(await value());
+      if (seen.at(-1) === '가') return;
+      await press('Hangul');
+    }
+    assert.fail(`한글을 조합하지 못했다: ${seen.join(' / ')}`);
+  };
+
+  test('다시 켠 앱이 F 키, 위쪽 자판, 숫자판의 바꾼 키를 듣는다', async () => {
+    await turns('F8');
+    await turns('Control+1');
+    await turns('Control+Numpad1');
+  });
+
+  test('F2로 막대를 열고 닫는다', async () => {
+    const bars = async () => (await app.driver.findElements(By.css('[role="toolbar"]'))).length;
+    await press('F2');
+    assert.equal(await bars(), 1);
+    await press('F2');
+    assert.equal(await bars(), 0);
+  });
+
+  test('조합하는 중의 F8은 글자만 확정하고, 한 번 더 누르면 넘긴다', async () => {
+    await compose();
+    const from = await first();
+    await press('F8');
+    assert.equal(await value(), '가');
+    assert.equal(await first(), from, '조합하는 중의 F8을 들었다');
+    await turns('F8');
+  });
+
+  test('한글 상태에서 Ctrl+D가 북마크를 넣고, 조합하는 중에는 글자만 확정한다', async () => {
+    await compose();
+    await press('Control+d');
+    assert.equal(await value(), '가');
+    assert.equal(await bookmarks(), 0, '조합하는 중의 Ctrl+D를 들었다');
+    await press('Control+d');
+    assert.equal(await bookmarks(), 1);
+    await press('Control+b');
+    assert.equal(await bookmarks(), 1, '바꾸기 전의 키를 들었다');
   });
 });

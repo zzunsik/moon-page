@@ -53,7 +53,9 @@
 - 잡은 오류는 `alerts.show(오류, { on, background })`로 알린다. 주 단추가 할 일은 `on`으로 넘기고, 뒤에서 하던 일의 오류는 `background: true`로 띠에 보인다(`src/lib/state/alerts.svelte.ts`).
 - 화면은 `view.openBook(책)`과 `view.showLibrary()`로 바꾼다. 지금 화면은 `view.current`에서 읽는다. 화면이 사라지기 전에 할 일은 `view.beforeLeave`로 넘긴다(`src/lib/state/view.svelte.ts`).
 - 끝난 일을 알릴 때는 `toasts.show`를 쓴다. 행동 단추(`action`)가 있거나 `stays`면 닫을 때까지 남는다(`src/lib/state/toasts.svelte.ts`).
-- 단축키는 `src/lib/keys/key-map.ts`에만 적는다. 키를 듣는 곳은 `actionOf`로 동작을 얻고, 툴팁과 문장은 `keyText`로 표기를 얻는다. DESIGN.md 10장 표와 어긋나면 `key-map.test.ts`가 실패한다.
+- 기본 단축키는 `src/lib/keys/key-map.ts`에만 적는다. DESIGN.md 10장 표와 어긋나면 `key-map.test.ts`가 실패한다.
+- 화면에서는 사용자가 바꾼 키가 든 `keys.current`(`src/lib/state/keys.svelte.ts`)를 쓴다. 키를 듣는 곳은 `keys.current.actionOf`로 동작을 얻고, 툴팁과 문장은 `keys.current.keyText`로 표기를 얻는다. `key-map.ts`가 내보내는 `actionOf`, `keyText`, `sections`는 기본 키라 시험에서만 쓴다. 키는 없을 수 있으므로(`null`) 그때의 문구를 둔다. 문장에 넣는 키의 조사는 `ko.ts`의 `keyAsObject`("을/를")와 `keyAsMeans`("로/으로")로 붙인다.
+- 초점이 있는 부품에 키를 넘길지는 동작 이름이 아니라 키의 종류로 가른다. 같은 동작에 다른 키를 넣을 수 있다(`src/lib/reader/keys.ts`의 `yieldsToControl`, `key-map.ts`의 `isEditing`).
 - 한글 조합을 끝낸 키는 `src/lib/keys/composed-key.ts`가 뗄 때까지 창에서 한 번에 막는다. 부품은 조합 중의 키(`isComposing`)만 본다. 시험은 `tests/ui/ime.ts`로 입력기의 순서를 그대로 보낸다.
 - 누르고 있는 Enter와 Space는 `src/lib/keys/held-press.ts`가 창에서 한 번에 막는다. 부품에서 `event.repeat`를 따로 막지 않는다. 누르고 있으면 되풀이해야 하는 단추에는 `data-repeats`를 단다(`Stepper.svelte`).
 - 끝까지 스크롤했는지는 `isAtBottom`으로 본다. `scrollTop`만 소수라 1px로 비교하면 화면 배율에 따라 틀린다(`src/lib/reader/scroll-end.ts`).

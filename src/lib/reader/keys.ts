@@ -1,4 +1,5 @@
-import { actionOf, type Action } from '../keys/key-map';
+import { comboOf, isEditing, type Action } from '../keys/key-map';
+import { keys } from '../state/keys.svelte';
 import type { Move } from './chapters';
 import type { Direction } from './layout';
 
@@ -8,7 +9,7 @@ type Key = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'meta
 const among =
   <T extends Action>(names: readonly T[]) =>
   (event: KeyboardEvent): T | null => {
-    const action = actionOf(event);
+    const action = keys.current.actionOf(event);
     return names.find((name) => name === action) ?? null;
   };
 
@@ -42,7 +43,7 @@ export const moveKey: (event: KeyboardEvent) => Move | null = among([
 
 /** 다음이나 앞의 검색 결과로 가는 키. */
 export function resultKey(event: KeyboardEvent): Direction | null {
-  const action = actionOf(event);
+  const action = keys.current.actionOf(event);
   if (action === 'next_result') return 'next';
   return action === 'prev_result' ? 'prev' : null;
 }
@@ -71,8 +72,23 @@ export function belongsToControl(target: EventTarget | null, key: string): boole
   return (key === ' ' || key === 'Enter') && target.closest('button, a') !== null;
 }
 
-/** 글자 칸에서 글을 고치는 데 쓰는 키인지. Ctrl을 함께 눌러도 커서를 칸의 처음과 끝으로 옮긴다. */
-export function editsText(target: EventTarget | null, key: string): boolean {
+/** Ctrl·Alt 조합과 F 키인지. 부품이 스스로 쓰는 키가 아니라 초점이 단추나 패널에 있어도 듣는다. */
+const worksAnywhere = ({ key, ctrlKey, altKey }: KeyboardEvent) =>
+  ctrlKey || altKey || /^F\d+$/.test(key);
+
+/** 읽기 화면보다 초점이 있는 부품이 먼저 쓰는 키인지. */
+export const yieldsToControl = (target: EventTarget | null, event: KeyboardEvent): boolean =>
+  !worksAnywhere(event) && belongsToControl(target, event.key);
+
+/** 부품이 쓰는 키와 겹쳐도 읽기 화면이 먼저 듣는 키인지. 작품의 파일을 옮기는 키는 읽기 화면의 것이 아니다. */
+export function winsOverControl(event: KeyboardEvent): boolean {
+  const action = keys.current.actionOf(event);
+  const reads = action !== null && action !== 'volume_up' && action !== 'volume_down';
+  return reads && worksAnywhere(event);
+}
+
+/** 글자 칸에서 글을 고치는 데 쓰는 키인지. Ctrl+Home과 Ctrl+End도 커서를 칸의 처음과 끝으로 옮긴다. */
+export function editsText(target: EventTarget | null, event: KeyboardEvent): boolean {
   const typing = 'input:is([type="text"], [type="search"], :not([type])), textarea';
-  return target instanceof Element && target.matches(typing) && (key === 'Home' || key === 'End');
+  return target instanceof Element && target.matches(typing) && isEditing(comboOf(event));
 }

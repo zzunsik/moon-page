@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
-  import { keyText, type Action } from '../keys/key-map';
+  import type { Action } from '../keys/key-map';
+  import { keys } from '../state/keys.svelte';
 
   interface Props extends HTMLButtonAttributes {
     /** 단추 이름. 글자를 보이지 않아도 화면 읽기 프로그램과 툴팁이 쓴다. */
@@ -17,6 +18,8 @@
   }
 
   let { label, shortcut, open, pressed, showLabel = false, icon, ...rest }: Props = $props();
+
+  const key = $derived(shortcut ? keys.current.keyText(shortcut) : null);
 </script>
 
 <button
@@ -25,7 +28,7 @@
   aria-label={label}
   aria-expanded={open}
   aria-pressed={pressed}
-  title={shortcut ? `${label} ${keyText(shortcut)}` : label}
+  title={key === null ? label : `${label} ${key}`}
 >
   {@render icon()}
   {#if showLabel}<span>{label}</span>{/if}

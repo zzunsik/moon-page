@@ -1,8 +1,9 @@
-<!-- 단축키 목록(F1과 설정의 [단축키 보기], docs/DESIGN.md 8장, KEY-03). 키 지도를 그대로 보인다. -->
+<!-- 단축키 목록(F1과 설정의 [단축키 보기], docs/DESIGN.md 8장, KEY-03). 지금 듣는 키를 그대로 보인다. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { keyNames, keyText, sections } from '../keys/key-map';
+  import { keyNames } from '../keys/key-map';
   import { showModal } from '../modal';
+  import { keys } from '../state/keys.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -10,14 +11,15 @@
   let { onclose }: { onclose: () => void } = $props();
 
   const id = $props.id();
+  const opener = $derived(keys.current.keyText('shortcuts'));
   let dialog: HTMLDialogElement;
 
   onMount(() => showModal(dialog));
 </script>
 
-{#snippet combo(keys: string)}
+{#snippet combo(pressed: string)}
   <span class="combo">
-    {#each keyNames(keys) as name, i (i)}
+    {#each keyNames(pressed) as name, i (i)}
       {#if i > 0}<span class="plus">+</span>{/if}<kbd>{name}</kbd>
     {/each}
   </span>
@@ -26,7 +28,7 @@
 <dialog bind:this={dialog} {onclose} aria-labelledby="{id}-title">
   <header>
     <h2 id="{id}-title">{text('keys.title')}</h2>
-    {@render combo(keyText('shortcuts'))}
+    {#if opener !== null}{@render combo(opener)}{/if}
     <button
       class="close"
       type="button"
@@ -37,7 +39,7 @@
     </button>
   </header>
   <div class="sections">
-    {#each sections as { section, rows } (section)}
+    {#each keys.current.sections as { section, rows } (section)}
       <section aria-labelledby="{id}-{section}">
         <h3 id="{id}-{section}">{text(`keys.section.${section}`)}</h3>
         <dl>
@@ -45,7 +47,13 @@
             <div>
               <dt>{row.map(({ action }) => text(`keys.${action}`)).join(' · ')}</dt>
               <dd>
-                {#each row.flatMap(({ keys }) => keys) as keys (keys)}{@render combo(keys)}{/each}
+                {#each row as { action, keys: combos } (action)}
+                  {#each combos as pressed (pressed)}
+                    {@render combo(pressed)}
+                  {:else}
+                    <span class="none">{text('keys.none')}</span>
+                  {/each}
+                {/each}
               </dd>
             </div>
           {/each}
@@ -150,6 +158,10 @@
     align-items: center;
     gap: var(--space-4);
     white-space: nowrap;
+  }
+
+  .none {
+    color: var(--muted);
   }
 
   .plus {

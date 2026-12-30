@@ -55,7 +55,7 @@ export const ko = {
   'work.info.of': '{title} 작품 정보',
   'work.order': '파일 순서',
   'work.order.note':
-    '처음 순서는 파일 이름 순입니다. 손잡이를 끌거나 Alt+↑↓로 순서를 바꿉니다. 이어 읽기는 작품 단위로 기억합니다.',
+    '처음 순서는 파일 이름 순입니다. 손잡이를 끌거나 {keys} 순서를 바꿉니다. 이어 읽기는 작품 단위로 기억합니다.',
   'work.moved': '{position}번째로 옮김',
   'work.up': '{name} 위로',
   'work.down': '{name} 아래로',
@@ -120,8 +120,7 @@ export const ko = {
   'reader.separator': ' · ',
   'reader.pending': '준비 중',
   'reader.percent': '{percent}%',
-  'reader.guide':
-    '위쪽으로 포인터를 옮기거나 Enter를 누르면 도구가 나옵니다. 오른쪽 클릭도 됩니다.',
+  'reader.guide': '위쪽으로 포인터를 옮기거나 {key} 누르면 도구가 나옵니다. 오른쪽 클릭도 됩니다.',
   'reader.guide.close': '알겠습니다',
 
   'toc.pending': '목차를 만드는 중입니다.',
@@ -145,7 +144,9 @@ export const ko = {
   'search.next': '다음 결과',
   'search.position': '결과 {count}개 가운데 {index}번째',
   'bookmark.tab': '북마크 {count}',
-  'bookmark.empty': '북마크가 없습니다. {key}를 누르면 지금 보는 곳이 여기에 모입니다.',
+  'bookmark.empty': '북마크가 없습니다. {key} 누르면 지금 보는 곳이 여기에 모입니다.',
+  'bookmark.empty.no_key':
+    '북마크가 없습니다. 도구 막대의 북마크 단추를 누르면 지금 보는 곳이 여기에 모입니다.',
   'bookmark.remove': '북마크 지우기: {snippet}',
   'bookmark.remove.short': '북마크 지우기',
   'bookmark.added': '북마크를 넣었습니다.',
@@ -277,6 +278,7 @@ export const ko = {
 
   'keys.title': '단축키',
   'keys.note': '한 글자 단축키는 쓰지 않습니다.',
+  'keys.none': '없음',
   'keys.section.read': '읽기',
   'keys.section.move': '이동',
   'keys.section.find': '찾기·북마크',
@@ -389,6 +391,17 @@ export function text(key: StringKey, values: Record<string, string | number> = {
     return String(value);
   });
 }
+
+/** 키 이름을 읽을 때의 받침. 엘, 알, 일, 칠, 팔은 ㄹ이고, 엠, 엔, 영, 삼, 육, 세미콜론, 업, 다운, 홈은 다른 받침이다. */
+const rieul = /[LR178]$/;
+const closed = /(?:[MN036;]|PgUp|PgDn|Home)$/;
+
+/** 키 이름에 "을"이나 "를"을 붙인다: "Enter를", "Ctrl+M을". */
+export const keyAsObject = (key: string): string =>
+  key + (rieul.test(key) || closed.test(key) ? '을' : '를');
+
+/** 키 이름에 "로"나 "으로"를 붙인다: "Alt+↑로", "F8로", "F3으로". */
+export const keyAsMeans = (key: string): string => key + (closed.test(key) ? '으로' : '로');
 
 /** 인코딩의 이름. 목록에 없는 것은 표준 이름 그대로 보인다. */
 const encodings: Record<string, string> = {

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use moon_library::store;
 use serde::Serialize;
 use ts_rs::TS;
@@ -134,6 +136,9 @@ pub struct Settings {
     pub library_sort: LibrarySort,
     #[serde(rename = "update.enabled")]
     pub update_enabled: bool,
+    /// 바꾼 단축키. 동작 이름과 그 키이고, 바꾼 동작만 있다.
+    #[serde(rename = "keys.custom")]
+    pub keys_custom: BTreeMap<String, Vec<String>>,
 }
 
 impl From<store::Settings> for Settings {
@@ -158,6 +163,7 @@ impl From<store::Settings> for Settings {
             theme_dark_pair,
             library_sort,
             update_enabled,
+            keys_custom,
         } = from;
         Self {
             reader_mode: reader_mode.into(),
@@ -178,6 +184,7 @@ impl From<store::Settings> for Settings {
             theme_dark_pair: theme_dark_pair.into(),
             library_sort: library_sort.into(),
             update_enabled,
+            keys_custom,
         }
     }
 }

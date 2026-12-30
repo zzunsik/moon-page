@@ -154,9 +154,9 @@ src/
       channels.ts              Channel 만들기와 해제
       mock/                    Vitest·Playwright용 mockIPC 응답(타입은 types/를 쓴다)
     strings/ko.ts              화면 문구 전부(APP-01). 키 → 문구
-    state/                     *.svelte.ts: library, reader, settings, jobs, toasts
+    state/                     *.svelte.ts: library, reader, settings, keys, jobs, toasts
     reader/                    읽기 엔진: 조각 DOM, 다단 쪽 계산, 위치 ↔ 화면 변환, 미리 불러오기
-    keys/                      키 지도(KEY-02)와 입력기 조합 처리(SEARCH-03), 누르고 있는 키
+    keys/                      키 지도(KEY-02)와 바꾼 키를 합치는 규칙(KEY-04), 입력기 조합 처리(SEARCH-03), 누르고 있는 키
     components/                화면 조각(서재 카드, 도구 막대, 패널 …)
     theme/                     테마 값, CSS 변수 적용, 대비 계산(THEME-05)
 ```
@@ -710,8 +710,13 @@ flowchart TD
 - 그래서 설정 항목을 더하거나 빼도 마이그레이션이 필요 없다. 모르는 키는 무시하고, 값이 잘못됐으면 기본값을 쓰고 로그에 코드만 남긴다. `moon-library`는 잘못된 키 이름을 돌려주고 로그는 `src-tauri`가 남긴다.
 - 웹뷰는 `settings_get`으로 기본값이 채워진 전체를 받는다. 기본값은 Rust 한 곳에만 있다(TYPO-05 "기본값으로 되돌리기"는 키를 지우는 것이다). 기본값과 같은 값을 골라도 키를 지운다.
 - 값의 범위(DESIGN.md 4.2절)는 Rust가 확인한다. `typo.font`가 목록에 없는 글꼴을 가리켜도 잘못된 값이다.
+- `keys.custom`은 사용자가 바꾼 단축키다(KEY-04, #227). 바꾼 동작만 담은 `{"bookmark": ["Ctrl+D"], "mode": []}` 모양이고, 빈 배열은 키를 모두 뺀 것이다. 앞의 규칙의 예외로, Rust는 모양과 크기(동작 100개, 동작마다 키 8개, 이름과 키는 40자)만 본다. 어떤 동작과 키가 되는지는 키 지도가 있는 웹뷰(`src/lib/keys/key-map.ts`)가 판단한다. 동작을 더할 때마다 Rust와 IPC 타입까지 고치지 않으려는 것이다. 웹뷰는 이렇게 합친다.
+  1. 바꾼 동작의 키를 먼저 둔다. 모르는 동작은 무시하고 쓸 수 없는 키는 뺀다. 그래서 남은 키가 없으면 기본 키다. 두 동작에 같은 키가 있으면 키 지도에서 앞에 있는 동작이 갖는다.
+  2. 나머지 동작은 기본 키에서 이미 쓰인 것을 뺀다. 새 버전이 더한 기본 키가 사용자가 고른 키를 빼앗지 않는다.
+  3. 꼭 필요한 동작(다음 쪽, 이전 쪽, 도구 막대, 파일 위로, 아래로)에 키가 하나도 없으면 기본 키를 가져간 동작에서 돌려받는다.
+- 다른 키를 바꿀 때 `keys.custom`의 모르는 동작은 지우지 않는다. 더 새 버전에서 고른 키일 수 있다(`src/lib/state/keys.svelte.ts`).
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
 
 ### 6.4 마이그레이션 규칙
 
@@ -1231,3 +1236,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-29: #212 반영. 4.2에 내레이터가 긴 문단을 줄마다 읽는 것과 그것을 받아들인 까닭을 적음.
 - 2026-12-29: #214 반영. 4.2에 화면 읽기 프로그램으로 빠르게 읽는 동안 지나온 글을 남기는 방법, 기다리는 시간과 상한의 근거, ↑·스크롤 모드의 한계를 적음. 줄마다 나눈 긴 문단(#212)에 맞춰 줄로 세는 방법을 더하고 다시 잰 값으로 고침.
 - 2026-12-29: #216 반영. 4.2에 목차나 검색으로 옮기거나 막대와 패널을 닫은 뒤 읽는 곳을 옮기는 방법을 적음.
+- 2026-12-30: #227 반영. 2.4에 바꾼 단축키를 합치는 곳, 6.3에 `keys.custom`의 모양과 Rust가 보는 것, 합치는 순서를 적음.

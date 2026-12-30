@@ -27,4 +27,8 @@ export type Settings = { "reader.mode": ReaderMode, "reader.columns": Columns,
 /**
  * 글자 수(em)
  */
-"typo.max_line": number, "typo.align": Align, "typo.indent": boolean, "theme.name": Theme, "theme.custom": CustomTheme | null, "theme.follow_os": boolean, "theme.light_pair": Theme, "theme.dark_pair": Theme, "library.sort": LibrarySort, "update.enabled": boolean, };
+"typo.max_line": number, "typo.align": Align, "typo.indent": boolean, "theme.name": Theme, "theme.custom": CustomTheme | null, "theme.follow_os": boolean, "theme.light_pair": Theme, "theme.dark_pair": Theme, "library.sort": LibrarySort, "update.enabled": boolean, 
+/**
+ * 바꾼 단축키. 동작 이름과 그 키이고, 바꾼 동작만 있다.
+ */
+"keys.custom": { [key in string]: Array<string> }, };
