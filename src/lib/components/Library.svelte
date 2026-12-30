@@ -1,6 +1,6 @@
 <!-- 서재 화면(docs/DESIGN.md 7.6절). -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { markLibrary } from '../perf';
@@ -139,6 +139,22 @@
     void [panel, details];
     grid?.settle();
   });
+
+  // 창이 좁아지면 고른 책 칸과 그 칸을 여는 단추가 사라진다. 거기에 있던 초점을 고른 책으로 옮긴다.
+  let wide = false;
+  $effect.pre(() => {
+    const narrowed = wide && covering;
+    wide = !covering;
+    if (narrowed && document.activeElement !== document.body) void untrack(keepFocus);
+  });
+
+  async function keepFocus() {
+    await tick();
+    if (document.activeElement !== document.body) return;
+    if (selectedItem) await focusEntry(selectedItem);
+    // 칸은 초점을 받으면 골라진다. 고른 책이 없으면 고르지 않는 곳에 둔다.
+    else (document.getElementById(`${id}-continue`) ?? heading).focus();
+  }
 
   $effect(() => {
     pickingBooks = picking !== null;
@@ -364,6 +380,7 @@
         {covering}
         onclose={() => void closeWork(workItem)}
         onopen={openBook}
+        onrelocate={(book) => void library.relocate(book)}
         oninfo={(book) => (panel = { book })}
         onadd={() => void startPicking(work.work, [])}
         ondissolved={() => void leavePanel()}

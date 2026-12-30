@@ -110,6 +110,7 @@ export const screens = [
     ready: '모든 책',
     press: '소금바람 연대기 작품 정보',
     opens: '작품 정보',
+    until: '읽던 장',
   },
   {
     name: 'work-pick',

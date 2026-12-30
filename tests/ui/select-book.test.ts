@@ -14,6 +14,16 @@ const focusedCell = (page: Page) =>
   page.evaluate(() =>
     Number(document.activeElement?.closest('li')?.getAttribute('aria-posinset') ?? 0),
   );
+/** NVDA가 단추에서 Enter를 누를 때 WebView2가 보내는 차례와 값이다(CI의 NVDA로 잰 것). */
+const pressLikeNvda = (target: Locator) =>
+  target.evaluate((element) => {
+    for (const [type, detail] of [
+      ['mousedown', 0],
+      ['click', 1],
+    ] as const) {
+      element.dispatchEvent(new MouseEvent(type, { detail, bubbles: true, cancelable: true }));
+    }
+  });
 const readText = '바람이 불자 등대의 불빛이 흔들렸다.';
 const moon = '달빛 정류장 42% · 어제';
 const night = '별을 세는 밤 새 책';
@@ -134,15 +144,7 @@ test('화면 읽기 프로그램처럼 click만 보내면 열린다', async ({ p
 
 test('NVDA의 Enter처럼 마우스를 흉내 낸 누르기로도 열린다', async ({ page }) => {
   await page.goto('/app.html?library=6');
-  // NVDA가 책 칸에서 Enter를 누를 때 WebView2가 보내는 차례와 값이다(CI의 NVDA로 잰 것).
-  await button(page, night).evaluate((element) => {
-    for (const [type, detail] of [
-      ['mousedown', 0],
-      ['click', 1],
-    ] as const) {
-      element.dispatchEvent(new MouseEvent(type, { detail, bubbles: true, cancelable: true }));
-    }
-  });
+  await pressLikeNvda(button(page, night));
   await expect(page.getByText(readText)).toBeVisible();
   expect(await calls(page)).toEqual([['reader_open', 4]]);
 });
@@ -396,9 +398,9 @@ test.describe('정보 칸의 내용', () => {
     await button(page, moon).click();
     await expect.poll(() => chapters(page)).toEqual([2]);
     await button(page, '바람이 머무는 언덕 다 읽음').click();
-    await expect(details(page)).toContainText('제1화 1번째 밤');
+    await expect(details(page)).toContainText('제28화 28번째 밤');
     await page.waitForTimeout(700);
-    await expect(details(page)).toContainText('제1화 1번째 밤');
+    await expect(details(page)).toContainText('제28화 28번째 밤');
     await expect(details(page)).not.toContainText('막차가 떠난 뒤');
   });
 
@@ -427,6 +429,126 @@ test('읽다가 돌아오면 읽던 책이 골라져 있다', async ({ page }) =
   await page.keyboard.press('Control+w');
   await expect(details(page).getByRole('heading', { name: '별을 세는 밤' })).toBeVisible();
   await expect(current(page)).toHaveAccessibleName(/^별을 세는 밤/);
+});
+
+test('위치가 늦게 저장돼도 돌아온 서재에 읽던 장이 새로 나온다', async ({ page }) => {
+  await page.goto('/app.html?library=6&shape=short&save_ms=400');
+  await button(page, moon).click();
+  await expect(details(page)).toContainText('제12화 막차가 떠난 뒤');
+  await button(page, moon).dblclick();
+  await expect(page.locator('[data-seg]').first()).toBeAttached();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Control+w');
+
+  await expect(details(page)).toContainText('0%');
+  await expect(details(page)).toContainText('제1화 1번째 밤');
+  await expect(details(page)).not.toContainText('막차가 떠난 뒤');
+});
+
+test.describe('창을 960px보다 좁히면', () => {
+  /** 정보 칸이 사라질 때까지 좁힌다. */
+  const narrow = async (page: Page) => {
+    await page.setViewportSize({ width: 940, height: 720 });
+    await expect(details(page)).toBeHidden();
+  };
+
+  for (const name of ['달빛 정류장 이어 읽기', '고른 책 닫기', '고른 책 보기']) {
+    test(`"${name}"에 있던 초점은 고른 책으로 간다`, async ({ page }) => {
+      await page.goto('/app.html?library=6');
+      await button(page, moon).click();
+      await button(page, name).focus();
+      await narrow(page);
+      await expect(button(page, moon)).toBeFocused();
+    });
+  }
+
+  test('멀리 있는 고른 책도 그려서 초점을 준다', async ({ page }) => {
+    await page.goto('/app.html?library=1000');
+    await cell(page, 1).focus();
+    for (let i = 0; i < 99; i++) await page.keyboard.press('ArrowDown');
+    const chosen = await focusedCell(page);
+    await button(page, '고른 책 닫기').focus();
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await narrow(page);
+    await expect.poll(() => focusedCell(page)).toBe(chosen);
+    await expect.poll(() => inWindow(cell(page, chosen))).toBe(true);
+  });
+
+  test('고른 책이 없으면 이어 읽기로 가고, 책을 고르지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await button(page, '고른 책 닫기').focus();
+    await narrow(page);
+    await expect(button(page, '이어 읽기')).toBeFocused();
+    await expect(current(page)).toHaveCount(0);
+  });
+
+  test('칸을 닫은 뒤에도 초점을 잃지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await button(page, moon).click();
+    await button(page, '고른 책 닫기').click();
+    await expect(button(page, '고른 책 보기')).toBeFocused();
+    await narrow(page);
+    await expect(button(page, moon)).toBeFocused();
+  });
+
+  test('다른 곳에 있던 초점은 그대로 둔다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await button(page, moon).click();
+    await button(page, '파일 열기').focus();
+    await narrow(page);
+    await expect(button(page, '파일 열기')).toBeFocused();
+  });
+});
+
+test.describe('작품 정보', () => {
+  const file = '소금바람 연대기 201-250화 열기';
+  const open = async (page: Page) => {
+    await page.goto('/app.html?library=6&works');
+    await button(page, '소금바람 연대기 작품 정보').click();
+    await expect(button(page, file)).toBeVisible();
+  };
+
+  test('파일 이름을 한 번 누르면 열리지 않고, 두 번 누르면 한 번 열린다', async ({ page }) => {
+    await open(page);
+    await button(page, file).click();
+    await expect(button(page, file)).toBeFocused();
+    await page.waitForTimeout(700);
+    expect(await calls(page)).toEqual([]);
+    await button(page, file).dblclick();
+    await expect(page.getByText(readText)).toBeVisible();
+    expect(await calls(page)).toEqual([['reader_open', 9]]);
+  });
+
+  test('파일 이름에서 Enter를 누르면 한 번 열린다', async ({ page }) => {
+    await open(page);
+    await button(page, file).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(readText)).toBeVisible();
+    expect(await calls(page)).toEqual([['reader_open', 9]]);
+  });
+
+  test('파일 이름은 NVDA의 Enter처럼 마우스를 흉내 낸 누르기로도 한 번 열린다', async ({
+    page,
+  }) => {
+    await open(page);
+    await pressLikeNvda(button(page, file));
+    await expect(page.getByText(readText)).toBeVisible();
+    expect(await calls(page)).toEqual([['reader_open', 9]]);
+  });
+
+  test('좁은 창에서는 이어 읽을 파일의 읽은 때와 장을 보이고 그 파일을 연다', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.goto('/app.html?library=6&works');
+    await page.locator('li').filter({ hasText: '작품' }).locator('.open').focus();
+    await page.keyboard.press('Alt+Enter');
+    const info = page.getByRole('dialog', { name: '작품 정보' });
+    await expect(info).toContainText('마지막으로 읽은 때');
+    await expect(info).toContainText('오늘 새벽 12:00');
+    await expect(info).toContainText('제8화 8번째 밤');
+    await info.getByRole('button', { name: '소금바람 연대기 이어 읽기' }).click();
+    await expect(page.getByText(readText)).toBeVisible();
+    expect(await calls(page)).toEqual([['reader_open', 8]]);
+  });
 });
 
 test('멀리 있는 책을 읽다가 돌아와도 Tab을 누르면 그 책으로 간다', async ({ page }) => {

@@ -23,13 +23,16 @@
     item.missing ? 'relocate' : item.last_opened_at === null ? 'read' : 'continue',
   );
 
-  /** 장을 물을 책. 작품이면 이어 읽을 파일이다. 읽은 적이 없으면 묻지 않는다. */
-  const reading = $derived(item.last_opened_at === null ? null : item.book);
   let chapter = $state<string | null>(null);
+  /** `chapter`를 물은 책. 작품이면 이어 읽을 파일이다. */
+  let asked: number | null = null;
+  // 목록을 다시 받으면 같은 책이라도 새 `item`이다. 읽다가 돌아오면 위치를 저장한 뒤에 받으므로 다시 묻는다.
   $effect(() => {
-    const book = reading;
-    chapter = null;
-    if (book === null) return;
+    const { book, last_opened_at } = item;
+    // 같은 책이면 새 답이 올 때까지 두어 깜박이지 않게 한다.
+    if (book !== asked) chapter = null;
+    asked = book;
+    if (last_opened_at === null) return;
     let left = false;
     const timer = setTimeout(async () => {
       // 장 이름은 없어도 되는 정보라 실패해도 알리지 않고 비워 둔다.
