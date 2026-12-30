@@ -11,6 +11,7 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
+  import { LeftoverPress } from './lib/reader/press';
   import {
     endPress,
     followFocus,
@@ -53,6 +54,7 @@
 
   const composedKey = new ComposedKey();
   const heldPress = new HeldPress();
+  const leftoverPress = new LeftoverPress(() => view.current);
   /** 단축키 목록을 띄운 화면. 새 책이 열려 화면이 바뀌면 목록도 닫혀 책을 가리지 않는다. */
   let shortcutsOver = $state.raw<View | null>(null);
 
@@ -94,7 +96,11 @@
   onfocusincapture={followFocus}
   onpointerdowncapture={followPress}
   onpointerupcapture={followPress}
-  onmousedowncapture={followPress}
+  onmousedowncapture={(event) => {
+    if (!leftoverPress.stop(event)) followPress(event);
+  }}
+  onclickcapture={leftoverPress.stop}
+  ondblclickcapture={leftoverPress.stop}
   onmouseupcapture={endPress}
   onblur={composedKey.release}
   onkeydown={(event) => {

@@ -22,7 +22,7 @@ mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
 pub(crate) use overrides::Overrides;
-pub(crate) use shelf::ShelfRow;
+pub(crate) use shelf::{LastRead, ShelfRow};
 pub(crate) use works::WorkRow;
 
 /// `book.id`.

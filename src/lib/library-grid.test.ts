@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CellHeights, cellsOf, rowsBetween, rowTops } from './library-grid';
+import { cellKey, CellHeights, cellsOf, rowsBetween, rowTops } from './library-grid';
 
 describe('CellHeights', () => {
   it('재지 않은 칸은 모양이 같은 칸에서 처음 잰 높이로 어림한다', () => {
@@ -65,4 +65,39 @@ it('여러 까닭으로 고른 줄이 겹쳐도 칸은 한 번씩 차례대로 �
   // 첫 줄의 앞과 마지막 줄의 뒤는 없다.
   expect(cellsOf([-1, 0, 4], 3, 10)).toEqual([0, 1, 2]);
   expect(cellsOf([0], 4, 0)).toEqual([]);
+});
+
+describe('cellKey', () => {
+  const none = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  /** 3열로 놓인 7칸. 마지막 줄에는 6번째(0부터) 칸만 있다. */
+  const from = (cell: number, key: string, held = {}) =>
+    cellKey({ ...none, key, ...held }, cell, 3, 7);
+
+  it('가운데 칸에서 네 방향으로 옮긴다', () => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+    expect(keys.map((key) => from(4, key))).toEqual([3, 5, 1, 6]);
+  });
+
+  it('줄의 끝에서 다음 줄로 이어지고, 첫 칸과 마지막 칸에서 멈춘다', () => {
+    expect([from(2, 'ArrowRight'), from(3, 'ArrowLeft')]).toEqual([3, 2]);
+    expect([from(0, 'ArrowLeft'), from(1, 'ArrowUp')]).toEqual([0, 1]);
+    expect([from(6, 'ArrowRight'), from(6, 'ArrowDown')]).toEqual([6, 6]);
+  });
+
+  it('바로 아래에 칸이 없으면 마지막 칸으로 간다', () => {
+    expect(from(5, 'ArrowDown')).toBe(6);
+  });
+
+  it('Home과 End로 처음과 끝에 간다', () => {
+    expect([from(4, 'Home'), from(1, 'End')]).toEqual([0, 6]);
+  });
+
+  it('다른 키와 조합은 듣지 않는다', () => {
+    expect(['Enter', ' ', 'Tab', 'PageDown', 'a'].map((key) => from(4, key))).toEqual(
+      Array(5).fill(null),
+    );
+    for (const held of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey']) {
+      expect(from(4, 'ArrowRight', { [held]: true }), held).toBeNull();
+    }
+  });
 });

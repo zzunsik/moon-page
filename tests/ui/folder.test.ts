@@ -37,7 +37,7 @@ test('훑는 동안 진행을 보이고 끝나면 결과로 바뀐다', async ({
   await expect(lines.nth(1)).toHaveText('파일 100개를 확인했고 100권을 넣었습니다.');
   await expect(lines.nth(1), '바뀔 때마다 읽지 않는다').toHaveAttribute('aria-live', 'off');
   // 넣는 동안에도 책을 열고 돌아올 수 있다.
-  await button(page, '별을 세는 밤 새 책').click();
+  await button(page, '별을 세는 밤 새 책').dblclick();
   await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
   await expect(lines).toHaveCount(2);
   await page.keyboard.press('Enter');

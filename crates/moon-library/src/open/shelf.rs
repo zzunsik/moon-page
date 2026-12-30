@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use moon_text::ident::aux_hash;
 
-use super::works::{HiddenWork, LastRead, WorkItem, gather};
+use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
-use crate::store::{BookId, LibrarySort, ShelfRow};
+use crate::store::{BookId, LastRead, LibrarySort, ShelfRow};
 
 /// 서재 화면이 보이는 것.
 #[derive(Debug)]
@@ -73,6 +73,21 @@ impl<D: Databases> Reader<D> {
         });
         let items = entries.into_iter().map(|entry| entry.item).collect();
         Ok(LibraryView { last_read, items })
+    }
+
+    /// 서재에 있는 책 하나의 읽던 장. 읽은 적이 없거나 색인이 없으면 `None`이다.
+    ///
+    /// 서재에서 고른 책에만 묻는다. 목록에 넣으면 책마다 색인을 읽어야 한다.
+    ///
+    /// # Errors
+    ///
+    /// 서재에 없는 책이거나 저장소를 읽지 못하면 오류다.
+    pub fn book_chapter(
+        &self,
+        book: BookId,
+    ) -> Result<Option<Redacted<String>>, OpenError<D::Error>> {
+        let reading = self.with_store(|store| store.last_read(book))?;
+        Ok(self.chapter(reading.as_ref()))
     }
 
     /// 읽던 장의 제목. 색인을 읽지 못하면 보이지 않을 뿐이다.

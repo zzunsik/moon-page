@@ -39,6 +39,15 @@ pub(crate) struct ShelfRow {
     pub seat: Option<(WorkId, i64)>,
 }
 
+/// 읽던 곳과 읽는 방법.
+pub(crate) struct LastRead {
+    pub file_id: Vec<u8>,
+    pub byte: u64,
+    /// 고른 인코딩의 이름. 고르지 않았으면 `None`이다.
+    pub encoding: Option<String>,
+    pub unwrap: bool,
+}
+
 impl Store {
     /// 서재에 보이는 책. 숨긴 책은 뺀다. 제목 순은 작품 제목을 알아야 해서 부른 쪽이 맞춘다.
     pub(crate) fn shelf(&self, sort: LibrarySort) -> Result<Vec<ShelfRow>, StoreError> {
@@ -84,6 +93,33 @@ impl Store {
             });
         }
         Ok(books)
+    }
+
+    /// 서재에 보이는 책 하나의 읽던 곳. 읽은 적이 없거나 어느 파일인지 모르면 `None`이다.
+    ///
+    /// 서재에 없는 책이면 [`StoreError::NoSuchBook`]이다.
+    pub(crate) fn last_read(&self, book: BookId) -> Result<Option<LastRead>, StoreError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT file_id, byte, encoding_override, unwrap_override
+                 FROM book
+                 LEFT JOIN reading_position ON reading_position.book_id = book.id
+                 WHERE book.id = ?1 AND removed_at IS NULL",
+                [book.0],
+                |row| {
+                    let place = row.get::<_, Option<Vec<u8>>>(0)?.zip(row.get(1)?);
+                    Ok((place, row.get(2)?, row.get::<_, Option<bool>>(3)?))
+                },
+            )
+            .optional()?;
+        let (place, encoding, unwrap) = row.ok_or(StoreError::NoSuchBook)?;
+        Ok(place.map(|(file_id, byte)| LastRead {
+            file_id,
+            byte,
+            encoding,
+            unwrap: unwrap.unwrap_or(true),
+        }))
     }
 
     /// 제목과 작가를 고친다. 앞뒤 빈칸은 떼고, 빈 작가는 없는 것으로 둔다.

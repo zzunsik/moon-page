@@ -15,6 +15,7 @@
     "allow-app-notices",
     "allow-app-take-reader-guide",
     "allow-library-list",
+    "allow-library-book-chapter",
     "allow-library-remove",
     "allow-library-relocate",
     "allow-library-update-meta",

@@ -4,8 +4,8 @@ import { expect, test } from './screens';
 // 서재는 100칸을 넘으면 화면 근처의 칸만 그린다(#132). 모두 그릴 때와 다르게 보이거나 움직이지 않는지 본다.
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-/** 추가한 순이면 n번째 칸(0부터)이 "지어낸 이야기 {994 - n}"이다. */
-const added = 'settings={"library.sort":"added"}';
+/** 추가한 순이면 n번째 칸(0부터)이 "지어낸 이야기 {994 - n}"이다. 정보 칸을 닫아 한 줄이 네 칸이다. */
+const added = 'settings={"library.sort":"added","library.details":false}';
 
 async function open(page: Page, query = '', scale = 100) {
   await page.goto(`/app.html?library=1000&${added}&${query}`);
@@ -168,9 +168,11 @@ test('끝에서 거꾸로 올라와도 보던 칸이 튀지 않는다', async ({
   expect((await look(page)).flaws).toEqual([]);
 });
 
-test('초점이 있는 칸을 멀리 지나가도 초점이 남고 Tab은 그 다음 책으로 간다', async ({ page }) => {
+test('초점이 있는 칸을 멀리 지나가도 초점이 남고 화살표는 그 다음 책으로 간다', async ({
+  page,
+}) => {
   await open(page);
-  const second = button(page, '지어낸 이야기 993 책 정보');
+  const second = button(page, '지어낸 이야기 993 새 책');
   await second.focus();
 
   await page.mouse.move(400, 400);
@@ -180,18 +182,18 @@ test('초점이 있는 칸을 멀리 지나가도 초점이 남고 Tab은 그 �
   await expect(second).toBeFocused();
   expect((await look(page)).flaws).toEqual([]);
 
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   const third = button(page, '지어낸 이야기 992 새 책');
   await expect(third).toBeFocused();
   await expect(third).toBeInViewport({ ratio: 1 });
 
   await jump(page, 30_000);
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('ArrowLeft');
   await expect(second).toBeFocused();
   await expect(second).toBeInViewport({ ratio: 1 });
 });
 
-test('초점이 있는 줄을 멀리 지나가도 줄 끝에서 Tab, 줄 처음에서 Shift+Tab이 옆 줄로 간다', async ({
+test('초점이 있는 줄을 멀리 지나가도 줄 끝에서 →, 줄 처음에서 ←가 옆 줄로 간다', async ({
   page,
 }) => {
   await open(page);
@@ -200,17 +202,17 @@ test('초점이 있는 줄을 멀리 지나가도 줄 끝에서 Tab, 줄 처음�
       getComputedStyle(document.querySelector('main ul')!).gridTemplateColumns.split(' ').length,
   );
   const title = (index: number) => `지어낸 이야기 ${994 - index}`;
-  const lastOfRow = button(page, `${title(2 * columns - 1)} 책 정보`);
+  const lastOfRow = button(page, `${title(2 * columns - 1)} 새 책`);
   const firstOfNext = button(page, `${title(2 * columns)} 새 책`);
 
   await lastOfRow.focus();
   await jump(page, 30_000);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   await expect(firstOfNext).toBeFocused();
   await expect(firstOfNext).toBeInViewport({ ratio: 1 });
 
   await jump(page, 30_000);
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('ArrowLeft');
   await expect(lastOfRow).toBeFocused();
   await expect(lastOfRow).toBeInViewport({ ratio: 1 });
 });
@@ -228,9 +230,10 @@ test('한참 내린 곳에서도 이어 읽기 카드 다음은 첫 책이고, �
   await jump(page, 1_000_000);
   await button(page, '바람이 머무는 언덕 책 정보').focus();
   await jump(page, 0);
-  for (let i = 0; i < 40; i++) await page.keyboard.press('Shift+Tab');
-  // 뒤에서 20번째 책의 정보 단추. 파일이 없는 책 하나에는 단추가 하나 더 있다.
+  // 뒤에서 20번째 책.
+  for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowLeft');
   await expect(button(page, '지어낸 이야기 14 새 책')).toBeFocused();
+  await expect(button(page, '지어낸 이야기 14 새 책')).toBeInViewport({ ratio: 1 });
 });
 
 test('책 정보를 열었다 닫으면 보던 자리와 초점이 그대로다', async ({ page }) => {
@@ -661,7 +664,7 @@ test('한참 내린 곳의 책을 열지 못하고 돌아오면 초점이 그 �
   await open(page, 'reader_open=file_locked');
   await jump(page, 30_000);
   const title = await wholeCell(page);
-  await button(page, `${title} 새 책`).click();
+  await button(page, `${title} 새 책`).dblclick();
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
 
   await expect(button(page, `${title} 새 책`)).toBeFocused();

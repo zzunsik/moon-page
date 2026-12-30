@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { isChanged } from '../keys/change-keys';
-  import type { Action } from '../keys/key-map';
+  import { shelfKeys, type Action } from '../keys/key-map';
   import { showModal } from '../modal';
   import { keys } from '../state/keys.svelte';
   import { settings } from '../state/settings.svelte';
@@ -106,6 +106,20 @@
         </dl>
       </section>
     {/each}
+    <section aria-labelledby="{id}-shelf">
+      <h3 id="{id}-shelf">{text('keys.section.shelf')}</h3>
+      <dl class={{ editing }}>
+        {#each shelfKeys as { name, keys: combos } (name)}
+          <div>
+            <dt>{text(`keys.shelf.${name}`)}</dt>
+            <dd>{@render combosOf(combos)}</dd>
+            {#if editing}
+              <dd class="change"><span class="none">{text('change_keys.fixed')}</span></dd>
+            {/if}
+          </div>
+        {/each}
+      </dl>
+    </section>
   </div>
   <footer>
     {#if editing}

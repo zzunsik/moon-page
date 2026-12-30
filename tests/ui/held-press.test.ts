@@ -82,7 +82,7 @@ const cases: Record<string, Case> = {
     reach: focus('설정'),
     lands: (page) => button(page, '닫기'),
     done: panels,
-    then: (page) => expect(page.locator('aside')).toHaveCount(0),
+    then: (page) => expect(page.getByRole('complementary')).toHaveAccessibleName('고른 책'),
   },
   '막대의 [목차]에서 서랍': {
     path: '/app.html?book=short',

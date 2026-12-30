@@ -235,11 +235,14 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
     await openBook(app.driver, dataDir, writeBook(novels, '등대'));
     await press(app.driver, 'w', true);
     const { names, only } = await screen(({ role, name }) => role === 'list' && name === '모든 책');
-    assert.deepEqual(names('heading'), ['서재', '등대', '모든 책']);
+    assert.deepEqual(names('heading'), ['서재', '등대', '모든 책', '고른 책', '등대']);
     assert.equal(only('list', '모든 책').size, 2);
     assert.match(names('button').join(), /,등대 \d+% · [^,]+,등대 책 정보,정류장 \d+% · [^,]+,/);
     only('combobox', '정렬');
     only('button', '이어 읽기');
+    // 읽다가 돌아온 책이 골라져 있다.
+    only('button', '등대 이어 읽기');
+    only('button', text('library.details.close'));
     only('main', '');
   });
 

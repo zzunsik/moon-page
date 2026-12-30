@@ -67,6 +67,22 @@ export const screens = [
     height: 300,
   },
   { name: 'library-480', path: '/app.html?library=6', ready: '모든 책', width: 480, height: 360 },
+  // 고른 책. 넓은 창은 오른쪽에 정보를 보이고, 좁은 창은 칸에만 표시한다(#238).
+  {
+    name: 'library-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    until: '읽던 장',
+  },
+  {
+    name: 'library-narrow-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    width: 800,
+    height: 600,
+  },
   {
     name: 'book-info',
     path: '/app.html?library=6',
@@ -355,6 +371,7 @@ const contrastScreens: readonly Screen['name'][] = [
   'error-dialog',
   'settings',
   'library',
+  'library-selected',
   'book-info',
   'work-info',
   'work-pick',

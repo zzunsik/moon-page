@@ -49,6 +49,17 @@ export const keyMap = {
   work: [{ volume_up: { keys: ['Alt+↑'] }, volume_down: { keys: ['Alt+↓'] } }],
 } as const satisfies Record<string, readonly Record<string, Keys>[]>;
 
+/**
+ * 서재의 책 사이에서 듣는 키. 목록에만 보이고 바꿀 수 없다(docs/DESIGN.md 10장). 책에 초점이 있을 때만 듣고
+ * 읽기 화면의 키와 겹쳐도 되므로 `keyMap`에 넣지 않는다.
+ */
+export const shelfKeys = [
+  { name: 'cells', keys: ['←', '→', '↑', '↓'] },
+  { name: 'ends', keys: ['Home', 'End'] },
+  { name: 'open', keys: ['Enter'] },
+  { name: 'info', keys: ['Alt+Enter'] },
+] as const;
+
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
 export type Section = keyof typeof keyMap;
 export type Action = KeysOfUnion<(typeof keyMap)[Section][number]>;

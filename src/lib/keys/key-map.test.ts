@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { text } from '../strings/ko';
-import { actionOf, keyNames, keyText, sections } from './key-map';
+import { actionOf, keyNames, keyText, sections, shelfKeys } from './key-map';
 
 /** 표에서는 한 이름으로 묶어 적은 동작. */
 const merged: Record<string, string[]> = {
@@ -109,4 +109,19 @@ describe('누른 키의 동작', () => {
     expect(keyNames('F1')).toEqual(['F1']);
     expect(keyText('back')).toBe('Alt+←');
   });
+});
+
+it('서재의 키가 DESIGN.md 10장의 표와 같고, 바꿀 수 있는 키에 들어 있지 않다', () => {
+  const design = readFileSync('docs/DESIGN.md', 'utf8');
+  const table = design.slice(
+    design.indexOf('서재의 책 사이에서 듣는 키'),
+    design.indexOf('키 바꾸기(KEY-04, #227)\n- 동작마다'),
+  );
+  const rows = [...table.matchAll(/^\| 서재 \| (.+) \| (.+) \|$/gm)].map(([, name, keys]) => [
+    name,
+    keys.split(' '),
+  ]);
+  expect(rows).toEqual(shelfKeys.map(({ name, keys }) => [text(`keys.shelf.${name}`), [...keys]]));
+  expect(rows).toHaveLength(4);
+  expect(actionOf(new KeyboardEvent('keydown', { key: 'Enter', altKey: true }))).toBeNull();
 });

@@ -185,6 +185,51 @@ fn continue_card_names_the_chapter_being_read() {
     assert!(card(&world).chapter.is_none(), "색인이 없으면 비운다");
 }
 
+/// 고른 책은 마지막으로 읽은 책이 아닐 수 있다. 이어 읽기 카드와 따로 묻는다.
+#[test]
+fn the_chapter_of_any_book_on_the_shelf_can_be_asked() {
+    let world = World::new();
+    let novel = |name: &str| -> String {
+        (1..=5)
+            .map(|chapter| {
+                let lines: String = (0..100)
+                    .map(|line| format!("{name}의 {chapter}번째 밤, {line}번째 파도가 쳤다.\n\n"))
+                    .collect();
+                format!("제{chapter}화 {name} {chapter}\n\n{lines}")
+            })
+            .collect()
+    };
+    let (moon, star) = (novel("달"), novel("별"));
+    let read = [("달.txt", &moon), ("별.txt", &star)].map(|(name, text)| {
+        let book = world.add(name, text);
+        let (_, events) = world.open(book);
+        events.finish();
+        book
+    });
+    world.save_position(read[0], byte_of(&moon, "달의 4번째 밤, 10번째"));
+    world.save_position(read[1], byte_of(&star, "별의 2번째 밤, 99번째"));
+    let chapter = |book| {
+        let chapter = world.reader.book_chapter(book).unwrap();
+        chapter.map(|chapter| chapter.expose().clone())
+    };
+    assert_eq!(chapter(read[0]).as_deref(), Some("제4화 달 4"));
+    assert_eq!(chapter(read[1]).as_deref(), Some("제2화 별 2"));
+
+    let fresh = world.add("새 책.txt", &novel("해"));
+    assert_eq!(chapter(fresh), None, "읽은 적이 없는 책");
+    let unindexed = world.known("색인 없음.txt", &novel("비"), 900);
+    assert_eq!(chapter(unindexed), None, "읽었지만 색인이 없는 책");
+
+    world.remove(read[0], false);
+    for gone in [read[0], BookId(99)] {
+        let error = world.reader.book_chapter(gone);
+        assert!(
+            matches!(error, Err(OpenError::Store(StoreError::NoSuchBook))),
+            "{error:?}"
+        );
+    }
+}
+
 #[test]
 fn title_and_author_are_edited_within_the_limit() {
     let world = World::new();

@@ -11,6 +11,8 @@ export interface Place {
   count: number;
   /** 화면에서 먼 줄의 칸은 흐름에서 빼고 이 자리(px)에 둔다. */
   at: { top: number; left: number } | null;
+  /** Tab으로 격자에 들어오면 멈추는 칸인지. 하나뿐이다. */
+  stop: boolean;
 }
 
 /** 표지의 높이(148px의 7/5). 칸을 하나도 재지 않았을 때만 쓴다. */
@@ -70,4 +72,32 @@ export function cellsOf(rows: Iterable<number>, columns: number, count: number):
     .sort((a, b) => a - b)
     .flatMap((row) => Array.from({ length: columns }, (_, column) => row * columns + column))
     .filter((cell) => cell >= 0 && cell < count);
+}
+
+type Key = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
+
+/**
+ * `cell`번째 칸(0부터)에 있을 때 키로 옮겨 갈 칸. 끝에서는 제자리고, 옮기는 키가 아니면 `null`이다.
+ * 마지막 줄이 짧아 바로 아래에 칸이 없으면 마지막 칸으로 간다.
+ */
+export function cellKey(event: Key, cell: number, columns: number, count: number): number | null {
+  if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return null;
+  const last = count - 1;
+  const rowOf = (index: number) => Math.floor(index / columns);
+  switch (event.key) {
+    case 'ArrowLeft':
+      return Math.max(0, cell - 1);
+    case 'ArrowRight':
+      return Math.min(last, cell + 1);
+    case 'ArrowUp':
+      return cell < columns ? cell : cell - columns;
+    case 'ArrowDown':
+      return rowOf(cell) === rowOf(last) ? cell : Math.min(last, cell + columns);
+    case 'Home':
+      return 0;
+    case 'End':
+      return last;
+    default:
+      return null;
+  }
 }

@@ -90,10 +90,10 @@ test('고르기는 키보드로 되고 책을 열지 않는다', async ({ page }
   await page.goto('/app.html?library=6');
   await startPicking(page);
 
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Space');
   await expect(page.getByText('2권 고름')).toBeVisible();
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Space');
 
   await expect(page.getByText('1권 고름')).toBeVisible();
@@ -519,7 +519,7 @@ test('북마크한 책을 묶고 풀어도 북마크가 그 책에 남는다', a
     await expect(page.getByText('6권', { exact: true })).toBeVisible();
   };
   const open = (title: string) => page.getByRole('button', { name: new RegExp(`^${title} `) });
-  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().click();
+  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().dblclick();
   await read();
   await page.keyboard.press('Control+b');
   await expect(rows).toHaveCount(1);
@@ -531,14 +531,14 @@ test('북마크한 책을 묶고 풀어도 북마크가 그 책에 남는다', a
   await button(page, '묶기').click();
   await page.getByRole('dialog').getByLabel('작품 제목').fill('밤 연작');
   await page.keyboard.press('Enter');
-  await button(page, '달빛 정류장 열기').click();
+  await button(page, '달빛 정류장 열기').dblclick();
   await read();
   await expect(rows).toHaveText([snippet!]);
   await leave();
 
   // 같은 작품의 다른 책에는 없다.
   await button(page, '밤 연작 작품 정보').click();
-  await button(page, '별을 세는 밤 열기').click();
+  await button(page, '별을 세는 밤 열기').dblclick();
   await read();
   await expect(rows).toHaveCount(0);
   await leave();
@@ -547,7 +547,7 @@ test('북마크한 책을 묶고 풀어도 북마크가 그 책에 남는다', a
   await button(page, '묶음 풀기').click();
   await page.getByRole('dialog').getByRole('button', { name: '묶음 풀기' }).click();
   await expect(workPanel(page)).toHaveCount(0);
-  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().click();
+  await open('달빛 정류장').filter({ hasNotText: '정보' }).first().dblclick();
   await read();
   await expect(rows).toHaveText([snippet!]);
 });
@@ -563,7 +563,7 @@ test('작품은 마지막으로 읽은 책을 열고 카드에 몇 번째인지 
   // 다른 권을 읽고 나오면 그 권이 이어 읽을 책이다.
   await page.keyboard.press('Control+w');
   await button(page, '소금바람 연대기 작품 정보').click();
-  await button(page, `${three} 열기`).click();
+  await button(page, `${three} 열기`).dblclick();
   await expect(page.locator('[data-seg]').first()).toBeAttached();
   await page.keyboard.press('Control+w');
   await expect(card).toContainText('3/3 파일');
@@ -595,7 +595,7 @@ test('권을 빼면 작품에 남은 책을 보이고 한 권만 남으면 보�
   expect(await files(page)).toEqual([one, two]);
   await remove(two);
 
-  await expect(page.getByRole('complementary')).toHaveCount(0);
+  await expect(page.getByRole('complementary')).toHaveAccessibleName('고른 책');
   await expect(button(page, `${one} 다 읽음`)).toBeVisible();
   await expect(page.getByText('작품', { exact: true })).toHaveCount(0);
 });

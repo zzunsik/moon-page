@@ -84,6 +84,11 @@ export function libraryList(sort: LibrarySort): Promise<LibraryView> {
   return invoke<LibraryView>('library_list', { sort });
 }
 
+/** 서재에 있는 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다. */
+export function libraryBookChapter(book: number): Promise<string | null> {
+  return invoke<string | null>('library_book_chapter', { book });
+}
+
 /** 책을 서재에서 뺀다. 원본 파일은 그대로다. `deleteHistory`면 읽던 위치와 북마크도 지운다. */
 export function libraryRemove(book: number, deleteHistory: boolean): Promise<void> {
   return invoke('library_remove', { book, deleteHistory });

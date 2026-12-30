@@ -77,6 +77,7 @@ pub fn run() {
             commands::app::app_notices,
             commands::app::app_take_reader_guide,
             commands::library::library_list,
+            commands::library::library_book_chapter,
             commands::library::library_remove,
             commands::library::library_relocate,
             commands::library::library_update_meta,
