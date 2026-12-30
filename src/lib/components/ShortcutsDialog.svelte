@@ -109,15 +109,24 @@
     <section aria-labelledby="{id}-shelf">
       <h3 id="{id}-shelf">{text('keys.section.shelf')}</h3>
       <dl class={{ editing }}>
-        {#each shelfKeys as { name, keys: combos } (name)}
-          <div>
-            <dt>{text(`keys.shelf.${name}`)}</dt>
-            <dd>{@render combosOf(combos)}</dd>
-            {#if editing}
+        {#if editing}
+          {#each shelfKeys.flat() as { name, keys: combos } (name)}
+            <div>
+              <dt>{text(`keys.shelf.${name}`)}</dt>
+              <dd>{@render combosOf(combos)}</dd>
               <dd class="change"><span class="none">{text('change_keys.fixed')}</span></dd>
-            {/if}
-          </div>
-        {/each}
+            </div>
+          {/each}
+        {:else}
+          {#each shelfKeys as row, i (i)}
+            <div>
+              <dt>{row.map(({ name }) => text(`keys.shelf.${name}`)).join(' · ')}</dt>
+              <dd>
+                {#each row as { name, keys: combos } (name)}{@render combosOf(combos)}{/each}
+              </dd>
+            </div>
+          {/each}
+        {/if}
       </dl>
     </section>
   </div>

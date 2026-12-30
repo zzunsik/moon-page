@@ -259,7 +259,9 @@ describe('화면 읽기 프로그램이 받는 이름과 역할', { skip: !windo
         drawn = books.map(({ position, count, title }) => `${position}/${count} ${title}`);
         const elements = readElements();
         const cells = elements.flatMap((each, i) =>
-          each.role === 'listitem' ? [{ ...each, name: elements[i + 1].name }] : [],
+          each.role === 'listitem' && elements[i + 1]?.role === 'button'
+            ? [{ ...each, name: elements[i + 1].name }]
+            : [],
         );
         // 여는 단추의 이름은 제목 뒤에 읽은 상태가 붙는다.
         read = cells.map(({ position, size, name }, i) => {

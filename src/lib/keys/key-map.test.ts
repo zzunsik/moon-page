@@ -121,7 +121,9 @@ it('서재의 키가 DESIGN.md 10장의 표와 같고, 바꿀 수 있는 키에 
     name,
     keys.split(' '),
   ]);
-  expect(rows).toEqual(shelfKeys.map(({ name, keys }) => [text(`keys.shelf.${name}`), [...keys]]));
-  expect(rows).toHaveLength(4);
+  expect(rows).toEqual(
+    shelfKeys.flat().map(({ name, keys }) => [text(`keys.shelf.${name}`), [...keys]]),
+  );
+  expect(rows).toHaveLength(3);
   expect(actionOf(new KeyboardEvent('keydown', { key: 'Enter', altKey: true }))).toBeNull();
 });

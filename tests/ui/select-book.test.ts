@@ -300,6 +300,8 @@ test.describe('터치', () => {
 
   test('한 번 두드리면 고르고, 두 번 두드리면 열린다', async ({ page }) => {
     await page.goto('/app.html?library=6');
+    // 글꼴에 따라 칸이 창 아래에 걸친다.
+    await button(page, night).scrollIntoViewIfNeeded();
     const { x, y } = (await button(page, night).boundingBox())!;
     const at = { x: x + 60, y: y + 60 };
     const client = await page.context().newCDPSession(page);
@@ -501,12 +503,7 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
   await expect(button(page, '이어 읽기')).toBeFocused();
   await page.keyboard.press('F1');
   const shelf = page.getByRole('region', { name: '서재' });
-  await expect(shelf.locator('dt')).toHaveText([
-    '옆 책, 위아래 책',
-    '첫 책 · 마지막 책',
-    '고른 책 열기',
-    '책 정보 열고 닫기',
-  ]);
+  await expect(shelf.locator('dt')).toHaveText(['책 옮기기', '책 열기 · 책 정보']);
   await expect(shelf.locator('kbd')).toHaveText([
     '←',
     '→',
@@ -518,7 +515,10 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
     'Alt',
     'Enter',
   ]);
+  // 기본 창에서 목록이 스크롤되면 대화 상자에도 Tab이 멈춘다.
+  const list = page.getByRole('dialog', { name: '단축키' });
+  expect(await list.evaluate((all) => all.scrollHeight - all.clientHeight)).toBe(0);
   await button(page, '키 바꾸기').click();
-  await expect(shelf.getByText('바꿀 수 없음')).toHaveCount(4);
+  await expect(shelf.getByText('바꿀 수 없음')).toHaveCount(3);
   await expect(shelf.getByRole('button')).toHaveCount(0);
 });

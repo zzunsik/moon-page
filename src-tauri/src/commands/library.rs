@@ -178,7 +178,7 @@ mod tests {
     use std::time::Duration;
 
     use moon_library::jobs::JobRunner;
-    use moon_library::open::{Opened, Reader};
+    use moon_library::open::{Event, Opened, Reader};
     use moon_library::store::{BookId, LibrarySort, WorkId};
     use rusqlite::{Connection, params};
     use serde_json::{Value, json, to_value};
@@ -261,22 +261,18 @@ mod tests {
         relocate(&books, BookId(1), &path).unwrap();
         let (sender, indexed) = mpsc::channel();
         let jobs = JobRunner::new().unwrap();
-        let opened = books.open(&jobs, BookId(1), move |_| {
-            let _ = sender.send(());
+        let opened = books.open(&jobs, BookId(1), move |event| match event {
+            Event::IndexReady(_) => sender.send(Ok(())).unwrap(),
+            Event::JobFailed(error) => sender.send(Err(format!("{error:?}"))).unwrap(),
+            _ => {}
         });
         assert!(matches!(opened, Ok(Opened::Ready(_))));
-        conn.execute(
-            "INSERT INTO reading_position (book_id, byte, anchor, updated_at) VALUES (1, 1100, '', 5)
-             ON CONFLICT (book_id) DO UPDATE SET byte = excluded.byte",
-            [],
-        )
-        .unwrap();
-        // 색인은 책을 연 뒤에 만든다. 알림이 올 때마다 다시 묻는다.
-        let mut found = chapter(&books, BookId(1)).unwrap();
-        while found.is_none() {
-            indexed.recv_timeout(Duration::from_secs(30)).unwrap();
-            found = chapter(&books, BookId(1)).unwrap();
-        }
+        let ready = indexed.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(ready, Ok(()));
+        // 색인하는 동안 다른 연결로 쓰면 그 작업의 쓰기가 실패한다.
+        conn.execute("UPDATE reading_position SET byte = 1100", [])
+            .unwrap();
+        let found = chapter(&books, BookId(1)).unwrap();
         assert_eq!(found.as_deref(), Some("제2화 등대"));
     }
 

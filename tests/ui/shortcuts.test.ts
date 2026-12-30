@@ -291,7 +291,13 @@ test.describe('단축키 목록', () => {
           row.flatMap(({ keys }) => keys),
         ]),
       ]),
-      ['서재', ...shelfKeys.map(({ name, keys }) => [text(`keys.shelf.${name}`), [...keys]])],
+      [
+        '서재',
+        ...shelfKeys.map((row) => [
+          row.map(({ name }) => text(`keys.shelf.${name}`)).join(' · '),
+          row.flatMap(({ keys }) => [...keys]),
+        ]),
+      ],
     ]);
     await expect(list(page)).toContainText('한 글자 단축키는 쓰지 않습니다.');
     await page.keyboard.press('Escape');
