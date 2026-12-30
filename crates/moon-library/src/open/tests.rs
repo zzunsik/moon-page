@@ -6,6 +6,7 @@ mod format;
 mod overlap;
 mod position;
 mod random;
+mod released;
 mod rewrite;
 mod search;
 mod shelf;
