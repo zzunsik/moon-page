@@ -300,19 +300,23 @@ test.describe('터치', () => {
 
   test('한 번 두드리면 고르고, 두 번 두드리면 열린다', async ({ page }) => {
     await page.goto('/app.html?library=6');
-    // 글꼴에 따라 칸이 창 아래에 걸친다.
-    await button(page, night).scrollIntoViewIfNeeded();
+    await expect(button(page, '이어 읽기')).toBeFocused();
     const { x, y } = (await button(page, night).boundingBox())!;
-    const at = { x: x + 60, y: y + 60 };
     const client = await page.context().newCDPSession(page);
-    const tap = (tapCount: number) =>
-      client.send('Input.synthesizeTapGesture', { ...at, tapCount, gestureSourceType: 'touch' });
+    const tap = async () => {
+      const touchPoints = [{ x: x + 60, y: y + 60 }];
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
 
-    await tap(1);
+    await tap();
     await expect(current(page)).toHaveAccessibleName(night);
     expect(await calls(page)).toEqual([]);
 
-    await tap(2);
+    // 앞의 두드리기에서 이어지지 않게 두 번 두드리는 간격을 넘긴다.
+    await page.waitForTimeout(700);
+    await tap();
+    await tap();
     await expect(page.getByText(readText)).toBeVisible();
     expect(await calls(page)).toEqual([['reader_open', 4]]);
   });
@@ -515,7 +519,8 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
     'Alt',
     'Enter',
   ]);
-  // 기본 창에서 목록이 스크롤되면 대화 상자에도 Tab이 멈춘다.
+  // 목록이 스크롤되면 대화 상자에도 Tab이 멈춘다. 768px 화면에서는 창이 720px보다 낮다.
+  await page.setViewportSize({ width: 960, height: 680 });
   const list = page.getByRole('dialog', { name: '단축키' });
   expect(await list.evaluate((all) => all.scrollHeight - all.clientHeight)).toBe(0);
   await button(page, '키 바꾸기').click();
