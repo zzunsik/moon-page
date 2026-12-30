@@ -96,6 +96,8 @@ test('세 번 넘게 눌러도 한 번 열리고 쪽이 넘어가지 않는다',
   expect(await calls(page)).toEqual([['reader_open', 4]]);
   await page.waitForTimeout(300);
   const first = await lookOf();
+  // 셋째 누름부터는 읽기 화면이 듣지 않는다. 들으면 그 자리의 낱말이나 문단이 골라진다.
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
 
   await page.goto(shelf);
   await button(page, night).focus();
@@ -175,7 +177,10 @@ test.describe('화살표로 옮기기', () => {
       [40, ['ArrowRight', 'ArrowDown', 'End']],
     ] as const) {
       await cell(page, at).focus();
+      // 문서의 끝이 아니라 위아래로 더 스크롤할 수 있고, 칸은 다 보이는 자리다.
+      await page.evaluate((by) => scrollBy(0, by), at === 1 ? 20 : -10);
       const before = await page.evaluate(() => scrollY);
+      expect(before).toBeGreaterThan(0);
       for (const key of keys) await page.keyboard.press(key);
       expect(await focusedCell(page)).toBe(at);
       expect(await page.evaluate(() => scrollY)).toBe(before);
@@ -416,6 +421,22 @@ test('읽다가 돌아오면 읽던 책이 골라져 있다', async ({ page }) =
   await page.keyboard.press('Control+w');
   await expect(details(page).getByRole('heading', { name: '별을 세는 밤' })).toBeVisible();
   await expect(current(page)).toHaveAccessibleName(/^별을 세는 밤/);
+});
+
+test('멀리 있는 책을 읽다가 돌아와도 Tab을 누르면 그 책으로 간다', async ({ page }) => {
+  await page.goto('/app.html?library=1000&settings={"library.sort":"added"}');
+  await cell(page, 1).focus();
+  for (let i = 0; i < 100; i++) await page.keyboard.press('ArrowDown');
+  const chosen = await focusedCell(page);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(readText)).toBeVisible();
+  await page.keyboard.press('Control+w');
+
+  await expect(button(page, '이어 읽기')).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.keyboard.press('Tab');
+  expect(await focusedCell(page)).toBe(chosen);
+  expect(chosen).toBeGreaterThan(200);
 });
 
 test('고른 책을 서재에서 빼면 고른 책이 없다', async ({ page }) => {
