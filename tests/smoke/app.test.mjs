@@ -219,7 +219,13 @@ describe('지난 실행이 비정상 종료된 실제 앱', () => {
       assert.match(report, new RegExp(`^- 앱 버전: ${version}$`, 'm'));
       assert.match(report, /^- OS와 버전: Windows \d+\.\d+\.\d+$/m);
       assert.match(report, /^- 웹뷰 버전: \d+(\.\d+)+$/m);
-      assert.match(report, new RegExp(`INFO moon_page_lib 시작 ${version}\\n\`\`\``));
+      // 러너가 느리면 저장소가 늦게 열렸다는 경고가 뒤에 붙는다(#282).
+      const late =
+        'WARN moon_page_lib::window_state 저장소가 늦게 열려 창을 기본 크기와 바탕색으로 연다';
+      assert.match(
+        report,
+        new RegExp(`INFO moon_page_lib 시작 ${version}\\n(?:\\S+ ${late}\\n)?\`\`\``),
+      );
     });
   }
 });
