@@ -311,14 +311,21 @@ test('읽던 쪽에서 키로 넘기고, 넘긴 쪽부터 다시 따라온다', 
 });
 
 test('다음 조각을 기다리는 동안 앞의 글을 읽으면 거기에 머문다', async ({ page }) => {
-  await openBook(page, 'short&slow=600');
+  await openBook(page, 'short&hold');
   await page.keyboard.press('Control+PageDown');
   await expect.poll(() => spot(page)).not.toMatch(/^0 /);
   const segment = (await spot(page)).split(' ')[0];
   const last = Math.max(...(await pagesOfText(page)).flat());
   for (let i = 0; i <= last; i += 1) await page.keyboard.press('PageDown');
+  await expect.poll(() => pageNumber(page)).toBe(last);
   await read(page, 0);
-  await page.waitForTimeout(1500);
+  // 다음 조각에 이어 앞 조각까지 준다.
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => dispatchEvent(new Event('segment-go')));
+      return page.locator('[data-seg]').count();
+    })
+    .toBe(3);
   expect(await spot(page)).toBe(`${segment} translateX(0px)`);
 });
 
