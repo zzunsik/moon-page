@@ -536,6 +536,18 @@ test.describe('작품 정보', () => {
     expect(await calls(page)).toEqual([['reader_open', 9]]);
   });
 
+  test('읽던 장이 늦게 와도 잡으려던 파일 줄이 움직이지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6&works&chapter_ms={"8":500}');
+    await button(page, '소금바람 연대기 작품 정보').click();
+    const top = async () => (await button(page, file).boundingBox())!.y;
+    await expect.poll(() => chapters(page)).toEqual([8]);
+    const chapter = page.getByText('제8화 8번째 밤');
+    await expect(chapter).toBeHidden();
+    const before = await top();
+    await expect(chapter).toBeVisible();
+    expect(await top()).toBe(before);
+  });
+
   test('좁은 창에서는 이어 읽을 파일의 읽은 때와 장을 보이고 그 파일을 연다', async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 600 });
     await page.goto('/app.html?library=6&works');

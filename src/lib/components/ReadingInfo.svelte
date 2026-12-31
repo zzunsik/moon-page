@@ -23,14 +23,15 @@
     item.missing ? 'relocate' : item.last_opened_at === null ? 'read' : 'continue',
   );
 
-  let chapter = $state<string | null>(null);
+  /** 읽던 장. 답을 기다리는 동안에는 `undefined`이고, 알 수 없으면 `null`이다. */
+  let chapter = $state<string | null>();
   /** `chapter`를 물은 책. 작품이면 이어 읽을 파일이다. */
   let asked: number | null = null;
   // 목록을 다시 받으면 같은 책이라도 새 `item`이다. 읽다가 돌아오면 위치를 저장한 뒤에 받으므로 다시 묻는다.
   $effect(() => {
     const { book, last_opened_at } = item;
     // 같은 책이면 새 답이 올 때까지 두어 깜박이지 않게 한다.
-    if (book !== asked) chapter = null;
+    if (book !== asked) chapter = undefined;
     asked = book;
     if (last_opened_at === null) return;
     let left = false;
@@ -54,14 +55,15 @@
 >
   {text(`library.${action}`)}
 </Button>
-<!-- 늦게 오는 장 이름을 맨 아래에 두어, 와도 위의 단추가 움직이지 않는다. -->
+<!-- 늦게 오는 장 이름은 맨 아래에 두고 자리를 비워 둔다. 와도 위의 단추와 아래의 파일 줄이 움직이지 않는다. -->
 {#if item.last_opened_at !== null}
   <dl>
     <dt>{text('library.details.read_at')}</dt>
     <dd>{timeText(item.last_opened_at)}</dd>
-    {#if chapter}
-      <dt>{text('library.details.chapter')}</dt>
-      <dd class="chapter">{chapter}</dd>
+    {#if chapter !== null}
+      {const waiting = $derived(chapter === undefined)}
+      <dt class={{ waiting }}>{text('library.details.chapter')}</dt>
+      <dd class={['chapter', { waiting }]}>{chapter ?? '\u00a0'}</dd>
     {/if}
   </dl>
 {/if}
@@ -83,6 +85,10 @@
     margin: 0 0 var(--space-12);
     overflow-wrap: anywhere;
     word-break: keep-all;
+  }
+
+  .waiting {
+    visibility: hidden;
   }
 
   .chapter {
