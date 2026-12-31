@@ -9,9 +9,17 @@
   import { folder } from '../state/folder.svelte';
   import { library } from '../state/library.svelte';
   import { settings } from '../state/settings.svelte';
-  import { view } from '../state/view.svelte';
+  import { view, type Entered } from '../state/view.svelte';
   import { text } from '../strings/ko';
-  import { entryBooks, entryKey, entryTitle, moveNotice, suggestTitle } from '../work-entries';
+  import {
+    enteredEntries,
+    entryBooks,
+    entryContents,
+    entryKey,
+    entryTitle,
+    moveNotice,
+    suggestTitle,
+  } from '../work-entries';
   import BookCard from './BookCard.svelte';
   import BookGrid from './BookGrid.svelte';
   import BookPanel from './BookPanel.svelte';
@@ -43,33 +51,48 @@
     label: text(`library.sort.${value}`),
   }));
 
-  /** 열린 패널. `book`과 `work`는 정보를 보는 책과 작품이다. */
-  let panel = $state.raw<'settings' | { book: number } | { work: number } | null>(null);
+  /** 열린 패널. `book`과 `work`는 정보를 보는 책과 작품이다. `from`은 작품 정보에서 책 정보를 열었을 때 그 작품이다. */
+  let panel = $state.raw<'settings' | { book: number; from?: number } | { work: number } | null>(
+    null,
+  );
   /** 작품으로 묶을 책을 고르는 중. `target`은 책을 더할 작품이고, 새로 묶으면 `null`이다. */
   let picking = $state.raw<{ target: number | null; picked: string[] } | null>(null);
   /** 고른 책을 묶기 전에 묻는 중. 묶는 동안 목록이 바뀌어도 물을 때의 값을 보인다. */
   let grouping = $state.raw<{ suggested: string | null; moving: string[] } | null>(null);
   /** 고른 칸의 이름(`entryKey`). 칸이 초점을 받으면 골라진다. 읽다가 돌아왔으면 읽던 책이다. */
-  let selected = $state(lastRead());
+  let selected = $state<string | null>(null);
   let heading: HTMLHeadingElement;
-  let body: HTMLDivElement;
+  let body: HTMLDivElement | null;
   let grid = $state<BookGrid>();
 
-  const items = $derived(library.current?.items ?? []);
-  const count = $derived(items.reduce((count, item) => count + entryBooks(item).length, 0));
+  /** 서재의 모든 칸. */
+  const all = $derived(library.current?.items ?? []);
+  const path = $derived(view.current.name === 'library' ? view.current.path : []);
+  const entered = $derived(
+    enteredEntries(
+      all,
+      path.map(({ key }) => key),
+    ),
+  );
+  /** 들어가 있는 칸. 묶을 책은 서재 전체에서 고르므로 고르는 동안에는 밖에 있는 것으로 본다. */
+  const inside = $derived(picking ? undefined : entered.at(-1));
+  /** 지금 보이는 칸. */
+  const items = $derived((inside && entryContents(inside)) ?? all);
+  const count = $derived(all.reduce((count, item) => count + entryBooks(item).length, 0));
   const infoBook = $derived(
     typeof panel === 'object' && panel && 'book' in panel ? panel.book : null,
   );
   /** 정보를 보는 책이 있는 칸. 작품에 든 책이면 작품의 칸이다. */
-  const infoEntry = $derived(items.find((item) => infoBook && entryBooks(item).includes(infoBook)));
+  const infoEntry = $derived(all.find((item) => infoBook && entryBooks(item).includes(infoBook)));
+  /** 정보를 보는 책이나 작품의 칸 가운데 지금 보이는 것. */
+  const infoCell = $derived(
+    items.find((item) =>
+      infoBook === null ? item === workItem : entryBooks(item).includes(infoBook),
+    ),
+  );
   const infoItem = $derived(
     infoEntry?.work?.volumes.find(({ item }) => item.book === infoBook)?.item ?? infoEntry,
   );
-  /** 정보를 보던 책이 든 작품. 책을 뺀 뒤에도 남는다. */
-  let infoWork: number | null = null;
-  $effect(() => {
-    if (infoEntry) infoWork = infoEntry.work?.work ?? null;
-  });
   const workItem = $derived(
     typeof panel === 'object' && panel && 'work' in panel ? findWork(panel.work) : undefined,
   );
@@ -80,7 +103,7 @@
   const covered = $derived(panelOpen && covering);
   const selectedItem = $derived(items.find((item) => entryKey(item) === selected));
   /** 고른 책을 보일 자리가 있는 화면인지. 좁은 창에서는 ⋯로 본다. */
-  const hasDetails = $derived(!covering && !picking && items.length > 0);
+  const hasDetails = $derived(!covering && !picking && all.length > 0);
   /** 고른 책을 보이는지. 다른 패널이 열려 있으면 그 패널이 자리를 쓴다. */
   const details = $derived(
     hasDetails &&
@@ -98,12 +121,29 @@
     if (sort) void load(sort);
   });
 
+  // 읽는 동안 작품에 없는 책을 열었으면 돌아올 자리가 그 작품 안이 아니다.
+  untrack(() => {
+    const opened = view.lastBook;
+    if (inside && opened !== null && !entryBooks(inside).includes(opened)) view.leaveTo(0);
+    selected = lastRead();
+  });
+
+  /** 처음 받은 목록에서 초점을 정했는지. */
+  let arrived = false;
+  // 들어가 있던 작품이 풀리거나 파일이 하나만 남았으면 밖으로 나온다. 고른 파일은 밖에서도 고른 채로 둔다.
+  $effect(() => {
+    if (entered.length === path.length) return;
+    view.leaveTo(entered.length);
+    if (arrived) void untrack(keepFocus);
+  });
+
   async function load(sort: LibrarySort) {
     // 방금 읽은 책의 진행률이 나오게 한다.
     await lastBookWritten();
     await library.load(sort);
     markLibrary();
     await focusBook();
+    arrived = true;
     // 책이 다 열리기 전에 나왔으면 목록을 먼저 보이고, 열린 뒤에 한 번 더 받는다.
     if (!(await lastBookOpenedLate()) || view.current.name !== 'library') return;
     await library.load();
@@ -116,16 +156,17 @@
 
   /** 읽기 화면에서 마지막으로 연 책의 칸. */
   function lastRead(): string | null {
-    const opened = view.lastBook;
-    const entry =
-      opened === null
-        ? undefined
-        : library.current?.items.find((item) => entryBooks(item).includes(opened));
+    const entry = lastEntry();
     return entry ? entryKey(entry) : null;
   }
 
+  function lastEntry(): LibraryItem | undefined {
+    const opened = view.lastBook;
+    return opened === null ? undefined : items.find((item) => entryBooks(item).includes(opened));
+  }
+
   function findWork(work: number): LibraryItem | undefined {
-    return items.find((item) => item.work?.work === work);
+    return all.find((item) => item.work?.work === work);
   }
 
   const elementId = (item: LibraryItem) => `${id}-${entryKey(item)}`;
@@ -152,6 +193,8 @@
 
   async function keepFocus() {
     await tick();
+    // 기다리는 동안 책이 열려 서재가 사라졌다.
+    if (!body) return;
     // 떠 있는 대화 상자는 닫힐 때 원래 자리로 초점을 돌려준다. 그 자리가 사라졌는지는 닫힌 뒤에 본다.
     const dialog = document.querySelector('dialog[open]');
     if (dialog) {
@@ -179,10 +222,9 @@
     focused = true;
     selected ??= lastRead();
     await tick();
-    const opened = view.lastBook;
-    const last = library.current?.continue?.item;
-    const entry =
-      opened === null ? undefined : items.find((item) => entryBooks(item).includes(opened));
+    // 작품 안에는 이어 읽기 카드가 없다.
+    const last = inside ? undefined : library.current?.continue?.item;
+    const entry = lastEntry();
     const other = entry && (!last || entryKey(entry) !== entryKey(last)) ? entry : null;
     if (other) await grid?.draw(other);
     const button =
@@ -214,6 +256,51 @@
     view.openBook(book);
   }
 
+  /** 책이면 열고, 작품이면 안으로 들어가 읽던 파일을 고른다. */
+  function openEntry(item: LibraryItem) {
+    if (entryContents(item)) void enter(item);
+    else openBook(item.book);
+  }
+
+  async function enter(item: LibraryItem) {
+    const cell = document.getElementById(elementId(item))?.closest('li');
+    view.enter({ key: entryKey(item), top: cell?.getBoundingClientRect().top ?? 0 });
+    closeEntryPanel();
+    const last = items.find(({ book }) => book === item.book);
+    selected = last ? entryKey(last) : null;
+    await tick();
+    window.scrollTo(0, 0);
+    if (last) await focusEntry(last);
+  }
+
+  /** 들어가 있던 칸으로 나온다. 들어가 있지 않으면 `false`다. */
+  export function leave(): boolean {
+    const from = path.at(-1);
+    if (!inside || !from) return false;
+    view.leaveTo(path.length - 1);
+    closeEntryPanel();
+    selected = from.key;
+    void returnTo(from);
+    return true;
+  }
+
+  /** 초점과 스크롤을 들어가기 전으로 되돌린다. */
+  async function returnTo({ key, top }: Entered) {
+    const item = items.find((item) => entryKey(item) === key);
+    if (!item) return;
+    await grid?.draw(item);
+    const button = document.getElementById(elementId(item));
+    button?.focus({ preventScroll: true });
+    await grid?.place(item, top);
+    // 그사이 창이나 목록이 바뀌어 화면 밖이면 보이게 한다.
+    const { top: now, bottom } = button?.getBoundingClientRect() ?? { top: 0, bottom: 1 };
+    if (now >= window.innerHeight || bottom <= 0) button?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function closeEntryPanel() {
+    if (panel !== 'settings') panel = null;
+  }
+
   function toggleDetails() {
     // 다른 패널이 자리를 쓰고 있으면 그 패널을 닫고 보인다.
     const show = !details;
@@ -231,16 +318,17 @@
   }
 
   async function toggleInfo(item: LibraryItem) {
-    const open = item.work ? item === workItem : item === infoEntry;
+    const open = item === infoCell;
     panel = open ? null : item.work ? { work: item.work.work } : { book: item.book };
     // 패널이 자리를 차지하면 격자의 열이 줄어 보던 책이 화면 밖으로 밀린다.
     await tick();
     document.getElementById(elementId(item))?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** 작품에 든 책의 정보를 닫으면 작품으로 돌아간다. */
+  /** 작품 정보에서 연 책의 정보를 닫으면 작품 정보로 돌아간다. */
   function closeInfo() {
-    panel = infoEntry?.work ? { work: infoEntry.work.work } : null;
+    const from = typeof panel === 'object' && panel && 'book' in panel ? panel.from : undefined;
+    panel = from !== undefined && findWork(from) ? { work: from } : null;
   }
 
   async function closeWork(item: LibraryItem) {
@@ -248,7 +336,9 @@
     await tick();
     // 패널을 연 단추가 이제 없을 수 있다.
     await tick();
-    if (document.activeElement === document.body) await focusEntry(item);
+    if (document.activeElement !== document.body) return;
+    // 작품 안에는 작품의 칸이 없다.
+    await (inside ? keepFocus() : focusEntry(item));
   }
 
   async function startPicking(target: number | null, first: string[]) {
@@ -268,9 +358,10 @@
   }
 
   async function stopPicking() {
-    const item = target ?? picked[0] ?? items[0];
+    const first = target ?? picked[0] ?? items[0];
     picking = null;
     await tick();
+    const item = inside ? (selectedItem ?? items[0]) : first;
     if (item) await focusEntry(item);
   }
 
@@ -295,7 +386,7 @@
       return 'done';
     }
     picking = null;
-    selected = `work-${work}`;
+    if (!inside) selected = `work-${work}`;
     // 순서를 바로 확인하고 고칠 수 있게 한다.
     panel = { work };
     return 'done';
@@ -309,12 +400,15 @@
   }
 
   async function removed() {
-    // 작품에서 한 권을 뺐으면 남은 책을 이어서 본다.
-    if (infoWork !== null && findWork(infoWork)) {
-      panel = { work: infoWork };
-      return;
-    }
+    // 작품 정보에서 한 권을 뺐으면 남은 책을 이어서 본다.
+    closeInfo();
+    if (!panel) await leavePanel();
+  }
+
+  /** 작품 안에서 풀었으면 고른 파일이 서재에 남아 있다. */
+  async function dissolved() {
     await leavePanel();
+    if (selectedItem) await focusEntry(selectedItem);
   }
 
   async function leavePanel() {
@@ -326,18 +420,42 @@
 </script>
 
 <header inert={covered}>
-  <h1 bind:this={heading} tabindex="-1">{text('library.title')}</h1>
-  {#if items.length > 0}
+  <div class="place">
+    {#if inside}
+      <ToolbarButton
+        label={text('library.leave')}
+        title={text('library.leave.tip')}
+        aria-keyshortcuts="Backspace"
+        onclick={leave}
+      >
+        {#snippet icon()}<Icon name="back" size={20} />{/snippet}
+      </ToolbarButton>
+    {/if}
+    <h1 bind:this={heading} class={{ entered: inside }} id="{id}-title" tabindex="-1">
+      {inside ? entryTitle(inside) : text('library.title')}
+    </h1>
+  </div>
+  {#if all.length > 0}
     <span class="count">
-      {text('library.count', { count: count.toLocaleString('ko') })}
+      {inside
+        ? text('work.files', { count: items.length })
+        : text('library.count', { count: count.toLocaleString('ko') })}
     </span>
   {/if}
   <div class="tools">
-    {#if items.length > 0 && sort}
+    {#if all.length > 0 && sort && !inside}
       <Select label={text('library.sort')} bind:value={() => sort, setSort} options={sorts} />
     {/if}
     <div class="buttons">
-      {#if items.length > 0 && sort}
+      {#if inside?.work}
+        {const work = $derived(inside.work.work)}
+        <Button
+          aria-expanded={workItem === inside}
+          onclick={() => (panel = workItem === inside ? null : { work })}
+        >
+          {text('work.info')}
+        </Button>
+      {:else if all.length > 0 && sort}
         <Button onclick={files.pick}>{text('files.open')}</Button>
         <Button onclick={folder.add}>{text('folder.add')}</Button>
       {/if}
@@ -376,7 +494,7 @@
         onremoved={() => void removed()}
         onopen={openBook}
         onrelocate={(book) => void library.relocate(book)}
-        ongroup={infoEntry?.work || items.length < 2
+        ongroup={infoEntry?.work || all.length < 2
           ? undefined
           : () => void startPicking(null, [entryKey(infoItem)])}
       />
@@ -391,9 +509,9 @@
         onclose={() => void closeWork(workItem)}
         onopen={openBook}
         onrelocate={(book) => void library.relocate(book)}
-        oninfo={(book) => (panel = { book })}
+        oninfo={(book) => (panel = { book, from: work.work })}
         onadd={() => void startPicking(work.work, [])}
-        ondissolved={() => void leavePanel()}
+        ondissolved={() => void dissolved()}
       />
     {/key}
   {/if}
@@ -418,7 +536,7 @@
           onconfirm={confirmPicking}
           oncancel={() => void stopPicking()}
         />
-      {:else if library.current.continue}
+      {:else if library.current.continue && !inside}
         <ContinueCard
           card={library.current.continue}
           buttonId="{id}-continue"
@@ -426,34 +544,39 @@
           onrelocate={(book) => void relocate(book, `${id}-continue`)}
         />
       {/if}
-      <h2 class="all" id="{id}-all">{text('library.all')}</h2>
-      <BookGrid
-        bind:this={grid}
-        items={choices}
-        labelledby="{id}-all"
-        picking={picking !== null}
-        opened={infoEntry ?? workItem}
-        {selected}
-        onreach={(item) => {
-          if (!picking) selected = entryKey(item);
-        }}
-      >
-        {#snippet card(item, place)}
-          <BookCard
-            {item}
-            {place}
-            buttonId={elementId(item)}
-            infoOpen={item === infoEntry || item === workItem}
-            selected={!picking && entryKey(item) === selected}
-            onselect={() => (selected = entryKey(item))}
-            onopen={() => openBook(item.book)}
-            onrelocate={() => void relocate(item.book, elementId(item))}
-            oninfo={() => void toggleInfo(item)}
-            picked={picking ? picked.includes(item) : undefined}
-            onpick={() => togglePick(item)}
-          />
-        {/snippet}
-      </BookGrid>
+      <h2 class={['all', { inside }]} id="{id}-all">
+        {text(inside ? 'library.inside' : 'library.all')}
+      </h2>
+      <!-- 다른 칸 안의 것은 새 격자다. 앞의 격자에서 맞춘 자리와 초점을 이어 쓰지 않는다. -->
+      {#key inside && entryKey(inside)}
+        <BookGrid
+          bind:this={grid}
+          items={choices}
+          labelledby={inside ? `${id}-title ${id}-all` : `${id}-all`}
+          picking={picking !== null}
+          opened={infoCell}
+          {selected}
+          onreach={(item) => {
+            if (!picking) selected = entryKey(item);
+          }}
+        >
+          {#snippet card(item, place)}
+            <BookCard
+              {item}
+              {place}
+              buttonId={elementId(item)}
+              infoOpen={item === infoCell}
+              selected={!picking && entryKey(item) === selected}
+              onselect={() => (selected = entryKey(item))}
+              onopen={() => openEntry(item)}
+              onrelocate={() => void relocate(item.book, elementId(item))}
+              oninfo={() => void toggleInfo(item)}
+              picked={picking ? picked.includes(item) : undefined}
+              onpick={() => togglePick(item)}
+            />
+          {/snippet}
+        </BookGrid>
+      {/key}
     {:else if library.failed}
       <div class="empty">
         <p>{text('library.failed')}</p>
@@ -487,12 +610,36 @@
     padding: var(--space-32) var(--space-64) var(--space-24);
   }
 
+  .place {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  /* 단추의 안쪽 여백만큼 당겨 아이콘을 아래의 칸과 맞춘다. */
+  .place > :global(button) {
+    margin-left: calc(-1 * var(--space-8));
+  }
+
   h1 {
     margin: 0;
     font-family: var(--font-body);
     font-size: var(--title-lg);
     font-weight: 600;
     line-height: 1.25;
+  }
+
+  /* 작품 제목은 500자까지 쓸 수 있다. */
+  .entered {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
   }
 
   /* 책을 뺀 뒤 읽기 위치만 옮기는 곳이다. 누를 수 없으므로 표시하지 않는다. */
@@ -573,6 +720,11 @@
     color: var(--muted);
     font-size: var(--ui-md);
     font-weight: 600;
+  }
+
+  /* 위에 이어 읽기 카드가 없다. */
+  .inside {
+    margin-top: 0;
   }
 
   .empty {
