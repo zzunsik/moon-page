@@ -404,6 +404,16 @@ test.describe('정보 칸의 내용', () => {
     await expect(details(page)).not.toContainText('막차가 떠난 뒤');
   });
 
+  test('새로 고른 책의 답이 늦는 동안 앞 책의 장이 보이지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6&chapter_ms={"1":600}');
+    await button(page, moon).click();
+    await expect(details(page).getByText('막차가 떠난 뒤')).toBeVisible();
+    await button(page, '바람이 머무는 언덕 다 읽음').click();
+    await expect.poll(() => chapters(page)).toEqual([2, 1]);
+    await expect(details(page)).not.toContainText('막차가 떠난 뒤', { timeout: 100 });
+    await expect(details(page).getByText('제28화 28번째 밤')).toBeVisible();
+  });
+
   test('빠르게 지나간 책의 장은 묻지 않는다', async ({ page }) => {
     await page.goto('/app.html?library=300&varied&settings={"library.sort":"added"}');
     await cell(page, 1).focus();
@@ -491,6 +501,32 @@ test.describe('창을 960px보다 좁히면', () => {
     await expect(button(page, moon)).toBeFocused();
   });
 
+  test('단축키 목록을 연 채 좁혀도 닫으면 고른 책으로 간다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await button(page, moon).click();
+    await button(page, '달빛 정류장 이어 읽기').focus();
+    await page.keyboard.press('F1');
+    await expect(page.getByRole('dialog', { name: '단축키' })).toBeVisible();
+    await page.setViewportSize({ width: 940, height: 720 });
+    await expect(details(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(button(page, moon)).toBeFocused();
+  });
+
+  for (const name of ['고른 책 보기', '별을 세는 밤 새 책']) {
+    test(`패널이 열려 있으면 "${name}"에 있던 초점은 패널로 간다`, async ({ page }) => {
+      await page.goto('/app.html?library=6');
+      await button(page, '설정').click();
+      await button(page, name).focus();
+      await page.setViewportSize({ width: 940, height: 720 });
+      const sheet = page.getByRole('dialog', { name: '설정' });
+      await expect(sheet.getByRole('button', { name: '닫기', exact: true })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(button(page, '설정')).toBeFocused();
+    });
+  }
+
   test('다른 곳에 있던 초점은 그대로 둔다', async ({ page }) => {
     await page.goto('/app.html?library=6');
     await button(page, moon).click();
@@ -546,6 +582,17 @@ test.describe('작품 정보', () => {
     const before = await top();
     await expect(chapter).toBeVisible();
     expect(await top()).toBe(before);
+  });
+
+  test('장을 모른다는 답이 와도 파일 줄이 움직이지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6&works&library_book_chapter=internal&chapter_ms={"8":500}');
+    await button(page, '소금바람 연대기 작품 정보').click();
+    const top = async () => (await button(page, file).boundingBox())!.y;
+    await expect.poll(() => chapters(page)).toEqual([8]);
+    const before = await top();
+    await page.waitForTimeout(800);
+    expect(await top()).toBe(before);
+    await expect(page.getByText('읽던 장')).toBeHidden();
   });
 
   test('좁은 창에서는 이어 읽을 파일의 읽은 때와 장을 보이고 그 파일을 연다', async ({ page }) => {

@@ -52,6 +52,7 @@
   /** 고른 칸의 이름(`entryKey`). 칸이 초점을 받으면 골라진다. 읽다가 돌아왔으면 읽던 책이다. */
   let selected = $state(lastRead());
   let heading: HTMLHeadingElement;
+  let body: HTMLDivElement;
   let grid = $state<BookGrid>();
 
   const items = $derived(library.current?.items ?? []);
@@ -141,6 +142,7 @@
   });
 
   // 창이 좁아지면 고른 책 칸과 그 칸을 여는 단추가 사라진다. 거기에 있던 초점을 고른 책으로 옮긴다.
+  // 다른 패널이 열려 있으면 그 패널이 서재를 덮으므로 패널로 옮긴다.
   let wide = false;
   $effect.pre(() => {
     const narrowed = wide && covering;
@@ -150,10 +152,18 @@
 
   async function keepFocus() {
     await tick();
-    if (document.activeElement !== document.body) return;
-    if (selectedItem) await focusEntry(selectedItem);
+    // 떠 있는 대화 상자는 닫힐 때 원래 자리로 초점을 돌려준다. 그 자리가 사라졌는지는 닫힌 뒤에 본다.
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog) {
+      dialog.addEventListener('close', () => void keepFocus(), { once: true });
+      return;
+    }
+    const focused = document.activeElement;
+    if (focused !== document.body && !focused?.closest('[inert]')) return;
+    if (covered) body.querySelector<HTMLElement>('aside button')?.focus();
+    else if (selectedItem) await focusEntry(selectedItem);
     // 칸은 초점을 받으면 골라진다. 고른 책이 없으면 고르지 않는 곳에 둔다.
-    else (document.getElementById(`${id}-continue`) ?? heading).focus();
+    else (document.getElementById(`${id}-continue`) ?? heading)?.focus();
   }
 
   $effect(() => {
@@ -353,7 +363,7 @@
 </header>
 
 <!-- 초점 순서가 머리, 패널, 본문이라 패널이 본문보다 앞에 있다(docs/DESIGN.md 11.1절). -->
-<div class={['body', { covering }]}>
+<div bind:this={body} class={['body', { covering }]}>
   {#if covered}<div class="scrim"></div>{/if}
   {#if panel === 'settings'}
     <SettingsSheet {covering} onclose={() => (panel = null)} />
