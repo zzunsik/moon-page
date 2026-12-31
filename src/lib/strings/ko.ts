@@ -240,8 +240,8 @@ export const ko = {
 
   'files.open': '파일 열기',
   'files.drop': '놓으면 서재에 넣습니다.',
-  'files.added': '{count}권을 넣었습니다.',
-  'files.existing': '{count}권은 이미 있어 뺐습니다.',
+  'files.added': '서재에 {count}권을 넣었습니다.',
+  'files.existing': '{count}권은 이미 서재에 있어 뺐습니다.',
   'files.failed': '{count}개는 열 수 없어 뺐습니다.',
 
   'folder.add': '폴더 추가',

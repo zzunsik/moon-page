@@ -394,7 +394,7 @@ export const screens = [
   {
     name: 'files-added',
     path: `/app.html?event=${encodeURIComponent('{"type":"files_added","added":2,"existing":1,"failed":1}')}`,
-    ready: '2권을 넣었습니다.',
+    ready: '서재에 2권을 넣었습니다.',
   },
   {
     name: 'folder-adding',

@@ -553,6 +553,26 @@ test.describe('깨 보기', () => {
     await expect(titles(page)).toHaveCount(4);
   });
 
+  test('읽는 동안 그 책이 묶음에서 빠졌으면 묶음의 첫 칸에 초점이 있다', async ({ page }) => {
+    await openLibrary(page, grouped);
+    await cell(page, 'group-1').press('Enter');
+    await cell(page, '4').dblclick();
+    await expect(page.locator('.view [data-seg]').first()).toBeAttached();
+    // 화면을 거치지 않고 뺀다. 서재는 목록을 다시 받아야 안다.
+    await page.evaluate(() => {
+      const { invoke } = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__;
+      return invoke('group_take_out', { books: [4] });
+    });
+    await page.keyboard.press('Control+w');
+    await expect(titles(page)).toHaveText(['겨울 바다의 편지']);
+    await expect(heading(page)).toHaveText('밤에 읽을 책');
+    await expect(cell(page, '6')).toBeFocused();
+  });
+
   test('묶음 안에서 시작한 고르기를 그만두면 그 안으로 돌아온다', async ({ page }) => {
     await openLibrary(page, grouped);
     await cell(page, 'group-1').press('Enter');

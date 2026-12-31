@@ -327,7 +327,8 @@
     await tick();
     // 작품 안에는 이어 읽기 카드가 없다.
     const last = inside ? undefined : library.current?.continue?.item;
-    const entry = lastEntry();
+    // 읽는 동안 그 책이 작품이나 묶음에서 빠졌으면 이어 읽을 파일이나 첫 칸을 고른다.
+    const entry = lastEntry() ?? (inside && firstInside(inside));
     // 이어 읽기 카드의 책이면 묶음 안에 있어도 카드에 둔다.
     const onCard = last && view.lastBook !== null && entryBooks(last).includes(view.lastBook);
     const other = entry && !onCard ? entry : null;
@@ -384,14 +385,15 @@
     else openBook(item.book);
   }
 
-  /** 작품이면 읽던 파일을, 묶음이면 첫 칸을 고른다. */
+  /** 안으로 들어가 있는 `item`에서 처음 고를 칸. 작품이면 읽던 파일이고, 묶음이면 첫 칸이다. */
+  const firstInside = (item: Entry): Entry | undefined =>
+    isGroup(item) ? items[0] : items.find((each) => entryBooks(each).includes(item.book));
+
   async function enter(item: Entry) {
     const cell = document.getElementById(elementId(item))?.closest('li');
     view.enter({ key: entryKey(item), top: cell?.getBoundingClientRect().top ?? 0 });
     closeEntryPanel();
-    const first = isGroup(item)
-      ? items[0]
-      : items.find((each) => !isGroup(each) && each.book === item.book);
+    const first = firstInside(item);
     selected = first ? entryKey(first) : null;
     await tick();
     window.scrollTo(0, 0);
@@ -420,7 +422,10 @@
     await grid?.place(item, top);
     // 그사이 창이나 목록이 바뀌어 화면 밖이면 보이게 한다.
     const { top: now, bottom } = button?.getBoundingClientRect() ?? { top: 0, bottom: 1 };
-    if (now >= window.innerHeight || bottom <= 0) button?.scrollIntoView({ block: 'nearest' });
+    // 단추만 보이면 고른 표시가 잘려 칸을 스크롤한다.
+    if (now >= window.innerHeight || bottom <= 0) {
+      button?.closest('li')?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function closeEntryPanel() {
