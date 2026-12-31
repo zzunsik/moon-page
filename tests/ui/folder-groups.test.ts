@@ -52,6 +52,7 @@ test('폴더 안의 하위 폴더까지 한 단계씩 들어가고 나온다', a
   await cell(page, 'group-1').dblclick();
   await expect(heading(page)).toHaveText('소설');
   await expect(titles(page)).toHaveText(['판타지', '바람이 머무는 언덕']);
+  await expect(page.getByRole('list', { name: '소설 묶음과 책', exact: true })).toBeVisible();
   await expect(page.getByText('3권', { exact: true })).toBeVisible();
   await expect(cell(page, 'group-2')).toBeFocused();
   await page.keyboard.press('Enter');

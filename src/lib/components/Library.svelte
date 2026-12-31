@@ -178,7 +178,7 @@
   });
   /** 격자의 제목. 묶음별로 보고 있으면 "모든 책"이 아니다. */
   const listLabel = $derived.by(() => {
-    if (insideGroup) return 'group.inside';
+    if (insideGroup) return items.some(isGroup) ? 'library.grouped' : 'group.inside';
     if (inside) return 'library.inside';
     return picking || shelf === all ? 'library.all' : 'library.grouped';
   });
