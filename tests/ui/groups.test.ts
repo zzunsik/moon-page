@@ -490,3 +490,65 @@ test('좁은 창과 큰 글자에서도 긴 묶음 이름이 넘치지 않는다
   expect(await overflow()).toBe(0);
   expect((await heading(page).boundingBox())!.height).toBeLessThan(200);
 });
+
+test.describe('깨 보기', () => {
+  test('묶음 안에서 정렬을 바꾸면 안의 책도 그 순서고 안에 머문다', async ({ page }) => {
+    await openLibrary(page, `&groups=${encodeURIComponent('[["모음",[1,2,4]]]')}`);
+    await cell(page, 'group-1').press('Enter');
+    await expect(titles(page)).toHaveText(['달빛 정류장', '바람이 머무는 언덕', '별을 세는 밤']);
+    await page.getByLabel('정렬').selectOption('추가한 순');
+    await expect(titles(page)).toHaveText(['별을 세는 밤', '달빛 정류장', '바람이 머무는 언덕']);
+    await expect(heading(page)).toHaveText('모음');
+  });
+
+  test('묶음 정보를 연 채로 보기를 바꿔도 패널이 그대로다', async ({ page }) => {
+    await openLibrary(page, grouped);
+    await button(page, '밤에 읽을 책 묶음 정보').click();
+    await page.getByRole('radio', { name: '모든 책' }).check();
+    await expect(panel(page, '묶음 정보')).toContainText('밤에 읽을 책');
+    await button(page, '묶음 풀기').click();
+    await page.getByRole('dialog').getByRole('button', { name: '묶음 풀기' }).click();
+    await expect(panel(page, '묶음 정보')).toHaveCount(0);
+    await expect(titles(page)).toHaveCount(7);
+    // 남은 묶음까지 풀면 보기를 고르는 단추도 없다.
+    await page.getByRole('radio', { name: '묶음별' }).check();
+    await button(page, '바다 이야기 묶음 정보').click();
+    await button(page, '묶음 풀기').click();
+    await page.getByRole('dialog').getByRole('button', { name: '묶음 풀기' }).click();
+    await expect(page.getByRole('radiogroup')).toHaveCount(0);
+    await expect(titles(page)).toHaveCount(7);
+    await expect(page.locator('main :focus, header :focus')).toHaveCount(1);
+  });
+
+  test('묶음 안에서 서재의 마지막 책을 빼면 빈 서재로 나온다', async ({ page }) => {
+    await page.goto(`/app.html?library=1&groups=${encodeURIComponent('[["혼자",[1]]]')}`);
+    await cell(page, 'group-1').press('Enter');
+    await button(page, '바람이 머무는 언덕 책 정보').click();
+    await button(page, '서재에서 빼기').click();
+    await page.getByRole('dialog').getByRole('button', { name: '빼기' }).click();
+    await expect(page.getByText('아직 서재에 책이 없습니다')).toBeVisible();
+    await expect(heading(page)).toHaveText('서재');
+    await expect(page.getByRole('radiogroup')).toHaveCount(0);
+  });
+
+  test('빼기를 이어서 두 번 눌러도 한 번 뺀 것과 같다', async ({ page }) => {
+    await openLibrary(page, `${grouped}&group_ms=200`);
+    await cell(page, 'group-1').press('Enter');
+    await button(page, '별을 세는 밤 책 정보').click();
+    await button(page, '묶음에서 빼기').dblclick();
+    await expect(button(page, '묶음에 넣기')).toBeFocused();
+    await expect(titles(page)).toHaveText(['겨울 바다의 편지']);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('묶음 안에서 시작한 고르기를 그만두면 그 안으로 돌아온다', async ({ page }) => {
+    await openLibrary(page, grouped);
+    await cell(page, 'group-1').press('Enter');
+    await startPutting(page, '별을 세는 밤');
+    await page.keyboard.press('Escape');
+    // 그만두면 들어가 있던 묶음 안의 고르던 책이다.
+    await expect(heading(page)).toHaveText('밤에 읽을 책');
+    await expect(page.locator('li :focus')).toHaveCount(1);
+    expect(await calls(page)).toEqual([]);
+  });
+});
