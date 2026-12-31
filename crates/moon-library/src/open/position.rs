@@ -141,7 +141,7 @@ impl<E> Session<E> {
         self.confirmed && (self.unsaved.is_some() || self.finished)
     }
 
-    /// 아직 쓰지 않은 위치와 다 읽은 것을 쓴다. [`Session::has_unsaved`]일 때만 부른다.
+    /// 아직 쓰지 않은 위치와 다 읽은 것을 쓴다. 책을 확인한 세션에서만 부른다.
     pub(super) fn write_to(&self, store: &Store) -> Result<(), StoreError> {
         if let Some(position) = &self.unsaved {
             store.save_position(self.book, position)?;

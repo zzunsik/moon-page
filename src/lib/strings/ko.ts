@@ -186,6 +186,9 @@ export const ko = {
 
   'edition.new': '내용이 바뀐 새 판일 수 있습니다. 읽던 곳에서 이어 읽습니다.',
   'edition.restart': '처음부터',
+  'resumed.somewhere': '읽던 곳',
+  'resumed.from': '에서 이어 읽습니다',
+  'resumed.restart': '처음부터',
   'merged.elsewhere': '이미 서재에 있던 책입니다. 전에 읽던 곳이 따로 있습니다.',
   'merged.go': '읽던 곳으로',
   'left_work.message':

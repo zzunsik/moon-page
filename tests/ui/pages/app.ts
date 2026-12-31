@@ -70,6 +70,9 @@ import { themeFromUrl } from './theme-param';
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
+// &read_days=<날 수>   그만큼 전의 밤 11:42에 읽은 책이다. &read_minutes=<분>이면 그만큼 전이고, 음수면 앞날이다
+// &left_minutes=<분>   읽기 시작한 때와 달리 그만큼 전에 닫았다
+// &read_finished       다 읽은 책이다
 // &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
@@ -206,6 +209,16 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
 for (const byte of params.get('marks')?.split(',') ?? []) {
   reader.mark(Number(params.get('open') ?? 1), Number(byte));
 }
+const minutesAgo = (name: string) => Date.now() - Number(params.get(name)) * 60_000;
+if (params.has('read_days') || params.has('read_minutes')) {
+  const night = new Date();
+  night.setDate(night.getDate() - Number(params.get('read_days')));
+  night.setHours(23, 42, 0, 0);
+  const read = params.has('read_minutes') ? minutesAgo('read_minutes') : night.getTime();
+  const left = params.has('left_minutes') ? minutesAgo('left_minutes') : read;
+  reader.visits.set(Number(params.get('open') ?? 1), { opened: read, left });
+}
+if (params.has('read_finished')) reader.finished.add(Number(params.get('open') ?? 1));
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
   const shelf = {
@@ -280,7 +293,11 @@ async function changeWorks(cmd: string, args: unknown, change: () => MockWork[])
   failOnce(cmd);
   works = change();
 }
-for (const { book, progress } of books) {
+for (const { book, progress, last_opened_at: at } of books) {
+  // 주소로 바로 연 책은 `read_days`나 `read_minutes`를 줄 때만 전에 읽은 책이다.
+  const direct =
+    (params.has('open') || params.has('book')) && book === Number(params.get('open') ?? 1);
+  if (at !== null && !direct) reader.visits.set(book, { opened: at, left: at });
   if (progress === 1) reader.finished.add(book);
   if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
 }
