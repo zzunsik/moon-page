@@ -122,6 +122,30 @@ it('앞에서 비우지 못한 키를 다른 기능이 묻지 않고 빼앗지 �
   expect(titles()).toEqual([failed, reverted]);
 });
 
+it('옮기겠다고 답한 키의 주인이 달라졌으면 옮기지 않는다', async () => {
+  await start({ search: ['F8'] });
+  failures = [true];
+  // 목차로 옮길 때는 북마크의 키로 보고 답했다. 본문 검색의 것인지는 묻지 않았다.
+  const saved = [edit('bookmark', { add: 'F8' }), edit('toc', { add: 'F8' })];
+  expect(shown('toc')).toEqual(['Ctrl+T', 'F8']);
+  expect(await Promise.all(saved)).toEqual([false, false]);
+  expect(sends, '보내지 않는다').toBe(1);
+  expect(custom()).toEqual({ search: ['F8'] });
+  expect(shown('search')).toEqual(['F8']);
+  expect(shown('toc')).toEqual(['Ctrl+T']);
+  expect(titles()).toEqual([failed, reverted]);
+});
+
+it('바꾼 키는 있던 자리에 들어간다', async () => {
+  await start();
+  expect(shown('next')).toEqual(['→', '↓', 'PgDn', 'Space']);
+  expect(await edit('next', { remove: '→', add: 'F8' })).toBe(true);
+  expect(custom()).toEqual({ next: ['F8', '↓', 'PgDn', 'Space'] });
+  expect(shown('next')).toEqual(['F8', '↓', 'PgDn', 'Space']);
+  // 첫째 키가 툴팁에 보이는 키다.
+  expect(keys.current.keyText('next')).toBe('F8');
+});
+
 it('꼭 필요한 기능에 넣지 못한 키를 믿고 남은 키를 빼지 않는다', async () => {
   await start({ next: ['F7'] });
   failures = [true];

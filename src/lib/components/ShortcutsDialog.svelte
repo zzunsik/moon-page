@@ -19,8 +19,8 @@
   const opener = $derived(keys.current.keyText('shortcuts'));
   /** 동작마다 [바꾸기]를 보이는지. */
   let editing = $state(false);
-  /** 키를 바꾸고 있는 동작. */
-  let changing = $state<Action | null>(null);
+  /** 키를 바꾸고 있는 동작. 누를 때마다 새 객체라 같은 동작을 다시 열어도 다른 창이다. */
+  let changing = $state.raw<{ action: Action } | null>(null);
   /** 모두 되돌릴지 묻고 있는지. */
   let resetting = $state(false);
   let result = $state('');
@@ -85,7 +85,7 @@
                   {:else}
                     <Button
                       aria-label={text('change_keys.of', { action: actionName(action) })}
-                      onclick={() => (changing = action)}
+                      onclick={() => (changing = { action })}
                     >
                       {text('change_keys.change')}
                     </Button>
@@ -146,9 +146,15 @@
   </footer>
 </dialog>
 
-{#if changing}
-  <ChangeKeysDialog action={changing} onclose={() => (changing = null)} />
-{/if}
+<!-- close 이벤트는 닫힌 뒤에 늦게 온다. 그사이에 연 창까지 닫지 않게 onclose를 그 창에 묶는다(#272). -->
+{#each changing ? [changing] : [] as opened (opened)}
+  <ChangeKeysDialog
+    action={opened.action}
+    onclose={() => {
+      if (changing === opened) changing = null;
+    }}
+  />
+{/each}
 {#if resetting}
   <ResetKeysDialog onconfirm={() => void resetAll()} onclose={() => (resetting = false)} />
 {/if}

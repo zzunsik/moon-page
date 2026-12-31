@@ -12,6 +12,7 @@
   } from '../keys/change-keys';
   import { comboOf, essential, type Action } from '../keys/key-map';
   import { showModal } from '../modal';
+  import { alerts } from '../state/alerts.svelte';
   import { keys } from '../state/keys.svelte';
   import { actionName, keyAsMeans, keyAsObject, keyAsTopic, text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -36,6 +37,18 @@
   let area: HTMLElement;
 
   onMount(() => showModal(dialog));
+
+  // 저장하지 못한 키의 줄은 사라진다. 거기에 초점이 있었으면 오류 창이 닫힐 때 브라우저가 돌려줄 곳이 없다(#272).
+  $effect(() => {
+    void alerts.dialogs;
+    if (document.activeElement === document.body) focusLeft();
+  });
+
+  /** 초점을 남은 단추로 옮긴다. */
+  function focusLeft() {
+    const left = dialog.querySelectorAll<HTMLElement>('li [data-change]');
+    (left[left.length - 1] ?? dialog.querySelector<HTMLElement>('[data-add]'))?.focus();
+  }
 
   /** 할 말을 바꾼다. 창이 작아 가려져 있으면 보이게 옮긴다. */
   function say(message: string | null, warns = false) {
@@ -122,7 +135,8 @@
 
   /** 묻던 단추가 사라지기 전에 초점을 돌려놓는다. */
   function dismiss() {
-    from?.focus();
+    if (from?.isConnected) from.focus();
+    else focusLeft();
     asking = null;
     say(null);
   }
@@ -138,7 +152,7 @@
   async function save(edit: Edit, taken: Change['taken'], done: string) {
     say(null);
     const mine = said;
-    // 차례가 오기 전에 창을 닫으면 `action`이 비므로 지금 것을 쓴다.
+    // 차례가 오기 전에 창이 닫힐 수 있으므로 지금 것을 쓴다.
     const target = action;
     const saved = await keys.change((map) => redo(map, target, edit, taken));
     if (saved && mine === said) say(done);
@@ -186,6 +200,7 @@
       <li>
         {#if taking}{@render slot()}{:else}<KeyCaps {combo} />{/if}
         <Button
+          data-change
           aria-label={taking ? undefined : text('change_keys.change.key', { key: combo })}
           onclick={(event: MouseEvent) => wait(event, combo)}
         >
