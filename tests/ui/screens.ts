@@ -164,8 +164,9 @@ export const screens = [
     path: '/app.html?library=6',
     ready: '모든 책',
     dialog: 'F1',
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 720,
+    height: 1200,
   },
   {
     name: 'shortcuts-small',
@@ -182,8 +183,9 @@ export const screens = [
     ready: '모든 책',
     dialog: 'F1',
     clicks: [['button', '키 바꾸기']],
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 860,
+    height: 1200,
   },
   {
     name: 'shortcuts-waiting',
