@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, libraryShown, test } from './screens';
+import { answer, expect, libraryShown, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** 앱이 부른 업데이트 관련 명령. */
@@ -215,13 +215,13 @@ test.describe('설정 시트의 업데이트 확인', () => {
     ['실패', '&update_check=network_unavailable'],
   ] as const) {
     test(`확인이 끝나기 전에 끄면 결과를 알리지 않는다: ${result}`, async ({ page }) => {
-      await open(page, `ask_update&update_ms=400${query}`);
+      await open(page, `ask_update&update_ms=go${query}`);
       await openSheet(page);
       await toggle(page).click();
       await expect.poll(() => calls(page)).toContainEqual(['app_update_check_now']);
       await toggle(page).click();
       await expect(toggle(page)).not.toBeChecked();
-      await page.waitForTimeout(700);
+      await answer(page, 'update_ms');
       await expect(page.locator('.band')).toHaveCount(0);
     });
   }

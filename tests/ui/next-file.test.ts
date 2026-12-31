@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import { focusReturned } from './reading';
-import { expect, test } from './screens';
+import { answer, expect, test } from './screens';
 
 // 시트와 서랍이 본문을 덮지 않고 비키는 너비다.
 test.use({ viewport: { width: 1280, height: 720 } });
@@ -359,7 +359,7 @@ const moves: Record<string, (page: Page) => Promise<void>> = {
 };
 for (const [name, move] of Object.entries(moves)) {
   test(`다음 파일을 묻는 동안 ${name} 옮기면 카드가 나오지 않는다`, async ({ page }) => {
-    await openVolume(page, 7, '&next_ms=700');
+    await openVolume(page, 7, '&next_ms=go');
     const before = (await positions(page))[7];
     await page.keyboard.press('Control+t');
     await expect(page.getByRole('complementary')).toBeVisible();
@@ -368,7 +368,7 @@ for (const [name, move] of Object.entries(moves)) {
     await move(page);
     await expect.poll(async () => (await positions(page))[7]).toBeLessThan(before);
 
-    await page.waitForTimeout(1000);
+    await answer(page, 'next_ms');
     await expect(card(page)).toHaveCount(0);
     await expect(shown(page)).toHaveCount(1);
   });

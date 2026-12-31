@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { change, press, spot, visible, focusReturned } from './reading';
-import { expect, test } from './screens';
+import { answer, expect, test } from './screens';
 
 const book = mockBook('short');
 const last = book.segments.at(-1)!;
@@ -477,11 +477,13 @@ test('같은 책으로 확인되면 읽던 단추와 초점이 그대로다', as
 });
 
 test('카드가 나온 채로 다른 책에 합쳐지면 새 다음 파일의 카드로 바뀐다', async ({ page }) => {
-  await open(page, { query: '&next_ms=700' });
+  await open(page, { query: '&next_ms=go' });
   await page.keyboard.press('PageDown');
+  await answer(page, 'next_ms');
   await expect(card(page)).toContainText('소금바람 연대기 101-200화');
   await identified(page, 8);
   await expect(card(page)).toHaveCount(0);
+  await answer(page, 'next_ms');
   await expect(card(page)).toContainText('소금바람 연대기 201-250화');
 });
 
@@ -515,14 +517,15 @@ for (const [name, late] of [
 }
 
 test('다른 책에 합쳐져 다시 묻는 동안 앞 쪽으로 넘기면 카드가 나오지 않는다', async ({ page }) => {
-  await open(page, { query: '&next_ms=1000' });
+  await open(page, { query: '&next_ms=go' });
   await page.keyboard.press('PageDown');
+  await answer(page, 'next_ms');
   await expect(card(page)).toBeVisible();
   await identified(page, 8);
   await expect(card(page)).toHaveCount(0);
   await press(page, 'PageUp');
   const before = await visible(page);
-  await page.waitForTimeout(1300);
+  await answer(page, 'next_ms');
   await expect(card(page)).toHaveCount(0);
   expect(await visible(page)).toEqual(before);
 });

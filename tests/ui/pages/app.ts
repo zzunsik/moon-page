@@ -44,7 +44,8 @@ import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
 
-// 주소로 상태를 고른다.
+// 주소로 상태를 고른다. 이름이 `_ms`로 끝나는 것에 밀리초 대신 `go`를 적으면, 시험이 screens.ts의 `answer`로 보낼
+// 때까지 답을 붙잡는다. 답보다 먼저 끝나야 하는 조작을 볼 때 쓴다. 붙잡은 답의 이름은 <html data-held>에 있다.
 // ?recovered           지난 실행이 비정상 종료됐다
 // ?error=<코드>        오류 대화 상자를 띄운다. 주 단추를 누르면 <html data-ran>에 단추 이름을 적는다
 // &background          대화 상자 대신 띠로 띄운다
@@ -61,7 +62,6 @@ import { themeFromUrl } from './theme-param';
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
 // &font_garbage       웹뷰가 받지 않는 글꼴 파일을 준다
 // &font_ms=<밀리초>    글꼴 파일을 늦게 준다
-// &font_waits         시험이 창에 font-go 이벤트를 보낼 때까지 글꼴 파일을 주지 않는다
 // ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
@@ -249,9 +249,23 @@ const sendEarly = () => {
   const early = params.get('book_event');
   if (early) sendBookEvent(JSON.parse(early) as BookEvent);
 };
-const wait = (name: string) =>
-  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
-const fontGo = new Promise((resolve) => addEventListener('font-go', resolve, { once: true }));
+let held: { name: string; go: (value?: unknown) => void }[] = [];
+const showHeld = () =>
+  (document.documentElement.dataset.held = held.map(({ name }) => name).join(' '));
+/** `time`밀리초 뒤나, `go`면 시험이 보내라고 할 때 끝난다. */
+const delay = (name: string, time: string | number) =>
+  new Promise((resolve) => {
+    if (time !== 'go') return void setTimeout(resolve, Number(time));
+    held.push({ name, go: resolve });
+    showHeld();
+  });
+const wait = (name: string) => delay(name, params.get(name) ?? 0);
+addEventListener('go', (event) => {
+  const { detail } = event as CustomEvent<string>;
+  for (const { name, go } of held) if (name === detail) go();
+  held = held.filter(({ name }) => name !== detail);
+  showHeld();
+});
 const reads: unknown[] = [];
 const recordRead = (...read: unknown[]) => {
   reads.push(read);
@@ -463,7 +477,6 @@ mockIPC(async (cmd, args) => {
     }
     case 'font_bytes': {
       await wait('font_ms');
-      if (params.has('font_waits')) await fontGo;
       failOnce(cmd);
       if (params.has('font_garbage')) return new TextEncoder().encode('글꼴이 아니다').buffer;
       // CSP가 fetch를 막아 스크립트에 넣어 둔다.
@@ -480,8 +493,8 @@ mockIPC(async (cmd, args) => {
       const { book } = args as { book: number };
       const root = document.documentElement;
       root.dataset.chapters = JSON.stringify([...JSON.parse(root.dataset.chapters ?? '[]'), book]);
-      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number>;
-      await new Promise((resolve) => setTimeout(resolve, late[book] ?? 0));
+      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number | 'go'>;
+      await delay('chapter_ms', late[book] ?? 0);
       failOnce(cmd);
       return mockBookChapter(shelved(), book);
     }
