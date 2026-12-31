@@ -149,6 +149,9 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
         })
         .collect();
     let mut item = volumes[current].item.clone();
+    if let Some(work) = &work {
+        item.group = work.group;
+    }
     match work {
         Some(work) if volumes.len() > 1 => {
             item.work = Some(WorkItem {

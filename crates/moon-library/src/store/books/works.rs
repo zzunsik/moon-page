@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::shelf::checked_title;
-use super::{BookId, NOW, WorkId, work_of};
+use super::{BookId, GroupId, NOW, WorkId, groups, work_of};
 use crate::natural::NaturalKey;
 use crate::redact::Redacted;
 use crate::store::{Store, StoreError};
@@ -19,6 +19,8 @@ pub(crate) struct WorkRow {
     pub title: Redacted<String>,
     /// 마지막으로 읽은 책.
     pub last_book: Option<BookId>,
+    /// 든 묶음.
+    pub group: Option<GroupId>,
     /// 서재에서 뺐지만 자리를 지키는 책의 수.
     pub removed: usize,
 }
@@ -33,7 +35,8 @@ pub(crate) struct VolumeRow {
 impl Store {
     /// 책 여러 권을 새 작품으로 묶는다. 처음 순서는 파일 이름의 자연 정렬이다.
     ///
-    /// 다른 작품에 든 책은 이 작품으로 옮긴다. 그래서 한 권만 남은 작품은 푼다.
+    /// 다른 작품에 든 책은 이 작품으로 옮긴다. 그래서 한 권만 남은 작품은 푼다. 작품은 `books`의 첫 책이 있던
+    /// 묶음에 들어간다.
     ///
     /// # Errors
     ///
@@ -48,13 +51,15 @@ impl Store {
             return Err(StoreError::InvalidVolumes);
         }
         let tx = self.conn.transaction()?;
-        let books = naturally_sorted(&tx, books)?;
+        let sorted = naturally_sorted(&tx, books)?;
+        let group = groups::shown_in(&tx, books[0])?;
         tx.execute(
             &format!("INSERT INTO work (title, created_at) VALUES (?1, {NOW})"),
             [title],
         )?;
         let work = WorkId(tx.last_insert_rowid());
-        append(&tx, work, &books)?;
+        group.give_to_work(&tx, work)?;
+        append(&tx, work, &sorted)?;
         tx.commit()?;
         Ok(work)
     }
@@ -108,7 +113,7 @@ impl Store {
         Ok(())
     }
 
-    /// 묶음을 푼다. 책과 읽기 기록은 그대로 남는다.
+    /// 묶음을 푼다. 책과 읽기 기록은 그대로 남고, 책은 작품이 있던 묶음에 남는다.
     ///
     /// # Errors
     ///
@@ -124,7 +129,7 @@ impl Store {
     /// 모든 작품.
     pub(crate) fn works(&self) -> Result<Vec<WorkRow>, StoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT id, title, last_book_id,
+            "SELECT id, title, last_book_id, group_id,
                     (SELECT count(*) FROM book WHERE work_id = work.id AND removed_at IS NOT NULL)
              FROM work",
         )?;
@@ -133,7 +138,8 @@ impl Store {
                 work: WorkId(row.get(0)?),
                 title: Redacted::new(row.get(1)?),
                 last_book: row.get::<_, Option<i64>>(2)?.map(BookId),
-                removed: row.get(3)?,
+                group: row.get::<_, Option<i64>>(3)?.map(GroupId),
+                removed: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -203,13 +209,15 @@ pub(super) fn insert_at(
         [work.0, order],
     )?;
     tx.execute(
-        "UPDATE book SET work_id = ?2, work_order = ?3 WHERE id = ?1",
+        "UPDATE book SET work_id = ?2, work_order = ?3, group_id = NULL, group_by_user = 0
+         WHERE id = ?1",
         [book.0, work.0, order],
     )?;
     Ok(())
 }
 
 fn dissolve(tx: &Connection, work: WorkId) -> Result<(), StoreError> {
+    groups::of_work(tx, work)?.give_to_volumes(tx, work)?;
     tx.execute(
         "UPDATE book SET work_id = NULL, work_order = NULL WHERE work_id = ?1",
         [work.0],
@@ -231,7 +239,7 @@ fn volumes(tx: &Connection, work: WorkId) -> Result<Vec<(BookId, bool)>, StoreEr
     Ok(rows)
 }
 
-/// 책을 작품의 끝에 차례로 넣고, 마지막으로 읽은 책을 다시 정한다.
+/// 책을 작품의 끝에 차례로 넣고, 마지막으로 읽은 책을 다시 정한다. 책의 묶음은 비우고 작품의 것을 쓴다.
 fn append(tx: &Connection, work: WorkId, books: &[BookId]) -> Result<(), StoreError> {
     let last: i64 = tx.query_row(
         "SELECT coalesce(max(work_order), 0) FROM book WHERE work_id = ?1",
@@ -241,7 +249,8 @@ fn append(tx: &Connection, work: WorkId, books: &[BookId]) -> Result<(), StoreEr
     for (order, book) in (last + 1..).zip(books) {
         let left = work_of(tx, *book)?;
         tx.execute(
-            "UPDATE book SET work_id = ?2, work_order = ?3 WHERE id = ?1",
+            "UPDATE book SET work_id = ?2, work_order = ?3, group_id = NULL, group_by_user = 0
+             WHERE id = ?1",
             params![book.0, work.0, order],
         )?;
         if let Some((left, _)) = left {

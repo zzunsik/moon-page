@@ -56,7 +56,7 @@ class CurrentView {
     this.#change({ name: 'reader', bookId, resume });
   };
 
-  /** 책을 연 자리로 돌아간다. 작품 안에서 열었으면 그 안이다. */
+  /** 책을 연 자리로 돌아간다. 작품이나 묶음 안에서 열었으면 그 안이다. */
   showLibrary = (): void => {
     this.#change(this.#shelf);
   };

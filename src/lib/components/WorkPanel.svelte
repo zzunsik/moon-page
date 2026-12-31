@@ -9,6 +9,7 @@
   import Button from './Button.svelte';
   import Cover from './Cover.svelte';
   import DissolveDialog from './DissolveDialog.svelte';
+  import GroupSection from './GroupSection.svelte';
   import Icon from './Icon.svelte';
   import ReadingInfo from './ReadingInfo.svelte';
   import SidePanel from './SidePanel.svelte';
@@ -27,10 +28,22 @@
     onadd: () => void;
     /** 묶음을 푼 뒤. */
     ondissolved: () => void;
+    /** 이 작품과 함께 묶음에 넣을 책을 고르기 시작한다. */
+    onput: () => void;
   }
 
-  let { item, work, covering, onclose, onopen, onrelocate, oninfo, onadd, ondissolved }: Props =
-    $props();
+  let {
+    item,
+    work,
+    covering,
+    onclose,
+    onopen,
+    onrelocate,
+    oninfo,
+    onadd,
+    ondissolved,
+    onput,
+  }: Props = $props();
 
   const id = $props.id();
   let asking = $state(false);
@@ -81,10 +94,12 @@
     <Button onclick={onadd}><Icon name="plus" />{text('work.add')}</Button>
     <Button kind="ghost" onclick={() => (asking = true)}>{text('work.dissolve')}</Button>
   </div>
+  <GroupSection {item} {onput} />
 </SidePanel>
 
 {#if asking}
   <DissolveDialog
+    kind="work"
     title={work.title}
     onconfirm={() => void dissolve()}
     onclose={() => (asking = false)}

@@ -3,24 +3,27 @@
   화살표로 책을 옮겨 다니는 동안에는 내용만 바뀐다.
 -->
 <script lang="ts">
-  import type { LibraryItem } from '../ipc/types/LibraryItem';
   import { percentOf } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
-  import { entryTitle } from '../work-entries';
+  import { entryBooks, entryTitle, isGroup, type Entry } from '../work-entries';
   import Cover from './Cover.svelte';
+  import GroupCover from './GroupCover.svelte';
   import Icon from './Icon.svelte';
   import ReadingInfo from './ReadingInfo.svelte';
 
   interface Props {
     /** 고른 칸. 고르지 않았으면 `undefined`다. */
-    item: LibraryItem | undefined;
+    item: Entry | undefined;
     onopen: (book: number) => void;
     onrelocate: (book: number) => void;
     onclose: () => void;
   }
 
-  let { item, onopen, onrelocate, onclose }: Props = $props();
+  let { item: entry, onopen, onrelocate, onclose }: Props = $props();
+
+  const group = $derived(entry && isGroup(entry) ? entry : undefined);
+  const item = $derived(entry && !isGroup(entry) ? entry : undefined);
 
   /** 화살표를 누르고 있는 동안에는 지나가는 책의 장을 묻지 않는다. 이만큼 멈추면 묻는다(ms). */
   const REST_MS = 150;
@@ -50,7 +53,16 @@
         <Icon name="close" size={18} />
       </button>
     </header>
-    {#if item && title !== undefined}
+    {#if group}
+      <div class="book">
+        <GroupCover {group} />
+        <div class="name">
+          <h3>{entryTitle(group)}</h3>
+          <p>{text('group.status', { count: entryBooks(group).length })}</p>
+        </div>
+      </div>
+      <p class="status">{text('group.details')}</p>
+    {:else if item && title !== undefined}
       <div class="book">
         <Cover
           book={item.work?.work ?? item.book}

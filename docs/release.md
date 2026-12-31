@@ -26,6 +26,21 @@
 
 Tauri에는 글 하나만 바꾸는 설정이 없다. `tauri.conf.json`의 `customLanguageFiles`는 언어 파일을 통째로 바꾸므로 원본을 `src-tauri/windows/Korean.nsh`에 옮겨 두었다. Tauri CLI를 올려 원본에 글이 더해지거나 `appRunningOkKill` 말고 다른 글이 바뀌면 `scripts/installer-text.test.mjs`가 실패한다. `appRunningOkKill`의 원본이 바뀐 것은 이 시험이 잡지 않는다. CLI의 버전이 바뀌면 `scripts/build-release.test.mjs`의 버전 확인이 실패하므로 그때 사람이 원본을 본다. 달라졌으면 새 태그의 `crates/tauri-bundler/src/bundle/windows/nsis/languages/Korean.nsh`를 다시 옮기고 `appRunningOkKill`만 고친 뒤, 파일 머리의 출처를 새 커밋으로 바꾼다.
 
+## 앞 버전으로 되돌리기
+
+DB의 스키마 판이 오른 버전을 쓴 뒤에는 앞 버전을 다시 설치해도 서재가 열리지 않는다. 앞 버전은 "더 새 버전의 앱에서 만든 데이터입니다."(`db_newer`)를 알리고 파일을 건드리지 않는다. 새 버전은 올리기 전에 사본을 남기므로([architecture.md](architecture.md) 6.4절) 이렇게 되돌린다. 판을 올리는 릴리스의 변경 기록 조각에 사용자용으로 적는다.
+
+1. 앱을 닫고 데이터 폴더를 통째로 복사해 둔다.
+2. 데이터 폴더의 `library.db`, `library.db-wal`, `library.db-shm`을 지운다. 뒤의 두 파일은 없을 수도 있다.
+3. `backups/library-before-v<판>-<날짜>.db`를 데이터 폴더에 복사하고 이름을 `library.db`로 바꾼다.
+4. 앞 버전을 설치하고 켠다.
+
+판을 올린 뒤의 기록(넣은 책, 읽던 곳, 북마크, 설정)은 사본에 없어 잃는다.
+
+| 판 | 올린 이슈 | 앞 버전 |
+| --- | --- | --- |
+| 3 | [#228](https://github.com/zzunsik/moon-page/issues/228) 묶음 | v0.1.0, v0.1.1(판 2) |
+
 ## 라이선스 고지
 
 - 자리: `dist/licenses/third-party.txt`. 앱에서는 `/licenses/third-party.txt`로 읽는다.

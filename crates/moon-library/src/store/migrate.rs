@@ -16,6 +16,7 @@ use super::{
 pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_init.sql"),
     include_str!("../../migrations/0002_finished.sql"),
+    include_str!("../../migrations/0003_groups.sql"),
 ];
 
 /// DB의 스키마 판을 읽는다. 앱이 아는 것보다 크면 [`StoreError::Newer`]다.

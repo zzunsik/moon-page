@@ -3,6 +3,7 @@
 mod bookmark;
 mod finished;
 mod format;
+mod groups;
 mod overlap;
 mod position;
 mod random;

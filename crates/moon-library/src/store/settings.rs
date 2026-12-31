@@ -82,6 +82,16 @@ pub enum LibrarySort {
     Added,
 }
 
+/// 서재를 나눠 보는 방법(LIB-13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryShelves {
+    /// 묶음마다 한 칸으로 모은다.
+    Groups,
+    /// 묶음에 든 책까지 한 격자에 편다.
+    All,
+}
+
 /// 설정 전체. 필드의 직렬화 이름이 `setting.key`다.
 ///
 /// 필드를 더하거나 빼도 마이그레이션이 필요 없다. 저장한 적 없는 키는 기본값이 된다.
@@ -126,6 +136,8 @@ pub struct Settings {
     pub theme_dark_pair: Theme,
     #[serde(rename = "library.sort")]
     pub library_sort: LibrarySort,
+    #[serde(rename = "library.view")]
+    pub library_view: LibraryShelves,
     /// 넓은 창의 서재에서 고른 책의 정보를 오른쪽에 둘지(LIB-01).
     #[serde(rename = "library.details")]
     pub library_details: bool,
@@ -158,6 +170,7 @@ impl Default for Settings {
             theme_light_pair: Theme::Light,
             theme_dark_pair: Theme::Dark,
             library_sort: LibrarySort::Recent,
+            library_view: LibraryShelves::Groups,
             library_details: true,
             update_enabled: true,
             keys_custom: BTreeMap::new(),
