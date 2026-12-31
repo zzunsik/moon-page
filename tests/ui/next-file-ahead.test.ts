@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { change, press, spot, visible, focusReturned } from './reading';
-import { answer, expect, test } from './screens';
+import { answer, expect, test, waitsFor } from './screens';
 
 const book = mockBook('short');
 const last = book.segments.at(-1)!;
@@ -487,14 +487,16 @@ test('카드가 나온 채로 다른 책에 합쳐지면 새 다음 파일의 �
   await expect(card(page)).toContainText('소금바람 연대기 201-250화');
 });
 
-for (const [name, late] of [
-  ['새 답보다 먼저', { 2: 600, 3: 1500 }],
-  ['새 답보다 늦게', { 2: 1500 }],
+// 첫 번째는 책의 끝을 펴고, 두 번째는 끝을 넘겨, 세 번째는 합쳐진 뒤에 묻는다.
+for (const [name, order] of [
+  ['새 답보다 먼저', [2, 3]],
+  ['새 답보다 늦게', [3, 2]],
 ] as const) {
   test(`끝을 넘겨 묻는 동안 다른 책에 합쳐지면, 앞의 답이 ${name} 와도 새 다음 파일의 카드만 나온다`, async ({
     page,
   }) => {
-    await open(page, { query: `&next_late=${encodeURIComponent(JSON.stringify(late))}` });
+    const late = encodeURIComponent(JSON.stringify({ 2: 'go', 3: 'go' }));
+    await open(page, { query: `&next_late=${late}` });
     await expectAfterBook(page, [finished, next, '단추: 이어 읽기']);
     await page.evaluate(() => {
       const seen = new Set<string>();
@@ -506,9 +508,10 @@ for (const [name, late] of [
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     await page.keyboard.press('PageDown');
+    await waitsFor(page, 'next_late_2');
     await identified(page, 8);
-    await expect(card(page)).toContainText('소금바람 연대기 201-250화');
-    await page.waitForTimeout(1800);
+    await waitsFor(page, 'next_late_3');
+    for (const ask of order) await answer(page, `next_late_${ask}`);
     await expect(card(page)).toContainText('소금바람 연대기 201-250화');
     expect(
       await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]),
