@@ -1,6 +1,6 @@
 // 작품 안으로 들어가고 나오기(#238).
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { expect, steady, test } from './screens';
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
@@ -157,11 +157,13 @@ for (const [where, by] of [
 test('일부만 보이던 작품에 들어갔다 나와도 스크롤이 그대로다', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 500 });
   await openLibrary(page);
+  await steady(page);
   await work(page).evaluate((each) =>
     scrollTo(0, scrollY + each.getBoundingClientRect().top + 120),
   );
   const before = await scrolled(page);
-  await work(page).dblclick({ position: { x: 60, y: 180 } });
+  // 칸이 움직이는 중이면 Playwright가 칸을 창 아래에 맞춰 스크롤한 뒤에 누른다. 그러면 들어가기 전의 자리가 달라진다.
+  await work(page).dblclick({ position: { x: 60, y: 180 }, scroll: 'none' });
   await isInside(page);
   await page.keyboard.press('Backspace');
   await isOutside(page);
