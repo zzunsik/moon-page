@@ -312,6 +312,6 @@
 
   /* 고르는 동안에는 위에 붙은 막대가 칸을 가리지 않게 그만큼 더 내린다. */
   .picking > :global(li) {
-    scroll-margin-top: 6rem;
+    scroll-margin-top: 7rem;
   }
 </style>

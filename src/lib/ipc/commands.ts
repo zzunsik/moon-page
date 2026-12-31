@@ -164,6 +164,11 @@ export function groupTakeOut(books: number[]): Promise<void> {
   return invoke('group_take_out', { books });
 }
 
+/** 책을 파일이 있는 폴더의 묶음으로 되돌린다. 작품에 든 책이면 작품이 통째로 움직인다. */
+export function groupPutBack(books: number[]): Promise<void> {
+  return invoke('group_put_back', { books });
+}
+
 /** 묶음의 이름을 고친다. 500자를 넘으면 `input_too_long`으로 거절된다. */
 export function groupRename(group: number, title: string): Promise<void> {
   return invoke('group_rename', { group, title });

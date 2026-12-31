@@ -10,11 +10,13 @@
     /** 무엇을 푸는지. 문구가 달라진다. */
     kind: 'work' | 'group';
     title: string;
+    /** 더 알릴 것. */
+    notes?: readonly string[];
     onconfirm: () => void;
     onclose: () => void;
   }
 
-  let { kind, title, onconfirm, onclose }: Props = $props();
+  let { kind, title, notes = [], onconfirm, onclose }: Props = $props();
 
   const id = $props.id();
   let dialog: HTMLDialogElement;
@@ -36,7 +38,10 @@
 >
   <h2 id="{id}-title">{text(`${kind}.dissolve.title`)}</h2>
   <p class="work" id="{id}-work">{title}</p>
-  <p id="{id}-note">{text(`${kind}.dissolve.note`)}</p>
+  <div id="{id}-note">
+    <p>{text(`${kind}.dissolve.note`)}</p>
+    {#each notes as note (note)}<p>{note}</p>{/each}
+  </div>
   <footer>
     <Button kind="ghost" autofocus onclick={() => dialog.close()}>{text('action.cancel')}</Button>
     <Button kind="primary" onclick={confirm}>{text(`${kind}.dissolve`)}</Button>

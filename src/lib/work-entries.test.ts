@@ -1,7 +1,23 @@
 import { expect, it } from 'vitest';
 import type { LibraryItem } from './ipc/types/LibraryItem';
+import type { ShelfGroup } from './ipc/types/ShelfGroup';
 import type { Volume } from './ipc/types/Volume';
-import { moved, moveNotice, suggestTitle, volumeStatus, workStatus } from './work-entries';
+import {
+  enteredEntries,
+  entryKey,
+  entryTitle,
+  findGroup,
+  groupedShelf,
+  groupStatus,
+  isGroup,
+  itemsIn,
+  moved,
+  moveNotice,
+  suggestTitle,
+  volumeStatus,
+  workStatus,
+  type Entry,
+} from './work-entries';
 
 const item = (progress: number | null, last_opened_at: number | null): LibraryItem => ({
   book: 1,
@@ -77,4 +93,76 @@ it.each([
 
 it('작품에 들지 않은 책을 옮길 때는 알릴 것이 없다', () => {
   expect(moveNotice(item(0.5, 5))).toBeNull();
+});
+
+// 폴더의 묶음(#228)
+
+const novel = (book: number, group?: number): LibraryItem => ({
+  book,
+  title: `${book}권`,
+  author: null,
+  progress: null,
+  last_opened_at: null,
+  missing: false,
+  ...(group && { group }),
+});
+const folder = (group: number, title: string, parent?: number): ShelfGroup => ({
+  group,
+  title,
+  folder: true,
+  ...(parent && { parent }),
+});
+/** 칸마다 `이름(권수, 함께 풀리는 폴더)`와 그 안. */
+const outline = (entries: readonly Entry[]): unknown[] =>
+  entries.map((entry) =>
+    isGroup(entry)
+      ? [`${entryTitle(entry)} ${groupStatus(entry)} ${entry.folders}`, outline(entry.items)]
+      : entry.book,
+  );
+const shelfOf = (groups: ShelfGroup[], items: LibraryItem[]) =>
+  groupedShelf({ continue: null, items, groups });
+
+it('하위 폴더의 묶음은 폴더 안에서 책보다 앞에 있다', () => {
+  const groups = [folder(1, '소설'), { group: 3, title: '밤' }, folder(2, '판타지', 1)];
+  expect(outline(shelfOf(groups, [novel(1, 1), novel(2, 2), novel(3), novel(4, 3)]))).toEqual([
+    ['소설 폴더 · 2권 1', [['판타지 폴더 · 1권 0', [2]], 1]],
+    ['밤 묶음 · 1권 0', [4]],
+    3,
+  ]);
+});
+
+it('책 없이 하위 폴더 하나만 든 폴더는 한 칸으로 줄이고, 풀 때는 맨 위의 것을 푼다', () => {
+  const groups = [folder(1, '가'), folder(2, '나', 1), folder(3, '다', 2), folder(4, '라', 1)];
+  // 책이 없는 `라`는 보이지 않으므로 `가`에는 하위 폴더가 하나다.
+  const [only] = shelfOf(groups, [novel(1, 3), novel(2, 3)]);
+  expect(outline([only])).toEqual([['가 / 나 / 다 폴더 · 2권 2', [1, 2]]]);
+  expect(entryKey(only)).toBe('group-1');
+  // 책이 생기면 줄이지 않는다.
+  expect(outline(shelfOf(groups, [novel(1, 3), novel(2, 1)]))).toEqual([
+    ['가 폴더 · 2권 2', [['나 / 다 폴더 · 1권 1', [1]], 2]],
+  ]);
+  expect(outline(shelfOf(groups, [novel(1, 3), novel(2, 4)]))).toEqual([
+    [
+      '가 폴더 · 2권 3',
+      [
+        ['나 / 다 폴더 · 1권 1', [1]],
+        ['라 폴더 · 1권 0', [2]],
+      ],
+    ],
+  ]);
+});
+
+it('책이 하나도 없는 폴더의 묶음은 숨기고, 직접 만든 빈 묶음은 남긴다', () => {
+  const groups = [folder(1, '가'), folder(2, '나', 1), { group: 3, title: '밤' }];
+  expect(outline(shelfOf(groups, [novel(1)]))).toEqual([['밤 묶음 · 0권 0', []], 1]);
+});
+
+it('다른 묶음 안에 있는 묶음도 번호로 찾는다', () => {
+  const groups = [folder(1, '가'), folder(2, '나', 1), folder(3, '다', 2)];
+  const shelf = shelfOf(groups, [novel(1, 1), novel(2, 2), novel(3, 3)]);
+  expect(findGroup(shelf, 3)?.title).toBe('다');
+  expect(findGroup(shelf, 4)).toBeUndefined();
+  expect(itemsIn(findGroup(shelf, 1)!).map(({ book }) => book)).toEqual([3, 2, 1]);
+  const entered = enteredEntries(shelf, ['group-1', 'group-2', 'group-9']);
+  expect(entered.map(entryTitle)).toEqual(['가', '나']);
 });

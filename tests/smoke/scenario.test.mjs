@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -300,6 +300,42 @@ describe('앞 버전의 서재를 이어받은 실제 앱', () => {
     await waitForTitles(app.driver, ['달빛 정류장', '별', '연작', '해']);
     const all = await find(app.driver, By.css('header input[value="all"]'));
     assert.equal(await all.isSelected(), true);
+  });
+
+  // 폴더를 고르는 창은 운영체제의 것이라 누르지 못한다. 폴더를 추가한 뒤의 DB를 만들어 켠다.
+  test('폴더의 묶음으로 들어가고, 뺀 책을 폴더로 되돌린다', async () => {
+    await app.close();
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    const { book, path } = db
+      .prepare(
+        `SELECT book.id AS book, path FROM book JOIN book_path ON book_id = book.id
+         WHERE title = '해' AND is_primary = 1`,
+      )
+      .get();
+    const folder = win32.dirname(path);
+    db.prepare(
+      `INSERT INTO shelf_group (title, path, path_key, created_at) VALUES ('소설', ?, ?, 1)`,
+    ).run(folder, folder.replaceAll('/', '\\').toLowerCase());
+    db.prepare(
+      `UPDATE book SET group_by_user = 0,
+         group_id = (SELECT id FROM shelf_group WHERE title = '소설') WHERE id = ?`,
+    ).run(book);
+    db.exec(`UPDATE setting SET value = '"groups"' WHERE key = 'library.view'`);
+    db.close();
+
+    app = await launchApp(dataDir);
+    await waitForTitles(app.driver, ['밤에 읽을 책', '소설', '달빛 정류장', '연작']);
+    await app.capture('folder-group');
+    await (
+      await find(app.driver, By.xpath(`//main//li[.//*[text()='소설']]//button[1]`))
+    ).sendKeys(Key.ENTER);
+    await waitForTitles(app.driver, ['해']);
+    await press(app.driver, labelled('book.info.of', { title: '해' }));
+    const named = (key) => By.xpath(`//button[normalize-space()='${text(key)}']`);
+    await press(app.driver, named('group.take_out'));
+    await waitForTitles(app.driver, ['밤에 읽을 책', '달빛 정류장', '연작', '해']);
+    await press(app.driver, named('group.put_back'));
+    await waitForTitles(app.driver, ['밤에 읽을 책', '소설', '달빛 정류장', '연작']);
   });
 });
 

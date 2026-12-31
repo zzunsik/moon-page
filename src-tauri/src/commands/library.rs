@@ -177,7 +177,8 @@ mod tests {
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
 
-    use moon_library::jobs::JobRunner;
+    use moon_library::intake::add_folder;
+    use moon_library::jobs::{Cancel, JobRunner};
     use moon_library::open::{Event, Opened, Reader};
     use moon_library::store::{BookId, GroupId, LibrarySort, WorkId};
     use rusqlite::{Connection, params};
@@ -401,6 +402,46 @@ mod tests {
         }
         let error = library.with(|store| store.rename_group(GroupId(9), "밤"));
         assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
+    }
+
+    /// 폴더의 묶음은 이름, 번호, 위의 묶음만 보낸다. 경로는 어디에도 없다.
+    #[test]
+    fn folder_groups_reach_the_webview_without_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::new(&dir.path().join("data")));
+        let novels = dir.path().join("소설");
+        fs::create_dir_all(novels.join("판타지")).unwrap();
+        fs::write(novels.join("판타지").join("달.txt"), "달이 떴다.").unwrap();
+        fs::write(novels.join("별.txt"), "별이 졌다.").unwrap();
+        let shared = SharedLibrary(Arc::clone(&library));
+        let result = add_folder(&shared, &novels, &Cancel::default(), |_| {}).unwrap();
+        library
+            .with(|store| store.take_out_of_group(&[BookId(2)]))
+            .unwrap();
+
+        let books = Arc::new(Reader::new(shared));
+        let view = to_value(list(&books, LibrarySort::Added).unwrap()).unwrap();
+
+        assert_eq!(
+            view["groups"],
+            json!([
+                { "group": 1, "title": "소설", "folder": true },
+                { "group": 2, "title": "판타지", "parent": 1, "folder": true },
+            ])
+        );
+        let item = |title: &str| {
+            let items = view["items"].as_array().unwrap();
+            items.iter().find(|item| item["title"] == title).unwrap()
+        };
+        assert_eq!(item("별")["group"], 1);
+        assert_eq!(item("별").get("folder_group"), None);
+        assert_eq!(item("달").get("group"), None);
+        assert_eq!(item("달")["folder_group"], 2);
+        let place = dir.path().file_name().unwrap().to_str().unwrap();
+        for sent in [view.to_string(), format!("{result:?}")] {
+            assert!(!sent.contains(place), "경로가 나갔다");
+            assert!(!sent.contains(".txt"), "파일 이름이 나갔다");
+        }
     }
 
     #[test]

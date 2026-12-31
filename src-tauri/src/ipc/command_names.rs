@@ -26,6 +26,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "group_create",
     "group_put",
     "group_take_out",
+    "group_put_back",
     "group_rename",
     "group_dissolve",
     "bookmark_add",

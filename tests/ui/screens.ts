@@ -3,6 +3,9 @@ import { test as base, expect, type Page } from '@playwright/test';
 /** 작품(7, 8, 9)이 든 묶음과 책만 든 묶음. */
 const groups = `&works&groups=${encodeURIComponent('[["밤에 읽을 책",[4,6]],["바다 이야기",[8,3]]]')}`;
 
+/** 하위 폴더, 줄여 보이는 폴더(`여행 / 섬`), 직접 만든 묶음이 있는 서재. */
+const folders = `&works&folders=${encodeURIComponent('[["소설",[7,8,9,1],[["판타지",[2,4]]]],["여행",[],[["섬",[6]]]]]')}&groups=${encodeURIComponent('[["밤에 읽을 책",[5]]]')}`;
+
 /** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
 export const screens = [
   { name: 'start', path: '/app.html', ready: '아직 서재에 책이 없습니다' },
@@ -193,6 +196,53 @@ export const screens = [
     ],
     until: '"밤에 읽을 책" 묶음에서 1권이 옮겨 옵니다.',
     height: 1100,
+  },
+  // 추가한 폴더의 묶음(#228).
+  {
+    name: 'folder-card',
+    path: `/app.html?library=6${folders}`,
+    ready: '폴더 · 6권',
+    clicks: [['button', '여행 / 섬 폴더 · 1권']],
+    until: '묶음 안으로 들어갑니다.',
+    width: 960,
+    height: 1600,
+  },
+  {
+    name: 'folder-inside',
+    path: `/app.html?library=6${folders}`,
+    ready: '폴더 · 6권',
+    clicks: [['button', '소설 폴더 · 6권']],
+    turn: 'Enter',
+    until: '묶음 안으로 들어갑니다.',
+    width: 960,
+    height: 1200,
+  },
+  {
+    name: 'folder-info',
+    path: `/app.html?library=6${folders}`,
+    ready: '폴더 · 6권',
+    press: '소설 묶음 정보',
+    opens: '묶음 정보',
+    height: 2000,
+  },
+  {
+    name: 'folder-dissolve',
+    path: `/app.html?library=6${folders}`,
+    ready: '폴더 · 6권',
+    press: '소설 묶음 정보',
+    opens: '묶음 정보',
+    clicks: [['button', '묶음 풀기']],
+    until: '하위 폴더의 묶음 1개도 함께 풀립니다.',
+    height: 1100,
+  },
+  // 폴더의 묶음에서 뺀 책. 원래 폴더로 되돌릴 수 있다.
+  {
+    name: 'folder-put-back',
+    path: `/app.html?library=6${folders}&taken=2`,
+    ready: '폴더 · 5권',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    height: 2000,
   },
   {
     name: 'next-file-page',

@@ -2,6 +2,7 @@
 
 mod bookmark;
 mod finished;
+mod folders;
 mod format;
 mod groups;
 mod overlap;

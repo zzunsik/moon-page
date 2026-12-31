@@ -6,7 +6,7 @@
   import { percentOf } from '../reading-status';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
-  import { entryBooks, entryTitle, isGroup, type Entry } from '../work-entries';
+  import { entryTitle, groupStatus, isGroup, type Entry } from '../work-entries';
   import Cover from './Cover.svelte';
   import GroupCover from './GroupCover.svelte';
   import Icon from './Icon.svelte';
@@ -58,7 +58,7 @@
         <GroupCover {group} />
         <div class="name">
           <h3>{entryTitle(group)}</h3>
-          <p>{text('group.status', { count: entryBooks(group).length })}</p>
+          <p>{groupStatus(group)}</p>
         </div>
       </div>
       <p class="status">{text('group.details')}</p>

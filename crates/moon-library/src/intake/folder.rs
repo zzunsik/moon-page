@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::fs::{self, DirEntry};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::path_text;
 use crate::jobs::Cancel;
@@ -62,24 +62,30 @@ pub struct FolderProgress {
 /// 숨김 파일과 폴더도 그렇다. `folder` 자신은 숨김이어도 훑는다.
 /// 텍스트인지는 책으로 열 때 안다. 내용을 읽으면 클라우드에만 있는 파일을 모두 내려받게 된다.
 ///
+/// 다 훑으면 폴더를 묶음으로 등록하고 이미 있던 책까지 넣는다(LIB-13). 상한에 걸렸거나 읽지 못한 것이 있으면
+/// 넣은 책만으로 등록한다. 취소하면 등록하지 않는다.
+///
 /// # Errors
 ///
-/// 저장소를 쓸 수 없으면 오류다. 그 앞의 파일은 이미 넣었을 수 있다.
+/// 저장소를 쓸 수 없으면 오류다. 그 앞의 파일은 이미 넣었을 수 있다. 폴더는 등록하지 않는다.
 pub fn add_folder<D: Databases>(
     dbs: &D,
     folder: &Path,
     cancel: &Cancel,
     mut on_progress: impl FnMut(FolderProgress),
 ) -> Result<FolderIntake, D::Error> {
+    // 끝의 구분자와 겹친 구분자를 뺀다. 남으면 같은 파일의 경로가 달라져 책이 둘이 된다.
+    let root: PathBuf = folder.components().collect();
     let mut adding = Adding {
         dbs,
         intake: FolderIntake::default(),
         seen: HashSet::new(),
         waiting: Vec::with_capacity(BATCH),
+        found: Vec::new(),
     };
     let mut scanned = 0;
     let mut too_deep = false;
-    let mut folders = VecDeque::from([(folder.to_owned(), 1)]);
+    let mut folders = VecDeque::from([(root.clone(), 1)]);
     while let Some((folder, depth)) = folders.pop_front() {
         for entry in adding.list(&folder, cancel) {
             if cancel.is_cancelled() {
@@ -104,6 +110,7 @@ pub fn add_folder<D: Databases>(
                 scanned += 1;
                 if scanned % BATCH == 0 {
                     if !adding.flush()? {
+                        adding.register(&root)?;
                         return Ok(adding.intake);
                     }
                     on_progress(adding.progress(scanned));
@@ -118,6 +125,7 @@ pub fn add_folder<D: Databases>(
     if adding.flush()? && too_deep {
         adding.intake.limit = Some(FolderLimit::Depth);
     }
+    adding.register(&root)?;
     Ok(adding.intake)
 }
 
@@ -128,6 +136,8 @@ struct Adding<'a, D> {
     seen: HashSet<BookId>,
     /// 아직 저장소에 넣지 않은 파일.
     waiting: Vec<(String, Stamp)>,
+    /// 서재에 있는 파일과 그 책. 다 훑은 뒤 폴더를 등록할 때 쓴다.
+    found: Vec<(String, BookId)>,
 }
 
 impl<D: Databases> Adding<'_, D> {
@@ -183,7 +193,15 @@ impl<D: Databases> Adding<'_, D> {
         if !all {
             self.intake.limit = Some(FolderLimit::Count);
         }
+        let paths = files.into_iter().map(|(path, _)| path);
+        self.found
+            .extend(paths.zip(books).map(|(path, (book, _))| (path, book)));
         Ok(all)
+    }
+
+    fn register(&self, root: &Path) -> Result<(), D::Error> {
+        self.dbs
+            .with_store(|store| store.register_folder(root, &self.found))
     }
 
     fn progress(&self, scanned: usize) -> FolderProgress {

@@ -230,7 +230,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다. 묶음이 있으면 `groups: { group, title }[]`(이름 순, 빈 것도 있음)가 있고, 묶음에 든 칸에는 그 번호 `group`이 있다. `items`에는 묶음에 든 것도 모두 있고, 묶음마다 모으는 일은 웹뷰가 한다(#228) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다. 묶음이 있으면 `groups: { group, title, parent?, folder? }[]`(이름 순, 빈 것도 있음)가 있고, 묶음에 든 칸에는 그 번호 `group`이 있다. `folder`는 폴더에서 온 묶음, `parent`는 바로 위 폴더의 묶음이다. 파일이 있는 폴더의 묶음에 들어 있지 않은 칸에는 그 번호 `folder_group`이 있다. `items`에는 묶음에 든 것도 모두 있고, 묶음마다 모으는 일은 웹뷰가 한다(#228) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
 | `library_book_chapter` | `book` | `string \| null`. 서재에 있는 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다. 서재에서 고른 책에만 묻는다. 책마다 색인을 읽어야 해 목록에 넣지 않는다(NF-PERF-11) | `invalid_input`(서재에 없는 책), `db_*` | LIB-01 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
@@ -245,6 +245,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `group_create` | `title: string, books: BookId[]` | `GroupId`. 묶음을 만들어 책을 넣는다. 다른 묶음에 있던 책은 옮기고, 작품에 든 책이면 작품이 통째로 들어간다 | `input_too_long`(500자 넘음), `invalid_input`(빈 이름, 책이 없거나 되풀이됨, 서재에 없는 책) | LIB-13 |
 | `group_put` | `group: GroupId, books: BookId[]` | 없음. 위와 같이 넣는다 | `invalid_input`(없는 묶음, 폴더에서 온 묶음, 잘못된 책) | LIB-13 |
 | `group_take_out` | `books: BookId[]` | 없음. 묶음에 없는 책은 그대로 둔다 | `invalid_input`(잘못된 책) | LIB-13 |
+| `group_put_back` | `books: BookId[]` | 없음. 파일이 있는 폴더의 묶음에 넣고 사용자가 정한 표시를 지운다 | `invalid_input`(잘못된 책, 폴더가 묶음이 아닌 책) | LIB-13 |
 | `group_rename` | `group: GroupId, title: string` | 없음 | `input_too_long`, `invalid_input`(빈 이름, 없는 묶음, 폴더에서 온 묶음) | LIB-13 |
 | `group_dissolve` | `group: GroupId` | 없음. 책, 작품, 위치, 북마크는 그대로다 | `invalid_input`(없는 묶음) | LIB-13 |
 
@@ -672,7 +673,7 @@ flowchart TD
 | `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL, `finished_at` INTEGER NULL(`0002_finished.sql`. 처음 다 읽은 때), `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
 | `book_path` | `id` PK AUTOINCREMENT, `book_id` FK, `path` TEXT, `path_key` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). `path`는 받은 그대로(파일 열기용), `path_key`는 아래 규칙으로 정규화한 값(같은 경로 판정용). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
 | `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at`, `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11, LIB-13 |
-| `shelf_group` | `id` PK AUTOINCREMENT, `title` TEXT, `parent_id` INTEGER NULL FK(지우면 함께 지움), `path` TEXT NULL, `path_key` TEXT NULL UNIQUE, `kept` INTEGER, `created_at`(`0003_groups.sql`) | 서재의 묶음. 직접 만든 것은 `path`가 NULL이다. 폴더에서 온 것의 `path`, `parent_id`, `kept`는 #228의 다음 PR이 쓴다 | LIB-13 |
+| `shelf_group` | `id` PK AUTOINCREMENT, `title` TEXT, `parent_id` INTEGER NULL FK(지우면 함께 지움), `path` TEXT NULL, `path_key` TEXT NULL UNIQUE, `kept` INTEGER, `created_at`(`0003_groups.sql`) | 서재의 묶음. 직접 만든 것은 `path`가 NULL이다. 폴더에서 온 것은 `path`가 있고 `parent_id`가 바로 위 폴더다. `kept`는 폴더가 바뀐 것을 알아채는 PR(#228)이 쓴다 | LIB-13 |
 | `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신. `updated_at`은 위치를 적은 때이고, 책을 닫거나 앱을 끝낼 때도 적는다(#225) | READ-01, DATA-02 |
 | `bookmark` | `id` PK AUTOINCREMENT, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
@@ -708,6 +709,11 @@ flowchart TD
   - 서재에서 뺀(숨긴) 책은 칸을 지킨다. 다시 넣으면 그 묶음에 있다.
   - 여는 동안 책의 줄을 지우거나 합치면(5.2절) 남는 책이 묶음에 없고 사용자가 뺀 적도 없을 때만 지운 책의 묶음을 잇는다. 잘못 고른 책이었으면(F-2) 진짜 책에 넘기고 고른 책은 열기 전으로 되돌린다. 확인하는 동안 사용자가 바꾼 것은 따른다. 같은 경로의 파일이 다른 글로 바뀌어 새 책이 되면 앞의 책과 같은 묶음에 둔다. 다시 찾기로 없어지는 책도 같은 규칙이다.
   - `kept`는 폴더가 바뀌었을 때 [유지]를 골랐다는 표시다. 이름과 자리(`title`, `parent_id`)가 `path`와 달라도 폴더를 다시 추가할 때 고치지 않는다. 이 표시가 없으면, 먼저 추가한 하위 폴더를 상위 폴더 아래로 옮겨야 하는 경우와 가를 수 없다.
+  - 폴더의 묶음(`store/books/folders.rs`)은 폴더를 끝까지 훑은 뒤 트랜잭션 하나로 등록하고 책을 넣는다. 멈추거나 저장에 실패하면 등록하지 않는다. 먼저 넣은 책은 남고, 다시 추가하면 묶인다. 상한에 걸렸거나 일부를 읽지 못했으면 넣은 책만으로 등록한다.
+    - 책이 있는 폴더와, 추가한 폴더까지의 위 폴더만 적는다. 폴더는 `path_key`로 견준다. 드라이브나 공유 폴더의 맨 위는 이름이 없어 `C:`나 공유 이름을 쓴다.
+    - 등록한 폴더의 위나 아래를 따로 추가하면 하나로 잇는다. 사이의 폴더도 적는다. 어느 것을 먼저 추가해도 결과가 같다.
+    - 책이 들 곳은 주 경로의 폴더다. 등록한 폴더가 아니면 다른 경로의 폴더를 본다. 작품은 보이는 파일이 모두 등록한 폴더에 있어야 한다. 폴더가 여럿이면 모두를 담은 가장 가까운 폴더고, 이미 그 가운데 하나에 있으면 그대로 둔다.
+    - 빈 폴더 숨기기와 "가 / 나"로 줄이기는 저장하지 않고 웹뷰가 목록을 보일 때 한다. 책은 나중에 생기거나 빠질 수 있다.
 - 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
   - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태·연재처·시기도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
   - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
@@ -869,6 +875,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 파일을 열지 않고 경로, 크기, 수정 시각만 적는다. 텍스트인지는 책으로 열 때 안다. 내용을 읽으면 클라우드에만 있는 파일을 모두 내려받게 된다. 빈 파일, 읽을 수 없는 폴더, 훑는 중에 사라진 파일은 건너뛰고 `skipped_unreadable`로 센다. 링크는 세지 않는다.
   - 숨김 폴더에는 들어가지 않고 숨김 파일은 넣지 않는다. 어느 수에도 세지 않는다. 드라이브 루트를 고르면 휴지통에 있는 `.txt`까지 책이 되기 때문이다. `$RECYCLE.BIN`, `System Volume Information`, Windows의 숨김 속성이 붙은 것을 숨김으로 본다. 점으로 시작하는 이름은 Windows가 아닌 OS에서만 숨김이다. Windows에서는 점이 숨김 표시가 아니고 탐색기에도 보인다. 시스템 속성만 있는 폴더에는 들어간다. 아이콘을 바꾼 보통 폴더에도 붙는 속성이다. 사용자가 고른 폴더 자신은 숨김이어도 훑는다.
   - 파일 100개마다 트랜잭션 하나로 넣는다. 그사이에는 저장소를 잠그지 않아 책 열기와 위치 저장이 기다리지 않는다.
+  - 다 훑으면 폴더를 묶음으로 등록한다(6.2절). 폴더의 경로는 DB에만 있고 웹뷰와 로그로 보내지 않는다. 웹뷰는 번호와 폴더 이름만 받는다.
   - 이미 있는 책의 주 경로는 바꾸지 않는다. 사용자가 그 파일을 고른 것이 아니다.
 - 원본은 `File::open`(읽기 전용)으로만 연다. 원본 경로에 쓰기·만들기·이름 바꾸기를 하는 코드가 없어야 한다. `moon-library`의 시험이 열기·색인·검색 흐름 뒤 시험 파일의 바이트와 수정 시각이 그대로인지 본다(NF-SEC-04, NF-TEST-01과 같은 검사).
 
@@ -1258,3 +1265,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-31: #268 반영. 6.3에 이어서 바꾼 키를 저장하는 방법을 적음.
 - 2026-12-31: #225 반영. 3.3에 `reader_open`이 돌려주는 `last_opened_at`과 `resumed`를, 6.2에 책을 닫거나 앱을 끝낼 때도 `updated_at`을 적는 것을 적음.
 - 2026-12-31: #228 반영. 3.3에 `group_*`와 `library_list`의 `groups`를, 6.2에 `shelf_group`과 묶음의 규칙을, 6.3에 `library.view`를 적음.
+- 2026-12-31: #228 반영. 3.3에 `group_put_back`과 폴더 묶음의 값을, 6.2와 7.4에 폴더를 등록하는 방법을 적음.

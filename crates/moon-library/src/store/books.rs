@@ -16,13 +16,13 @@ use crate::file_name;
 use crate::redact::Redacted;
 
 mod bookmarks;
+mod folders;
 mod groups;
 mod overrides;
 mod shelf;
 mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
-pub(crate) use groups::GroupRow;
 pub(crate) use overrides::Overrides;
 pub(crate) use shelf::{LastRead, ShelfRow};
 pub(crate) use works::WorkRow;

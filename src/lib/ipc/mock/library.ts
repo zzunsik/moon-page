@@ -4,7 +4,7 @@ import type { FolderResult } from '../types/FolderResult';
 import type { LibraryItem } from '../types/LibraryItem';
 import type { LibrarySort } from '../types/LibrarySort';
 import type { LibraryView } from '../types/LibraryView';
-import { noGroups, type MockGroups } from './groups';
+import { mockHome, noGroups, type MockGroups, type MockTree } from './groups';
 import { gather, type MockWork } from './works';
 
 /** 오늘에서 `daysAgo`일 전의 그 시각. 언제 시험해도 화면에 같은 글이 나온다. */
@@ -69,7 +69,12 @@ export function mockLibrary(
     // 한 권만 보이는 작품의 책도 작품의 묶음에 있다.
     const work = item.work?.work ?? works.find(({ books }) => books.includes(item.book))?.work;
     const group = work === undefined ? shelves.books[item.book] : shelves.works[work];
-    return group === undefined ? item : { ...item, group };
+    const home = mockHome(shelves, works, books, item.book);
+    return {
+      ...item,
+      ...(group !== undefined && { group }),
+      ...(home !== undefined && home !== group && { folder_group: home }),
+    };
   });
   if (sort === 'title') items.sort((a, b) => byCodePoint(titleKey(a), titleKey(b)));
   const groups = [...shelves.groups].sort((a, b) =>
@@ -151,6 +156,8 @@ export interface MockFolder {
   fresh?: number;
   /** 8단계보다 깊은 폴더가 있다. */
   deep?: boolean;
+  /** 폴더에 든 책과 하위 폴더. 새로 넣은 책의 번호는 서재의 마지막 번호 다음부터다. */
+  tree?: MockTree;
 }
 
 /**

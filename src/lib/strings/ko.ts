@@ -111,6 +111,8 @@ export const ko = {
   'work.group.place.none': '작품은 묶음 밖에 놓입니다.',
 
   'group.status': '묶음 · {count}권',
+  'group.status.folder': '폴더 · {count}권',
+  'group.nested': '{outer} / {inner}',
   'group.inside': '책',
   'group.empty': '묶음에 책이 없습니다.',
   'group.details': '두 번 누르거나 Enter를 누르면 묶음 안으로 들어갑니다.',
@@ -125,6 +127,10 @@ export const ko = {
   'group.put.other': '다른 묶음에 넣기',
   'group.in': '"{title}" 묶음에 있습니다.',
   'group.take_out': '묶음에서 빼기',
+  'group.folder.of': '파일은 "{title}" 폴더에 있습니다.',
+  'group.put_back': '폴더 묶음으로 되돌리기',
+  'group.folder.note':
+    '폴더를 추가해 생긴 묶음입니다. 이름은 폴더 이름과 같습니다. 새로 생긴 파일은 폴더를 다시 추가하면 들어옵니다.',
   'group.pick': '묶음에 넣을 책을 고르세요.',
   'group.pick.add': '"{title}" 묶음에 넣을 책을 고르세요.',
   'group.choose': '넣을 묶음',
@@ -133,6 +139,8 @@ export const ko = {
   'group.dissolve': '묶음 풀기',
   'group.dissolve.title': '묶음을 풀까요?',
   'group.dissolve.note': '책과 작품, 읽던 위치, 북마크는 서재에 그대로 남습니다.',
+  'group.dissolve.folders': '안에 있는 하위 폴더의 묶음 {count}개도 함께 풀립니다.',
+  'group.dissolve.again': '원본 폴더와 파일은 그대로고, 폴더를 다시 추가하면 다시 묶입니다.',
 
   'next.finished': '{name} 파일을 다 읽었습니다.',
   'next.file': '다음 파일: {name}',

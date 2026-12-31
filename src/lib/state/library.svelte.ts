@@ -3,6 +3,7 @@ import {
   groupDissolve,
   groupPut,
   groupRename,
+  groupPutBack,
   groupTakeOut,
   libraryList,
   libraryRelocate,
@@ -126,6 +127,11 @@ export class LibraryState {
   /** 책을 묶음에서 뺀다. 뺐는지를 돌려준다. */
   takeOutOfGroup(books: number[]): Promise<boolean> {
     return this.#change(() => groupTakeOut(books));
+  }
+
+  /** 책을 파일이 있는 폴더의 묶음으로 되돌린다. 되돌렸는지를 돌려준다. */
+  putBackInFolder(books: number[]): Promise<boolean> {
+    return this.#change(() => groupPutBack(books));
   }
 
   /** 묶음의 이름을 고친다. 너무 길면 알리지 않고 `too_long`을 돌려준다. */

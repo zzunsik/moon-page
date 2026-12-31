@@ -9,6 +9,8 @@
     label: string;
     /** 무엇을 고르는지. */
     message: string;
+    /** `message`에 든 작품이나 묶음의 이름. 길면 한 줄에서 줄인다. */
+    name?: string;
     /** 고른 뒤에 누를 단추의 글. */
     confirm: string;
     /** 고른 권수. */
@@ -19,7 +21,14 @@
     oncancel: () => void;
   }
 
-  let { label, message, confirm, count, enough, onconfirm, oncancel }: Props = $props();
+  let { label, message, name, confirm, count, enough, onconfirm, oncancel }: Props = $props();
+
+  /** 이름의 앞, 이름, 이름의 뒤. */
+  const parts = $derived.by(() => {
+    const at = name ? message.indexOf(name) : -1;
+    if (!name || at < 0) return [message];
+    return [message.slice(0, at), name, message.slice(at + name.length)];
+  });
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
@@ -33,7 +42,11 @@
 
 <div class="bar" role="group" aria-label={label} data-theme={activeTheme.base}>
   <p>
-    {message}
+    {#if parts.length > 1}
+      {parts[0]}<span class="name" title={parts[1]}>{parts[1]}</span>{parts[2]}
+    {:else}
+      {message}
+    {/if}
     <span role="status">{text('work.picked', { count })}</span>
   </p>
   <Button kind="ghost" onclick={oncancel}>{text('action.cancel')}</Button>
@@ -68,7 +81,17 @@
     word-break: keep-all;
   }
 
-  span {
+  /* 이름은 500자까지 쓸 수 있다. 막대가 커지면 아래에 있는 초점을 가린다. 따옴표는 이름과 같은 줄에 남긴다. */
+  .name {
+    display: inline-block;
+    max-width: calc(100% - 2em);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
+  }
+
+  [role='status'] {
     margin-left: var(--space-8);
     color: var(--muted);
     white-space: nowrap;
