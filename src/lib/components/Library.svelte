@@ -523,6 +523,8 @@
   async function put(to: number | string): Promise<'done' | 'too_long'> {
     if (!picking) return 'done';
     const books = inPickedOrder().flatMap(entryBooks);
+    // 답을 기다리는 동안 고르기를 그만둘 수 있다.
+    const [first] = picking.picked;
     let group = to;
     if (typeof group === 'string') {
       const created = await library.createGroup(group, books);
@@ -532,7 +534,6 @@
     } else if (!(await library.putInGroup(group, books))) {
       return 'done';
     }
-    const [first] = picking.picked;
     picking = null;
     if (!inside) selected = shelves === 'groups' ? groupKey(group) : first;
     // 어느 묶음에 몇 권이 들었는지 바로 보인다. 모든 책을 보고 있으면 묶음의 칸이 없다.

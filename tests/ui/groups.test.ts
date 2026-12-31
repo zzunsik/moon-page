@@ -541,6 +541,18 @@ test.describe('깨 보기', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
+  test('넣는 답이 늦을 때 고르기를 그만둬도 넣은 결과가 보인다', async ({ page }) => {
+    await openLibrary(page, `${grouped}&group_ms=300`);
+    await cell(page, 'group-1').press('Alt+Enter');
+    await button(page, '책 더하기').click();
+    await checkbox(page, /^달빛 정류장/).click();
+    await confirmPicked(page).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await expect(panel(page, '묶음 정보')).toContainText('묶음 · 3권');
+    await expect(titles(page)).toHaveCount(4);
+  });
+
   test('묶음 안에서 시작한 고르기를 그만두면 그 안으로 돌아온다', async ({ page }) => {
     await openLibrary(page, grouped);
     await cell(page, 'group-1').press('Enter');
