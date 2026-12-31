@@ -224,7 +224,9 @@
     await tick();
     // 작품 안에는 이어 읽기 카드가 없다.
     const last = inside ? undefined : library.current?.continue?.item;
-    const entry = lastEntry();
+    // 읽는 동안 그 파일이 작품에서 빠졌으면 이어 읽을 파일을 고른다.
+    const entry =
+      lastEntry() ?? items.find((item) => inside && entryBooks(item).includes(inside.book));
     const other = entry && (!last || entryKey(entry) !== entryKey(last)) ? entry : null;
     if (other) await grid?.draw(other);
     const button =
@@ -294,7 +296,10 @@
     await grid?.place(item, top);
     // 그사이 창이나 목록이 바뀌어 화면 밖이면 보이게 한다.
     const { top: now, bottom } = button?.getBoundingClientRect() ?? { top: 0, bottom: 1 };
-    if (now >= window.innerHeight || bottom <= 0) button?.scrollIntoView({ block: 'nearest' });
+    // 단추만 보이면 고른 표시가 잘려 칸을 스크롤한다.
+    if (now >= window.innerHeight || bottom <= 0) {
+      button?.closest('li')?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function closeEntryPanel() {
