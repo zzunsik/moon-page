@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { BookEvent } from '../../src/lib/ipc/types/BookEvent';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
+import { focusReturned, visible } from './reading';
 import { expect, test } from './screens';
 
 const book = mockBook('short');
@@ -266,6 +267,42 @@ test('단추에 초점을 둔 채 넘겨도 이어서 넘길 수 있다', async 
   await page.keyboard.press('Space');
   await expect.poll(() => position(page)).toBeGreaterThan(next);
 });
+
+for (const mode of ['page', 'scroll'] as const) {
+  for (const [name, target, key] of [
+    ['넘겨', '처음부터', 'PageDown'],
+    ['닫아', '닫기', 'Enter'],
+  ] as const) {
+    // 키는 창에서 들어 초점을 잃어도 넘어간다. 화면 읽기 프로그램이 읽을 줄이 초점을 받는지 따로 본다(#216).
+    test(`단추에 있던 초점이 ${name} 사라지면 읽는 곳이 보이는 첫 줄로 간다: ${mode}`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        document.addEventListener('focusin', ({ target }) => {
+          const line = target as HTMLElement;
+          if (line.closest('[data-p]')) document.documentElement.dataset.line = line.textContent;
+        });
+      });
+      const line = () => page.evaluate(() => document.documentElement.dataset.line ?? '');
+      await openRead(page, '', { 'reader.mode': mode });
+      // 책을 열 때도 첫 줄이 초점을 받는다. 그것이 끝난 뒤부터 본다.
+      await expect.poll(line).not.toBe('');
+      await focusReturned(page);
+      await notice(page).getByRole('button', { name: target }).focus();
+      await page.evaluate(() => delete document.documentElement.dataset.line);
+
+      await page.keyboard.press(key);
+      await expect(notice(page)).toHaveCount(0);
+      await expect.poll(line, '읽을 줄이 초점을 받지 못했다').not.toBe('');
+      // 읽는 줄은 화면의 줄보다 길어 앞쪽에서 시작했을 수 있다.
+      const first = (await visible(page)).text.slice(0, 12);
+      expect((await line()).replace(/\s/g, '')).toContain(first);
+      await focusReturned(page);
+      if (key === 'PageDown') expect(await position(page)).toBeGreaterThan(READ);
+      else expect(await position(page)).toBe(READ);
+    });
+  }
+}
 
 test('처음부터를 두 번 눌러도 책의 처음에 머문다', async ({ page }) => {
   await openRead(page);

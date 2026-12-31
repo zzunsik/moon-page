@@ -74,6 +74,7 @@ describe('이어 읽는 자리', () => {
     ['책의 처음에 있던 책', { ...book(night), resumed: undefined }],
     ['5분 전에 닫은 책', book(minutes(5))],
     ['오래 읽고 5분 전에 닫은 책', book(minutes(120), minutes(5))],
+    ['9분 59초 전에 닫은 책', book(minutes(120), minutes(10) + 1_000)],
     ['방금 닫고 시계를 1분 뒤로 맞춘 책', book(minutes(-1))],
   ])('%s에는 알리지 않는다', (_, ready) => {
     expect(resumedMessage(ready, '제3장', now)).toBeNull();
