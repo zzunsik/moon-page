@@ -221,6 +221,23 @@
     await tick();
   }
 
+  /** 그려 둔 칸을 창의 위쪽에서 `top`(px)에 둔다. 스크롤한 곳의 줄을 그려 재면 자리가 달라져 되풀이한다. */
+  export async function place(item: LibraryItem, top: number): Promise<void> {
+    const key = entryKey(item);
+    for (let i = 0; i < 5; i += 1) {
+      const cell = list && cells().find((each) => each.dataset.entry === key);
+      if (!cell) return;
+      const off = cell.getBoundingClientRect().top - top;
+      if (Math.abs(off) < 1) return;
+      const before = window.scrollY;
+      window.scrollBy(0, off);
+      // 문서의 끝이라 더 갈 수 없다.
+      if (window.scrollY === before) return;
+      settle();
+      await tick();
+    }
+  }
+
   function onfocusin({ target }: FocusEvent) {
     const cell = (target as Element).closest('li');
     if (!cell?.dataset.entry) return;

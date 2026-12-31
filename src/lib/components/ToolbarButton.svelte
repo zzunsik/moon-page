@@ -17,7 +17,7 @@
     icon: Snippet;
   }
 
-  let { label, shortcut, open, pressed, showLabel = false, icon, ...rest }: Props = $props();
+  let { label, title, shortcut, open, pressed, showLabel = false, icon, ...rest }: Props = $props();
 
   const key = $derived(shortcut ? keys.current.keyText(shortcut) : null);
 </script>
@@ -28,7 +28,7 @@
   aria-label={label}
   aria-expanded={open}
   aria-pressed={pressed}
-  title={key === null ? label : `${label} ${key}`}
+  title={title ?? (key === null ? label : `${label} ${key}`)}
 >
   {@render icon()}
   {#if showLabel}<span>{label}</span>{/if}

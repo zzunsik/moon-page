@@ -104,6 +104,17 @@ export const screens = [
   },
   // 작품. 고르기와 묶기 대화 상자는 단추를 차례로 눌러 연다.
   { name: 'work-card', path: '/app.html?library=6&works', ready: '모든 책' },
+  // 작품 안. 머리에 나가는 단추와 작품 이름이 있고 파일마다 한 칸이다. 글자 200%까지 다 담는 높이다.
+  {
+    name: 'work-inside',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    clicks: [['button', '소금바람 연대기 작품 2/3 파일 · 49%']],
+    turn: 'Enter',
+    until: '읽던 장',
+    width: 960,
+    height: 1200,
+  },
   {
     name: 'work-info',
     path: '/app.html?library=6&works',
@@ -379,6 +390,7 @@ const contrastScreens: readonly Screen['name'][] = [
   'library',
   'library-selected',
   'book-info',
+  'work-inside',
   'work-info',
   'work-pick',
   'next-file-page',
