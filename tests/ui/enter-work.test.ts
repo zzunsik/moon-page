@@ -113,6 +113,47 @@ for (const [how, leave] of [
   });
 }
 
+for (const [where, by] of [
+  ['아래로', 3000],
+  ['위로', -3000],
+] as const) {
+  test(`초점만 두고 ${where} 멀리 스크롤한 뒤 들어갔다 나오면 칸이 창 안에 다 보인다`, async ({
+    page,
+  }) => {
+    await page.goto('/app.html?library=300&varied&settings={"library.sort":"added"}');
+    await expect(button(page, '이어 읽기')).toBeFocused();
+    await makeWork(page, '지어낸 이야기 6 연작', [150, 151, 152]);
+    await page.getByLabel('정렬').selectOption('title');
+    await expect(page.locator('li[aria-setsize="298"]').first()).toBeVisible();
+    for (let i = 0; i < 60 && !(await work(page).count()); i += 1) {
+      await page.evaluate(() => scrollBy(0, 500));
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+    }
+    await work(page).click();
+    const from = await scrolled(page);
+    await page.mouse.wheel(0, by);
+    await expect.poll(async () => Math.abs((await scrolled(page)) - from)).toBeGreaterThan(2000);
+    await expect(work(page)).not.toBeInViewport();
+    await expect(work(page)).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(heading(page)).toHaveText('지어낸 이야기 6 연작');
+    await page.keyboard.press('Backspace');
+
+    await isOutside(page);
+    // 고른 표시는 칸의 둘레 밖에 그린다. 그 선까지 창 안에 있다.
+    const hidden = () =>
+      page.locator('[data-entry="work-1"]').evaluate((cell) => {
+        const { top, bottom } = cell.getBoundingClientRect();
+        const out = -parseFloat(getComputedStyle(cell, '::before').top);
+        return Math.max(0, out - top, bottom + out - innerHeight);
+      });
+    await expect.poll(hidden).toBe(0);
+    await page.waitForTimeout(200);
+    expect(await hidden()).toBe(0);
+  });
+}
+
 test('일부만 보이던 작품에 들어갔다 나와도 스크롤이 그대로다', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 500 });
   await openLibrary(page);
@@ -245,6 +286,43 @@ test.describe('남은 누름', () => {
   });
 });
 
+test.describe('터치', () => {
+  test.use({ hasTouch: true });
+
+  for (const count of [2, 3]) {
+    test(`작품을 ${count}번 두드리면 들어가고 파일은 열리지 않는다`, async ({ page }) => {
+      await openLibrary(page);
+      // 들어간 뒤 첫 파일이 올 자리와 겹치게 작품 칸을 옮긴다.
+      await work(page).dblclick();
+      const first = (await file(page, 7).boundingBox())!;
+      await page.keyboard.press('Backspace');
+      await isOutside(page);
+      const cell = (await work(page).boundingBox())!;
+      const move = (transform: string) =>
+        page.evaluate(
+          (transform) => (document.querySelector<HTMLElement>('main')!.style.transform = transform),
+          transform,
+        );
+      await move(`translate(${first.x - cell.x}px, ${first.y - cell.y}px)`);
+      // 앞의 두 번 누르기에서 이어지지 않게 간격을 넘긴다.
+      await page.waitForTimeout(700);
+      const client = await page.context().newCDPSession(page);
+      const touchPoints = [{ x: first.x + 70, y: first.y + 100 }];
+      for (let at = 1; at <= count; at += 1) {
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        if (at === 2) await move('');
+      }
+
+      await isInside(page);
+      await page.waitForTimeout(100);
+      expect(await calls(page)).toEqual([]);
+      await expect(file(page, 8)).toBeFocused();
+      await expect(file(page, 8)).toHaveAttribute('aria-current', 'true');
+    });
+  }
+});
+
 test('Esc는 대화 상자, 고르기, 패널, 안에서 나오기, 전체 화면 순으로 하나씩 닫는다', async ({
   page,
 }) => {
@@ -344,6 +422,27 @@ test('작품 정보에서 연 책 정보는 작품 정보로, 칸에서 연 것�
   await expect(file(page, 9)).toBeFocused();
 });
 
+test('안에서 여러 파일을 넣으면 서재에 넣었다고 알린다', async ({ page }) => {
+  await openLibrary(page);
+  await work(page).dblclick();
+  await isInside(page);
+  const add = (added: number, existing: number) =>
+    page.evaluate((detail) => dispatchEvent(new CustomEvent('app-event', { detail })), {
+      type: 'files_added',
+      added,
+      existing,
+      failed: 0,
+    });
+  const band = page.getByRole('status').locator('.band p');
+  await add(3, 0);
+  await expect(band).toHaveText('서재에 3권을 넣었습니다.');
+  await add(0, 3);
+  await expect(band).toHaveText('3권은 이미 서재에 있어 뺐습니다.');
+  // 작품 안은 그대로다.
+  await expect(heading(page)).toHaveText('소금바람 연대기');
+  await expect(titles(page)).toHaveCount(3);
+});
+
 test('작품 정보에서 순서를 바꾸면 안의 칸도 따라 바뀐다', async ({ page }) => {
   await openLibrary(page);
   await work(page).dblclick();
@@ -420,6 +519,31 @@ test.describe('들어가 있던 작품이 바뀌면', () => {
       /^(이어 읽기|소금바람 연대기 201-250화 .*)$/,
     );
   });
+
+  for (const [how, change] of [
+    [
+      '서재에서 빠졌으면',
+      (page: Page) => invoke(page, 'library_remove', { book: 9, deleteHistory: false }),
+    ],
+    ['다른 작품으로 옮겨졌으면', (page: Page) => makeWork(page, '밤 연작', [4, 9])],
+  ] as const) {
+    test(`읽는 동안 그 파일만 ${how} 안의 이어 읽을 파일을 고른다`, async ({ page }) => {
+      await openLibrary(page);
+      await work(page).dblclick();
+      await file(page, 9).dblclick();
+      await expect(page.locator('.view [data-seg]').first()).toBeAttached();
+      await change(page);
+      await page.keyboard.press('Control+w');
+
+      await expect(heading(page)).toHaveText('소금바람 연대기');
+      await expect(titles(page)).toHaveText(names.slice(0, 2));
+      await expect(file(page, 8)).toBeFocused();
+      await expect(file(page, 8)).toHaveAttribute('aria-current', 'true');
+      await expect(current(page)).toHaveCount(1);
+      await page.keyboard.press('Backspace');
+      await isOutside(page);
+    });
+  }
 
   test('없는 파일을 열면 알리고, 닫으면 안의 그 파일이다', async ({ page }) => {
     await openLibrary(page, '&works_missing=9');
