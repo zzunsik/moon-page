@@ -375,9 +375,18 @@ test.describe('들어가 있던 작품이 바뀌면', () => {
     await expect(file(page, 8)).toBeFocused();
     await expect(file(page, 8)).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('li')).toHaveCount(9);
-    // 다시 묶어도 저절로 들어가지 않는다.
-    await page.keyboard.press('Escape');
+    // 다시 묶어도 저절로 들어가지 않고, 들어가면 새 작품이다.
+    await button(page, `${names[1]} 책 정보`).click();
+    await button(page, '작품으로 묶기').click();
+    await page.getByRole('checkbox', { name: /^별을 세는 밤/ }).click();
+    await button(page, '묶기').click();
+    await page.getByLabel('작품 제목').fill('밤 연작');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('complementary', { name: '작품 정보' })).toBeVisible();
     await expect(heading(page)).toHaveText('서재');
+    await work(page).dblclick();
+    await expect(heading(page)).toHaveText('밤 연작');
+    await expect(titles(page)).toHaveCount(2);
   });
 
   test('파일을 빼면 안에 남고, 한 권만 남으면 서재로 나온다', async ({ page }) => {
