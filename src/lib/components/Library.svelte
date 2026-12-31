@@ -9,6 +9,7 @@
   import { files } from '../state/files.svelte';
   import { folder } from '../state/folder.svelte';
   import { library } from '../state/library.svelte';
+  import { movedFolders } from '../state/moved-folders.svelte';
   import { settings } from '../state/settings.svelte';
   import { view, type Entered } from '../state/view.svelte';
   import { text } from '../strings/ko';
@@ -241,6 +242,8 @@
     await lastBookWritten();
     await library.load(sort);
     markLibrary();
+    // 기다리지 않는다. 느린 드라이브에서는 몇 초 걸린다.
+    void movedFolders.check();
     await focusBook();
     arrived = true;
     // 책이 다 열리기 전에 나왔으면 목록을 먼저 보이고, 열린 뒤에 한 번 더 받는다.
@@ -294,7 +297,8 @@
     if (narrowed && document.activeElement !== document.body) void untrack(keepFocus);
   });
 
-  async function keepFocus() {
+  /** 초점이 있던 것이 사라졌으면 고른 칸이나 제목으로 옮긴다. */
+  export async function keepFocus() {
     await tick();
     // 기다리는 동안 책이 열려 서재가 사라졌다.
     if (!body) return;

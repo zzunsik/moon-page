@@ -1,5 +1,5 @@
 use moon_library::{intake, open};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// 서재 화면이 보이는 것.
@@ -154,6 +154,72 @@ pub enum FolderLimit {
     Depth,
     /// 새 책 10,000권에서 멈췄다.
     Count,
+}
+
+/// 등록한 폴더를 살펴본 결과.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct FolderCheck {
+    /// 새 자리를 알아낸 폴더. 위 폴더와 아래 폴더가 함께 바뀌었으면 맨 위의 것만 있다.
+    pub moved: Vec<MovedFolder>,
+    /// 제자리에 없는 폴더의 묶음. `moved`의 것도 있다. 드라이브가 빠졌거나 연결이 끊긴 것은 없다.
+    #[ts(type = "number[]")]
+    pub lost: Vec<i64>,
+}
+
+/// 이름이 바뀌거나 옮겨진 폴더.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct MovedFolder {
+    /// 이 변경의 번호. 답할 때 돌려준다. 폴더가 또 바뀌면 다른 번호다.
+    pub change: usize,
+    #[ts(type = "number")]
+    pub group: i64,
+    /// 서재에 보이는 이름.
+    pub title: String,
+    /// 새 폴더의 이름.
+    pub name: String,
+    /// 옮겨진 곳의 위 폴더의 이름. 이름만 바뀌었으면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub into: Option<String>,
+    /// 고른 폴더의 크기나 수정 시각이 전과 달라 파일 이름으로만 이은 책의 수.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub loose: Option<LooseBooks>,
+}
+
+/// 파일 이름으로만 이은 책의 수.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct LooseBooks {
+    pub linked: usize,
+    pub total: usize,
+}
+
+/// 바뀐 폴더 하나에 고른 답.
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct FolderAnswer {
+    pub change: usize,
+    /// `true`면 서재의 이름과 자리를 그대로 두고, `false`면 새 폴더를 따른다.
+    pub keep: bool,
+}
+
+impl MovedFolder {
+    pub fn new(change: usize, moved: &intake::MovedFolder) -> Self {
+        Self {
+            change,
+            group: moved.group.0,
+            title: moved.title.expose().clone(),
+            name: moved.name.expose().clone(),
+            into: moved.into.as_ref().map(|into| into.expose().clone()),
+            loose: moved.loose.map(|loose| LooseBooks {
+                linked: loose.linked,
+                total: loose.total,
+            }),
+        }
+    }
 }
 
 impl From<intake::FolderProgress> for FolderProgress {

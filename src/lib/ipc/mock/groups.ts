@@ -1,5 +1,8 @@
 import type { ErrorCode } from '../types/ErrorCode';
+import type { FolderAnswer } from '../types/FolderAnswer';
+import type { FolderCheck } from '../types/FolderCheck';
 import type { LibraryItem } from '../types/LibraryItem';
+import type { MovedFolder } from '../types/MovedFolder';
 import type { ShelfGroup } from '../types/ShelfGroup';
 import type { MockWork } from './works';
 
@@ -279,4 +282,70 @@ export function mockFollowWorks(
     next = moveOne(next, 'book', book, undefined, false);
   }
   return next;
+}
+
+/** 폴더 묶음이 등록된 경로. */
+const pathOf = (state: MockGroups, group: number) =>
+  Object.entries(state.folders).find(([, each]) => each === group)?.[0];
+
+/** `path`가 `folder`이거나 그 아래인지. */
+const isIn = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
+
+/** 제자리에 없는 폴더의 묶음. 아래의 폴더도 없다. */
+function lostGroups(state: MockGroups, moved: MovedFolder[]): number[] {
+  const gone = moved.flatMap(({ group }) => pathOf(state, group) ?? []);
+  return Object.entries(state.folders)
+    .filter(([path]) => gone.some((folder) => isIn(folder, path)))
+    .map(([, group]) => group);
+}
+
+/** `library_check_folders`의 목. `found`는 새 자리를 알아낸 폴더고 `gone`은 알아내지 못한 폴더다. */
+export function mockCheckFolders(
+  state: MockGroups,
+  found: MovedFolder[],
+  gone: MovedFolder[],
+): FolderCheck {
+  const known = ({ group }: MovedFolder) => state.groups.some((each) => each.group === group);
+  return { moved: found.filter(known), lost: lostGroups(state, [...found, ...gone]) };
+}
+
+/** 폴더가 제자리에 없어 파일을 찾을 수 없는 책. */
+export function mockLostBooks(state: MockGroups, moved: MovedFolder[]): number[] {
+  const lost = lostGroups(state, moved);
+  return Object.entries(state.files)
+    .filter(([, path]) => lost.includes(state.folders[path]))
+    .map(([book]) => Number(book));
+}
+
+/** `library_resolve_folders`의 목. 경로는 늘 새 자리를 따르고, 유지를 골랐으면 이름과 자리는 그대로다. */
+export function mockResolveFolders(
+  state: MockGroups,
+  moved: MovedFolder[],
+  answers: FolderAnswer[],
+): MockGroups {
+  const asked = answers.map(({ change }) => moved.find((each) => each.change === change)?.group);
+  if (asked.includes(undefined) || new Set(asked).size < asked.length) refuse('invalid_input');
+  return answers.reduce((next, { change, keep }) => {
+    const folder = moved.find((each) => each.change === change)!;
+    const { group, name, into } = folder;
+    const from = pathOf(next, group);
+    // 그사이 묶음을 풀었다.
+    if (from === undefined) return next;
+    const upper = next.groups.find((each) => each.folder && each.title === into)?.group;
+    const place = into === undefined ? from.split('/').slice(0, -1) : [into];
+    const to = [...place, name].join('/');
+    const follow = (path: string) => (isIn(from, path) ? to + path.slice(from.length) : path);
+    const parent = into === undefined ? find(next, group).parent : upper;
+    const shelf = { group, title: name, folder: true, ...(parent && { parent }) };
+    return {
+      ...next,
+      groups: next.groups.map((each) => (each.group === group && !keep ? shelf : each)),
+      folders: Object.fromEntries(
+        Object.entries(next.folders).map(([path, each]) => [follow(path), each]),
+      ),
+      files: Object.fromEntries(
+        Object.entries(next.files).map(([book, path]) => [book, follow(path)]),
+      ),
+    };
+  }, state);
 }

@@ -18,11 +18,14 @@ use crate::redact::Redacted;
 mod bookmarks;
 mod folders;
 mod groups;
+mod moved;
 mod overrides;
 mod shelf;
 mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
+pub(crate) use folders::{key_of as folder_key, name_of as folder_name};
+pub(crate) use moved::{FolderMove, FolderRow, MovedRows, ShelfFile, relative};
 pub(crate) use overrides::Overrides;
 pub(crate) use shelf::{LastRead, ShelfRow};
 pub(crate) use works::WorkRow;
@@ -40,7 +43,7 @@ pub struct WorkId(pub i64);
 pub struct GroupId(pub i64);
 
 /// `book_path.id`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PathId(pub i64);
 
 /// 지금 시각(유닉스 밀리초).

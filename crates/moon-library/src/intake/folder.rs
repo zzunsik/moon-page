@@ -213,7 +213,7 @@ impl<D: Databases> Adding<'_, D> {
     }
 }
 
-fn is_hidden(entry: &DirEntry) -> bool {
+pub(super) fn is_hidden(entry: &DirEntry) -> bool {
     let name = entry.file_name();
     let name = name.to_string_lossy();
     // Windows에서 점은 숨김 표시가 아니다. 탐색기에도 보인다.

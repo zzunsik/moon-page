@@ -1,6 +1,7 @@
 //! 사용자가 고른 파일과 폴더를 서재에 넣는다(`docs/architecture.md` 7.4절).
 
 mod folder;
+pub(crate) mod moved_folder;
 
 use std::io;
 use std::path::Path;
@@ -9,6 +10,7 @@ use crate::open::{Databases, OpenError, Start};
 use crate::store::{BookId, Stamp};
 
 pub use folder::{FolderIntake, FolderLimit, FolderProgress, add_folder};
+pub use moved_folder::{FolderCheck, Loose, MovedFolder, PickedFolder, check_folders, find_folder};
 
 /// 서재에 넣은 결과.
 #[derive(Debug)]

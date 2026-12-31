@@ -8,9 +8,11 @@ use moon_text::ident::aux_hash;
 
 use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
+use crate::intake::MovedFolder;
+use crate::intake::moved_folder::still_moved;
 use crate::nfc::nfc;
 use crate::redact::Redacted;
-use crate::store::{BookId, GroupId, LastRead, LibrarySort, ShelfRow};
+use crate::store::{BookId, FolderMove, GroupId, LastRead, LibrarySort, ShelfRow};
 
 /// 서재 화면이 보이는 것.
 #[derive(Debug)]
@@ -155,6 +157,40 @@ impl<D: Databases> Reader<D> {
                 self.sessions().replaced.insert(absorbed, book);
             }
             Ok(())
+        })
+    }
+
+    /// 바뀐 폴더의 새 자리를 서재에 적고, 적은 폴더의 묶음을 돌려준다. `true`면 [유지]다.
+    ///
+    /// 적기 직전에 다시 견준다. 그사이 폴더가 또 바뀌었거나 묶음을 푼 것은 빼고 적는다. 읽고 있는 책도
+    /// 새 자리에서 이어 읽는다.
+    ///
+    /// # Errors
+    ///
+    /// 저장소에 쓰지 못하면 오류고, 아무 줄도 바꾸지 않는다.
+    pub fn move_folders(
+        &self,
+        answers: &[(MovedFolder, bool)],
+    ) -> Result<Vec<GroupId>, OpenError<D::Error>> {
+        let (folders, files) =
+            self.with_store(|store| Ok((store.folders()?, store.shelf_files()?)))?;
+        let moves: Vec<FolderMove<'_>> = answers
+            .iter()
+            .filter(|(moved, _)| still_moved(moved, &folders, &files))
+            .map(|(moved, keep)| FolderMove {
+                group: moved.group,
+                from: moved.from.expose(),
+                to: moved.to.expose(),
+                keep: *keep,
+            })
+            .collect();
+        if moves.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.with_store(|store| {
+            let rows = store.move_folders(&moves)?;
+            self.sessions().follow_folders(&rows);
+            Ok(rows.groups)
         })
     }
 }

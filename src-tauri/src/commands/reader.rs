@@ -7,6 +7,7 @@ use moon_library::store::{BookId, Pick};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
+use super::moved_folder::MovedFolders;
 use crate::ipc::{
     AppError, BookEvent, Direction, EncodingPreview, ErrorCode, NextFile, OpenResult, ReadyBook,
     SeekTo, Segment, SegmentAt, Toc, ViewPos,
@@ -23,6 +24,8 @@ pub async fn reader_open(
     resume: Option<u64>,
 ) -> Result<OpenResult, AppError> {
     perf::mark("reader_open_start");
+    // 책을 여는 것이 먼저다. 서재로 돌아오면 다시 찾는다.
+    app.state::<Arc<MovedFolders>>().cancel();
     let opened = with_books(app, move |books, jobs| {
         let book = BookId(book);
         match resume {

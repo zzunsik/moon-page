@@ -20,6 +20,7 @@ use std::{env, io};
 
 use closing::Closing;
 use commands::library::FolderJob;
+use commands::moved_folder::MovedFolders;
 use files::FileRequests;
 use library::{Books, Library, SharedLibrary};
 use lifecycle::Lifecycle;
@@ -47,6 +48,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(FileRequests::default())
         .manage(FolderJob::default())
+        .manage(Arc::<MovedFolders>::default())
         .manage(Closing::default())
         // 첫 플러그인이어야 한다. 앱이 이미 떠 있으면 인자를 넘기고 여기서 프로세스를 끝낸다.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -84,6 +86,9 @@ pub fn run() {
             commands::library::library_pick_files,
             commands::library::library_add_folder,
             commands::library::library_cancel_folder,
+            commands::moved_folder::library_check_folders,
+            commands::moved_folder::library_resolve_folders,
+            commands::moved_folder::library_find_folder,
             commands::work::work_create,
             commands::work::work_add,
             commands::work::work_reorder,

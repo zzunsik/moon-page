@@ -24,8 +24,9 @@ use rusqlite::{Connection, config::DbConfig};
 pub use app_state::UpdateCheck;
 pub use backup::{DailyBackup, Day};
 pub(crate) use books::{
-    Before, BookFile, Hashed, Identified, LastRead, Opening, Overrides, PathId, Seat, Settled,
-    ShelfRow, WorkRow,
+    Before, BookFile, FolderMove, FolderRow, Hashed, Identified, LastRead, MovedRows, Opening,
+    Overrides, PathId, Seat, Settled, ShelfFile, ShelfRow, WorkRow, folder_key, folder_name,
+    relative,
 };
 pub use books::{
     BookId, Bookmark, BookmarkId, Candidate, GroupId, LastVisit, LeftWork, Pick, Position, Stamp,

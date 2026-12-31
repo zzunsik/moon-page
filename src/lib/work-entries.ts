@@ -10,6 +10,8 @@ export interface GroupEntry {
   shelf: ShelfGroup;
   /** 보이는 이름. 책 없이 하위 폴더 하나만 든 폴더는 "가 / 나"로 줄인다. 이때 `shelf`는 "가"다. */
   title: string;
+  /** 이 칸에 줄여 보이는 묶음. 바깥부터고, 줄이지 않았으면 `shelf` 하나다. */
+  line: readonly ShelfGroup[];
   /** 하위 폴더의 묶음(이름 순)과, 그 뒤의 책과 작품(서재의 정렬). */
   items: Entry[];
   /** 함께 풀리는 하위 폴더의 묶음. 책이 없어 보이지 않는 것은 세지 않는다. */
@@ -40,9 +42,13 @@ export function groupedShelf({ items, groups = [] }: LibraryView): Entry[] {
         if (folders.length === 0) return [];
         const [only] = folders;
         const title = text('group.nested', { outer: shelf.title, inner: only.title });
-        if (folders.length === 1) return [{ shelf, title, items: only.items, folders: count }];
+        if (folders.length === 1) {
+          const line = [shelf, ...only.line];
+          return [{ shelf, title, line, items: only.items, folders: count }];
+        }
       }
-      return [{ shelf, title: shelf.title, items: [...folders, ...books], folders: count }];
+      const items = [...folders, ...books];
+      return [{ shelf, title: shelf.title, line: [shelf], items, folders: count }];
     });
   return [...gather(), ...rest];
 }

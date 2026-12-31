@@ -260,7 +260,7 @@ pub(super) fn checked_title(title: &str) -> Result<&str, StoreError> {
 ///
 /// 서재에 보이는 책이 읽던 파일이거나 작품에 든 파일이면 옮기지 않는다. 옮기면 그 책이 "파일 없음"이
 /// 되거나 작품에서 한 권이 빠진다.
-fn take_file(
+pub(super) fn take_file(
     tx: &Connection,
     file: PathId,
     owner: BookId,
@@ -290,6 +290,6 @@ fn take_file(
 }
 
 /// 열어 본 기록(docs/architecture.md 5.2절).
-fn has_record(tx: &Connection, book: BookId, has_id: bool) -> Result<bool, StoreError> {
+pub(super) fn has_record(tx: &Connection, book: BookId, has_id: bool) -> Result<bool, StoreError> {
     Ok(has_id || find_position(tx, book)?.is_some())
 }

@@ -8,6 +8,7 @@
   import type { Place } from '../library-grid';
   import { percentOf, statusText } from '../reading-status';
   import { isActivation, notePress } from '../reader/press';
+  import { movedFolders } from '../state/moved-folders.svelte';
   import { text } from '../strings/ko';
   import {
     entryKey,
@@ -58,6 +59,7 @@
   /** 묶음이 아닌 책이나 작품. */
   const book = $derived(isGroup(item) ? undefined : item);
   const work = $derived(book?.work);
+  const lost = $derived(group !== undefined && movedFolders.lostIn(group) !== undefined);
   const kind = $derived(group ? 'group' : work ? 'work' : 'book');
   const title = $derived(entryTitle(item));
   const percent = $derived(book ? percentOf(work ?? book) : null);
@@ -100,7 +102,9 @@
   </span>
   <span class="title" {title}>{title}</span>
   {#if group}
-    <span class="status">{groupStatus(group)}</span>
+    <span class={['status', { warning: lost }]}>
+      {lost ? text('group.lost') : groupStatus(group)}
+    </span>
   {:else if book?.missing}
     <span class="status warning">
       {#if work}{@render badge()}{/if}{text('library.status.missing')}

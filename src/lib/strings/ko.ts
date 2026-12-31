@@ -131,6 +131,10 @@ export const ko = {
   'group.put_back': '폴더 묶음으로 되돌리기',
   'group.folder.note':
     '폴더를 추가해 생긴 묶음입니다. 이름은 폴더 이름과 같습니다. 새로 생긴 파일은 폴더를 다시 추가하면 들어옵니다.',
+  'group.lost': '폴더를 찾을 수 없음',
+  'group.lost.note':
+    '폴더가 제자리에 없어 책을 열 수 없습니다. 이름을 바꾸거나 옮겼다면 그 폴더를 고르세요.',
+  'group.lost.find': '폴더 다시 찾기',
   'group.pick': '묶음에 넣을 책을 고르세요.',
   'group.pick.add': '"{title}" 묶음에 넣을 책을 고르세요.',
   'group.choose': '넣을 묶음',
@@ -260,6 +264,22 @@ export const ko = {
   'folder.unreadable': '열 수 없는 파일이나 폴더 {count}개는 건너뛰었습니다.',
   'folder.limit.depth': '8단계보다 깊은 폴더는 건너뛰었습니다.',
   'folder.limit.count': '폴더가 커서 10,000권까지만 넣었습니다.',
+  'folder.moved.renamed': '"{title}" 폴더의 이름이 바뀌었습니다. 새 이름은 "{name}"입니다.',
+  'folder.moved.into': '"{title}" 폴더가 옮겨졌습니다. 지금은 "{into}" 안에 있습니다.',
+  'folder.moved.into.renamed':
+    '"{title}" 폴더가 옮겨졌습니다. 지금은 "{into}" 안에 있고 이름은 "{name}"입니다.',
+  'folder.moved.many': '폴더 {count}개의 이름이나 자리가 바뀌었습니다.',
+  'folder.moved.note':
+    '변경하면 서재의 묶음도 새 폴더를 따르고, 유지하면 지금 모습 그대로입니다. 어느 쪽이든 읽던 위치와 북마크는 남습니다.',
+  'folder.moved.change': '변경',
+  'folder.moved.keep': '유지',
+  'folder.moved.review': '살펴보기',
+  'folder.moved.title': '바뀐 폴더를 서재에 반영할까요?',
+  'folder.moved.choice': '서재의 묶음',
+  'folder.moved.apply': '반영하기',
+  'folder.moved.loose':
+    '파일의 크기나 수정 시각이 전과 달라, {total}권 가운데 {linked}권만 파일 이름으로 이었습니다.',
+  'folder.moved.late': '그사이 폴더가 또 바뀌어 {count}개는 서재에 반영하지 못했습니다.',
 
   'settings.title': '보기 설정',
   'settings.note': '모든 책에 똑같이 적용됩니다.',
@@ -466,6 +486,8 @@ export const ko = {
   'error.not_text.action': 'TXT 파일인지 확인하세요.',
   'error.file_in_library.title': '이미 서재에 있는 다른 책의 파일입니다.',
   'error.file_in_library.action': '다른 파일을 고르세요.',
+  'error.folder_without_books.title': '고른 폴더에 이 묶음의 책이 없습니다.',
+  'error.folder_without_books.action': '책이 들어 있는 폴더를 고르세요.',
   'error.file_changed.title': '읽는 동안 파일이 바뀌었습니다.',
   'error.file_changed.action': '"다시 열기"를 누르세요.',
   'error.io.title': '파일을 읽지 못했습니다.',
