@@ -315,6 +315,13 @@ export const screens = [
     path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
     ready: '내용이 바뀐 새 판일 수 있습니다.',
   },
+  // 읽던 책을 열었다. 포인터를 올려 두어 찍는 동안 사라지지 않게 한다(#225).
+  {
+    name: 'reader-resumed',
+    path: '/app.html?book=short&at=5000&read_days=1',
+    ready: '에서 이어 읽습니다',
+    hover: true,
+  },
   {
     name: 'reader-not-saved',
     path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
@@ -448,6 +455,7 @@ export async function openScreen(
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('hover' in screen) await page.getByText(screen.ready).hover();
   await steady(page);
   if ('key' in screen) {
     await page.keyboard.press(screen.key);

@@ -213,6 +213,11 @@
     passed = false;
   });
 
+  // 카드 쪽으로 넘겨도 읽는 자리는 마지막 쪽 그대로라 `book`은 모른다.
+  $effect(() => {
+    if (nextPage) untrack(() => book.forgetResumed());
+  });
+
   // 카드의 단추에 있던 초점을 잃지 않게 한다.
   $effect(() => {
     if (!nextPage) return;
@@ -890,7 +895,7 @@
     {#if book.ready && toastHeight === 0}
       <ProgressLine chapter={chapterTitle} progress={book.progress} margin={margin.bottom} />
     {/if}
-    <ToastBar bind:height={toastHeight} />
+    <ToastBar bind:height={toastHeight} onlost={focusBody} />
     <div class="notice" role="status">{notice}</div>
     {#if guide}<ReaderGuide onclose={() => void closeGuide()} />{/if}
   </main>

@@ -27,10 +27,10 @@ import type { SegmentAt } from '../ipc/types/SegmentAt';
 import type { TocItem } from '../ipc/types/TocItem';
 import type { TocKind } from '../ipc/types/TocKind';
 import type { ViewPos } from '../ipc/types/ViewPos';
-import { progressOf } from '../reading-status';
+import { progressOf, resumedMessage } from '../reading-status';
 import { alerts } from '../state/alerts.svelte';
 import { files } from '../state/files.svelte';
-import { toasts } from '../state/toasts.svelte';
+import { toasts, type Toast } from '../state/toasts.svelte';
 import { text } from '../strings/ko';
 import { Bookmarks, type Screen } from './bookmarks.svelte';
 import { chapterAt, destination, type Move } from './chapters';
@@ -279,6 +279,13 @@ export class OpenBook {
    * 다녀도 더 쌓지 않아 "원래 자리로" 한 번에 돌아온다.
    */
   #searchReturn = 0;
+  /**
+   * 어디서 이어 읽는지 알리는 토스트. 읽던 장을 알아보는 동안에는 `waiting`이고, 알릴 것이 없거나 독자가 이미
+   * 움직였으면 `null`이다.
+   */
+  #resumed: Toast | 'waiting' | null = null;
+  /** 전에 다 읽은 책인지. 새 판이면 다 읽은 것은 옛 판이라 거짓이 된다. */
+  #wasFinished = false;
   /** 위치가 저장되지 않는다는 알림을 치운다. 알리지 않았으면 `null`이다. */
   #dismissNotSaved: (() => void) | null = null;
 
@@ -384,6 +391,7 @@ export class OpenBook {
    */
   seen(end: number | null, byReader: boolean): void {
     if (this.#closed || !this.ready) return;
+    if (byReader) this.forgetResumed();
     const visit = this.#visit;
     // 앞의 답이 와야 건너뛴 뒤에 읽어서 왔는지 안다.
     const ended = this.#ended.then(() => this.#isEnd(end, byReader, visit));
@@ -525,6 +533,7 @@ export class OpenBook {
       if (!toEnd) this.byte = heading;
       this.#visit = { jumped: true, atEnd: null };
       this.#peeked = null;
+      this.forgetResumed();
       this.jumps += 1;
       // 기다리는 동안 색인이 끝났을 수 있다.
       if (typeof this.toc === 'object') void this.#refitEnd();
@@ -655,6 +664,7 @@ export class OpenBook {
       this.target = null;
       this.#arrived = null;
       this.toc = 'pending';
+      this.forgetResumed();
       this.jumps += 1;
       // 옛 글에서 찾은 것이다. Rust도 하던 검색을 끊었다.
       this.search.clear();
@@ -766,6 +776,7 @@ export class OpenBook {
     if (currentBook === this) currentBook = null;
     this.#events.close();
     this.search.cancel();
+    this.#resumed = null;
     toasts.clear();
     this.#dismissNotSaved?.();
     previous = this.#opening.then(async () => {
@@ -788,6 +799,8 @@ export class OpenBook {
     this.unwrap = ready.unwrap ?? true;
     this.suspect = ready.suspect ?? false;
     this.ready = ready;
+    this.#resumed = 'waiting';
+    this.#wasFinished = ready.resumed?.finished ?? false;
     void this.#loadToc();
     void this.bookmarks.load();
     for (const event of this.#early.splice(0)) this.#handle(event);
@@ -799,13 +812,51 @@ export class OpenBook {
     try {
       const toc = await readerToc(this.#session!);
       if (mine !== this.#tocs) return;
-      if (toc.type !== 'ready') return;
+      if (toc.type !== 'ready') return this.#tellResumed();
       this.toc = { kind: toc.kind, items: toc.items };
+      this.#tellResumed();
       void this.#refitEnd();
     } catch {
       // 까닭은 Rust가 로그에 남겼다. 읽는 데는 지장이 없다.
-      if (mine === this.#tocs) this.#tocFailed();
+      if (mine !== this.#tocs) return;
+      this.#tocFailed();
+      this.#tellResumed();
     }
+  }
+
+  /** 어디서 이어 읽는지 한 번 알린다. 장 색인이 아직 없으면 기다리지 않고 장 이름을 뺀다. */
+  #tellResumed(): void {
+    if (this.#resumed !== 'waiting') return;
+    this.#resumed = null;
+    const { resumed, ...ready } = this.ready!;
+    const last = resumed && { ...resumed, finished: this.#wasFinished };
+    const message = resumedMessage({ ...ready, resumed: last }, this.chapterTitle);
+    if (!message) return;
+    this.#resumed = {
+      message,
+      action: {
+        label: text('resumed.restart'),
+        run: () => void this.go('start', { far: true }),
+      },
+      passing: true,
+    };
+    toasts.show(this.#resumed);
+  }
+
+  /** 독자가 움직였거나 다른 책이 됐으면 어디서 이어 읽는지 더 알리지 않는다. */
+  forgetResumed(): void {
+    if (this.#resumed && this.#resumed !== 'waiting') toasts.close(this.#resumed);
+    this.#resumed = null;
+  }
+
+  /** 다 읽은 것은 옛 판이다. 새 판의 알림을 닫은 뒤에 "다 읽음"이 나오지 않게 한다. */
+  #resumedOldEdition(): void {
+    this.#wasFinished = false;
+    // 아직 알리지 않았으면 장 이름을 안 뒤에 알린다.
+    if (!this.#resumed || this.#resumed === 'waiting') return;
+    this.forgetResumed();
+    this.#resumed = 'waiting';
+    this.#tellResumed();
   }
 
   #tocFailed(): void {
@@ -837,7 +888,9 @@ export class OpenBook {
               run: () => void this.go('start', { far: true }),
             },
           });
+          this.#resumedOldEdition();
         } else if (event.kind === 'merged') {
+          this.forgetResumed();
           void this.bookmarks.load();
           if (event.saved_byte !== null) void this.#offer(event.saved_byte);
         }

@@ -33,8 +33,8 @@ use crate::index::{Progress, build_index};
 use crate::jobs::{Cancel, JobGroup, JobRunner};
 use crate::redact::Redacted;
 use crate::store::{
-    Before, BookFile, BookId, Cache, Candidate, Hashed, Identified, IndexKey, LeftWork, Opening,
-    Overrides, PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
+    Before, BookFile, BookId, Cache, Candidate, Hashed, Identified, IndexKey, LastVisit, LeftWork,
+    Opening, Overrides, PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
 };
 
 pub use format::EncodingPreview;
@@ -138,6 +138,10 @@ pub struct Ready {
     pub byte: u64,
     /// 원본의 크기(바이트).
     pub size: u64,
+    /// 이번에 열기 전에 마지막으로 연 때. 유닉스 밀리초고, 처음 여는 책이면 `None`이다.
+    pub last_opened_at: Option<i64>,
+    /// 읽던 책을 이어서 열었을 때만 있다. 책의 첫 글자에서 열었으면 없다.
+    pub resumed: Option<LastVisit>,
 }
 
 /// 열린 책이 알리는 것. [`Reader::open`]이 돌아오기 전에 올 수도 있다.
@@ -528,8 +532,21 @@ impl<D: Databases> Reader<D> {
             return;
         }
         drop(sessions);
-        if closed.has_unsaved() {
-            let _ = self.with_store(|store| closed.write_to(store));
+        let _ = self.with_store(|store| {
+            closed.write_to(store)?;
+            store.leave(closed.book)
+        });
+    }
+
+    /// 앱을 끝낼 때 열려 있는 책에서 떠난 때를 적는다. [`Reader::close`]를 거치지 않기 때문이다.
+    /// 쓰지 못하면 저장소가 로그에 남긴다.
+    pub fn leave_all(&self) {
+        let sessions = self.sessions();
+        let confirmed = sessions.reading().filter(|session| session.confirmed);
+        let books: Vec<BookId> = confirmed.map(|session| session.book).collect();
+        drop(sessions);
+        if !books.is_empty() {
+            let _ = self.with_store(|store| books.iter().try_for_each(|book| store.leave(*book)));
         }
     }
 
@@ -787,6 +804,10 @@ impl<D: Databases> Reader<D> {
             return Ok(Started::Ready(Box::new(Ready {
                 byte,
                 size: u64::try_from(source.stamp.size).unwrap_or(0),
+                last_opened_at: seat.before.last_opened_at(),
+                resumed: (byte > source.start.byte)
+                    .then(|| seat.before.last_visit())
+                    .flatten(),
                 session,
                 book: seat.book,
                 title: seat.title,

@@ -174,6 +174,7 @@ pub(crate) struct Before {
     primary: Option<PathId>,
     last_opened_at: Option<i64>,
     removed_at: Option<i64>,
+    finished: bool,
     work_last_book: Option<i64>,
     /// 지운 O가 있던 작품의 자리. 진짜 책이 밝혀지면 그 책에 넘긴다.
     seat: Option<OpenedSeat>,
@@ -181,6 +182,32 @@ pub(crate) struct Before {
     chosen_with_record: bool,
     /// 연 뒤에 읽은 곳. 아직 쓰지 않았고, 합칠 책에 위치가 없으면 이것을 적는다.
     pub read_to: Option<Position>,
+}
+
+/// 전에 읽던 책을 언제까지 읽었는지. 여는 순간 덮이기 전의 값이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastVisit {
+    /// 책에서 떠난 때. 갑자기 꺼졌으면 마지막으로 넘긴 때다. 유닉스 밀리초.
+    pub left_at: i64,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
+}
+
+impl Before {
+    /// 마지막으로 연 때. 유닉스 밀리초고, 연 적이 없으면 `None`이다.
+    pub fn last_opened_at(&self) -> Option<i64> {
+        self.last_opened_at
+    }
+
+    /// 읽은 적이 없는 책이면 `None`이다.
+    pub fn last_visit(&self) -> Option<LastVisit> {
+        let opened_at = self.last_opened_at?;
+        let position = self.position.as_ref()?;
+        Some(LastVisit {
+            left_at: position.updated_at.max(opened_at),
+            finished: self.finished,
+        })
+    }
 }
 
 /// 열면서 지운 O가 있던 작품의 자리.
@@ -353,6 +380,15 @@ impl Store {
         if self.has_book(book)? {
             write_position(&self.conn, book, position, None)?;
         }
+        Ok(())
+    }
+
+    /// 책에서 떠난 때를 적는다. 한 쪽을 오래 보다 닫으면 위치를 적은 때보다 한참 뒤다.
+    pub(crate) fn leave(&self, book: BookId) -> Result<(), StoreError> {
+        self.conn.execute(
+            &format!("UPDATE reading_position SET updated_at = {NOW} WHERE book_id = ?1"),
+            [book.0],
+        )?;
         Ok(())
     }
 
@@ -1112,11 +1148,11 @@ fn keep_or_copy_position(
 }
 
 fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
-    let (last_opened_at, removed_at, work_last_book) = conn.query_row(
-        "SELECT last_opened_at, removed_at, work.last_book_id
+    let (last_opened_at, removed_at, finished, work_last_book) = conn.query_row(
+        "SELECT last_opened_at, removed_at, finished_at IS NOT NULL, work.last_book_id
          FROM book LEFT JOIN work ON work.id = book.work_id WHERE book.id = ?1",
         [book.0],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
     let primary = conn.query_row(
         "SELECT id FROM book_path WHERE book_id = ?1 AND is_primary = 1",
@@ -1128,6 +1164,7 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         primary: primary.optional()?,
         last_opened_at,
         removed_at,
+        finished,
         work_last_book,
         seat: None,
         chosen_with_record: false,
