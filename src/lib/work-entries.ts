@@ -18,6 +18,28 @@ export function entryBooks({ book, work }: LibraryItem): number[] {
   return work ? work.volumes.map(({ item }) => item.book) : [book];
 }
 
+/** 칸 안으로 들어가면 보이는 칸. 들어갈 수 없는 책이면 `null`이다. */
+export function entryContents({ work }: LibraryItem): LibraryItem[] | null {
+  return work ? work.volumes.map(({ item }) => item) : null;
+}
+
+/** `keys`를 따라 차례로 들어간 칸. 없어졌거나 이제 들어갈 수 없는 칸이 있으면 그 앞까지다. */
+export function enteredEntries(
+  items: readonly LibraryItem[],
+  keys: readonly string[],
+): LibraryItem[] {
+  const entered: LibraryItem[] = [];
+  let shown = items;
+  for (const key of keys) {
+    const entry = shown.find((item) => entryKey(item) === key);
+    const contents = entry && entryContents(entry);
+    if (!contents) break;
+    entered.push(entry);
+    shown = contents;
+  }
+  return entered;
+}
+
 /** 칸에 진행 선을 보일지. 읽는 중인 책과 작품이다. */
 export function isReading(item: LibraryItem): boolean {
   const percent = percentOf(item.work ?? item);

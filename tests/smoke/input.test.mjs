@@ -95,6 +95,55 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     assert.equal((await shown(app.driver))[0], 1, '남은 누름이 쪽을 넘겼다');
   });
 
+  test('작품을 빠르게 여러 번 눌러도 안으로 들어가기만 하고, Backspace로 나온다', async () => {
+    for (const name of ['가로등 1권', '가로등 2권']) {
+      await openBook(app.driver, dataDir, writeBook(novels, name, { chapters: 1 }));
+    }
+    const { items } = await invoke(app.driver, 'library_list', { sort: 'title' });
+    const books = items.filter(({ title }) => title.startsWith('가로등')).map(({ book }) => book);
+    await invoke(app.driver, 'work_create', { title: '가로등', books });
+    await input.front();
+    await input.press('Control+w');
+    const work = 'main li[data-entry^="work-"] .open';
+    await appears(work, '작품이 서재에 없다');
+    const heading = (title) =>
+      app.driver.wait(
+        async () => (await app.driver.findElement(By.css('h1')).getText()) === title,
+        5_000,
+        `머리가 "${title}"이 아니다`,
+      );
+
+    const { left, top } = await place(() => true, '창의 자리를 읽지 못했다');
+    const [x, y] = await app.driver.executeScript(`
+      const { left, top } = document.querySelector('${work}').getBoundingClientRect();
+      return [(left + 60) * devicePixelRatio, (top + 60) * devicePixelRatio];`);
+    const at = [Math.round(left + x), Math.round(top + y)];
+    await input.move([at[0] - 5, at[1] - 5], at);
+    const button = '[Device]::Button($false); [Device]::Button($true)';
+    await input.call(`${button}; Start-Sleep -Milliseconds 80; ${button}; ${button}; ${button}`);
+    await heading('가로등');
+    await app.driver.sleep(500);
+    assert.ok(!(await exists('main [data-p]')), '남은 누름이 파일을 열었다');
+    assert.equal((await app.driver.findElements(By.css('main li .open'))).length, 2);
+
+    await input.press('Backspace');
+    await heading(text('library.title'));
+    const focused = `return document.activeElement.closest('li')?.dataset.entry`;
+    await app.driver.wait(
+      async () => /^work-/.test(await app.driver.executeScript(focused)),
+      5_000,
+      '나온 뒤 초점이 작품에 없다',
+    );
+
+    await input.press('Enter');
+    await heading('가로등');
+    await input.press('Enter');
+    await appears('main [data-p]', '안에서 Enter로 파일이 열리지 않았다');
+    // 다음 시험은 앞에서 읽던 책으로 한다.
+    await openBook(app.driver, dataDir, novel);
+    await input.front();
+  });
+
   test('글자 크기 키는 본문의 글자만 바꾸고 웹뷰를 확대하지 않는다', async () => {
     // 글꼴마다 크기를 보정하므로 화면의 글자는 설정한 크기에 비례한다.
     const look = () =>

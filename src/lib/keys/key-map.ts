@@ -58,6 +58,7 @@ export const shelfKeys = [
   [
     { name: 'open', keys: ['Enter'] },
     { name: 'info', keys: ['Alt+Enter'] },
+    { name: 'leave', keys: ['Backspace'] },
   ],
 ] as const;
 

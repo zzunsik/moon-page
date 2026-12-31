@@ -514,6 +514,24 @@ test.describe('창을 960px보다 좁히면', () => {
     await expect(button(page, moon)).toBeFocused();
   });
 
+  test('대화 상자를 닫자마자 책이 열려 서재가 사라져도 오류가 나지 않는다', async ({ page }) => {
+    await page.goto('/app.html?library=6');
+    await button(page, '설정').click();
+    await button(page, night).focus();
+    await page.keyboard.press('F1');
+    await expect(page.getByRole('dialog', { name: '단축키' })).toBeVisible();
+    await page.setViewportSize({ width: 940, height: 720 });
+    await expect(page.getByRole('dialog', { name: '설정', includeHidden: true })).toBeAttached();
+    // 닫힘을 알리는 이벤트는 책이 열린 뒤에 온다.
+    await page.evaluate(() => {
+      document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+      const detail = { type: 'open_requested', book: 4 };
+      dispatchEvent(new CustomEvent('app-event', { detail }));
+    });
+    await expect(page.locator('.view [data-seg]').first()).toBeAttached();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   for (const name of ['고른 책 보기', '별을 세는 밤 새 책']) {
     test(`패널이 열려 있으면 "${name}"에 있던 초점은 패널로 간다`, async ({ page }) => {
       await page.goto('/app.html?library=6');
@@ -688,7 +706,10 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
   await expect(button(page, '이어 읽기')).toBeFocused();
   await page.keyboard.press('F1');
   const shelf = page.getByRole('region', { name: '서재' });
-  await expect(shelf.locator('dt')).toHaveText(['책 옮기기', '책 열기 · 책 정보']);
+  await expect(shelf.locator('dt')).toHaveText([
+    '책 옮기기',
+    '책 열기 · 책 정보 · 작품에서 나가기',
+  ]);
   await expect(shelf.locator('kbd')).toHaveText([
     '←',
     '→',
@@ -699,12 +720,13 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
     'Enter',
     'Alt',
     'Enter',
+    'Backspace',
   ]);
   // 목록이 스크롤되면 대화 상자에도 Tab이 멈춘다. 768px 화면에서는 창이 720px보다 낮다.
   await page.setViewportSize({ width: 960, height: 680 });
   const list = page.getByRole('dialog', { name: '단축키' });
   expect(await list.evaluate((all) => all.scrollHeight - all.clientHeight)).toBe(0);
   await button(page, '키 바꾸기').click();
-  await expect(shelf.getByText('바꿀 수 없음')).toHaveCount(3);
+  await expect(shelf.getByText('바꿀 수 없음')).toHaveCount(4);
   await expect(shelf.getByRole('button')).toHaveCount(0);
 });
