@@ -54,6 +54,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
+// &saves_wait          시험이 창에 saves-go 이벤트를 보낼 때까지 설정을 저장하지 않는다
 // &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다. 기다리면 <html data-settings-waits>가 있다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
@@ -430,6 +431,10 @@ mockIPC(async (cmd, args) => {
     case 'settings_set': {
       const { patch } = args as { patch: SettingsPatch };
       if ('update.enabled' in patch) record(cmd, patch);
+      if (params.has('saves_wait')) {
+        await new Promise((resolve) => addEventListener('saves-go', resolve, { once: true }));
+        params.delete('saves_wait');
+      }
       failIfAsked(cmd);
       failOnce('settings_set_once');
       if (params.has('settings_ms')) await wait('settings_ms');
