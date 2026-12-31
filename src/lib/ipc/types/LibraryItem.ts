@@ -26,4 +26,8 @@ work?: WorkItem,
 /**
  * 다른 책을 모두 빼서 이 책만 보이는 작품. 보통 책으로 보이고 `work`가 없다.
  */
-hidden_work?: HiddenWork, };
+hidden_work?: HiddenWork, 
+/**
+ * 든 묶음의 번호. 묶음에 들었을 때만 있다. 작품이면 작품이 든 묶음이고, 작품의 파일에는 없다.
+ */
+group?: number, };

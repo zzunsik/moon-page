@@ -456,6 +456,38 @@ mod tests {
     }
 
     #[test]
+    fn book_opened_again_tells_when_it_was_read() {
+        let app = App::new();
+        app.add(1, "달.txt", TEXT);
+        let (_, received) = app.open(1);
+        events_until(&received, "index_ready");
+        app.books.close(SessionId(1));
+        app.sql(
+            "UPDATE reading_position SET byte = 65, anchor = '', updated_at = 7;
+             UPDATE book SET last_opened_at = 5, finished_at = 6;",
+        );
+
+        let (opened, _received) = app.open(1);
+
+        let ready = to_value(opened.unwrap()).unwrap();
+        assert_eq!(
+            [&ready["byte"], &ready["last_opened_at"], &ready["resumed"]],
+            [
+                &json!(65),
+                &json!(5),
+                &json!({ "left_at": 7, "finished": true })
+            ]
+        );
+
+        // 창을 닫으면 웹뷰가 책을 닫지 않아도 떠난 때를 적는다.
+        library::close(&app.books);
+        let conn = Connection::open(app.dir.path().join("library.db")).unwrap();
+        let sql = "SELECT updated_at FROM reading_position";
+        let left_at: i64 = conn.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert!(left_at > 7, "앱을 끝낼 때 적은 때: {left_at}");
+    }
+
+    #[test]
     fn toc_is_pending_until_the_index_is_ready() {
         let app = App::new();
         app.add(1, "달.txt", TEXT);

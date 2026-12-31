@@ -52,6 +52,11 @@ async function wait(page: Page, name: string) {
 const closeAll = async (page: Page) => {
   while (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
 };
+/** 키 창만 닫고, 화면에서 없어졌는지 본다. */
+const closeKeys = async (page: Page) => {
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).toHaveCount(1);
+};
 const row = (page: Page, name: string) =>
   list(page)
     .locator('dl > div')
@@ -380,6 +385,188 @@ test('저장이 늦어도 이어서 바꾼 것이 모두 남는다', async ({ pa
     .toEqual({ 'keys.custom': { next: ['↓', 'PgDn', 'Space', 'F6', 'F7', 'F8'] } });
 });
 
+/** 붙잡아 둔 저장을 보낸다. 첫 저장은 실패한다. */
+const release = (page: Page) => page.evaluate(() => dispatchEvent(new Event('saves-go')));
+const failsFirst = '&saves_wait&settings_set_once=internal';
+
+test('앞의 저장만 실패하면 앞의 키는 돌아가고, 창을 닫은 뒤에도 뒤의 키는 저장된다', async ({
+  page,
+}) => {
+  await open(page, '북마크 추가', {}, failsFirst);
+  await wait(page, 'Ctrl+B 바꾸기');
+  await page.keyboard.press('Control+d');
+  await closeKeys(page);
+  await button(page, '목차 키 바꾸기').click();
+  await wait(page, 'Ctrl+T 바꾸기');
+  await page.keyboard.press('F8');
+  await expect.poll(() => shown(page)).toEqual(['F8']);
+  await page.keyboard.press('Escape');
+  await expect(row(page, '북마크 추가')).toContainText('바꿈');
+
+  await release(page);
+  const failed = page.getByRole('dialog', { name: '예상하지 못한 문제가 생겼습니다.' });
+  await expect(failed).toBeVisible();
+  await expect.poll(() => saves(page)).toEqual({ 'keys.custom': { toc: ['F8'] } });
+  await page.keyboard.press('Escape');
+  await expect(failed).toHaveCount(0);
+  await expect(row(page, '북마크 추가')).not.toContainText('바꿈');
+  await expect(row(page, '목차')).toContainText('바꿈');
+  await closeAll(page);
+  await page.keyboard.press('Control+d');
+  await page.keyboard.press('Control+b');
+  await expect.poll(() => bookmarks(page)).toBe(1);
+  await page.keyboard.press('F8');
+  await expect(page.getByRole('tab', { name: '목차', exact: true })).toBeVisible();
+});
+
+test('저장하지 못한 키에 기댄 변경은 함께 되돌리고 알린다', async ({ page }) => {
+  await open(page, '북마크 추가', {}, failsFirst);
+  await wait(page, 'Ctrl+B 바꾸기');
+  await page.keyboard.press('Control+t');
+  await button(page, '옮기기').press('Enter');
+  await button(page, 'Ctrl+T 빼기').press('Enter');
+  await expect(dialog(page, '북마크 추가').getByText('없음')).toBeVisible();
+
+  await release(page);
+  await expect(
+    page.getByRole('dialog', { name: '예상하지 못한 문제가 생겼습니다.' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  const reverted = page.getByRole('dialog', {
+    name: '앞의 키를 저장하지 못해 이어서 바꾼 키도 되돌렸습니다.',
+  });
+  await expect(reverted).toContainText('지금 키를 확인하고 다시 바꾸세요.');
+  await page.keyboard.press('Escape');
+  await expect(reverted).toHaveCount(0);
+  expect(await shown(page)).toEqual(['Ctrl+B']);
+  await expect(status(page)).toHaveText('');
+  expect(await saves(page)).toBeNull();
+  await page.keyboard.press('Escape');
+  await expect(row(page, '목차')).not.toContainText('없음');
+});
+
+const internal = '예상하지 못한 문제가 생겼습니다.';
+const chained = '앞의 키를 저장하지 못해 이어서 바꾼 키도 되돌렸습니다.';
+/** 떠 있는 오류 창들을 Esc로 차례로 닫는다. */
+async function closeAlerts(page: Page, ...names: string[]) {
+  for (const name of names) {
+    const alert = page.getByRole('dialog', { name, exact: true });
+    await expect(alert).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(alert).toHaveCount(0);
+  }
+}
+/** 기능에 F8을 더하고 저장을 붙잡아 둔다. 놓으면 실패한다. */
+async function addF8(page: Page, action = '북마크 추가', custom: Custom = {}) {
+  await open(page, action, custom, failsFirst);
+  await wait(page, '키 더하기');
+  await page.keyboard.press('F8');
+  await expect(button(page, 'F8 바꾸기')).toBeVisible();
+}
+
+for (const { having, action, custom, left, focused } of [
+  { having: '하나인', action: '북마크 추가', left: ['Ctrl+B'], focused: 'Ctrl+B 바꾸기' },
+  {
+    having: '여럿인',
+    action: '다음 쪽',
+    left: ['→', '↓', 'PgDn', 'Space'],
+    focused: 'Space 바꾸기',
+  },
+  {
+    having: '없던',
+    action: '북마크 추가',
+    custom: { bookmark: [] },
+    left: [],
+    focused: '키 더하기',
+  },
+]) {
+  test(`키가 ${having} 기능에 더한 키를 이어서 바꾸다 앞의 저장이 실패하면 초점이 [${focused}]로 간다`, async ({
+    page,
+  }) => {
+    await addF8(page, action, custom);
+    await wait(page, 'F8 바꾸기');
+    await page.keyboard.press('F9');
+    await expect.poll(() => shown(page)).toEqual([...left, 'F9']);
+    await expect(button(page, 'F9 바꾸기')).toBeFocused();
+    await release(page);
+    await closeAlerts(page, internal, chained);
+    expect(await shown(page)).toEqual(left);
+    await expect(button(page, focused)).toBeFocused();
+  });
+}
+
+test('오류 창을 주 단추로 닫아도 초점이 남은 단추로 간다', async ({ page }) => {
+  // 주 단추를 누르면 close 이벤트가 오기 전에 창이 화면에서 없어진다.
+  await open(page, '북마크 추가', {}, '&saves_wait&settings_set_once=db_corrupt');
+  await wait(page, '키 더하기');
+  await page.keyboard.press('F8');
+  await button(page, 'F8 바꾸기').focus();
+  await release(page);
+  await button(page, '데이터 폴더 열기').press('Enter');
+  await expect(page.locator('dialog')).toHaveCount(2);
+  await expect(button(page, 'Ctrl+B 바꾸기')).toBeFocused();
+});
+
+test('더한 키에서 새 키를 기다리다 앞의 저장이 실패하면 그만 기다리고 초점이 남은 단추로 간다', async ({
+  page,
+}) => {
+  await addF8(page);
+  await wait(page, 'F8 바꾸기');
+  await release(page);
+  await closeAlerts(page, internal);
+  await expect(button(page, 'Ctrl+B 바꾸기')).toBeFocused();
+  await expect(slot(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText('');
+  await page.keyboard.press('F9');
+  await settled(page);
+  expect(await shown(page), '더는 새 키로 받지 않는다').toEqual(['Ctrl+B']);
+  expect(await saves(page)).toBeNull();
+});
+
+for (const answer of ['옮기기', '그만두기']) {
+  test(`더한 키의 자리로 옮길지 묻는 동안 앞의 저장이 실패해도 [${answer}] 뒤에 초점을 잃지 않는다`, async ({
+    page,
+  }) => {
+    await addF8(page);
+    await wait(page, 'F8 바꾸기');
+    await page.keyboard.press('Control+t');
+    await expect(button(page, '옮기기')).toBeFocused();
+    await release(page);
+    await closeAlerts(page, internal);
+    await expect(button(page, '옮기기')).toBeFocused();
+    await button(page, answer).press('Enter');
+    if (answer === '옮기기') await closeAlerts(page, chained);
+    await expect(button(page, 'Ctrl+B 바꾸기')).toBeFocused();
+    expect(await shown(page)).toEqual(['Ctrl+B']);
+    expect(await saves(page)).toBeNull();
+  });
+}
+
+for (const [first, next, title] of [
+  ['북마크 추가 키 바꾸기', '북마크 목록 키 바꾸기', '북마크 목록 키 바꾸기'],
+  ['북마크 추가 키 바꾸기', '북마크 추가 키 바꾸기', '북마크 추가 키 바꾸기'],
+  ['모두 기본값으로', '모두 기본값으로', '단축키를 모두 기본값으로 되돌릴까요?'],
+]) {
+  test(`[${first}] 창을 닫자마자 [${next}]를 눌러도 새 창이 열린다`, async ({ page }) => {
+    await openList(page);
+    await button(page, first).press('Enter');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    // close 이벤트는 이 함수가 끝난 뒤에 온다. 키를 몰아 보내면 이벤트가 먼저 올 때도 있다.
+    await button(page, next).evaluate((next: HTMLElement) => {
+      [...document.querySelectorAll('dialog')].at(-1)!.close();
+      next.focus();
+      next.click();
+    });
+    await settled(page);
+    await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
+    await expect(page.locator('dialog')).toHaveCount(2);
+    // 새 창의 닫기도 듣고, 누른 단추로 돌아온다.
+    await closeKeys(page);
+    await expect(list(page)).toBeVisible();
+    await expect(button(page, next)).toBeFocused();
+  });
+}
+
 test('키는 여덟 개까지 넣는다', async ({ page }) => {
   const next = ['→', '↓', 'PgDn', 'Space', 'F6', 'F7', 'F8', 'F9'];
   await open(page, '다음 쪽', { next });
@@ -445,4 +632,11 @@ test('가장 작은 창에서도 키보드만으로 바꾸고, 까닭이 보인�
   await expect(status(page).getByText('Ctrl+T는 목차에서')).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Enter');
   await expect(status(page).getByText('Ctrl+T를 더했습니다.')).toBeInViewport({ ratio: 1 });
+
+  // 키가 네 개면 첫 줄에서 거절한 까닭이 창 밖에 있어 보이는 자리로 옮겨야 한다.
+  await closeKeys(page);
+  await button(page, '다음 쪽 키 바꾸기').press('Enter');
+  await wait(page, '→ 바꾸기');
+  await page.keyboard.press('a');
+  await expect(status(page).getByText('글을 쓸 때 누르는 키')).toBeInViewport({ ratio: 1 });
 });

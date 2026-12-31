@@ -14,8 +14,8 @@ use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 use super::{
-    Cache, CustomTheme, Day, IndexKey, LIBRARY_FILE, LibrarySort, Settings, Store, StoreError,
-    UpdateCheck, WindowState, backup,
+    BookId, Cache, CustomTheme, Day, IndexKey, LIBRARY_FILE, LibraryShelves, LibrarySort, Settings,
+    Store, StoreError, UpdateCheck, WindowState, backup,
     migrate::{self, MIGRATIONS},
 };
 
@@ -484,6 +484,73 @@ fn failed_migration_is_restored_from_the_copy() {
     );
 }
 
+/// v0.1.0의 서재를 묶음이 있는 판으로 올리다 실패해도 읽던 곳이 그대로고, 다시 켜면 이어서 올린다(#228).
+#[test]
+fn released_library_v2_is_untouched_when_adding_groups_fails() {
+    let released =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/db/library-v2.db");
+    let everything = |conn: &Connection| {
+        [
+            "book",
+            "book_path",
+            "reading_position",
+            "bookmark",
+            "work",
+            "setting",
+        ]
+        .map(|table| {
+            let mut statement = conn
+                .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
+                .expect("질의를 준비하지 못했다");
+            let columns = statement.column_count();
+            let rows = statement
+                .query_map([], |row| {
+                    (0..columns)
+                        .map(|at| row.get(at))
+                        .collect::<Result<Vec<rusqlite::types::Value>, _>>()
+                })
+                .expect("질의가 실패했다");
+            rows.collect::<Result<Vec<_>, _>>()
+                .expect("줄을 읽지 못했다")
+        })
+    };
+    let before = everything(&connect(&released));
+
+    for (case, broken) in [
+        ("되돌림", "DELETE FROM book; SELECT * FROM no_such_table;"),
+        ("사본으로 되돌림", COMMITS_THEN_FAILS),
+    ] {
+        let dir = temp_dir();
+        let file = dir.path().join(LIBRARY_FILE);
+        fs::copy(&released, &file).expect("복사하지 못했다");
+        let result = upgrade(dir.path(), "2026-12-31", &[broken]);
+        assert!(
+            matches!(result, Err(StoreError::MigrationFailed(_))),
+            "{case}: {result:?}"
+        );
+        drop(result);
+
+        let left = connect(&file);
+        assert_eq!(query_int(&left, "PRAGMA user_version"), 2, "{case}");
+        assert_eq!(everything(&left), before, "{case}");
+        drop(left);
+
+        let store = open(dir.path(), "2026-12-31");
+        assert_eq!(
+            schema_version(),
+            query_int(&store.conn, "PRAGMA user_version")
+        );
+        assert_eq!(
+            query_int(&store.conn, "SELECT count(*) FROM shelf_group"),
+            0
+        );
+        assert_eq!(
+            query_int(&store.conn, "SELECT count(*) FROM reading_position"),
+            4
+        );
+    }
+}
+
 /// 중간에 커밋한 뒤 실패하는 SQL. 트랜잭션만으로는 되돌아가지 않는다.
 const COMMITS_THEN_FAILS: &str = "DELETE FROM book; COMMIT; SELECT * FROM no_such_table;";
 
@@ -944,6 +1011,26 @@ fn page_turn_animation_is_off_until_turned_on() {
         Some(json!(true))
     );
     let wrong = store.update_settings(&patch(json!({ "reader.turn_animation": "true" })));
+    assert!(wrong.is_err(), "참·거짓만 받는다: {wrong:?}");
+}
+
+#[test]
+fn library_details_are_shown_until_closed() {
+    let dir = temp_dir();
+    let details = |store: &Store| {
+        let settings = store.settings().expect("설정을 읽지 못했다").settings;
+        serde_json::to_value(settings).expect("JSON이 아니다")["library.details"].clone()
+    };
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(details(&store), json!(true), "저장한 적 없는 설정");
+
+    store
+        .update_settings(&patch(json!({ "library.details": false })))
+        .expect("설정을 바꾸지 못했다");
+    drop(store);
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(details(&store), json!(false), "닫고 다시 연 설정");
+    let wrong = store.update_settings(&patch(json!({ "library.details": 0 })));
     assert!(wrong.is_err(), "참·거짓만 받는다: {wrong:?}");
 }
 
@@ -1674,6 +1761,36 @@ fn opening_with_a_full_disk_does_not_clear_the_cache() {
     );
     let cache = Cache::open(dir.path(), 1).expect("캐시를 열지 못했다");
     assert_eq!(index_count(&cache), 2, "가득 찼을 뿐인데 비웠다");
+}
+
+/// 화면이 지운 묶음의 번호를 들고 있을 수 있다.
+#[test]
+fn deleted_group_numbers_are_not_used_again() {
+    let dir = temp_dir();
+    let mut store = open(dir.path(), "2026-01-01");
+    add_book(&store.conn, "달빛 서재");
+    let book = BookId(query_int(&store.conn, "SELECT id FROM book"));
+    let deleted = store.create_group("밤", &[book]).expect("만들지 못했다");
+    store.dissolve_group(deleted).expect("풀지 못했다");
+
+    let next = store.create_group("밤", &[book]).expect("만들지 못했다");
+
+    assert!(next.0 > deleted.0, "지운 번호 {deleted:?}를 다시 썼다");
+}
+
+#[test]
+fn library_shows_groups_until_all_books_are_chosen() {
+    let dir = temp_dir();
+    let view = |store: &Store| store.settings().expect("읽지 못했다").settings.library_view;
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(view(&store), LibraryShelves::Groups);
+
+    store
+        .update_settings(&patch(json!({ "library.view": "all" })))
+        .expect("저장하지 못했다");
+    drop(store);
+
+    assert_eq!(view(&open(dir.path(), "2026-01-01")), LibraryShelves::All);
 }
 
 /// 화면이나 열린 책이 지운 줄의 번호를 들고 있을 수 있다.

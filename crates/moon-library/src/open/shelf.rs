@@ -6,19 +6,28 @@ use std::path::{Path, PathBuf};
 
 use moon_text::ident::aux_hash;
 
-use super::works::{HiddenWork, LastRead, WorkItem, gather};
+use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
-use crate::store::{BookId, LibrarySort, ShelfRow};
+use crate::store::{BookId, GroupId, GroupRow, LastRead, LibrarySort, ShelfRow};
 
 /// 서재 화면이 보이는 것.
 #[derive(Debug)]
 pub struct LibraryView {
     /// 마지막으로 읽은 책. 읽은 책이 없으면 `None`이다.
     pub last_read: Option<ContinueCard>,
-    /// 부탁한 순서다. 작품은 한 칸이다.
+    /// 부탁한 순서다. 작품은 한 칸이다. 묶음에 든 것도 모두 있다.
     pub items: Vec<LibraryItem>,
+    /// 묶음. 이름 순이고 빈 것도 있다.
+    pub groups: Vec<ShelfGroup>,
+}
+
+/// 서재에서 책을 나눠 보는 묶음(LIB-13). 든 것은 [`LibraryItem::group`]이 가리킨다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfGroup {
+    pub group: GroupId,
+    pub title: Redacted<String>,
 }
 
 /// 이어 읽기 카드.
@@ -46,6 +55,8 @@ pub struct LibraryItem {
     pub work: Option<WorkItem>,
     /// 다른 책을 모두 빼서 이 책만 보이는 작품. 이때 `work`는 `None`이다.
     pub hidden_work: Option<HiddenWork>,
+    /// 든 묶음. 작품이면 작품이 든 묶음이고, 작품의 파일 하나하나에는 없다.
+    pub group: Option<GroupId>,
 }
 
 impl<D: Databases> Reader<D> {
@@ -55,14 +66,18 @@ impl<D: Databases> Reader<D> {
     ///
     /// 저장소를 읽지 못하면 오류다.
     pub fn library(&self, sort: LibrarySort) -> Result<LibraryView, OpenError<D::Error>> {
-        let (rows, works) = self.with_store(|store| Ok((store.shelf(sort)?, store.works()?)))?;
+        let (rows, works, groups) =
+            self.with_store(|store| Ok((store.shelf(sort)?, store.works()?, store.groups()?)))?;
         // 파일은 저장소를 놓은 뒤에 본다. 네트워크 드라이브는 오래 걸릴 수 있다.
         let mut entries = gather(rows, works);
         if sort == LibrarySort::Title {
-            entries.sort_by_cached_key(|entry| {
-                nfc(entry.item.shown_title().expose()).to_ascii_lowercase()
-            });
+            entries.sort_by_cached_key(|entry| by_title(entry.item.shown_title()));
         }
+        let mut groups: Vec<ShelfGroup> = groups
+            .into_iter()
+            .map(|GroupRow { group, title }| ShelfGroup { group, title })
+            .collect();
+        groups.sort_by_cached_key(|group| by_title(&group.title));
         let last = entries
             .iter()
             .filter(|entry| entry.last_opened_at.is_some())
@@ -72,7 +87,26 @@ impl<D: Databases> Reader<D> {
             chapter: self.chapter(entry.reading.as_ref()),
         });
         let items = entries.into_iter().map(|entry| entry.item).collect();
-        Ok(LibraryView { last_read, items })
+        Ok(LibraryView {
+            last_read,
+            items,
+            groups,
+        })
+    }
+
+    /// 서재에 있는 책 하나의 읽던 장. 읽은 적이 없거나 색인이 없으면 `None`이다.
+    ///
+    /// 서재에서 고른 책에만 묻는다. 목록에 넣으면 책마다 색인을 읽어야 한다.
+    ///
+    /// # Errors
+    ///
+    /// 서재에 없는 책이거나 저장소를 읽지 못하면 오류다.
+    pub fn book_chapter(
+        &self,
+        book: BookId,
+    ) -> Result<Option<Redacted<String>>, OpenError<D::Error>> {
+        let reading = self.with_store(|store| store.last_read(book))?;
+        Ok(self.chapter(reading.as_ref()))
     }
 
     /// 읽던 장의 제목. 색인을 읽지 못하면 보이지 않을 뿐이다.
@@ -110,6 +144,11 @@ impl LibraryItem {
     }
 }
 
+/// 제목 순으로 놓을 때 견주는 값.
+fn by_title(title: &Redacted<String>) -> String {
+    nfc(title.expose()).to_ascii_lowercase()
+}
+
 /// 다 읽지 않은 책과 작품의 진행률. 위치가 끝에 가까워도 1이 되지 않는다.
 pub(super) fn unfinished(read: u64, size: u64) -> f64 {
     #[allow(clippy::cast_precision_loss)]
@@ -137,6 +176,7 @@ pub(super) fn item_of(row: ShelfRow) -> (LibraryItem, Option<u64>) {
         missing: found.is_none(),
         work: None,
         hidden_work: None,
+        group: row.group,
     };
     (item, size)
 }

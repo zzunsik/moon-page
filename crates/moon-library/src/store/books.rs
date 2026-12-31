@@ -16,13 +16,15 @@ use crate::file_name;
 use crate::redact::Redacted;
 
 mod bookmarks;
+mod groups;
 mod overrides;
 mod shelf;
 mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
+pub(crate) use groups::GroupRow;
 pub(crate) use overrides::Overrides;
-pub(crate) use shelf::ShelfRow;
+pub(crate) use shelf::{LastRead, ShelfRow};
 pub(crate) use works::WorkRow;
 
 /// `book.id`.
@@ -32,6 +34,10 @@ pub struct BookId(pub i64);
 /// `work.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkId(pub i64);
+
+/// `shelf_group.id`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GroupId(pub i64);
 
 /// `book_path.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,13 +180,44 @@ pub(crate) struct Before {
     primary: Option<PathId>,
     last_opened_at: Option<i64>,
     removed_at: Option<i64>,
+    finished: bool,
     work_last_book: Option<i64>,
+    /// 책의 묶음 칸. 작품에 든 책이면 비어 있다.
+    group: groups::Placement,
+    /// 지운 O의 묶음과, S가 그것을 이었는지.
+    lost_group: Option<(groups::Placement, bool)>,
     /// 지운 O가 있던 작품의 자리. 진짜 책이 밝혀지면 그 책에 넘긴다.
     seat: Option<OpenedSeat>,
     /// 열어 본 기록이 있는 책을 골랐다. 다른 책의 파일이었어도 합쳐서 지우지 않는다.
     chosen_with_record: bool,
     /// 연 뒤에 읽은 곳. 아직 쓰지 않았고, 합칠 책에 위치가 없으면 이것을 적는다.
     pub read_to: Option<Position>,
+}
+
+/// 전에 읽던 책을 언제까지 읽었는지. 여는 순간 덮이기 전의 값이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastVisit {
+    /// 책에서 떠난 때. 갑자기 꺼졌으면 마지막으로 넘긴 때다. 유닉스 밀리초.
+    pub left_at: i64,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
+}
+
+impl Before {
+    /// 마지막으로 연 때. 유닉스 밀리초고, 연 적이 없으면 `None`이다.
+    pub fn last_opened_at(&self) -> Option<i64> {
+        self.last_opened_at
+    }
+
+    /// 읽은 적이 없는 책이면 `None`이다.
+    pub fn last_visit(&self) -> Option<LastVisit> {
+        let opened_at = self.last_opened_at?;
+        let position = self.position.as_ref()?;
+        Some(LastVisit {
+            left_at: position.updated_at.max(opened_at),
+            finished: self.finished,
+        })
+    }
 }
 
 /// 열면서 지운 O가 있던 작품의 자리.
@@ -356,6 +393,15 @@ impl Store {
         Ok(())
     }
 
+    /// 책에서 떠난 때를 적는다. 한 쪽을 오래 보다 닫으면 위치를 적은 때보다 한참 뒤다.
+    pub(crate) fn leave(&self, book: BookId) -> Result<(), StoreError> {
+        self.conn.execute(
+            &format!("UPDATE reading_position SET updated_at = {NOW} WHERE book_id = ?1"),
+            [book.0],
+        )?;
+        Ok(())
+    }
+
     /// 다 읽은 것으로 적는다. 처음 다 읽은 때를 남긴다. 그사이 서재에서 없어진 책이면 아무것도 하지 않는다.
     pub(crate) fn finish(&self, book: BookId) -> Result<(), StoreError> {
         self.conn.execute(
@@ -489,7 +535,12 @@ pub(super) fn settle(
     };
     let book = match target {
         Some(book) => book,
-        None if has_record => insert_new_book(tx, opening, &row)?,
+        None if has_record => {
+            let new = insert_new_book(tx, opening, &row)?;
+            // 같은 자리의 파일이라 묶음도 같다.
+            groups::shown_in(tx, opened)?.give_to_book(tx, new)?;
+            new
+        }
         None => {
             // 2-1, 2-4
             tx.execute(
@@ -528,6 +579,8 @@ fn seat(
         if deleted_opened {
             let had_work = work_of(tx, book)?.is_some();
             let mut lost = opened_seat(tx, opened)?;
+            let group = groups::of_book(tx, opened)?;
+            before.lost_group = Some((group, groups::hand_over(tx, group, book)?));
             left_work = hand_over_work(tx, opened, book)?;
             if let Some(lost) = &mut lost {
                 lost.taken = !had_work;
@@ -648,6 +701,10 @@ fn merge(tx: &Connection, hashed: &Hashed<'_>, into: BookId) -> Result<Identifie
         "UPDATE bookmark SET book_id = ?2 WHERE book_id = ?1",
         [book.0, into.0],
     )?;
+    groups::hand_over(tx, groups::of_book(tx, book)?, into)?;
+    if let Some((group, false)) = hashed.before.and_then(|before| before.lost_group) {
+        groups::hand_over(tx, group, into)?;
+    }
     let mut left_work = hand_over_work(tx, book, into)?;
     if let Some(seat) = hashed.before.and_then(|before| before.seat.as_ref())
         && !seat.taken
@@ -680,6 +737,7 @@ fn return_file(
         if let Some(seat) = &before.seat {
             left_work = return_seat(tx, seat, book, into)?;
         }
+        return_group(tx, before, book, into)?;
         restore(tx, book, before)?;
     }
     // 그사이 사용자가 다시 찾은 파일이 주 경로면 그대로다.
@@ -691,6 +749,27 @@ fn return_file(
         deleted: false,
         left_work,
     })
+}
+
+/// 잘못 고른 S가 이은 O의 묶음을 진짜 책 Y(`into`)에 넘기고, S는 열기 전의 묶음으로 되돌린다.
+/// 확인하는 동안 사용자가 묶음을 바꿨으면 바꾼 것을 따른다.
+fn return_group(
+    tx: &Connection,
+    before: &Before,
+    book: BookId,
+    into: BookId,
+) -> Result<(), StoreError> {
+    let now = groups::of_book(tx, book)?;
+    let (lost, taken) = before.lost_group.unwrap_or_default();
+    if taken && now != lost {
+        return Ok(());
+    }
+    // 작품의 자리를 이었던 책은 그때 묶음 칸을 비웠다.
+    if work_of(tx, book)?.is_none() && (taken || now == groups::Placement::default()) {
+        before.group.give_to_book(tx, book)?;
+    }
+    groups::hand_over(tx, lost, into)?;
+    Ok(())
 }
 
 /// 합친 뒤의 Y를 지금 읽는 책으로 만든다.
@@ -924,7 +1003,7 @@ fn hand_over_work(
     let kept_in = work_of(tx, to)?;
     if kept_in.is_none() {
         tx.execute(
-            "UPDATE book SET (work_id, work_order) =
+            "UPDATE book SET group_id = NULL, group_by_user = 0, (work_id, work_order) =
                  (SELECT work_id, work_order FROM book WHERE id = ?1)
              WHERE id = ?2",
             [from.0, to.0],
@@ -1046,6 +1125,8 @@ fn return_seat(
             "INSERT INTO work (id, title, created_at) VALUES (?1, ?2, ?3)",
             params![work.0, seat.work_title, seat.created_at],
         )?;
+        // 풀면서 남은 책에 넘긴 묶음이다. 그사이 사용자가 옮겼으면 옮긴 곳을 따른다.
+        groups::of_book(tx, rest)?.give_to_work(tx, work)?;
         works::insert_at(tx, work, rest, rest_order)?;
     }
     works::insert_at(tx, work, into, order)?;
@@ -1112,11 +1193,20 @@ fn keep_or_copy_position(
 }
 
 fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
-    let (last_opened_at, removed_at, work_last_book) = conn.query_row(
-        "SELECT last_opened_at, removed_at, work.last_book_id
+    let (last_opened_at, removed_at, finished, work_last_book, group) = conn.query_row(
+        "SELECT last_opened_at, removed_at, finished_at IS NOT NULL, work.last_book_id,
+                book.group_id, book.group_by_user
          FROM book LEFT JOIN work ON work.id = book.work_id WHERE book.id = ?1",
         [book.0],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                groups::Placement::from_row(row, 4)?,
+            ))
+        },
     )?;
     let primary = conn.query_row(
         "SELECT id FROM book_path WHERE book_id = ?1 AND is_primary = 1",
@@ -1128,7 +1218,10 @@ fn snapshot(conn: &Connection, book: BookId) -> Result<Before, StoreError> {
         primary: primary.optional()?,
         last_opened_at,
         removed_at,
+        finished,
         work_last_book,
+        group,
+        lost_group: None,
         seat: None,
         chosen_with_record: false,
         read_to: None,

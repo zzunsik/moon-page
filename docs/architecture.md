@@ -230,7 +230,8 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다 | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다. 묶음이 있으면 `groups: { group, title }[]`(이름 순, 빈 것도 있음)가 있고, 묶음에 든 칸에는 그 번호 `group`이 있다. `items`에는 묶음에 든 것도 모두 있고, 묶음마다 모으는 일은 웹뷰가 한다(#228) | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_book_chapter` | `book` | `string \| null`. 서재에 있는 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다. 서재에서 고른 책에만 묻는다. 책마다 색인을 읽어야 해 목록에 넣지 않는다(NF-PERF-11) | `invalid_input`(서재에 없는 책), `db_*` | LIB-01 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
 | `library_cancel_folder` | 없음 | 없음. 돌고 있는 폴더 추가를 멈춘다. 결과는 `library_add_folder`가 돌려준다 | — | LIB-04, NF-PERF-14 |
@@ -241,12 +242,17 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `work_add` | `work: WorkId, books: BookId[]` | 없음. 작품의 끝에 파일 이름 자연 정렬로 붙인다. 다른 작품에 든 책은 옮겨 온다 | `invalid_input`(없는 작품, 이미 든 책, 서재에 없는 책) | LIB-11 |
 | `work_reorder` | `work: WorkId, books: BookId[]`(서재에 보이는 책 전부) | 없음 | `invalid_input`(없는 작품, 빠지거나 되풀이된 책) | LIB-11 |
 | `work_dissolve` | `work: WorkId` | 없음. 책과 위치, 북마크, 제목은 그대로다 | `invalid_input`(없는 작품) | LIB-11 |
+| `group_create` | `title: string, books: BookId[]` | `GroupId`. 묶음을 만들어 책을 넣는다. 다른 묶음에 있던 책은 옮기고, 작품에 든 책이면 작품이 통째로 들어간다 | `input_too_long`(500자 넘음), `invalid_input`(빈 이름, 책이 없거나 되풀이됨, 서재에 없는 책) | LIB-13 |
+| `group_put` | `group: GroupId, books: BookId[]` | 없음. 위와 같이 넣는다 | `invalid_input`(없는 묶음, 폴더에서 온 묶음, 잘못된 책) | LIB-13 |
+| `group_take_out` | `books: BookId[]` | 없음. 묶음에 없는 책은 그대로 둔다 | `invalid_input`(잘못된 책) | LIB-13 |
+| `group_rename` | `group: GroupId, title: string` | 없음 | `input_too_long`, `invalid_input`(빈 이름, 없는 묶음, 폴더에서 온 묶음) | LIB-13 |
+| `group_dissolve` | `group: GroupId` | 없음. 책, 작품, 위치, 북마크는 그대로다 | `invalid_input`(없는 묶음) | LIB-13 |
 
 읽기
 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
-| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, unwrap?, suspect?, start: SegmentAt, byte, size }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기. `unwrap`은 하드 랩 풀기를 껐을 때만 있고 `false`다. `suspect`는 깨짐이 의심될 때만 있다) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at, finished? }`(`finished`는 다 읽은 책일 때만 있고 `true`다)이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
+| `reader_open` | `book: BookId, events: Channel<BookEvent>, resume: SessionId \| null`(다시 열 때 앞의 세션. 4.4절) | `OpenResult`: `Ready { session, book, title, encoding, unwrap?, suspect?, start: SegmentAt, byte, size, last_opened_at?, resumed? }`(`byte`는 `start`의 원본 바이트, `size`는 원본 크기. `last_opened_at`은 이번에 열면서 덮이기 전의 값이고 처음 여는 책에는 없다. `resumed`는 `{ left_at, finished }`이고, 읽던 책을 책의 첫 글자가 아닌 곳에서 열었을 때만 있다. `left_at`은 책을 떠난 때(`reading_position.updated_at`)다(#225). `unwrap`은 하드 랩 풀기를 껐을 때만 있고 `false`다. `suspect`는 깨짐이 의심될 때만 있다) 또는 `Choose { session, candidates: Candidate[] }`(후보가 여럿, READ-04 (3)). `book`은 세션의 책(5.2절의 S)이다. 넘긴 책과 다를 수 있다. `Ready`를 돌려줄 때 S에 위치 줄(`reading_position`)이 없으면 만들고, S가 넘긴 책과 다르면 경로를 S로 옮긴다(4.4절, 5.2절 표 1). `Choose`면 고를 때까지 아무 줄도 바꾸지 않는다. JSON은 `{ type: "ready" }`처럼 `type`으로 가른다. `Candidate`는 `{ book, title, author, file_name, byte, size, last_opened_at, finished? }`(`finished`는 다 읽은 책일 때만 있고 `true`다)이고 최근에 읽은 것부터 온다 | `file_*`, `not_text`, `empty_file` | READ-01~04, OPEN-09~12 |
 | `reader_choose` | `session, pick: BookId \| null`(null은 "새 책". 5.2절 (4)대로 열어 본 기록이 없는 책은 그 책 자신) | `Ready { … }`. `reader_open`의 `Ready`와 같이, 돌려줄 때 S에 위치 줄이 없으면 만들고 S가 넘긴 책과 다르면 경로를 S로 옮긴다(5.2절 표 1의 1-5~1-7, 2-3·2-4). 성공하면 새 `session`을 받는다. 실패하면 아무 줄도 바꾸지 않고 그대로 두어 다시 고를 수 있다 | `file_changed`(고르는 사이에 파일이 바뀌었거나 다른 책으로 갔다. 다시 연다), `invalid_input`(후보가 아닌 책) | READ-04 (3) |
 | `reader_segment` | `session, from: number, dir: "next" \| "prev"` | `Segment`(4.1절). 책 끝·처음이면 null | `file_changed` | OPEN-09, NF-PERF-06 |
 | `reader_seek` | `session, to: { chapter: number } \| { byte: number } \| "start" \| "end"` | `SegmentAt { segment, para, ch }` | `index_pending`(장 이동인데 색인 전) | NAV-04, NAV-05, NAV-06 |
@@ -663,10 +669,11 @@ flowchart TD
 
 | 표 | 열 | 설명 | ID |
 |---|---|---|---|
-| `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL, `finished_at` INTEGER NULL(`0002_finished.sql`. 처음 다 읽은 때) | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
+| `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL, `finished_at` INTEGER NULL(`0002_finished.sql`. 처음 다 읽은 때), `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
 | `book_path` | `id` PK AUTOINCREMENT, `book_id` FK, `path` TEXT, `path_key` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). `path`는 받은 그대로(파일 열기용), `path_key`는 아래 규칙으로 정규화한 값(같은 경로 판정용). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
-| `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at` | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11 |
-| `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신 | READ-01, DATA-02 |
+| `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at`, `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11, LIB-13 |
+| `shelf_group` | `id` PK AUTOINCREMENT, `title` TEXT, `parent_id` INTEGER NULL FK(지우면 함께 지움), `path` TEXT NULL, `path_key` TEXT NULL UNIQUE, `kept` INTEGER, `created_at`(`0003_groups.sql`) | 서재의 묶음. 직접 만든 것은 `path`가 NULL이다. 폴더에서 온 것의 `path`, `parent_id`, `kept`는 #228의 다음 PR이 쓴다 | LIB-13 |
+| `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신. `updated_at`은 위치를 적은 때이고, 책을 닫거나 앱을 끝낼 때도 적는다(#225) | READ-01, DATA-02 |
 | `bookmark` | `id` PK AUTOINCREMENT, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
 | `font` | `id` PK AUTOINCREMENT, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
@@ -679,7 +686,7 @@ flowchart TD
 | `chapter_index` | `file_id` BLOB, `rules_version` INTEGER, `encoding` TEXT, `unwrap` INTEGER, `kind` TEXT(`chapters` \| `parts`), `entries` BLOB, `built_at` INTEGER. PK(`file_id`, `rules_version`, `encoding`, `unwrap`) | 장 제목 줄의 바이트 오프셋과 제목. `entries`는 (u64 오프셋, u16 길이, UTF-8 제목) 반복을 묶은 바이트 |
 | `meta` | `key`, `value` | 캐시 스키마 판 |
 
-- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`과 `work`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호는 화면과, 뒤에서 글을 고치는 작업(5.2절)이 들고 있다. `font`의 번호는 `typo.font` 설정이 들고 있다. 글꼴을 뺄 때는 같은 트랜잭션에서 그 설정도 지운다. 나머지 표는 스스로 매기는 번호가 없다.
+- `AUTOINCREMENT`: SQLite는 이것이 없으면 지운 마지막 번호를 새 줄에 다시 준다. `book`, `work`, `shelf_group`의 번호는 화면이, `book_path`의 번호는 열린 세션이 들고 있어 지운 번호가 다른 줄을 가리키면 안 된다. `bookmark`의 번호는 화면과, 뒤에서 글을 고치는 작업(5.2절)이 들고 있다. `font`의 번호는 `typo.font` 설정이 들고 있다. 글꼴을 뺄 때는 같은 트랜잭션에서 그 설정도 지운다. 나머지 표는 스스로 매기는 번호가 없다.
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
@@ -695,6 +702,12 @@ flowchart TD
   - 기록을 남기고 뺀 책은 작품의 자리를 지킨다. 순서를 바꿔도 몇 번째였는지 그대로고, 다시 넣으면 그 자리로 돌아온다. 보이는 책이 한 권뿐인 동안에는 보통 책으로 보인다.
   - 이어 읽을 책은 `work.last_book_id`다. 비었거나 보이지 않으면 마지막으로 연 책, 연 책이 없으면 첫 권이다. 묶을 때는 고른 책 가운데 마지막으로 연 책을 적는다.
   - 작품의 진행률은 앞 권들의 파일 크기에 지금 권의 읽던 위치를 더해 전체 크기로 나눈 값이고 0.99를 넘지 않는다. 지금 권을 다 읽었으면 그 권을 다 센다. 크기를 하나라도 모르면 없다. 마지막 권을 다 읽었으면 1이다(#221).
+- 묶음(LIB-13, #228). 책과 작품에 칸(`group_id`)이 하나뿐이라 한 묶음에만 든다. 묶음을 지우면 외래 키가 책과 작품의 칸을 비우고(`ON DELETE SET NULL`), 아래 폴더의 묶음은 함께 지운다(`ON DELETE CASCADE`). 책과 작품의 줄은 지우지 않는다.
+  - 작품에 든 책의 칸은 비우고 작품의 것을 쓴다. 새 작품은 처음 고른 책이 있던 묶음에 들어가고, 작품이 풀리면(직접 풀거나 한 권만 남아) 남은 책이 작품의 묶음에 남는다.
+  - `group_by_user`는 사용자가 직접 넣거나 뺐다는 표시다. 폴더를 다시 추가해도 이 책은 옮기지 않는다. 뺀 책은 칸이 비고 표시만 있다. 묶음에 없던 책을 빼는 것은 할 일이 없어 표시하지 않는다. 묶음을 풀어도 표시는 남는다.
+  - 서재에서 뺀(숨긴) 책은 칸을 지킨다. 다시 넣으면 그 묶음에 있다.
+  - 여는 동안 책의 줄을 지우거나 합치면(5.2절) 남는 책이 묶음에 없고 사용자가 뺀 적도 없을 때만 지운 책의 묶음을 잇는다. 잘못 고른 책이었으면(F-2) 진짜 책에 넘기고 고른 책은 열기 전으로 되돌린다. 확인하는 동안 사용자가 바꾼 것은 따른다. 같은 경로의 파일이 다른 글로 바뀌어 새 책이 되면 앞의 책과 같은 묶음에 둔다. 다시 찾기로 없어지는 책도 같은 규칙이다.
+  - `kept`는 폴더가 바뀌었을 때 [유지]를 골랐다는 표시다. 이름과 자리(`title`, `parent_id`)가 `path`와 달라도 폴더를 다시 추가할 때 고치지 않는다. 이 표시가 없으면, 먼저 추가한 하위 폴더를 상위 폴더 아래로 옮겨야 하는 경우와 가를 수 없다.
 - 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
   - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태·연재처·시기도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
   - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
@@ -716,7 +729,8 @@ flowchart TD
   3. 꼭 필요한 동작(다음 쪽, 이전 쪽, 도구 막대, 파일 위로, 아래로)에 키가 하나도 없으면 기본 키를 가져간 동작에서 돌려받는다.
 - 다른 키를 바꿀 때 `keys.custom`의 모르는 동작은 지우지 않는다. 더 새 버전에서 고른 키일 수 있다(`src/lib/state/keys.svelte.ts`).
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
+- `keys.custom`은 값 하나에 모든 동작의 키가 들어 있다. 미리 만들어 둔 값을 차례로 보내면 저장하지 못한 앞의 키가 뒤의 저장에 실린다(#268). 그래서 키를 바꿀 때는 값이 아니라 할 일(넣기, 빼기, 바꾸기, 되돌리기)을 줄 세우고, 보낼 차례에 저장된 키에서 새 값을 만든다(`src/lib/keys/change-keys.ts`의 `redo`). 뺄 키가 없거나, 묻지 않은 동작의 키를 빼앗거나, 꼭 필요한 동작의 키가 비거나, 키가 여덟 개를 넘으면 보내지 않고 알린다.
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `library.view`(`groups`·`all`. 기본값 `groups`, #228), `library.details`(고른 책의 정보를 넓은 창에 둘지. 기본값 켬), `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
 
 ### 6.4 마이그레이션 규칙
 
@@ -1020,7 +1034,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | NF-SEC-09 | [3.3](#33-명령-표) `app_open_external`, [7.5](#75-네트워크) |
 | LIB-04, LIB-12 | [3.3](#33-명령-표) `library_add_folder`의 `limit_reached`, [5.2](#52-열기-흐름), [5.3](#53-다른-경로의-같은-파일-합치기), [7.4](#74-파일-접근), [12.2](#122-same-file-merge--다른-경로의-같은-파일-합치기), [12.6](#126-user-visible-limits--사용자에게-보이는-상한) |
 | LIB-06 제목 상한 | [3.3](#33-명령-표) `library_update_meta`, [3.5](#35-오류-코드와-사용자-문구) `input_too_long`, [7.1](#71-경계), [12.6](#126-user-visible-limits--사용자에게-보이는-상한) |
-| LIB-07, LIB-08, LIB-11 | [6.2](#62-표), [3.3](#33-명령-표) |
+| LIB-07, LIB-08, LIB-11, LIB-13 | [6.2](#62-표), [3.3](#33-명령-표) |
 | OPEN-05, OPEN-04 | [7.4](#74-파일-접근), [3.4](#34-채널로-오는-것) `OpenRequested` |
 | OPEN-07, OPEN-08 | [4.4](#44-읽기-위치-표현과-변환), [6.2](#62-표) `encoding_override`·`unwrap_override` |
 | OPEN-12 | [3.5](#35-오류-코드와-사용자-문구) |
@@ -1240,3 +1254,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-29: #216 반영. 4.2에 목차나 검색으로 옮기거나 막대와 패널을 닫은 뒤 읽는 곳을 옮기는 방법을 적음.
 - 2026-12-30: #228 반영. 6.5의 `upgrade_from_released`를 실제 시험 이름으로 고치고, 판 2의 시험 DB를 적음.
 - 2026-12-30: #227 반영. 2.4에 바꾼 단축키를 합치는 곳, 6.3에 `keys.custom`의 모양과 Rust가 보는 것, 합치는 순서를 적음.
+- 2026-12-30: #238 반영. 3.3에 `library_book_chapter`를, 6.3에 `library.details`를 적음.
+- 2026-12-31: #268 반영. 6.3에 이어서 바꾼 키를 저장하는 방법을 적음.
+- 2026-12-31: #225 반영. 3.3에 `reader_open`이 돌려주는 `last_opened_at`과 `resumed`를, 6.2에 책을 닫거나 앱을 끝낼 때도 `updated_at`을 적는 것을 적음.
+- 2026-12-31: #228 반영. 3.3에 `group_*`와 `library_list`의 `groups`를, 6.2에 `shelf_group`과 묶음의 규칙을, 6.3에 `library.view`를 적음.

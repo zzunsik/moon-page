@@ -1,4 +1,9 @@
 import {
+  groupCreate,
+  groupDissolve,
+  groupPut,
+  groupRename,
+  groupTakeOut,
   libraryList,
   libraryRelocate,
   libraryRemove,
@@ -94,9 +99,51 @@ export class LibraryState {
     return this.#change(() => workReorder(work, books));
   }
 
-  /** 묶음을 푼다. 풀었는지를 돌려준다. */
+  /** 작품 묶음을 푼다. 풀었는지를 돌려준다. */
   dissolveWork(work: number): Promise<boolean> {
     return this.#change(() => workDissolve(work));
+  }
+
+  /** 묶음을 만들어 책을 넣고 묶음 번호를 돌려준다. 이름이 너무 길면 알리지 않고 `too_long`을 돌려준다. */
+  async createGroup(title: string, books: number[]): Promise<number | 'too_long' | 'failed'> {
+    let group: number;
+    try {
+      group = await groupCreate(title, books);
+    } catch (reason) {
+      if (toAppError(reason).code === 'input_too_long') return 'too_long';
+      alerts.show(reason);
+      return 'failed';
+    }
+    await this.load();
+    return group;
+  }
+
+  /** 묶음에 책을 넣는다. 넣었는지를 돌려준다. */
+  putInGroup(group: number, books: number[]): Promise<boolean> {
+    return this.#change(() => groupPut(group, books));
+  }
+
+  /** 책을 묶음에서 뺀다. 뺐는지를 돌려준다. */
+  takeOutOfGroup(books: number[]): Promise<boolean> {
+    return this.#change(() => groupTakeOut(books));
+  }
+
+  /** 묶음의 이름을 고친다. 너무 길면 알리지 않고 `too_long`을 돌려준다. */
+  async renameGroup(group: number, title: string): Promise<'saved' | 'too_long' | 'failed'> {
+    try {
+      await groupRename(group, title);
+    } catch (reason) {
+      if (toAppError(reason).code === 'input_too_long') return 'too_long';
+      alerts.show(reason);
+      return 'failed';
+    }
+    await this.load();
+    return 'saved';
+  }
+
+  /** 서재의 묶음을 푼다. 풀었는지를 돌려준다. */
+  dissolveGroup(group: number): Promise<boolean> {
+    return this.#change(() => groupDissolve(group));
   }
 
   async #change(run: () => Promise<void>): Promise<boolean> {

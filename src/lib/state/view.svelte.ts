@@ -1,11 +1,24 @@
 import { alerts } from './alerts.svelte';
 
+/** 서재에서 들어가 있는 칸. */
+export interface Entered {
+  /** 칸의 이름(`entryKey`). */
+  key: string;
+  /** 들어갈 때 창의 위쪽에서 칸까지(px). 나오면 칸을 이 자리에 다시 둔다. */
+  top: number;
+}
+
+/** 서재. `path`는 바깥부터 차례로 들어간 칸이고, 비었으면 모든 책을 보인다. */
+type Shelf = { name: 'library'; path: readonly Entered[] };
+
 /** 창에 보일 화면. 창에는 한 번에 화면 하나만 있다. */
-export type View = { name: 'library' } | { name: 'reader'; bookId: number; resume: number | null };
+export type View = Shelf | { name: 'reader'; bookId: number; resume: number | null };
 
 /** 지금 보이는 화면. 화면은 둘뿐이라 라우터를 쓰지 않는다(docs/architecture.md 2.4절). */
 class CurrentView {
-  current = $state.raw<View>({ name: 'library' });
+  current = $state.raw<View>({ name: 'library', path: [] });
+  /** 책을 닫으면 돌아올 자리. */
+  #shelf: Shelf = { name: 'library', path: [] };
   /** 읽기 화면에서 마지막으로 연 책. 서재로 돌아오면 초점을 여기에 둔다. */
   lastBook: number | null = null;
   #leaving: (() => void) | null = null;
@@ -43,9 +56,25 @@ class CurrentView {
     this.#change({ name: 'reader', bookId, resume });
   };
 
+  /** 책을 연 자리로 돌아간다. 작품이나 묶음 안에서 열었으면 그 안이다. */
   showLibrary = (): void => {
-    this.#change({ name: 'library' });
+    this.#change(this.#shelf);
   };
+
+  /** 서재의 칸 안으로 들어간다. */
+  enter(entry: Entered): void {
+    this.#move([...this.#shelf.path, entry]);
+  }
+
+  /** 들어간 칸에서 밖의 `depth`개만 남기고 나온다. */
+  leaveTo(depth: number): void {
+    this.#move(this.#shelf.path.slice(0, depth));
+  }
+
+  #move(path: readonly Entered[]): void {
+    this.#shelf = { name: 'library', path };
+    if (this.current.name === 'library') this.current = this.#shelf;
+  }
 }
 
 export const view = new CurrentView();

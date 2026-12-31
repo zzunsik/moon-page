@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusText, timeText } from './reading-status';
+import { resumedMessage, statusText, timeText } from './reading-status';
 
 const at = (...date: [number, number, number, number?, number?]) => {
   const [year, month, day, hour = 12, minute = 0] = date;
@@ -44,4 +44,47 @@ it.each([
   ['2일 전', at(2026, 12, 21, 23)],
 ])('마지막으로 읽은 때: %s', (expected, time) => {
   expect(timeText(time, now)).toBe(expected);
+});
+
+describe('이어 읽는 자리', () => {
+  const book = (last_opened_at?: number, left_at = last_opened_at, finished = false) => ({
+    byte: 850,
+    size: 1000,
+    last_opened_at,
+    resumed: left_at === undefined ? undefined : { left_at, finished },
+  });
+  const said = (...args: Parameters<typeof resumedMessage>) =>
+    resumedMessage(...args)
+      ?.map(({ text }) => text)
+      .join('') ?? null;
+  const night = at(2026, 12, 22, 23, 42);
+  const minutes = (count: number) => now - count * 60_000;
+
+  it.each([
+    ['어제 밤 11:42 · 제3장 · 85%에서 이어 읽습니다', book(night), '제3장'],
+    ['어제 밤 11:42 · 85%에서 이어 읽습니다', book(night), null],
+    ['어제 밤 11:42 · 다 읽음 · 제3장에서 이어 읽습니다', book(night, night, true), '제3장'],
+    ['어제 밤 11:42 · 다 읽음 · 읽던 곳에서 이어 읽습니다', book(night, night, true), null],
+  ])('%s', (expected, ready, chapter) => {
+    expect(said(ready, chapter, now)).toBe(expected);
+  });
+
+  it.each([
+    ['처음 여는 책', book()],
+    ['책의 처음에 있던 책', { ...book(night), resumed: undefined }],
+    ['5분 전에 닫은 책', book(minutes(5))],
+    ['오래 읽고 5분 전에 닫은 책', book(minutes(120), minutes(5))],
+    ['9분 59초 전에 닫은 책', book(minutes(120), minutes(10) + 1_000)],
+    ['방금 닫고 시계를 1분 뒤로 맞춘 책', book(minutes(-1))],
+  ])('%s에는 알리지 않는다', (_, ready) => {
+    expect(resumedMessage(ready, '제3장', now)).toBeNull();
+  });
+
+  it('닫은 지 10분이 되면 알린다', () => {
+    expect(said(book(minutes(10)), null, now)).toBe('오늘 오전 8:50 · 85%에서 이어 읽습니다');
+  });
+
+  it('시계를 한참 뒤로 돌려 앞날에 읽은 것이 되면 때를 적지 않는다', () => {
+    expect(said(book(minutes(-60)), '제3장', now)).toBe('제3장 · 85%에서 이어 읽습니다');
+  });
 });

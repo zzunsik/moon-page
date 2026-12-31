@@ -83,11 +83,13 @@
 - 초점 표시나 그림의 또렷함처럼 CSS 값으로 알 수 없는 것은 찍은 그림의 픽셀로 잰다(`tests/ui/pixels.ts`). 대비 테마는 색을 그릴 때 바꾸므로 `getComputedStyle`로는 부족하다.
 - 글자 200%는 두 가지로 본다. 루트 글자만 키우는 것(`openScreen`의 글자 크기)과 창을 절반으로 줄이는 것이다. Windows의 "텍스트 크기"는 뒤의 것과 같다(`large-text.test.ts`).
 - 화면 배율(125%, 150%)에서 달라지는 자리는 `tests/ui/scaled.ts`의 `scaledTest`로 본다. 브라우저를 `--force-device-scale-factor`로 띄운다. Playwright의 `deviceScaleFactor`로는 `scrollHeight`나 `innerHeight`가 반올림될 때의 차이가 나지 않는다. 창의 크기는 `resizeWindow`로 바꾼다.
+- 답이 오기 전에 조작이 끝나야 맞는 시험은 `save_ms=200`처럼 시간을 적지 않는다. Windows 러너가 느리면 답이 먼저 와 실패한다. `save_ms=go`로 답을 붙잡고, 조작을 마친 뒤 `screens.ts`의 `answer(page, 'save_ms')`로 보낸다(`updates.test.ts`, #282). 답이 먼저 와도 맞는 시험은 시간을 적어도 된다.
 - 자동 재시도를 끈다(`playwright.config.ts`의 `retries: 0`).
 - CI의 `ui` job은 화면 시험을 일곱 묶음으로 나눠 따로 돌린다(`ci.yml`의 `shard`). 시험은 파일 안에서도 서로 다른 묶음이나 작업자로 갈라지므로(`fullyParallel`) 다른 시험이 먼저 돈 것에 기대지 않는다. CI에서 실패한 묶음만 다시 볼 때는 `npm run test:ui -- --shard=2/7`처럼 돌린다.
 - CI의 화면 시험은 스크린샷을 찍는 이미지 안에서 돈다. 브라우저와 OS 글꼴이 이미지에 들어 있다. 글꼴을 더 깔지 않은 Linux 러너에서 돌렸을 때는 책이나 장의 끝으로 가는 시험(`next-file.test.ts` 등) 8개가 실패했다(#144).
 - 긴 목록이 느려지지 않았는지는 시간이 아니라 다시 배치한 횟수로 본다. DevTools의 `LayoutCount`는 `Performance.enable`을 부른 뒤부터 센다(`many-chapters.test.ts`의 `layoutsDuring`, #175).
 - 휠을 굴리자마자 누른 키는 스크롤하기 전의 자리를 본다. 브라우저가 휠의 스크롤을 다음 프레임에야 페이지에 알리기 때문이다. 어느 것이 먼저 올지는 그때그때 달라, 휠의 스크롤을 막아 두었다가 키를 처리한 바로 뒤에 옮겨서 본다(`many-chapters.test.ts`의 `wheelThenKey`, #175). 긴 제목이 섞인 긴 목차는 `?book=many_names`로 연다.
+- 스크롤한 자리를 견주는 시험에서는 `click`과 `dblclick`에 `scroll: 'none'`을 준다. 누를 요소가 움직이는 중이면 Playwright가 요소를 창의 아래나 위에 맞춰 스크롤한 뒤에 다시 누른다. CI에서 450이어야 할 자리가 96이 됐다(`enter-work.test.ts`, #280).
 - 키로 스크롤한 뒤 또 키를 누르려면 `scrollend`를 기다린다. 앞 키의 스크롤이 끝나는 순간에 온 키는 Chromium이 버린다(`about.test.ts`의 `scrollBy`, #76).
 
 ### Windows의 Edge로 돌리는 시험
@@ -156,6 +158,7 @@
   - Dependabot은 이 폴더를 보지 않는다. 사람이 올린다.
   - Guidepup은 한글을 누르지 못한다. 한글은 WebDriver로 넣는다.
   - NVDA는 "제1화"를 "제 1화"처럼 띄어 말한다. 빈칸을 빼고 견준다.
+  - NVDA를 켠 직후에는 초점이 아직 웹 문서 밖에 있을 때가 많다. 그때는 두 줄로 보이는 장 제목을 두 번에 나눠 읽고, 문서 안에서는 한 번에 읽는다. 그래서 `before`가 서랍을 여닫아 문서 안의 요소를 읽는 것을 확인한 뒤에 시험을 시작한다(#273).
 - 대비 테마, 화면 배율, 텍스트 크기를 바꾸는 시험도 `CI`가 있을 때만 돈다(`display.mjs`). 끝나면 되돌린다. CI의 화면은 1920×1080까지만 커져서 배율은 175%까지만 본다.
 - 실제 키보드와 마우스는 `input.mjs`로 넣는다(`SendInput`). WebDriver의 키는 웹뷰로 바로 가서 Windows의 입력기와 웹뷰가 스스로 쓰는 단축키(F1, Ctrl++)를 거치지 않는다. 대화 상자의 끝에서 누른 Tab도 다르다. 실제 키보드로 누르면 초점이 곧바로 대화 상자로 돌아오지만, WebDriver의 키로는 문서 밖에 머문다(#203). 이런 것을 보는 시험(`input.test.mjs`, `ime.test.mjs`, 대화 상자의 Tab, 스크롤하는 키, 휠을 보는 `dialogs.test.mjs`, 웹뷰의 찾기·인쇄·새로 고침과 본문의 복사, Ctrl+휠, Alt+F4를 보는 `browser-keys.test.mjs`)과 배율을 바꾸거나 Windows를 끝낼 때의 메시지를 보내는 시험(`session.test.mjs`)은 `npm run test:smoke:input`으로 돌린다(#66).
   - 시험만 2분 가까이 걸려 `smoke`에 넣지 않고 `.github/workflows/windows-input.yml`에서 돌린다. 앱이나 `tests/smoke/`를 고친 PR에서 돌고, 손으로도 돌릴 수 있다.

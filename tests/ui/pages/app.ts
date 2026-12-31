@@ -3,8 +3,19 @@ import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo, mockNotices } from '../../../src/lib/ipc/mock/app';
 import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
+  mockCreateGroup,
+  mockDissolveGroup,
+  mockFollowWorks,
+  mockPutInGroup,
+  mockRenameGroup,
+  mockTakeOut,
+  noGroups,
+  type MockGroups,
+} from '../../../src/lib/ipc/mock/groups';
+import {
   manyBooks,
   mockAddFolder,
+  mockBookChapter,
   mockLibrary,
   mockRelocate,
   mockRemove,
@@ -43,7 +54,8 @@ import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
 
-// 주소로 상태를 고른다.
+// 주소로 상태를 고른다. 이름이 `_ms`로 끝나는 것에 밀리초 대신 `go`를 적으면, 시험이 screens.ts의 `answer`로 보낼
+// 때까지 답을 붙잡는다. 답보다 먼저 끝나야 하는 조작을 볼 때 쓴다. 붙잡은 답의 이름은 <html data-held>에 있다.
 // ?recovered           지난 실행이 비정상 종료됐다
 // ?error=<코드>        오류 대화 상자를 띄운다. 주 단추를 누르면 <html data-ran>에 단추 이름을 적는다
 // &background          대화 상자 대신 띠로 띄운다
@@ -53,6 +65,7 @@ import { themeFromUrl } from './theme-param';
 // ?report=failed|copied_only  문제 보고서 복사의 결과
 // ?settings={…}        저장돼 있던 설정(JSON). 적지 않은 키는 기본값이다
 // &settings_ms=<밀리초>  설정을 늦게 저장한다
+// &saves_wait          시험이 창에 saves-go 이벤트를 보낼 때까지 설정을 저장하지 않는다
 // &settings_waits      시험이 창에 settings-go 이벤트를 보낼 때까지 설정을 주지 않는다. 기다리면 <html data-settings-waits>가 있다
 // ?fonts=<개수>        불러온 글꼴. 첫 글꼴의 파일은 Pretendard 굵게다
 // &font_import=<코드>  글꼴을 고르다가 처음 한 번 그 오류로 끝난다
@@ -68,6 +81,9 @@ import { themeFromUrl } from './theme-param';
 // ?update=<버전>       시작할 때 새 버전을 찾았다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
+// &read_days=<날 수>   그만큼 전의 밤 11:42에 읽은 책이다. &read_minutes=<분>이면 그만큼 전이고, 음수면 앞날이다
+// &left_minutes=<분>   읽기 시작한 때와 달리 그만큼 전에 닫았다
+// &read_finished       다 읽은 책이다
 // &marks=<바이트,…>   여는 책에 미리 넣어 둔 북마크
 // &mark_ms=<밀리초>    북마크 명령이 늦게 끝난다
 // &bookmark_add=<코드>, &bookmark_list=<코드>, &bookmark_remove=<코드>  처음 한 번 그 오류로 실패한다
@@ -106,6 +122,10 @@ import { themeFromUrl } from './theme-param';
 // &missing             이어 읽을 책의 파일이 없다
 // &works               책 7, 8, 9를 묶은 작품도 있다
 // &works_missing=<번호>  그 책의 파일이 없다
+// &groups=[["이름",[책…]],…]  그 책을 넣은 묶음이 차례대로 있다(JSON). 작품에 든 책이면 작품이 든다
+// &group_count=<개수>  책을 고루 나눠 넣은 묶음이 그만큼 있다. 열 권에 한 권은 묶음 밖에 둔다
+// &group_ms=<밀리초>   묶음을 바꾸는 명령이 늦게 끝난다
+// &group_create=<코드>, &group_put=<코드>, …  그 명령이 처음 한 번 실패한다
 // &open=<번호>         ?book=이 있을 때 여는 책. 적지 않으면 1이다
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
 // &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
@@ -115,6 +135,9 @@ import { themeFromUrl } from './theme-param';
 // &reader_next_file=<코드>  그 명령이 처음 두 번 실패한다. 책의 끝을 펴고 미리 묻는 것과 끝을 넘겨 묻는 것이다
 // &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
+// &chapter_ms={…}     책마다 읽던 장을 몇 밀리초 늦게 알려 줄지(JSON, `{"2":500}`)
+// &library_book_chapter=<코드>  읽던 장을 처음 한 번 알려 주지 못한다
+// 읽던 장을 물은 책은 부른 차례대로 <html data-chapters>에 적는다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
 // &pick_waits         시험이 창에 pick-go 이벤트를 보낼 때까지 파일 열기 대화상자가 떠 있다
@@ -201,6 +224,16 @@ const reader = new MockReader(params.get('book') ?? params.get('shape') ?? 'ligh
 for (const byte of params.get('marks')?.split(',') ?? []) {
   reader.mark(Number(params.get('open') ?? 1), Number(byte));
 }
+const minutesAgo = (name: string) => Date.now() - Number(params.get(name)) * 60_000;
+if (params.has('read_days') || params.has('read_minutes')) {
+  const night = new Date();
+  night.setDate(night.getDate() - Number(params.get('read_days')));
+  night.setHours(23, 42, 0, 0);
+  const read = params.has('read_minutes') ? minutesAgo('read_minutes') : night.getTime();
+  const left = params.has('left_minutes') ? minutesAgo('left_minutes') : read;
+  reader.visits.set(Number(params.get('open') ?? 1), { opened: read, left });
+}
+if (params.has('read_finished')) reader.finished.add(Number(params.get('open') ?? 1));
 let bookEvents: Channel<BookEvent> | undefined;
 const recordShelf = () => {
   const shelf = {
@@ -230,8 +263,23 @@ const sendEarly = () => {
   const early = params.get('book_event');
   if (early) sendBookEvent(JSON.parse(early) as BookEvent);
 };
-const wait = (name: string) =>
-  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
+let held: { name: string; go: (value?: unknown) => void }[] = [];
+const showHeld = () =>
+  (document.documentElement.dataset.held = held.map(({ name }) => name).join(' '));
+/** `time`밀리초 뒤나, `go`면 시험이 보내라고 할 때 끝난다. */
+const delay = (name: string, time: string | number) =>
+  new Promise((resolve) => {
+    if (time !== 'go') return void setTimeout(resolve, Number(time));
+    held.push({ name, go: resolve });
+    showHeld();
+  });
+const wait = (name: string) => delay(name, params.get(name) ?? 0);
+addEventListener('go', (event) => {
+  const { detail } = event as CustomEvent<string>;
+  for (const { name, go } of held) if (name === detail) go();
+  held = held.filter(({ name }) => name !== detail);
+  showHeld();
+});
 const reads: unknown[] = [];
 const recordRead = (...read: unknown[]) => {
   reads.push(read);
@@ -268,14 +316,39 @@ if (params.has('works')) {
   books = [...books, ...mockSeries.map((each) => ({ ...each, missing: each.book === missing }))];
   works = [mockSeriesWork];
 }
-/** 작품에 관한 명령을 받아 적고 하나씩 처리한다. */
-async function changeWorks(cmd: string, args: unknown, change: () => MockWork[]) {
+let shelves: MockGroups = noGroups;
+for (const [title, inside] of JSON.parse(params.get('groups') ?? '[]') as [string, number[]][]) {
+  shelves = mockCreateGroup(shelves, works, books, title, inside);
+}
+const groupCount = Number(params.get('group_count') ?? 0);
+const spread = books.filter((_, i) => i % 10 > 0);
+for (let at = 0; at < groupCount; at += 1) {
+  const inside = spread.filter((_, i) => i % groupCount === at);
+  const numbers = inside.map(({ book }) => book);
+  shelves = mockCreateGroup(shelves, works, books, `지어낸 묶음 ${at + 1}`, numbers);
+}
+/** 작품에 관한 명령을 받아 적고 하나씩 처리한다. `first`는 새 작품에서 처음 고른 책이다. */
+async function changeWorks(cmd: string, args: unknown, change: () => MockWork[], first?: number) {
   record(cmd, args);
   if (params.has('work_ms')) await wait('work_ms');
   failOnce(cmd);
+  const before = works;
   works = change();
+  shelves = mockFollowWorks(shelves, before, works, first);
 }
-for (const { book, progress } of books) {
+/** 묶음에 관한 명령을 받아 적고 하나씩 처리한다. */
+async function changeGroups(cmd: string, args: unknown, change: () => MockGroups) {
+  record(cmd, args);
+  if (params.has('group_ms')) await wait('group_ms');
+  failOnce(cmd);
+  shelves = change();
+  return null;
+}
+for (const { book, progress, last_opened_at: at } of books) {
+  // 주소로 바로 연 책은 `read_days`나 `read_minutes`를 줄 때만 전에 읽은 책이다.
+  const direct =
+    (params.has('open') || params.has('book')) && book === Number(params.get('open') ?? 1);
+  if (at !== null && !direct) reader.visits.set(book, { opened: at, left: at });
   if (progress === 1) reader.finished.add(book);
   if (progress) reader.positions.set(book, Math.floor(progress * reader.size));
 }
@@ -409,6 +482,10 @@ mockIPC(async (cmd, args) => {
     case 'settings_set': {
       const { patch } = args as { patch: SettingsPatch };
       if ('update.enabled' in patch) record(cmd, patch);
+      if (params.has('saves_wait')) {
+        await new Promise((resolve) => addEventListener('saves-go', resolve, { once: true }));
+        params.delete('saves_wait');
+      }
       failIfAsked(cmd);
       failOnce('settings_set_once');
       if (params.has('settings_ms')) await wait('settings_ms');
@@ -446,7 +523,16 @@ mockIPC(async (cmd, args) => {
         await new Promise((resolve) => addEventListener('library-go', resolve, { once: true }));
       }
       failOnce(cmd);
-      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
+      return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works, shelves);
+    case 'library_book_chapter': {
+      const { book } = args as { book: number };
+      const root = document.documentElement;
+      root.dataset.chapters = JSON.stringify([...JSON.parse(root.dataset.chapters ?? '[]'), book]);
+      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number | 'go'>;
+      await delay('chapter_ms', late[book] ?? 0);
+      failOnce(cmd);
+      return mockBookChapter(shelved(), book);
+    }
     case 'library_relocate': {
       record(cmd, args);
       failOnce(cmd);
@@ -458,13 +544,15 @@ mockIPC(async (cmd, args) => {
       record(cmd, args);
       const { book, deleteHistory } = args as { book: number; deleteHistory: boolean };
       books = mockRemove(books, book);
+      const before = works;
       works = mockRemoveVolume(works, book, deleteHistory);
+      shelves = mockFollowWorks(shelves, before, works);
       if (deleteHistory) reader.finished.delete(book);
       return null;
     }
     case 'work_create': {
       const { title, books: picked } = args as { title: string; books: number[] };
-      await changeWorks(cmd, args, () => mockCreateWork(works, books, title, picked));
+      await changeWorks(cmd, args, () => mockCreateWork(works, books, title, picked), picked[0]);
       return works.at(-1)!.work;
     }
     case 'work_add': {
@@ -481,6 +569,28 @@ mockIPC(async (cmd, args) => {
       const { work } = args as { work: number };
       await changeWorks(cmd, args, () => mockDissolveWork(works, work));
       return null;
+    }
+    case 'group_create': {
+      const { title, books: picked } = args as { title: string; books: number[] };
+      const change = () => mockCreateGroup(shelves, works, books, title, picked);
+      await changeGroups(cmd, args, change);
+      return shelves.groups.at(-1)!.group;
+    }
+    case 'group_put': {
+      const { group, books: picked } = args as { group: number; books: number[] };
+      return changeGroups(cmd, args, () => mockPutInGroup(shelves, works, books, group, picked));
+    }
+    case 'group_take_out': {
+      const { books: picked } = args as { books: number[] };
+      return changeGroups(cmd, args, () => mockTakeOut(shelves, works, books, picked));
+    }
+    case 'group_rename': {
+      const { group, title } = args as { group: number; title: string };
+      return changeGroups(cmd, args, () => mockRenameGroup(shelves, group, title));
+    }
+    case 'group_dissolve': {
+      const { group } = args as { group: number };
+      return changeGroups(cmd, args, () => mockDissolveGroup(shelves, group));
     }
     case 'reader_next_file':
       if (params.has('next_ms')) await wait('next_ms');

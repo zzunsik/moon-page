@@ -7,8 +7,8 @@ use moon_text::ident::Digest;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    BookId, NOW, PathId, WorkId, delete_book, find_book, find_position, make_primary, move_file,
-    promote_if_needed, work_of, works,
+    BookId, GroupId, NOW, PathId, WorkId, delete_book, find_book, find_position, groups,
+    make_primary, move_file, promote_if_needed, work_of, works,
 };
 use crate::redact::Redacted;
 use crate::store::path_key::path_key;
@@ -37,6 +37,17 @@ pub(crate) struct ShelfRow {
     pub paths: Vec<PathBuf>,
     /// 든 작품과 그 안의 차례.
     pub seat: Option<(WorkId, i64)>,
+    /// 든 묶음. 작품에 든 책이면 `None`이고 작품의 것을 쓴다.
+    pub group: Option<GroupId>,
+}
+
+/// 읽던 곳과 읽는 방법.
+pub(crate) struct LastRead {
+    pub file_id: Vec<u8>,
+    pub byte: u64,
+    /// 고른 인코딩의 이름. 고르지 않았으면 `None`이다.
+    pub encoding: Option<String>,
+    pub unwrap: bool,
 }
 
 impl Store {
@@ -51,7 +62,7 @@ impl Store {
         let mut statement = self.conn.prepare(&format!(
             "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path,
                     work_id, work_order, encoding_override, unwrap_override,
-                    finished_at IS NOT NULL
+                    finished_at IS NOT NULL, group_id
              FROM book
              LEFT JOIN reading_position ON reading_position.book_id = book.id
              LEFT JOIN book_path ON book_path.book_id = book.id
@@ -81,9 +92,37 @@ impl Store {
                 size: row.get(6)?,
                 paths: path.into_iter().collect(),
                 seat: row.get::<_, Option<i64>>(8)?.map(WorkId).zip(row.get(9)?),
+                group: row.get::<_, Option<i64>>(13)?.map(GroupId),
             });
         }
         Ok(books)
+    }
+
+    /// 서재에 보이는 책 하나의 읽던 곳. 읽은 적이 없거나 어느 파일인지 모르면 `None`이다.
+    ///
+    /// 서재에 없는 책이면 [`StoreError::NoSuchBook`]이다.
+    pub(crate) fn last_read(&self, book: BookId) -> Result<Option<LastRead>, StoreError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT file_id, byte, encoding_override, unwrap_override
+                 FROM book
+                 LEFT JOIN reading_position ON reading_position.book_id = book.id
+                 WHERE book.id = ?1 AND removed_at IS NULL",
+                [book.0],
+                |row| {
+                    let place = row.get::<_, Option<Vec<u8>>>(0)?.zip(row.get(1)?);
+                    Ok((place, row.get(2)?, row.get::<_, Option<bool>>(3)?))
+                },
+            )
+            .optional()?;
+        let (place, encoding, unwrap) = row.ok_or(StoreError::NoSuchBook)?;
+        Ok(place.map(|(file_id, byte)| LastRead {
+            file_id,
+            byte,
+            encoding,
+            unwrap: unwrap.unwrap_or(true),
+        }))
     }
 
     /// 제목과 작가를 고친다. 앞뒤 빈칸은 떼고, 빈 작가는 없는 것으로 둔다.
@@ -241,6 +280,7 @@ fn take_file(
         promote_if_needed(tx, owner, &[])?;
     } else {
         let work = work_of(tx, owner)?;
+        groups::hand_over(tx, groups::of_book(tx, owner)?, book)?;
         delete_book(tx, owner)?;
         if let Some((work, _)) = work {
             works::dissolve_if_too_small(tx, work)?;

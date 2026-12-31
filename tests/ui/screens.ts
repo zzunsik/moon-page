@@ -1,5 +1,8 @@
 import { test as base, expect, type Page } from '@playwright/test';
 
+/** 작품(7, 8, 9)이 든 묶음과 책만 든 묶음. */
+const groups = `&works&groups=${encodeURIComponent('[["밤에 읽을 책",[4,6]],["바다 이야기",[8,3]]]')}`;
+
 /** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
 export const screens = [
   { name: 'start', path: '/app.html', ready: '아직 서재에 책이 없습니다' },
@@ -67,6 +70,25 @@ export const screens = [
     height: 300,
   },
   { name: 'library-480', path: '/app.html?library=6', ready: '모든 책', width: 480, height: 360 },
+  // 고른 책. 넓은 창은 오른쪽에 정보를 보이고, 좁은 창은 칸에만 표시한다(#238).
+  {
+    name: 'library-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    until: '읽던 장',
+    // 창보다 긴 화면을 찍으면 창 너비가 잠깐 줄어 정보 칸이 다시 뜬다. 장 이름이 오기 전이 찍히지 않게 다 담는다.
+    width: 960,
+    height: 1500,
+  },
+  {
+    name: 'library-narrow-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    width: 800,
+    height: 600,
+  },
   {
     name: 'book-info',
     path: '/app.html?library=6',
@@ -85,12 +107,24 @@ export const screens = [
   },
   // 작품. 고르기와 묶기 대화 상자는 단추를 차례로 눌러 연다.
   { name: 'work-card', path: '/app.html?library=6&works', ready: '모든 책' },
+  // 작품 안. 머리에 나가는 단추와 작품 이름이 있고 파일마다 한 칸이다. 글자 200%까지 다 담는 높이다.
+  {
+    name: 'work-inside',
+    path: '/app.html?library=6&works',
+    ready: '모든 책',
+    clicks: [['button', '소금바람 연대기 작품 2/3 파일 · 49%']],
+    turn: 'Enter',
+    until: '읽던 장',
+    width: 960,
+    height: 1200,
+  },
   {
     name: 'work-info',
     path: '/app.html?library=6&works',
     ready: '모든 책',
     press: '소금바람 연대기 작품 정보',
     opens: '작품 정보',
+    until: '읽던 장',
   },
   {
     name: 'work-pick',
@@ -116,6 +150,49 @@ export const screens = [
       ['button', '묶기'],
     ],
     until: '이미 다른 작품에 든 책이 있습니다.',
+  },
+  // 묶음(#228). 맨 앞에 작은 표지 네 장을 담은 칸이 있고 머리에서 모든 책으로 바꾼다.
+  {
+    name: 'group-card',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    clicks: [['button', '밤에 읽을 책 묶음 · 2권']],
+    until: '묶음 안으로 들어갑니다.',
+    // 글자 200%까지 다 담는 높이다.
+    width: 960,
+    height: 1600,
+  },
+  {
+    name: 'group-inside',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    clicks: [['button', '바다 이야기 묶음 · 4권']],
+    turn: 'Enter',
+    until: '읽던 장',
+    width: 960,
+    height: 1200,
+  },
+  {
+    name: 'group-info',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    press: '밤에 읽을 책 묶음 정보',
+    opens: '묶음 정보',
+    height: 2000,
+  },
+  {
+    name: 'group-put',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '묶음에 넣기'],
+      ['checkbox', /별을 세는 밤/],
+      ['button', '묶음에 넣기'],
+    ],
+    until: '"밤에 읽을 책" 묶음에서 1권이 옮겨 옵니다.',
+    height: 1100,
   },
   {
     name: 'next-file-page',
@@ -144,8 +221,9 @@ export const screens = [
     path: '/app.html?library=6',
     ready: '모든 책',
     dialog: 'F1',
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 720,
+    height: 1200,
   },
   {
     name: 'shortcuts-small',
@@ -162,8 +240,9 @@ export const screens = [
     ready: '모든 책',
     dialog: 'F1',
     clicks: [['button', '키 바꾸기']],
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 860,
+    height: 1200,
   },
   {
     name: 'shortcuts-waiting',
@@ -293,6 +372,13 @@ export const screens = [
     path: '/app.html?book=short&book_event={"type":"identity","kind":"new_edition","book":1,"saved_byte":null}',
     ready: '내용이 바뀐 새 판일 수 있습니다.',
   },
+  // 읽던 책을 열었다. 포인터를 올려 두어 찍는 동안 사라지지 않게 한다(#225).
+  {
+    name: 'reader-resumed',
+    path: '/app.html?book=short&at=5000&read_days=1',
+    ready: '에서 이어 읽습니다',
+    hover: true,
+  },
   {
     name: 'reader-not-saved',
     path: '/app.html?book=short&book_event={"type":"position_not_saved"}',
@@ -308,7 +394,7 @@ export const screens = [
   {
     name: 'files-added',
     path: `/app.html?event=${encodeURIComponent('{"type":"files_added","added":2,"existing":1,"failed":1}')}`,
-    ready: '2권을 넣었습니다.',
+    ready: '서재에 2권을 넣었습니다.',
   },
   {
     name: 'folder-adding',
@@ -355,7 +441,11 @@ const contrastScreens: readonly Screen['name'][] = [
   'error-dialog',
   'settings',
   'library',
+  'library-selected',
   'book-info',
+  'work-inside',
+  'group-card',
+  'group-info',
   'work-info',
   'work-pick',
   'next-file-page',
@@ -425,6 +515,7 @@ export async function openScreen(
   const join = screen.path.includes('?') ? '&' : '?';
   await page.goto(theme ? `${screen.path}${join}theme=${theme}` : screen.path);
   await expect(page.getByText(screen.ready)).toBeVisible();
+  if ('hover' in screen) await page.getByText(screen.ready).hover();
   await steady(page);
   if ('key' in screen) {
     await page.keyboard.press(screen.key);
@@ -510,6 +601,19 @@ export const settled = (page: Page) =>
 export async function libraryShown(page: Page): Promise<void> {
   await expect(page.locator('h1').filter({ hasText: /^서재$/ })).toBeVisible();
   await expect(page.getByText('서재를 불러오는 중입니다.')).toHaveCount(0);
+}
+
+/** `<이름>_ms=go`인 답을 앱이 기다리는지 본다. */
+export const waitsFor = (page: Page, name: string) =>
+  expect(page.locator('html')).toHaveAttribute('data-held', new RegExp(`\\b${name}\\b`));
+
+/** `<이름>_ms=go`로 붙잡은 답을 보내고, 앱이 화면에 옮길 틈을 준다. */
+export async function answer(page: Page, name: string): Promise<void> {
+  await waitsFor(page, name);
+  await page.evaluate(async (detail) => {
+    dispatchEvent(new CustomEvent('go', { detail }));
+    for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+  }, name);
 }
 
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */

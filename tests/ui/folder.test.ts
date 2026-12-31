@@ -19,7 +19,7 @@ test('빈 서재에서 폴더를 추가하면 결과를 알리고 책이 보인�
   await button(page, '폴더 추가').click();
 
   await expect(band(page).locator('p')).toHaveText([
-    '12권을 넣었습니다. 3권은 이미 있어 뺐습니다.',
+    '서재에 12권을 넣었습니다. 3권은 이미 서재에 있어 뺐습니다.',
   ]);
   await expect(page.getByRole('listitem')).toHaveCount(12);
 
@@ -37,7 +37,7 @@ test('훑는 동안 진행을 보이고 끝나면 결과로 바뀐다', async ({
   await expect(lines.nth(1)).toHaveText('파일 100개를 확인했고 100권을 넣었습니다.');
   await expect(lines.nth(1), '바뀔 때마다 읽지 않는다').toHaveAttribute('aria-live', 'off');
   // 넣는 동안에도 책을 열고 돌아올 수 있다.
-  await button(page, '별을 세는 밤 새 책').click();
+  await button(page, '별을 세는 밤 새 책').dblclick();
   await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
   await expect(lines).toHaveCount(2);
   await page.keyboard.press('Enter');
@@ -52,7 +52,7 @@ test('훑는 동안 진행을 보이고 끝나면 결과로 바뀐다', async ({
   }
   await go(page);
 
-  await expect(lines).toHaveText(['1,250권을 넣었습니다.']);
+  await expect(lines).toHaveText(['서재에 1,250권을 넣었습니다.']);
   await expect(page.getByText('1,256권')).toBeVisible();
   const added = (await calls(page)).filter((call) => String(call) === 'library_add_folder');
   expect(added).toHaveLength(1);
@@ -66,7 +66,9 @@ test('키보드로 취소하면 그때까지 넣은 책을 알리고 초점이 �
   await button(page, '취소').focus();
   await page.keyboard.press('Enter');
 
-  await expect(band(page).locator('p')).toHaveText(['폴더 추가를 멈췄습니다. 100권을 넣었습니다.']);
+  await expect(band(page).locator('p')).toHaveText([
+    '폴더 추가를 멈췄습니다. 서재에 100권을 넣었습니다.',
+  ]);
   await expect(page.getByRole('listitem')).toHaveCount(100);
   // 잇달아 누른 Enter가 결과를 닫지 않는다.
   await page.keyboard.press('Enter');
@@ -105,16 +107,16 @@ for (const [size, root] of [
 
 for (const [name, folder, message] of [
   ['넣을 것이 없으면', {}, '폴더에 넣을 TXT 파일이 없습니다.'],
-  ['모두 이미 있으면', { existing: 3 }, '3권은 이미 있어 뺐습니다.'],
+  ['모두 이미 있으면', { existing: 3 }, '3권은 이미 서재에 있어 뺐습니다.'],
   [
     '열 수 없는 것이 있으면',
     { unreadable: 2, fresh: 1 },
-    '1권을 넣었습니다. 열 수 없는 파일이나 폴더 2개는 건너뛰었습니다.',
+    '서재에 1권을 넣었습니다. 열 수 없는 파일이나 폴더 2개는 건너뛰었습니다.',
   ],
   [
     '너무 깊은 폴더가 있으면',
     { fresh: 1, deep: true },
-    '1권을 넣었습니다. 8단계보다 깊은 폴더는 건너뛰었습니다.',
+    '서재에 1권을 넣었습니다. 8단계보다 깊은 폴더는 건너뛰었습니다.',
   ],
 ] as [string, MockFolder, string][]) {
   test(`${name} 알린다`, async ({ page }) => {
@@ -128,7 +130,7 @@ test('10,000권을 넘으면 거기까지 넣었다고 알린다', async ({ page
   await open(page, { fresh: 10_001, deep: true });
   await button(page, '폴더 추가').click();
   await expect(band(page).locator('p')).toHaveText([
-    '10,000권을 넣었습니다. 폴더가 커서 10,000권까지만 넣었습니다.',
+    '서재에 10,000권을 넣었습니다. 폴더가 커서 10,000권까지만 넣었습니다.',
   ]);
   await expect(page.getByText('10,000권', { exact: true })).toBeVisible();
 });
@@ -141,7 +143,7 @@ test('폴더를 고르지 않고 닫으면 아무것도 알리지 않고 다시 
   await expect(band(page)).toHaveCount(0);
 
   await button(page, '폴더 추가').click();
-  await expect(band(page).locator('p')).toHaveText(['1권을 넣었습니다.']);
+  await expect(band(page).locator('p')).toHaveText(['서재에 1권을 넣었습니다.']);
 });
 
 test('넣다가 실패하면 진행을 치우고 까닭을 알린다', async ({ page }) => {

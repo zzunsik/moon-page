@@ -1,9 +1,18 @@
 <!-- 동작 하나의 키를 바꾸고 더하고 빼는 창(docs/DESIGN.md 8장, KEY-04). 받을 수 있는 키를 누르면 바로 저장한다. -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { changeOf, keysOf, MAX_KEYS, refusalOf, type Change } from '../keys/change-keys';
+  import {
+    changeBy,
+    keysOf,
+    MAX_KEYS,
+    redo,
+    refusalOf,
+    type Change,
+    type Edit,
+  } from '../keys/change-keys';
   import { comboOf, essential, type Action } from '../keys/key-map';
   import { showModal } from '../modal';
+  import { alerts } from '../state/alerts.svelte';
   import { keys } from '../state/keys.svelte';
   import { actionName, keyAsMeans, keyAsObject, keyAsTopic, text } from '../strings/ko';
   import Button from './Button.svelte';
@@ -17,8 +26,8 @@
 
   /** 새 키를 기다리는 자리. `replaces`가 `null`이면 키를 더하는 것이다. */
   let waiting = $state.raw<{ replaces: string | null } | null>(null);
-  /** 다른 동작의 키를 옮길지 묻는 중이면 옮길 때 저장할 것과 알릴 말. */
-  let asking = $state.raw<{ changes: Change['changes']; done: string } | null>(null);
+  /** 다른 동작의 키를 옮길지 묻는 중이면 옮길 때 할 일과 옮길 키, 알릴 말. */
+  let asking = $state.raw<{ edit: Edit; taken: Change['taken']; done: string } | null>(null);
   let notice = $state.raw<{ message: string; warns: boolean } | null>(null);
   /** 키를 기다리거나 묻기 시작한 단추. 끝나면 초점이 여기에 있다. */
   let from: HTMLElement | null = null;
@@ -28,6 +37,18 @@
   let area: HTMLElement;
 
   onMount(() => showModal(dialog));
+
+  // 저장하지 못한 키의 줄은 사라진다. 거기에 초점이 있었으면 오류 창이 닫힐 때 브라우저가 돌려줄 곳이 없다(#272).
+  $effect(() => {
+    void alerts.dialogs;
+    if (document.activeElement === document.body) focusLeft();
+  });
+
+  /** 초점을 남은 단추로 옮긴다. */
+  function focusLeft() {
+    const left = dialog.querySelectorAll<HTMLElement>('li [data-change]');
+    (left[left.length - 1] ?? dialog.querySelector<HTMLElement>('[data-add]'))?.focus();
+  }
 
   /** 할 말을 바꾼다. 창이 작아 가려져 있으면 보이게 옮긴다. */
   function say(message: string | null, warns = false) {
@@ -89,24 +110,22 @@
     if (keys.current.ownerOf(combo) === action) return warn(text('change_keys.refused.already'));
 
     const replacing = replaces !== null && combos.includes(replaces);
-    const wanted = replacing
-      ? combos.map((each) => (each === replaces ? combo : each))
-      : [...combos, combo];
     const done = replacing
       ? text('change_keys.result.changed', { key: keyAsMeans(combo) })
       : text('change_keys.result.added', { key: keyAsObject(combo) });
-    apply(changeOf(keys.current, action, wanted), done);
+    apply(replacing ? { remove: replaces, add: combo } : { add: combo }, done);
   }
 
   /** 겹치는 키가 없으면 저장하고, 있으면 묻거나 거절한다. */
-  function apply({ changes, taken, stuck }: Change, done: string) {
+  function apply(edit: Edit, done: string) {
+    const { taken, stuck } = changeBy(keys.current, action, edit);
     if (stuck) {
       const key = keyAsTopic(stuck.combo);
       return warn(text('change_keys.refused.stuck', { key, action: actionName(stuck.owner) }));
     }
     waiting = null;
-    if (taken.length === 0) return void save(changes, done);
-    asking = { changes, done };
+    if (taken.length === 0) return void save(edit, taken, done);
+    asking = { edit, taken, done };
     const used = taken.map(({ combo, owner }) =>
       text('change_keys.taken', { key: keyAsTopic(combo), action: actionName(owner) }),
     );
@@ -116,23 +135,27 @@
 
   /** 묻던 단추가 사라지기 전에 초점을 돌려놓는다. */
   function dismiss() {
-    from?.focus();
+    if (from?.isConnected) from.focus();
+    else focusLeft();
     asking = null;
     say(null);
   }
 
   function move() {
     if (!asking) return;
-    const { changes, done } = asking;
+    const { edit, taken, done } = asking;
     dismiss();
-    void save(changes, done);
+    void save(edit, taken, done);
   }
 
   /** 저장이 끝난 뒤에 알린다. 그사이 다른 일을 시작했으면 그 말을 덮지 않는다. 실패는 오류 대화 상자가 알린다. */
-  async function save(changes: Change['changes'], done: string) {
+  async function save(edit: Edit, taken: Change['taken'], done: string) {
     say(null);
     const mine = said;
-    if ((await keys.change(changes)) && mine === said) say(done);
+    // 차례가 오기 전에 창이 닫힐 수 있으므로 지금 것을 쓴다.
+    const target = action;
+    const saved = await keys.change((map) => redo(map, target, edit, taken));
+    if (saved && mine === said) say(done);
   }
 
   async function remove(event: MouseEvent, combo: string, index: number) {
@@ -141,9 +164,8 @@
     if (combos.length === 1 && essential.includes(action)) {
       return warn(text('change_keys.refused.last'));
     }
-    const wanted = combos.filter((each) => each !== combo);
     const done = text('change_keys.result.removed', { key: keyAsObject(combo) });
-    void save(changeOf(keys.current, action, wanted).changes, done);
+    void save({ remove: combo }, [], done);
     await tick();
     // 뺀 줄의 단추에 있던 초점은 갈 곳을 잃는다.
     const buttons = dialog.querySelectorAll<HTMLElement>('[data-remove]');
@@ -154,7 +176,7 @@
     if (isSecondClick(event)) return;
     from = event.currentTarget as HTMLElement;
     asking = null;
-    apply(changeOf(keys.current, action, null), text('change_keys.result.reset'));
+    apply('default', text('change_keys.result.reset'));
   }
 </script>
 
@@ -178,6 +200,7 @@
       <li>
         {#if taking}{@render slot()}{:else}<KeyCaps {combo} />{/if}
         <Button
+          data-change
           aria-label={taking ? undefined : text('change_keys.change.key', { key: combo })}
           onclick={(event: MouseEvent) => wait(event, combo)}
         >

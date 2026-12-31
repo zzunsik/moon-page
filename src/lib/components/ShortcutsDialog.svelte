@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { isChanged } from '../keys/change-keys';
-  import type { Action } from '../keys/key-map';
+  import { shelfKeys, type Action } from '../keys/key-map';
   import { showModal } from '../modal';
   import { keys } from '../state/keys.svelte';
   import { settings } from '../state/settings.svelte';
@@ -19,10 +19,11 @@
   const opener = $derived(keys.current.keyText('shortcuts'));
   /** 동작마다 [바꾸기]를 보이는지. */
   let editing = $state(false);
-  /** 키를 바꾸고 있는 동작. */
-  let changing = $state<Action | null>(null);
-  /** 모두 되돌릴지 묻고 있는지. */
-  let resetting = $state(false);
+  /**
+   * 위에 뜬 창. `action`의 키를 바꾸거나, `null`이면 모두 되돌릴지 묻는다. 열 때마다 새 객체라 같은 것을 다시
+   * 열어도 다른 창이다.
+   */
+  let over = $state.raw<{ action: Action | null } | null>(null);
   let result = $state('');
   let dialog: HTMLDialogElement;
 
@@ -66,7 +67,7 @@
   </header>
   <div class="sections">
     {#each keys.current.sections as { section, rows } (section)}
-      <section aria-labelledby="{id}-{section}">
+      <section class={section} aria-labelledby="{id}-{section}">
         <h3 id="{id}-{section}">{text(`keys.section.${section}`)}</h3>
         <dl class={{ editing }}>
           {#if editing}
@@ -85,7 +86,7 @@
                   {:else}
                     <Button
                       aria-label={text('change_keys.of', { action: actionName(action) })}
-                      onclick={() => (changing = action)}
+                      onclick={() => (over = { action })}
                     >
                       {text('change_keys.change')}
                     </Button>
@@ -106,11 +107,34 @@
         </dl>
       </section>
     {/each}
+    <section class="shelf" aria-labelledby="{id}-shelf">
+      <h3 id="{id}-shelf">{text('keys.section.shelf')}</h3>
+      <dl class={{ editing }}>
+        {#if editing}
+          {#each shelfKeys.flat() as { name, keys: combos } (name)}
+            <div>
+              <dt>{text(`keys.shelf.${name}`)}</dt>
+              <dd>{@render combosOf(combos)}</dd>
+              <dd class="change"><span class="none">{text('change_keys.fixed')}</span></dd>
+            </div>
+          {/each}
+        {:else}
+          {#each shelfKeys as row, i (i)}
+            <div>
+              <dt>{row.map(({ name }) => text(`keys.shelf.${name}`)).join(' · ')}</dt>
+              <dd>
+                {#each row as { name, keys: combos } (name)}{@render combosOf(combos)}{/each}
+              </dd>
+            </div>
+          {/each}
+        {/if}
+      </dl>
+    </section>
   </div>
   <footer>
     {#if editing}
       <p role="status">{result}</p>
-      <Button onclick={() => (resetting = true)}>{text('change_keys.reset_all')}</Button>
+      <Button onclick={() => (over = { action: null })}>{text('change_keys.reset_all')}</Button>
       <Button onclick={() => void edit(false)}>{text('change_keys.done')}</Button>
     {:else}
       <p>{text('keys.note')}</p>
@@ -123,16 +147,22 @@
   </footer>
 </dialog>
 
-{#if changing}
-  <ChangeKeysDialog action={changing} onclose={() => (changing = null)} />
-{/if}
-{#if resetting}
-  <ResetKeysDialog onconfirm={() => void resetAll()} onclose={() => (resetting = false)} />
-{/if}
+<!-- close 이벤트는 닫힌 뒤에 늦게 온다. 그사이에 연 창까지 닫지 않게 onclose를 그 창에 묶는다(#272). -->
+{#each over ? [over] : [] as opened (opened)}
+  {const onclose = () => {
+    if (over === opened) over = null;
+  }}
+  {#if opened.action}
+    <ChangeKeysDialog action={opened.action} {onclose} />
+  {:else}
+    <ResetKeysDialog onconfirm={() => void resetAll()} {onclose} />
+  {/if}
+{/each}
 
 <style>
   dialog {
     box-sizing: border-box;
+    container-type: inline-size;
     width: 800px;
     max-width: calc(100vw - 2 * var(--space-24));
     max-height: calc(100vh - 2 * var(--space-24));
@@ -184,6 +214,25 @@
     margin-top: var(--space-16);
     gap: var(--space-16) 36px;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 1fr));
+  }
+
+  /* 두 열이면 서재를 찾기의 빈자리로 올린다. 줄을 더 쓰면 기본 창에서 목록이 스크롤된다. */
+  @container (min-width: calc(43rem + 36px)) {
+    .find {
+      grid-area: 2 / 1;
+    }
+
+    .window {
+      grid-area: 2 / 2 / span 2;
+    }
+
+    .shelf {
+      grid-area: 3 / 1 / span 2;
+    }
+
+    .work {
+      grid-area: 4 / 2;
+    }
   }
 
   h3 {

@@ -92,6 +92,9 @@ impl From<&StoreError> for AppError {
             | StoreError::NoSuchBook
             | StoreError::NoSuchWork
             | StoreError::InvalidVolumes
+            | StoreError::NoSuchGroup
+            | StoreError::FolderGroup
+            | StoreError::InvalidMembers
             | StoreError::EmptyTitle => ErrorCode::InvalidInput,
             StoreError::InputTooLong => ErrorCode::InputTooLong,
             StoreError::FileInLibrary => ErrorCode::FileInLibrary,
@@ -192,6 +195,9 @@ mod tests {
             (StoreError::NoSuchBook, "invalid_input"),
             (StoreError::NoSuchWork, "invalid_input"),
             (StoreError::InvalidVolumes, "invalid_input"),
+            (StoreError::NoSuchGroup, "invalid_input"),
+            (StoreError::FolderGroup, "invalid_input"),
+            (StoreError::InvalidMembers, "invalid_input"),
             (StoreError::EmptyTitle, "invalid_input"),
             (StoreError::InputTooLong, "input_too_long"),
             (StoreError::FileInLibrary, "file_in_library"),

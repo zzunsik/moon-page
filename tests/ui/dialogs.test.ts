@@ -107,6 +107,25 @@ const onShelf: Record<string, Case> = {
     },
     title: '작품으로 묶기',
   },
+  '묶음에 넣기': {
+    path: shelf,
+    ready: '모든 책',
+    open: async (page) => {
+      await button(page, '달빛 정류장 책 정보').click();
+      await button(page, '묶음에 넣기').click();
+      await button(page, '묶음에 넣기').click();
+    },
+    title: '묶음에 넣기',
+  },
+  '서재의 묶음 풀기': {
+    path: `${shelf}&groups=${encodeURIComponent('[["밤에 읽을 책",[4,6]]]')}`,
+    ready: '묶음 · 2권',
+    open: async (page) => {
+      await button(page, '밤에 읽을 책 묶음 정보').click();
+      await button(page, '묶음 풀기').click();
+    },
+    title: '묶음을 풀까요?',
+  },
 };
 
 const onReader: Record<string, Case> = {

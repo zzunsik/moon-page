@@ -416,8 +416,14 @@ export function mockBook(name: string, { encoding = 'UTF-8', unwrap = true }: Re
     const next = paragraphs.findIndex((each) => endOf(each) > byte);
     const para = next < 0 ? paragraphs.length - 1 : next;
     const { b, t } = paragraphs[para];
+    // 글자마다 앞에서부터 세면 줄이 수천 개인 문단의 끝에서 몇 초가 걸린다(#282). 반씩 좁혀 찾는다.
     let ch = 0;
-    while (ch < t.length && b + startOf(paragraphs[para], ch + 1) <= byte) ch += 1;
+    let end = t.length;
+    while (ch < end) {
+      const middle = Math.ceil((ch + end) / 2);
+      if (b + startOf(paragraphs[para], middle) <= byte) ch = middle;
+      else end = middle - 1;
+    }
     return { segment, para, ch };
   };
   const place = (byte: number): SegmentAt =>
@@ -571,6 +577,8 @@ export class MockReader {
   readonly overrides = new Map<number, Reading>();
   /** 다 읽은 책. */
   readonly finished = new Set<number>();
+  /** 책마다 마지막으로 연 때와 떠난 때. 처음 여는 책은 없다. */
+  readonly visits = new Map<number, { opened: number; left: number }>();
   #lastBookmark = 0;
   /** 읽는 방법을 바꾸고 북마크의 글을 아직 고치지 않은 책. */
   readonly #stale = new Set<number>();
@@ -595,8 +603,9 @@ export class MockReader {
     this.#book = mockBook(shape);
     this.#options = options;
     this.#indexed = !options.indexing;
-    for (const { book, byte, finished } of options.candidates ?? []) {
+    for (const { book, byte, finished, last_opened_at: at } of options.candidates ?? []) {
       if (byte !== null) this.positions.set(book, byte);
+      if (at !== null) this.visits.set(book, { opened: at, left: at });
       if (finished) this.finished.add(book);
     }
   }
@@ -909,6 +918,8 @@ export class MockReader {
     const closed = this.#sessions.get(session);
     this.#sessions.delete(session);
     if (closed?.search) closed.search.cancelled = true;
+    const visit = closed && this.visits.get(closed.book);
+    if (closed?.confirmed && visit) visit.left = Date.now();
     const chose = Object.keys(closed?.chosen ?? {}).length > 0;
     if (closed && !closed.confirmed && (closed.unsaved !== null || closed.finished || chose)) {
       const { book, unsaved: byte, finished, chosen, version } = closed;
@@ -1019,6 +1030,9 @@ export class MockReader {
     // 열면 위치 줄이 생긴다.
     const saved = this.positions.get(book) ?? 0;
     this.positions.set(book, saved);
+    const last = this.visits.get(book);
+    const finished = this.finished.has(book);
+    this.visits.set(book, { opened: Date.now(), left: Date.now() });
     const left = this.#left;
     const same = left?.session === resume && left?.book === book && left?.version === this.#version;
     const unsaved = left && same ? left.byte : null;
@@ -1044,6 +1058,11 @@ export class MockReader {
     const start = this.#unsplitOf(session)
       ? this.#placeUnsplit(session, this.#unsplitOf(session)!.at(from), from)
       : this.#place(text, from);
+    const byte = this.#byteOf(session, {
+      seg: start.segment.start,
+      para: start.para,
+      ch: start.ch,
+    })!;
     return {
       session,
       book,
@@ -1053,8 +1072,10 @@ export class MockReader {
       // 목에서는 책을 틀리게 감지했을 때만 의심한다.
       ...(!picked.encoding && reading.encoding !== 'UTF-8' && { suspect: true }),
       start,
-      byte: this.#byteOf(session, { seg: start.segment.start, para: start.para, ch: start.ch })!,
+      byte,
       size: this.#book.size,
+      ...(last && { last_opened_at: last.opened }),
+      ...(last && byte > 0 && { resumed: { left_at: last.left, finished } }),
     };
   }
 

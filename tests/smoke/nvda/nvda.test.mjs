@@ -59,6 +59,7 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     assert.equal(bringToFront(), 'True');
     // 켠 직후의 키는 아무 말 없이 지나가기도 한다.
     for (let i = 0; i < 10 && !(await nvda.lastSpokenPhrase()); i++) await nvda.next();
+    await enterDocument();
   });
   after(() =>
     cleanUp(
@@ -74,6 +75,22 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     const locator = By.xpath(`//button[normalize-space()='${text(key)}']`);
     const button = await app.driver.wait(until.elementLocated(locator), 15_000, `없다: ${key}`);
     await button.click();
+  }
+
+  /**
+   * NVDA의 초점을 웹 문서 안에 둔다. 켠 직후에는 초점이 아직 문서 밖에 있을 때가 많고, 그때는 장 제목을 다르게 나눠
+   * 읽는다(#273). 서랍을 열어 문서 안의 요소를 읽는지 보고, 서랍과 막대를 도로 닫는다.
+   */
+  async function enterDocument() {
+    await press('Control+t');
+    const heard = await nvda.lastSpokenPhrase();
+    console.log(`문서에 들어가며 읽은 말: ${heard}`);
+    assert.ok(heard.includes('정류장, dialog'), `서랍을 읽지 않았다: ${heard}`);
+    for (const css of ['aside', '[role="toolbar"]']) {
+      await press('Escape');
+      const gone = () => app.driver.executeScript(`return !document.querySelector('${css}')`);
+      await app.driver.wait(gone, 5_000, `닫히지 않았다: ${css}`);
+    }
   }
 
   /** `action`을 하는 동안 NVDA가 말한 것. NVDA가 숫자 뒤에 넣는 빈칸은 뺀다. */
@@ -105,11 +122,10 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     const phrases = await spoken(t, async () => {
       for (let i = 0; i < 4; i++) await nvda.next();
     });
-    // 장 제목은 "제1화"와 이름이 두 줄이라 남은 한 줄을 먼저 읽는다.
-    const rest = `heading, level 2, ${chapters[0].slice(4)}`;
+    // 제목은 앞에서 한 번에 읽었다.
     assert.deepEqual(
       phrases,
-      [rest, ...paragraphs.slice(0, 3)].map((phrase) => phrase.replace(/\s/g, '')),
+      paragraphs.slice(0, 4).map((phrase) => phrase.replace(/\s/g, '')),
     );
   });
 
@@ -143,7 +159,44 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     hears(phrases, '모든 책, list', '정류장', '퍼센트', 'button');
   });
 
-  // 100칸을 넘으면 화면 근처의 칸만 그린다(#132). Tab으로 가는 동안 새 줄을 그리고 지난 줄을 지운다.
+  const run = (script) => app.driver.executeScript(script);
+  const cell = 'main li .open';
+  /** 읽기 화면에서 서재로 돌아와 책 칸에 초점을 둔다. */
+  const toCell = async () => {
+    if (!(await run(`return !!document.querySelector('${cell}')`))) await press('Control+w');
+    await app.driver.wait(until.elementLocated(By.css(cell)), 5_000, '서재로 돌아오지 않았다');
+    await run(`document.activeElement.blur(); document.querySelector('${cell}').focus()`);
+    await setTimeout(1000);
+  };
+
+  test('초점이 간 책이 골라지고, 고른 책이라고 읽는다', async (t) => {
+    await toCell();
+    assert.equal(await run(`return document.activeElement.ariaCurrent`), 'true');
+    // 정보 칸으로 갔다가 돌아온다.
+    await press('Tab');
+    hears(await spoken(t, () => press('Shift+Tab')), '정류장', 'current');
+  });
+
+  // 웹뷰는 NVDA의 누르기를 마우스처럼 보낸다(click의 detail이 1). 고르기만 하면 책을 열 길이 없다(#238).
+  test('책 칸에서 Enter나 Space를 누르면 책이 열린다', async (t) => {
+    for (const key of ['Enter', 'Space']) {
+      await toCell();
+      await run(`
+        window.pressed = [];
+        for (const type of ['keydown', 'mousedown', 'click', 'dblclick']) {
+          addEventListener(type, ({ detail, key }) => pressed.push([type, key ?? detail]), true);
+        }`);
+      await press(key);
+      const opened = () => run(`return !!document.querySelector('main [data-p]')`);
+      await app.driver.wait(opened, 5_000).catch(() => {});
+      t.diagnostic(`${key}: ${JSON.stringify(await run('return window.pressed'))}`);
+      assert.ok(await opened(), `${key}로 책이 열리지 않았다`);
+    }
+    await press('Control+w');
+  });
+
+  // 100칸을 넘으면 화면 근처의 칸만 그린다(#132). 화살표로 가는 동안 새 줄을 그리고 지난 줄을 지운다.
+  // 탐색 모드의 화살표는 NVDA가 쓰므로 초점 모드로 바꾼다.
   test('책이 많은 서재의 가운데에서도 다음 책을 차례로 읽는다', async (t) => {
     const count = await addManyBooks(app.driver, dataDir, novels);
     await scrollToBook(app.driver, 50);
@@ -154,10 +207,12 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     assert.ok(drawn.length < count, `${drawn.length}칸을 모두 그렸다`);
     const next = drawn.filter(({ position }) => position > 50 && position <= 60);
     assert.equal(next.length, 10);
+    const mode = nvda.keyboardCommands.toggleBetweenBrowseAndFocusMode;
+    await nvda.perform(mode, { capture: true });
     const phrases = await spoken(t, async () => {
-      // 칸마다 여는 단추와 정보 단추에서 멈춘다.
-      for (let i = 0; i < 20; i++) await press('Tab');
+      for (let i = 0; i < 10; i++) await press('Right');
     });
+    await nvda.perform(mode, { capture: true });
     hears(phrases, ...next.map(({ title }) => title));
   });
 

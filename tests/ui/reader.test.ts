@@ -4,7 +4,7 @@ import type { AppEvent } from '../../src/lib/ipc/types/AppEvent';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../src/lib/ipc/types/ViewPos';
 import { contrast } from '../../src/lib/theme/contrast';
-import { expect, libraryShown, test } from './screens';
+import { answer, expect, libraryShown, test } from './screens';
 
 type Read =
   ['open', number] | ['close'] | ['close_ready'] | ['choose', number | null] | ['save', ViewPos];
@@ -527,9 +527,10 @@ test('창을 닫으면 스크롤하던 곳을 저장한 뒤에 닫아도 된다�
 });
 
 test('넘긴 위치를 보내는 중에 창을 닫으면 마지막 것까지 기다린다', async ({ page }) => {
-  await openBook(page, 'short&save_ms=200');
+  await openBook(page, 'short&save_ms=go');
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
   await sendApp(page, { type: 'close_requested' });
+  for (let i = 0; i < 2; i += 1) await answer(page, 'save_ms');
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))
     .toEqual(['open', 'save', 'save', 'close_ready']);
@@ -571,10 +572,11 @@ test('스크롤하자마자 다른 파일을 열어도 앞의 책에 보던 곳�
 });
 
 test('빠르게 넘기고 바로 나가도 마지막 위치를 저장한 뒤 닫는다', async ({ page }) => {
-  await openBook(page, 'short&save_ms=200');
+  await openBook(page, 'short&save_ms=go');
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('PageDown');
   const start = await first(page);
   await page.keyboard.press('Control+w');
+  for (let i = 0; i < 2; i += 1) await answer(page, 'save_ms');
 
   await expect
     .poll(async () => (await reads(page)).map(([name]) => name))

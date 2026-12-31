@@ -1,7 +1,11 @@
 import type { LibraryItem } from './ipc/types/LibraryItem';
+import type { ReadyBook } from './ipc/types/ReadyBook';
+import type { MessagePart } from './state/toasts.svelte';
 import { text } from './strings/ko';
 
 const DAY = 24 * 60 * 60 * 1000;
+/** 닫은 지 이만큼이 안 됐으면 읽던 곳을 기억한다고 본다. */
+const RECENT = 10 * 60 * 1000;
 
 /** 자정에서 자정까지로 센 날 수. 서머타임으로 하루가 23시간이어도 맞게 반올림한다. */
 function daysBetween(from: Date, to: Date): number {
@@ -73,4 +77,39 @@ export function statusText(
   if (percent === 100) return text('library.status.done');
   const when = dayText(item.last_opened_at, now);
   return percent === null ? when : text('library.status.reading', { percent, when });
+}
+
+/**
+ * 읽던 책을 열 때의 알림. 예: 어제 밤 11:42 · 제3장 · 85%에서 이어 읽습니다. 알릴 것이 없으면 `null`이다.
+ * `chapter`는 읽던 장이고, 모르면 `null`이다.
+ */
+export function resumedMessage(
+  {
+    byte,
+    size,
+    last_opened_at,
+    resumed,
+  }: Pick<ReadyBook, 'byte' | 'size' | 'last_opened_at' | 'resumed'>,
+  chapter: string | null,
+  now = Date.now(),
+): MessagePart[] | null {
+  if (last_opened_at === undefined || !resumed) return null;
+  // 시계를 조금 맞춘 것이면 방금 닫은 책의 시각이 앞날일 수 있다.
+  if (Math.abs(now - resumed.left_at) < RECENT) return null;
+  // 시계를 뒤로 돌려 앞날이 됐으면 언제 읽었는지 알 수 없다.
+  const when = last_opened_at <= now ? [{ text: timeText(last_opened_at, now) }] : [];
+  const name = chapter === null ? [] : [{ text: chapter, long: true }];
+  // 다 읽은 책을 다시 읽는 중이면 %가 서재의 "다 읽음"과 어긋난다.
+  const place = resumed.finished
+    ? [
+        { text: text('library.status.done') },
+        ...(chapter === null ? [{ text: text('resumed.somewhere') }] : name),
+      ]
+    : [...name, { text: `${percentOf({ progress: progressOf(byte, size, false) })}%` }];
+  return [
+    ...[...when, ...place].flatMap((part, i) =>
+      i === 0 ? [part] : [{ text: text('reader.separator') }, part],
+    ),
+    { text: text('resumed.from') },
+  ];
 }

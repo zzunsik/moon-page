@@ -84,6 +84,11 @@ export function libraryList(sort: LibrarySort): Promise<LibraryView> {
   return invoke<LibraryView>('library_list', { sort });
 }
 
+/** 서재에 있는 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다. */
+export function libraryBookChapter(book: number): Promise<string | null> {
+  return invoke<string | null>('library_book_chapter', { book });
+}
+
 /** 책을 서재에서 뺀다. 원본 파일은 그대로다. `deleteHistory`면 읽던 위치와 북마크도 지운다. */
 export function libraryRemove(book: number, deleteHistory: boolean): Promise<void> {
   return invoke('library_remove', { book, deleteHistory });
@@ -142,6 +147,31 @@ export function workReorder(work: number, books: number[]): Promise<void> {
 /** 묶음을 푼다. 책과 읽기 기록은 그대로 남는다. */
 export function workDissolve(work: number): Promise<void> {
   return invoke('work_dissolve', { work });
+}
+
+/** 서재에 묶음을 만들어 책을 넣고 묶음 번호를 받는다. 다른 묶음에 있던 책은 옮겨 온다. */
+export function groupCreate(title: string, books: number[]): Promise<number> {
+  return invoke<number>('group_create', { title, books });
+}
+
+/** 묶음에 책을 넣는다. 다른 묶음에 있던 책은 옮겨 온다. 작품에 든 책이면 작품이 통째로 들어간다. */
+export function groupPut(group: number, books: number[]): Promise<void> {
+  return invoke('group_put', { group, books });
+}
+
+/** 책을 묶음에서 뺀다. 책은 서재에 남는다. */
+export function groupTakeOut(books: number[]): Promise<void> {
+  return invoke('group_take_out', { books });
+}
+
+/** 묶음의 이름을 고친다. 500자를 넘으면 `input_too_long`으로 거절된다. */
+export function groupRename(group: number, title: string): Promise<void> {
+  return invoke('group_rename', { group, title });
+}
+
+/** 묶음을 푼다. 책과 읽기 기록은 그대로 남는다. */
+export function groupDissolve(group: number): Promise<void> {
+  return invoke('group_dissolve', { group });
 }
 
 /**

@@ -219,7 +219,13 @@ describe('지난 실행이 비정상 종료된 실제 앱', () => {
       assert.match(report, new RegExp(`^- 앱 버전: ${version}$`, 'm'));
       assert.match(report, /^- OS와 버전: Windows \d+\.\d+\.\d+$/m);
       assert.match(report, /^- 웹뷰 버전: \d+(\.\d+)+$/m);
-      assert.match(report, new RegExp(`INFO moon_page_lib 시작 ${version}\\n\`\`\``));
+      // 러너가 느리면 저장소가 늦게 열렸다는 경고가 뒤에 붙는다(#282).
+      const late =
+        'WARN moon_page_lib::window_state 저장소가 늦게 열려 창을 기본 크기와 바탕색으로 연다';
+      assert.match(
+        report,
+        new RegExp(`INFO moon_page_lib 시작 ${version}\\n(?:\\S+ ${late}\\n)?\`\`\``),
+      );
     });
   }
 });
@@ -638,9 +644,47 @@ describe('여러 쪽짜리 책을 읽다가 끝낸 실제 앱', () => {
     assertShown(await open(), last);
   });
 
+  /** 닫은 앱의 책을 어제 낮 12시에 읽은 것으로 적는다. */
+  const readYesterday = () => {
+    const noon = new Date();
+    noon.setDate(noon.getDate() - 1);
+    noon.setHours(12, 0, 0, 0);
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    try {
+      // 둘 가운데 늦은 것을 책에서 떠난 때로 본다.
+      for (const column of ['book SET last_opened_at', 'reading_position SET updated_at']) {
+        const { changes } = db.prepare(`UPDATE ${column} = ?`).run(noon.getTime());
+        assert.equal(changes, 1, `고친 줄의 수: ${column}`);
+      }
+    } finally {
+      db.close();
+    }
+  };
+  /** 어디서 이어 읽는지 알리는 글에 적힌 때. 알리지 않았으면 빈 글이다. */
+  const toldWhen = async () => {
+    // 알릴지는 장 이름을 받을 때까지 정해진다. 알림이 없으면 그 자리에 장 이름이 나온다.
+    const told = await app.driver.wait(
+      () =>
+        app.driver.executeScript(
+          `
+            const toast = document.querySelector('.toast > span');
+            if (toast) return { said: toast.innerText };
+            const chapter = document.querySelector('main > p > .chapter')?.textContent;
+            return chapter && chapter !== arguments[0] ? { said: '' } : null;
+          `,
+          text('reader.pending'),
+        ),
+      15_000,
+      '알림도 장 이름도 나오지 않았다',
+    );
+    if (told.said) assert.ok(told.said.endsWith(text('resumed.from')), told.said);
+    return told.said.split(text('reader.separator'))[0];
+  };
+
   // 창을 닫는 메시지는 Windows에서만 보낼 수 있다.
   test('넘기자마자 창을 닫아도 그 쪽에서 다시 열린다', { skip: !windows }, async () => {
     await open();
+    const told = [];
     for (let i = 0; i < 3; i++) {
       // 넘길 쪽을 미리 보고 돌아와, 넘긴 뒤에는 아무것도 기다리지 않고 닫는다.
       const last = await turn();
@@ -661,8 +705,12 @@ describe('여러 쪽짜리 책을 읽다가 끝낸 실제 앱', () => {
       await app.close().catch(() => {});
       assert.ok(!existsSync(join(dataDir, 'running')), '정상 종료하지 않았다');
 
+      if (i === 1) readYesterday();
       assertShown(await open(), last);
+      told.push(await toldWhen());
     }
+    // 어제 읽은 책에만 알린다. 그 책도 닫고 바로 열면 알리지 않는다(#225).
+    assert.deepEqual(told, ['', '어제 오후 12:00', '']);
   });
 
   // 스크롤은 멈춘 뒤에 알리므로, 창을 닫을 때 아직 알리지 않은 자리가 있다.

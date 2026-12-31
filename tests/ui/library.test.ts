@@ -43,7 +43,7 @@ test('여러 파일을 넣으면 서재에 바로 보인다', async ({ page }) =
 
 test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', async ({ page }) => {
   await page.goto('/app.html?library=6');
-  await button(page, '별을 세는 밤 새 책').click();
+  await button(page, '별을 세는 밤 새 책').dblclick();
   await expect(page.getByText('바람이 불자 등대의 불빛이 흔들렸다.')).toBeVisible();
 
   await page.keyboard.press('Enter');
@@ -60,31 +60,35 @@ test('책을 읽고 서재로 돌아오면 그 책을 이어 읽게 한다', asy
   ]);
 });
 
-test('책 1,000권에 Tab으로 모두 닿는다', async ({ page }) => {
+test('책 1,000권에 화살표로 모두 닿는다', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/app.html?library=1000&settings={"library.sort":"added"}');
   await expect(page.getByText('1,000권')).toBeVisible();
   await expect(button(page, '이어 읽기')).toBeFocused();
-  // 초점이 있는 칸의 번호와 제목, 그 단추가 창 안에 다 보이는지를 다음 Tab을 누를 때 적는다.
+  // 초점이 있는 칸의 번호와 제목, 그 단추가 창 안에 다 보이는지를 다음 키를 누를 때 적는다.
   await page.evaluate(() => {
     const log: [number, string, boolean][] = [];
     Object.assign(globalThis, { focusLog: log });
-    addEventListener('keydown', () => {
-      const element = document.activeElement!;
-      if (!element.matches('li .open')) return;
-      const { top, bottom } = element.getBoundingClientRect();
-      const at = Number(element.closest('li')!.getAttribute('aria-posinset'));
-      const title = element.querySelector('.title:not(.cover *)')!.textContent;
-      log.push([at, title, Math.round(top) >= 0 && Math.round(bottom) <= innerHeight]);
-    });
+    addEventListener(
+      'keydown',
+      () => {
+        const element = document.activeElement!;
+        if (!element.matches('li .open')) return;
+        const { top, bottom } = element.getBoundingClientRect();
+        const at = Number(element.closest('li')!.getAttribute('aria-posinset'));
+        const title = element.querySelector('.title:not(.cover *)')!.textContent;
+        log.push([at, title, Math.round(top) >= 0 && Math.round(bottom) <= innerHeight]);
+      },
+      true,
+    );
   });
   const log = () =>
     page.evaluate(() => (globalThis as unknown as { focusLog: unknown[] }).focusLog);
 
-  // 책마다 여는 단추와 정보 단추가 있고, 파일이 없는 책은 "다시 찾기"도 있다.
-  // 누르고 있는 것처럼 보낸다. 한 번씩 떼면 두 배로 걸린다.
-  for (let i = 0; i < 2001; i++) await page.keyboard.down('Tab');
-  await page.keyboard.up('Tab');
+  await page.keyboard.press('Tab');
+  // 격자가 옮기기 전에 적히도록 창의 캡처 단계에서 듣는다. 마지막 책에서 한 번 더 눌러 그 책도 적는다.
+  for (let i = 0; i < 1000; i++) await page.keyboard.down('ArrowRight');
+  await page.keyboard.up('ArrowRight');
 
   await expect.poll(async () => (await log()).length).toBe(1000);
   const shelf = ['겨울 바다의 편지', '유리 정원', '별을 세는 밤'];
@@ -94,7 +98,7 @@ test('책 1,000권에 Tab으로 모두 닿는다', async ({ page }) => {
     ...[...shelf, '아주 오래된 등대와 그 등대를 지키던 사람들의 긴 이야기', ...last],
   ];
   expect(await log()).toEqual(titles.map((title, i) => [i + 1, title, true]));
-  await expect(button(page, '바람이 머무는 언덕 책 정보')).toBeFocused();
+  await expect(button(page, '바람이 머무는 언덕 다 읽음')).toBeFocused();
 });
 
 test('서재를 열고 Enter를 누르면 마지막으로 읽은 책을 이어 읽는다', async ({ page }) => {
@@ -109,10 +113,10 @@ test('서재를 열고 Enter를 누르면 마지막으로 읽은 책을 이어 �
   expect(await calls(page)).toEqual([['reader_open', 2]]);
 });
 
-test('표지를 누르면 그 책을 연다', async ({ page }) => {
+test('표지를 두 번 누르면 그 책을 연다', async ({ page }) => {
   await page.goto('/app.html?library=6');
 
-  await button(page, '별을 세는 밤 새 책').click();
+  await button(page, '별을 세는 밤 새 책').dblclick();
 
   expect(await calls(page)).toEqual([['reader_open', 4]]);
 });
@@ -182,7 +186,7 @@ test.describe('파일이 없는 책', () => {
     await expect.poll(() => calls(page)).toHaveLength(1);
 
     await expect(page.getByRole('dialog')).toBeHidden();
-    await expect(page.getByText('파일을 찾을 수 없음')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('파일을 찾을 수 없음')).toBeVisible();
   });
 
   test('다른 책의 파일이면 알린다', async ({ page }) => {
@@ -193,7 +197,7 @@ test.describe('파일이 없는 책', () => {
     await expect(
       page.getByRole('dialog', { name: '이미 서재에 있는 다른 책의 파일입니다.' }),
     ).toBeVisible();
-    await expect(page.getByText('파일을 찾을 수 없음')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('파일을 찾을 수 없음')).toBeVisible();
   });
 });
 
@@ -345,12 +349,14 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, '설정')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(button(page, '고른 책 보기')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(button(page, '폴더 추가')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(button(page, '파일 열기')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(page.getByLabel('정렬')).toBeFocused();
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
   await expect(button(page, '달빛 정류장 42% · 어제')).toBeFocused();
   const cover = page.locator('li .cover').first();
   // 길이는 물리 픽셀로 떨어지게 내린다. PC의 배율이 125%이면 2px은 1.6px, 6px은 5.6px이다.
@@ -358,7 +364,7 @@ test('초점이 머리, 이어 읽기 카드, 격자 순서로 가고 표지 둘
   await expect(cover).toHaveCSS('outline', /^(2|1\.\d+)px solid rgb\(154, 74, 46\)$/);
   await expect(cover).toHaveCSS('outline-offset', /^(6|5\.\d+)px$/);
   await page.keyboard.press('Tab');
-  await expect(button(page, '달빛 정류장 책 정보')).toBeFocused();
+  await expect(button(page, '고른 책 닫기')).toBeFocused();
 });
 
 test('다른 패널을 열면 바뀌고 초점은 새 패널에 있다', async ({ page }) => {
@@ -374,7 +380,7 @@ test('다른 패널을 열면 바뀌고 초점은 새 패널에 있다', async (
 });
 
 test('한참 내린 곳에서 책 정보를 열어도 보던 자리에 패널이 보인다', async ({ page }) => {
-  await page.goto('/app.html?library=1000');
+  await page.goto('/app.html?library=1000&settings={"library.details":false}');
   const info = page.getByRole('button', { name: '지어낸 이야기 1 책 정보', exact: true });
   await info.scrollIntoViewIfNeeded();
   const scrolled = await page.evaluate(() => scrollY);

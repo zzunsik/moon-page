@@ -9,7 +9,9 @@
   import Button from './Button.svelte';
   import Cover from './Cover.svelte';
   import DissolveDialog from './DissolveDialog.svelte';
+  import GroupSection from './GroupSection.svelte';
   import Icon from './Icon.svelte';
+  import ReadingInfo from './ReadingInfo.svelte';
   import SidePanel from './SidePanel.svelte';
   import VolumeList from './VolumeList.svelte';
 
@@ -19,14 +21,29 @@
     covering: boolean;
     onclose: () => void;
     onopen: (book: number) => void;
+    /** 이어 읽을 파일을 다시 찾는다. */
+    onrelocate: (book: number) => void;
     /** 책 한 권의 정보를 본다. */
     oninfo: (book: number) => void;
     onadd: () => void;
     /** 묶음을 푼 뒤. */
     ondissolved: () => void;
+    /** 이 작품과 함께 묶음에 넣을 책을 고르기 시작한다. */
+    onput: () => void;
   }
 
-  let { item, work, covering, onclose, onopen, oninfo, onadd, ondissolved }: Props = $props();
+  let {
+    item,
+    work,
+    covering,
+    onclose,
+    onopen,
+    onrelocate,
+    oninfo,
+    onadd,
+    ondissolved,
+    onput,
+  }: Props = $props();
 
   const id = $props.id();
   let asking = $state(false);
@@ -61,6 +78,8 @@
     </div>
   </div>
 
+  <div class="reading"><ReadingInfo {item} title={work.title} {onopen} {onrelocate} /></div>
+
   <h4 id="{id}-order">{text('work.order')}</h4>
   <VolumeList
     volumes={work.volumes}
@@ -75,10 +94,12 @@
     <Button onclick={onadd}><Icon name="plus" />{text('work.add')}</Button>
     <Button kind="ghost" onclick={() => (asking = true)}>{text('work.dissolve')}</Button>
   </div>
+  <GroupSection {item} {onput} />
 </SidePanel>
 
 {#if asking}
   <DissolveDialog
+    kind="work"
     title={work.title}
     onconfirm={() => void dissolve()}
     onclose={() => (asking = false)}
@@ -104,6 +125,10 @@
     line-clamp: 3;
     overflow-wrap: anywhere;
     word-break: keep-all;
+  }
+
+  .reading {
+    margin-top: var(--space-16);
   }
 
   h4 {

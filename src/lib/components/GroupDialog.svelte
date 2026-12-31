@@ -12,12 +12,14 @@
     suggested: string | null;
     /** 고른 책이 들었던 다른 작품이 어떻게 되는지. */
     moving: string[];
+    /** 고른 책의 묶음이 서로 다를 때, 작품이 어느 묶음에 들어가는지. */
+    place: string | null;
     /** 묶는다. 제목이 너무 길면 `too_long`을 돌려준다. */
     onconfirm: (title: string) => Promise<'done' | 'too_long'>;
     onclose: () => void;
   }
 
-  let { suggested, moving, onconfirm, onclose }: Props = $props();
+  let { suggested, moving, place, onconfirm, onclose }: Props = $props();
 
   const id = $props.id();
   // svelte-ignore state_referenced_locally
@@ -78,6 +80,7 @@
     {#each moving as notice, index (index)}
       <p class="moving">{notice}</p>
     {/each}
+    {#if place}<p class="moving">{place}</p>{/if}
     <footer>
       <Button kind="ghost" onclick={() => dialog.close()}>{text('action.cancel')}</Button>
       <Button kind="primary" type="submit">

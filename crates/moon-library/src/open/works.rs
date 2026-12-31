@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::shelf::{first_found, item_of, unfinished};
 use super::{Databases, LibraryItem, OpenError, Reader, SessionId};
 use crate::redact::Redacted;
-use crate::store::{BookId, ShelfRow, WorkId, WorkRow};
+use crate::store::{BookId, LastRead, ShelfRow, WorkId, WorkRow};
 
 /// 서재에 한 칸으로 보이는 작품.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,16 +76,8 @@ pub(super) struct Entry {
     pub item: LibraryItem,
     /// 칸에 든 책 가운데 마지막으로 읽은 때.
     pub last_opened_at: Option<i64>,
+    /// 이어 읽을 책에서 읽던 곳.
     pub reading: Option<LastRead>,
-}
-
-/// 이어 읽을 책에서 읽던 곳과 읽는 방법.
-pub(super) struct LastRead {
-    pub file_id: Vec<u8>,
-    pub byte: u64,
-    /// 고른 인코딩의 이름. 고르지 않았으면 `None`이다.
-    pub encoding: Option<String>,
-    pub unwrap: bool,
 }
 
 /// 작품의 책을 한 칸으로 모은다. 칸은 그 작품의 첫 책이 있던 자리에 온다.
@@ -157,6 +149,9 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
         })
         .collect();
     let mut item = volumes[current].item.clone();
+    if let Some(work) = &work {
+        item.group = work.group;
+    }
     match work {
         Some(work) if volumes.len() > 1 => {
             item.work = Some(WorkItem {

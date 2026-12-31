@@ -4,6 +4,7 @@ import type { FolderResult } from '../types/FolderResult';
 import type { LibraryItem } from '../types/LibraryItem';
 import type { LibrarySort } from '../types/LibrarySort';
 import type { LibraryView } from '../types/LibraryView';
+import { noGroups, type MockGroups } from './groups';
 import { gather, type MockWork } from './works';
 
 /** 오늘에서 `daysAgo`일 전의 그 시각. 언제 시험해도 화면에 같은 글이 나온다. */
@@ -56,6 +57,7 @@ export function mockLibrary(
   books: LibraryItem[],
   sort: LibrarySort = 'recent',
   works: MockWork[] = [],
+  shelves: MockGroups = noGroups,
 ): LibraryView {
   const opened = ({ last_opened_at }: LibraryItem) => last_opened_at ?? 0;
   const rows = [...books].sort((a, b) => {
@@ -63,20 +65,41 @@ export function mockLibrary(
     if (sort === 'added') return b.book - a.book;
     return opened(b) - opened(a) || b.book - a.book;
   });
-  const items = gather(rows, works);
+  const items = gather(rows, works).map((item) => {
+    // 한 권만 보이는 작품의 책도 작품의 묶음에 있다.
+    const work = item.work?.work ?? works.find(({ books }) => books.includes(item.book))?.work;
+    const group = work === undefined ? shelves.books[item.book] : shelves.works[work];
+    return group === undefined ? item : { ...item, group };
+  });
   if (sort === 'title') items.sort((a, b) => byCodePoint(titleKey(a), titleKey(b)));
+  const groups = [...shelves.groups].sort((a, b) =>
+    byCodePoint(sortKey(a.title), sortKey(b.title)),
+  );
   const latest = (item: LibraryItem) =>
     Math.max(...(item.work?.volumes.map((volume) => volume.item) ?? [item]).map(opened));
   const [last] = [...items].sort((a, b) => latest(b) - latest(a));
   return {
     continue: last && opened(last) ? { item: last, chapter: '제12화 막차가 떠난 뒤' } : null,
     items,
+    ...(groups.length > 0 && { groups }),
   };
 }
 
+/**
+ * `library_book_chapter` 명령의 목 응답. 28장인 책으로 보고 저장된 진행률이 있는 장을 준다. 책 3은 장 색인이 없다.
+ * 서재에 없는 책이면 거절한다.
+ */
+export function mockBookChapter(books: LibraryItem[], book: number): string | null {
+  const { last_opened_at, progress } = find(books, book);
+  if (last_opened_at === null || book === 3) return null;
+  const chapter = Math.min(28, Math.floor((progress ?? 0) * 28) + 1);
+  return chapter === 12 ? '제12화 막차가 떠난 뒤' : `제${chapter}화 ${chapter}번째 밤`;
+}
+
 /** Rust의 `Reader::library`가 제목을 견주는 값. */
-const titleKey = ({ title, work }: LibraryItem) =>
-  (work?.title ?? title).normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+const sortKey = (title: string) =>
+  title.normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+const titleKey = ({ title, work }: LibraryItem) => sortKey(work?.title ?? title);
 
 /** Rust의 문자열 비교처럼 유니코드 순서로 견준다. JS의 `<`는 UTF-16 단위라 이모지의 자리가 다르다. */
 export function byCodePoint(a: string, b: string): number {

@@ -24,16 +24,19 @@ use rusqlite::{Connection, config::DbConfig};
 pub use app_state::UpdateCheck;
 pub use backup::{DailyBackup, Day};
 pub(crate) use books::{
-    Before, BookFile, Hashed, Identified, Opening, Overrides, PathId, Seat, Settled, ShelfRow,
-    WorkRow,
+    Before, BookFile, GroupRow, Hashed, Identified, LastRead, Opening, Overrides, PathId, Seat,
+    Settled, ShelfRow, WorkRow,
 };
-pub use books::{BookId, Bookmark, BookmarkId, Candidate, LeftWork, Pick, Position, Stamp, WorkId};
+pub use books::{
+    BookId, Bookmark, BookmarkId, Candidate, GroupId, LastVisit, LeftWork, Pick, Position, Stamp,
+    WorkId,
+};
 pub use cache::{Cache, IndexKey};
 pub use error::StoreError;
 pub use fonts::{FontId, UserFont};
 pub use settings::{
-    Align, Columns, CustomTheme, Font, LibrarySort, LoadedSettings, Margin, ReaderMode, Settings,
-    Theme,
+    Align, Columns, CustomTheme, Font, LibraryShelves, LibrarySort, LoadedSettings, Margin,
+    ReaderMode, Settings, Theme,
 };
 pub use window_state::WindowState;
 

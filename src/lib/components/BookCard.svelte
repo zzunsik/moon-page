@@ -1,20 +1,37 @@
-<!-- 서재 격자의 책 한 칸(docs/DESIGN.md 7.6절, 8장). -->
+<!-- 서재 격자의 한 칸. 책, 작품, 묶음 가운데 하나다(docs/DESIGN.md 7.6절, 8장). -->
+<script lang="ts" module>
+  /** 이어서 누르기의 첫 누름을 받은 칸. 그사이 스크롤돼 다른 책이 포인터 아래로 왔으면 그 책을 열지 않는다. */
+  let firstPressed: string | null = null;
+</script>
+
 <script lang="ts">
-  import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { Place } from '../library-grid';
   import { percentOf, statusText } from '../reading-status';
+  import { isActivation, notePress } from '../reader/press';
   import { text } from '../strings/ko';
-  import { entryKey, entryTitle, isReading, workStatus } from '../work-entries';
+  import {
+    entryBooks,
+    entryKey,
+    entryTitle,
+    isGroup,
+    isReading,
+    workStatus,
+    type Entry,
+  } from '../work-entries';
   import Cover from './Cover.svelte';
+  import GroupCover from './GroupCover.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    item: LibraryItem;
+    item: Entry;
     place: Place;
     /** 여는 단추의 id. */
     buttonId: string;
     /** 이 책의 정보 패널이 열려 있는지. */
     infoOpen: boolean;
+    /** 고른 칸인지. */
+    selected: boolean;
+    onselect: () => void;
     onopen: () => void;
     onrelocate: () => void;
     oninfo: () => void;
@@ -28,6 +45,8 @@
     place,
     buttonId,
     infoOpen,
+    selected,
+    onselect,
     onopen,
     onrelocate,
     oninfo,
@@ -35,9 +54,31 @@
     onpick = () => {},
   }: Props = $props();
 
-  const work = $derived(item.work);
+  const group = $derived(isGroup(item) ? item : undefined);
+  /** 묶음이 아닌 책이나 작품. */
+  const book = $derived(isGroup(item) ? undefined : item);
+  const work = $derived(book?.work);
+  const kind = $derived(group ? 'group' : work ? 'work' : 'book');
   const title = $derived(entryTitle(item));
-  const percent = $derived(percentOf(work ?? item));
+  const percent = $derived(book ? percentOf(work ?? book) : null);
+
+  /** 키보드와 화면 읽기 프로그램이 누르면 열고, 마우스와 터치로 누르면 고른다. */
+  function press(event: MouseEvent) {
+    if (isActivation(event)) return onopen();
+    if (event.detail === 1) firstPressed = entryKey(item);
+    onselect();
+  }
+
+  function pressTwice() {
+    if (firstPressed === entryKey(item)) onopen();
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (picked !== undefined || event.key !== 'Enter' || !event.altKey) return;
+    if (event.ctrlKey || event.shiftKey || event.metaKey) return;
+    event.preventDefault();
+    if (!event.repeat) oninfo();
+  }
 </script>
 
 {#snippet badge()}
@@ -46,7 +87,11 @@
 
 {#snippet content()}
   <span class={['covers', { layered: work || picked !== undefined, work }]}>
-    <Cover book={work?.work ?? item.book} {title} author={item.author} faded={item.missing} />
+    {#if group}
+      <GroupCover {group} />
+    {:else if book}
+      <Cover book={work?.work ?? book.book} {title} author={book.author} faded={book.missing} />
+    {/if}
     {#if picked !== undefined}
       <span class={['check', { picked }]}>
         {#if picked}<Icon name="check" size={18} />{/if}
@@ -54,45 +99,63 @@
     {/if}
   </span>
   <span class="title" {title}>{title}</span>
-  {#if item.missing}
+  {#if group}
+    <span class="status">{text('group.status', { count: entryBooks(group).length })}</span>
+  {:else if book?.missing}
     <span class="status warning">
       {#if work}{@render badge()}{/if}{text('library.status.missing')}
     </span>
-  {:else}
+  {:else if book}
     <span class="status">
-      {#if work}{@render badge()}{workStatus(item)}{:else}{statusText(item)}{/if}
+      {#if work}{@render badge()}{workStatus(book)}{:else}{statusText(book)}{/if}
     </span>
     {#if isReading(item)}<span class="bar"><i style:width="{percent}%"></i></span>{/if}
   {/if}
 {/snippet}
 
 <!-- 화면 근처의 칸만 그리므로 모두 몇 칸이고 몇 번째인지 따로 알린다. -->
+<!-- Alt+Enter는 칸의 단추에서 올라온 것이다. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <li
-  class={{ apart: place.at }}
+  class={{ apart: place.at, selected }}
   data-entry={entryKey(item)}
   aria-setsize={place.count}
   aria-posinset={place.position}
   style:top={place.at && `${place.at.top}px`}
   style:left={place.at && `${place.at.left}px`}
+  {onkeydown}
 >
   {#if picked === undefined}
-    <button class="open" id={buttonId} type="button" onclick={onopen}>
+    <!-- 두 번 누르는 간격은 OS의 설정을 따르는 dblclick에 맡긴다. -->
+    <button
+      class="open"
+      id={buttonId}
+      type="button"
+      tabindex={place.stop ? 0 : -1}
+      aria-current={selected ? 'true' : undefined}
+      onmousedown={notePress}
+      onclick={press}
+      ondblclick={pressTwice}
+    >
       {@render content()}
     </button>
     <button
       class="info"
       type="button"
-      aria-label={text(work ? 'work.info.of' : 'book.info.of', { title })}
+      tabindex="-1"
+      aria-keyshortcuts="Alt+Enter"
+      aria-label={text(`${kind}.info.of`, { title })}
       aria-expanded={infoOpen}
-      title={text(work ? 'work.info' : 'book.info')}
+      title={text('book.info.tip', { name: text(`${kind}.info`) })}
       onclick={oninfo}
     >
       <Icon name="more" size={18} />
     </button>
-    {#if item.missing}
+    {#if book?.missing}
       <button
         class="relocate"
         type="button"
+        tabindex="-1"
         aria-label={text('library.relocate.book', { title })}
         onclick={onrelocate}
       >
@@ -105,6 +168,7 @@
       id={buttonId}
       type="button"
       role="checkbox"
+      tabindex={place.stop ? 0 : -1}
       aria-checked={picked}
       onclick={onpick}
     >
@@ -123,6 +187,22 @@
     position: absolute;
   }
 
+  /* 고른 칸은 칸 전체의 둘레에, 초점은 표지의 둘레에 그린다. 둘이 함께 보인다. */
+  .selected {
+    isolation: isolate;
+  }
+
+  .selected::before {
+    position: absolute;
+    z-index: -1;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-tile);
+    background: var(--hover);
+    content: '';
+    inset: -12px;
+    pointer-events: none;
+  }
+
   button {
     padding: 0;
     border: 0;
@@ -135,9 +215,11 @@
     display: block;
     width: 100%;
     text-align: left;
+    /* 두 번 두드리면 화면을 키우지 않고 책을 연다. */
+    touch-action: manipulation;
   }
 
-  .open:hover :global(.cover) {
+  .open:hover > .covers > :global(.cover) {
     box-shadow:
       inset 3px 0 0 rgb(0 0 0 / 6%),
       var(--shadow);
@@ -148,7 +230,7 @@
     outline: none;
   }
 
-  .open:focus-visible :global(.cover) {
+  .open:focus-visible > .covers > :global(.cover) {
     outline: 2px solid var(--accent);
     outline-offset: 6px;
   }

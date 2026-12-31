@@ -1,4 +1,4 @@
-<!-- 묶음을 풀기 전에 묻는다. 순서와 작품 제목은 되돌릴 수 없다(LIB-11). -->
+<!-- 작품이나 묶음을 풀기 전에 묻는다. 순서와 이름은 되돌릴 수 없다(LIB-11, LIB-13). -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { showModal } from '../modal';
@@ -7,12 +7,14 @@
   import Button from './Button.svelte';
 
   interface Props {
+    /** 무엇을 푸는지. 문구가 달라진다. */
+    kind: 'work' | 'group';
     title: string;
     onconfirm: () => void;
     onclose: () => void;
   }
 
-  let { title, onconfirm, onclose }: Props = $props();
+  let { kind, title, onconfirm, onclose }: Props = $props();
 
   const id = $props.id();
   let dialog: HTMLDialogElement;
@@ -32,12 +34,12 @@
   aria-labelledby="{id}-title"
   aria-describedby="{id}-work {id}-note"
 >
-  <h2 id="{id}-title">{text('work.dissolve.title')}</h2>
+  <h2 id="{id}-title">{text(`${kind}.dissolve.title`)}</h2>
   <p class="work" id="{id}-work">{title}</p>
-  <p id="{id}-note">{text('work.dissolve.note')}</p>
+  <p id="{id}-note">{text(`${kind}.dissolve.note`)}</p>
   <footer>
     <Button kind="ghost" autofocus onclick={() => dialog.close()}>{text('action.cancel')}</Button>
-    <Button kind="primary" onclick={confirm}>{text('work.dissolve')}</Button>
+    <Button kind="primary" onclick={confirm}>{text(`${kind}.dissolve`)}</Button>
   </footer>
 </dialog>
 

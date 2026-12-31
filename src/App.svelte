@@ -11,6 +11,7 @@
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
+  import { LeftoverPress } from './lib/reader/press';
   import {
     endPress,
     followFocus,
@@ -29,7 +30,8 @@
   import { setTheme } from './lib/theme/theme';
 
   let panelOpen = $state(false);
-  /** 서재에서 작품으로 묶을 책을 고르는 중인지. */
+  let library = $state<Library>();
+  /** 서재에서 작품으로 묶거나 묶음에 넣을 책을 고르는 중인지. */
   let pickingBooks = $state(false);
   /** 읽기 화면의 패널이 본문을 덮고 있는지. 덮는 기준을 읽기 화면이 정한다. */
   let bodyCovered = $state(false);
@@ -53,8 +55,19 @@
 
   const composedKey = new ComposedKey();
   const heldPress = new HeldPress();
+  const leftoverPress = new LeftoverPress(() => view.current);
   /** 단축키 목록을 띄운 화면. 새 책이 열려 화면이 바뀌면 목록도 닫혀 책을 가리지 않는다. */
   let shortcutsOver = $state.raw<View | null>(null);
+
+  /** 작품이나 묶음에서 나가는 Backspace인지. 글자를 지우거나 패널에서 누른 것은 아니다. */
+  function isLeaving(event: KeyboardEvent): boolean {
+    if (event.key !== 'Backspace' || event.repeat || event.isComposing || pickingBooks)
+      return false;
+    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return false;
+    const target = event.target as Element;
+    if (panelOpen && (covering || target.closest('aside'))) return false;
+    return !target.closest('input, textarea, select');
+  }
 
   function onkeydown(event: KeyboardEvent) {
     const action = keys.current.actionOf(event);
@@ -72,11 +85,16 @@
     }
     // 읽기 화면의 Esc는 막대까지 닫은 뒤라야 하므로 Reader가 본다.
     if (action === 'close' && view.current.name === 'library') {
-      // 패널, 책 고르기, 대화 상자는 스스로 닫는다. 하나씩 닫게 전체 화면은 그대로 둔다.
-      if (!panelOpen && !pickingBooks && !inDialog && fullscreen.on) fullscreen.toggle();
+      // 패널, 책 고르기, 대화 상자는 스스로 닫는다. 하나씩 닫게 작품이나 묶음과 전체 화면은 그대로 둔다. 앞의 것을 닫은
+      // 키를 계속 누르고 있을 때도 그렇다.
+      if (panelOpen || pickingBooks || inDialog || event.repeat) return;
+      if (!library?.leave() && fullscreen.on) fullscreen.toggle();
       return;
     }
-    if (action !== 'open_files') return;
+    if (action !== 'open_files') {
+      if (!inDialog && isLeaving(event)) library?.leave();
+      return;
+    }
     // 웹뷰가 자기 파일 열기 창을 띄우지 않게 한다.
     event.preventDefault();
     if (!event.repeat && !inDialog) void files.pick();
@@ -94,7 +112,11 @@
   onfocusincapture={followFocus}
   onpointerdowncapture={followPress}
   onpointerupcapture={followPress}
-  onmousedowncapture={followPress}
+  onmousedowncapture={(event) => {
+    if (!leftoverPress.stop(event)) followPress(event);
+  }}
+  onclickcapture={leftoverPress.stop}
+  ondblclickcapture={leftoverPress.stop}
   onmouseupcapture={endPress}
   onblur={composedKey.release}
   onkeydown={(event) => {
@@ -123,7 +145,7 @@
     <Reader bookId={view.current.bookId} resume={view.current.resume} {covering} bind:bodyCovered />
   {/key}
 {:else}
-  <Library {covering} bind:panelOpen bind:pickingBooks />
+  <Library bind:this={library} {covering} bind:panelOpen bind:pickingBooks />
 {/if}
 
 <!-- 앞의 것 하나만 보인다. close 이벤트는 다음 알림이 뜬 뒤에 오므로 onclose를 그 알림에 묶는다. -->

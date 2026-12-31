@@ -33,6 +33,15 @@ pub enum StoreError {
     /// 묶을 책이 모자라거나 겹치거나, 순서가 작품의 책과 맞지 않는다(`invalid_input`).
     #[error("작품에 넣을 책이 잘못되었다")]
     InvalidVolumes,
+    /// 화면이 옛 번호나 잘못된 번호를 보냈다(`invalid_input`).
+    #[error("서재에 없는 묶음이다")]
+    NoSuchGroup,
+    /// 폴더에서 온 묶음은 이름을 고치거나 책을 넣을 수 없다(`invalid_input`).
+    #[error("폴더의 묶음이다")]
+    FolderGroup,
+    /// 묶음에 넣거나 뺄 책이 없거나 겹친다(`invalid_input`).
+    #[error("묶음에 넣거나 뺄 책이 잘못되었다")]
+    InvalidMembers,
     /// (`invalid_input`)
     #[error("제목이 비었다")]
     EmptyTitle,

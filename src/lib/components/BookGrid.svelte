@@ -3,24 +3,27 @@
   더 쓴다(#132). 그래서 책이 많으면 화면 근처의 줄만 그린다.
 -->
 <script lang="ts">
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import type { LibraryItem } from '../ipc/types/LibraryItem';
-  import { CellHeights, cellsOf, rowsBetween, rowTops, type Place } from '../library-grid';
+  import { flushSync, onMount, tick, untrack, type Snippet } from 'svelte';
+  import { cellKey, CellHeights, cellsOf, rowsBetween, rowTops, type Place } from '../library-grid';
   import { isAtBottom } from '../reader/scroll-end';
-  import { entryKey, isReading } from '../work-entries';
+  import { entryKey, isGroup, isReading, type Entry } from '../work-entries';
 
   interface Props {
-    items: readonly LibraryItem[];
+    items: readonly Entry[];
     /** 격자의 이름이 되는 제목의 id. */
     labelledby: string;
     /** 묶을 책을 고르는 중인지. 칸의 모양이 달라진다. */
     picking: boolean;
     /** 정보 패널을 연 책의 칸. 패널을 닫으면 초점이 돌아가므로 멀리 스크롤해도 그려 둔다. */
-    opened: LibraryItem | undefined;
-    card: Snippet<[LibraryItem, Place]>;
+    opened: Entry | undefined;
+    /** 고른 칸의 이름(`entryKey`). Tab으로 들어오면 이 칸에 멈춘다. */
+    selected: string | null;
+    /** 칸이 초점을 받았다. */
+    onreach: (item: Entry) => void;
+    card: Snippet<[Entry, Place]>;
   }
 
-  let { items, labelledby, picking, opened, card }: Props = $props();
+  let { items, labelledby, picking, opened, selected, onreach, card }: Props = $props();
 
   /** 이만큼까지는 모두 그린다. 큰 창에서는 화면 근처만 그려도 이쯤 된다. */
   const DRAW_ALL = 100;
@@ -46,12 +49,16 @@
   /** 화면에 그려져 있는 열의 수. `columns`를 바꾸고 다시 그리기 전에는 서로 다르다. */
   let drawnColumns = 1;
   /** 마지막으로 맞춘 목록. */
-  let settled: readonly LibraryItem[] | undefined;
+  let settled: readonly Entry[] | undefined;
 
   const indexes = $derived(new Map(items.map((item, index) => [entryKey(item), index])));
+  /** Tab으로 멈추는 칸. 묶을 책을 고르는 동안에는 선택 대신 마지막으로 있던 칸이다. */
+  const stop = $derived((picking ? indexes.get(focused ?? '') : indexes.get(selected ?? '')) ?? 0);
   /** 높이가 같은 칸끼리 같은 값. */
-  const shapeOf = (item: LibraryItem) =>
-    `${picking} ${item.missing} ${item.work !== undefined} ${isReading(item)}`;
+  const shapeOf = (item: Entry) =>
+    isGroup(item)
+      ? 'group'
+      : `${picking} ${item.missing} ${item.work !== undefined} ${isReading(item)}`;
   const tops = $derived.by(() => {
     void measured;
     const all = items.map((item) => heights.of(entryKey(item), shapeOf(item)));
@@ -76,9 +83,11 @@
       return index === undefined ? [] : [Math.floor(index / columns)];
     };
     const kept = [
-      // 머리에서 Tab으로 들어오거나 끝에서 거꾸로 들어올 칸.
+      // Home과 End로 갈 칸.
       ...[0, rows - 1],
-      // 초점이 있는 칸을 없애면 초점도 사라진다. 앞뒤 줄이 있어야 Tab이 다음 책으로 간다.
+      // 멀리 스크롤한 뒤에도 Tab으로 들어올 칸.
+      Math.floor(stop / columns),
+      // 초점이 있는 칸을 없애면 초점도 사라진다. 앞뒤 줄이 있어야 화살표가 다음 책으로 간다.
       ...rowOf(focused).flatMap((row) => [row - 1, row, row + 1]),
       ...rowOf(opened ? entryKey(opened) : null),
       // 열의 수나 책 목록이 바뀌면 이 칸이 옮겨 간 곳을 보고 스크롤한다.
@@ -92,7 +101,7 @@
     const row = Math.floor(index / columns);
     const at =
       row >= first && row < end ? null : { top: tops[row], left: (index % columns) * pitch };
-    return { position: index + 1, count: items.length, at };
+    return { position: index + 1, count: items.length, at, stop: index === stop };
   }
 
   const cells = () => [...list.children] as HTMLElement[];
@@ -208,9 +217,26 @@
   });
 
   /** 칸을 그린다. 화면에서 멀면 그리지 않은 상태라 초점을 줄 수 없다. */
-  export async function draw(item: LibraryItem): Promise<void> {
+  export async function draw(item: Entry): Promise<void> {
     focused = entryKey(item);
     await tick();
+  }
+
+  /** 그려 둔 칸을 창의 위쪽에서 `top`(px)에 둔다. 스크롤한 곳의 줄을 그려 재면 자리가 달라져 되풀이한다. */
+  export async function place(item: Entry, top: number): Promise<void> {
+    const key = entryKey(item);
+    for (let i = 0; i < 5; i += 1) {
+      const cell = list && cells().find((each) => each.dataset.entry === key);
+      if (!cell) return;
+      const off = cell.getBoundingClientRect().top - top;
+      if (Math.abs(off) < 1) return;
+      const before = window.scrollY;
+      window.scrollBy(0, off);
+      // 문서의 끝이라 더 갈 수 없다.
+      if (window.scrollY === before) return;
+      settle();
+      await tick();
+    }
   }
 
   function onfocusin({ target }: FocusEvent) {
@@ -218,6 +244,25 @@
     if (!cell?.dataset.entry) return;
     focused = cell.dataset.entry;
     held = null;
+    const index = indexes.get(focused);
+    if (index !== undefined) onreach(items[index]);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    const cell = (event.target as Element).closest('li');
+    const from = indexes.get(cell?.dataset.entry ?? '');
+    if (from === undefined) return;
+    const to = cellKey(event, from, columns, items.length);
+    if (to === null) return;
+    // 끝에서 더 갈 곳이 없어도 화면이 따로 스크롤되지 않게 한다.
+    event.preventDefault();
+    const key = entryKey(items[to]);
+    // 키를 누르고 있으면 다음 키가 바로 온다. 갈 칸과 그 앞뒤 줄을 먼저 그려야 초점이 끊기지 않는다.
+    flushSync(() => (focused = key));
+    const next = cells().find((each) => each.dataset.entry === key);
+    // 칸이 다 보이게 하려고 브라우저의 스크롤 대신 맞춘다. 단추만 보이면 고른 표시가 잘린다.
+    next?.querySelector<HTMLElement>('.open')?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: 'nearest' });
   }
 </script>
 
@@ -225,7 +270,9 @@
 
 <div class={['grid', { partial }]} bind:this={box}>
   <div style:height="{tops[first]}px"></div>
-  <ul aria-labelledby={labelledby} bind:this={list} {onfocusin}>
+  <!-- 화살표는 칸의 단추에서 올라온 것이다. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <ul class={{ picking }} aria-labelledby={labelledby} bind:this={list} {onfocusin} {onkeydown}>
     {#each shown as index (entryKey(items[index]))}
       {@render card(items[index], placeOf(index))}
     {/each}
@@ -256,5 +303,15 @@
     gap: 30px 34px;
     grid-template-columns: repeat(auto-fill, 148px);
     list-style: none;
+  }
+
+  /* 화살표로 옮긴 칸의 둘레 선까지 창 안에 들어온다. */
+  ul > :global(li) {
+    scroll-margin: var(--space-16);
+  }
+
+  /* 고르는 동안에는 위에 붙은 막대가 칸을 가리지 않게 그만큼 더 내린다. */
+  .picking > :global(li) {
+    scroll-margin-top: 6rem;
   }
 </style>

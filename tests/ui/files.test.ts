@@ -163,13 +163,13 @@ test('여러 파일을 넣으면 넣은 수, 이미 있던 수, 열 수 없는 �
 
   await send(page, { type: 'files_added', added: 12, existing: 3, failed: 2 });
   await expect(band).toContainText(
-    '12권을 넣었습니다. 3권은 이미 있어 뺐습니다. 2개는 열 수 없어 뺐습니다.',
+    '서재에 12권을 넣었습니다. 3권은 이미 서재에 있어 뺐습니다. 2개는 열 수 없어 뺐습니다.',
   );
   await send(page, { type: 'files_added', added: 2, existing: 0, failed: 0 });
-  await expect(band.locator('p')).toHaveText('2권을 넣었습니다.');
+  await expect(band.locator('p')).toHaveText('서재에 2권을 넣었습니다.');
 
   await button(page, '닫기').click();
-  await expect(page.getByText('2권을 넣었습니다.')).toHaveCount(0);
+  await expect(page.getByText('서재에 2권을 넣었습니다.')).toHaveCount(0);
   expect(await calls(page), '여러 권이면 열지 않는다').toEqual([]);
 });
 
@@ -258,7 +258,7 @@ test('오류 창이 떠 있어도 놓을 곳이 그 위에 보이고, 놓은 책
 test('결과 띠는 키보드로 닫을 수 있고 Tab 순서가 화면 순서와 같다', async ({ page }) => {
   await open(page);
   await send(page, { type: 'files_added', added: 2, existing: 0, failed: 0 });
-  await expect(page.getByText('2권을 넣었습니다.')).toBeVisible();
+  await expect(page.getByText('서재에 2권을 넣었습니다.')).toBeVisible();
   // 넣은 책이 서재에 보인 뒤라야 막대의 단추가 다 나온다.
   await expect(page.getByRole('listitem')).toHaveCount(2);
   const order = [
@@ -272,7 +272,7 @@ test('결과 띠는 키보드로 닫을 수 있고 Tab 순서가 화면 순서�
   }
   await button(page, '닫기').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('2권을 넣었습니다.')).toHaveCount(0);
+  await expect(page.getByText('서재에 2권을 넣었습니다.')).toHaveCount(0);
 });
 
 test.describe('파일 열기 대화상자', () => {
