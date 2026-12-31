@@ -95,7 +95,7 @@ export function resumedMessage(
 ): MessagePart[] | null {
   if (last_opened_at === undefined || !resumed) return null;
   // 시계를 조금 맞춘 것이면 방금 닫은 책의 시각이 앞날일 수 있다.
-  if (Math.abs(now - resumed.left_at) < RECENT) return null;
+  if (Math.abs(now - resumed.left_at) >= RECENT) return null;
   // 시계를 뒤로 돌려 앞날이 됐으면 언제 읽었는지 알 수 없다.
   const when = last_opened_at <= now ? [{ text: timeText(last_opened_at, now) }] : [];
   const name = chapter === null ? [] : [{ text: chapter, long: true }];
