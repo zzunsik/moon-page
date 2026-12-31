@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-book-chapter"
+description = "Enables the library_book_chapter command without any pre-configured scope."
+commands.allow = ["library_book_chapter"]
+
+[[permission]]
+identifier = "deny-library-book-chapter"
+description = "Denies the library_book_chapter command without any pre-configured scope."
+commands.deny = ["library_book_chapter"]

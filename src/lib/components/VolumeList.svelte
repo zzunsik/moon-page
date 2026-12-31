@@ -2,6 +2,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Volume } from '../ipc/types/Volume';
+  import { isActivation, notePress } from '../reader/press';
   import { keys } from '../state/keys.svelte';
   import { text } from '../strings/ko';
   import { moved, volumeStatus } from '../work-entries';
@@ -195,7 +196,9 @@
             aria-label={text('work.open', { name })}
             aria-describedby="{labelledby}-{item.book}"
             aria-keyshortcuts={keys.current.ariaKeys('volume_up', 'volume_down')}
-            onclick={() => onopen(item.book)}
+            onmousedown={notePress}
+            onclick={(event) => isActivation(event) && onopen(item.book)}
+            ondblclick={() => onopen(item.book)}
           >
             {name}
           </button>
@@ -331,6 +334,12 @@
     overflow-wrap: anywhere;
     text-align: left;
     word-break: keep-all;
+  }
+
+  /* 한 번 누르면 고르기만 한다. 눌린 것을 알 수 있게 줄을 칠한다. */
+  .row:has(.name:focus) {
+    border-radius: var(--radius-control);
+    background: var(--hover);
   }
 
   .name:hover {

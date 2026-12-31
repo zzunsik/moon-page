@@ -126,6 +126,9 @@ pub struct Settings {
     pub theme_dark_pair: Theme,
     #[serde(rename = "library.sort")]
     pub library_sort: LibrarySort,
+    /// 넓은 창의 서재에서 고른 책의 정보를 오른쪽에 둘지(LIB-01).
+    #[serde(rename = "library.details")]
+    pub library_details: bool,
     #[serde(rename = "update.enabled")]
     pub update_enabled: bool,
     /// 사용자가 바꾼 단축키(KEY-04). 동작 이름과 그 키다. 바꾼 동작만 있고, 빈 목록은 키를 모두 뺀 것이다.
@@ -155,6 +158,7 @@ impl Default for Settings {
             theme_light_pair: Theme::Light,
             theme_dark_pair: Theme::Dark,
             library_sort: LibrarySort::Recent,
+            library_details: true,
             update_enabled: true,
             keys_custom: BTreeMap::new(),
         }

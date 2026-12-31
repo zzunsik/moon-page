@@ -356,7 +356,7 @@ test.describe('검색하는 동안', () => {
     await expect.poll(() => calls(page, 'search_cancel')).toHaveLength(1);
     expect(await highlighted(page, 'body')).toEqual([]);
 
-    await page.getByRole('button', { name: '이어 읽기' }).click();
+    await page.getByRole('button', { name: '이어 읽기', exact: true }).click();
     await expect(page.locator('[data-seg]').first()).toBeAttached();
     await page.keyboard.press('Control+f');
     await send(page, 'search-go');

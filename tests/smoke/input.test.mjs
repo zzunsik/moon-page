@@ -71,6 +71,30 @@ describe('실제 키보드와 마우스', { skip: !ci }, () => {
     }
   });
 
+  // 두 번 누르는 간격은 Windows의 설정을 따른다(#238).
+  test('서재에서 책을 한 번 누르면 골라지고, 두 번 누르면 열리고 쪽이 넘어가지 않는다', async () => {
+    await input.press('Control+w');
+    const cell = 'main li .open';
+    await appears(cell, '서재로 돌아가지 않았다');
+    const { left, top } = await place(() => true, '창의 자리를 읽지 못했다');
+    const [x, y] = await app.driver.executeScript(`
+      document.activeElement.blur();
+      const { left, top } = document.querySelector('${cell}').getBoundingClientRect();
+      return [(left + 60) * devicePixelRatio, (top + 60) * devicePixelRatio];`);
+    const at = [Math.round(left + x), Math.round(top + y)];
+    await input.move([at[0] - 5, at[1] - 5], at);
+    const button = '[Device]::Button($false); [Device]::Button($true)';
+    await input.call(button);
+    await app.driver.sleep(1_000);
+    assert.ok(await exists(`${cell}[aria-current="true"]`), '한 번 눌러 골라지지 않았다');
+    assert.ok(!(await exists('main [data-p]')), '한 번 눌렀는데 열렸다');
+
+    await input.call(`${button}; Start-Sleep -Milliseconds 80; ${button}; ${button}`);
+    await appears('main [data-p]', '두 번 눌렀는데 열리지 않았다');
+    await app.driver.sleep(500);
+    assert.equal((await shown(app.driver))[0], 1, '남은 누름이 쪽을 넘겼다');
+  });
+
   test('글자 크기 키는 본문의 글자만 바꾸고 웹뷰를 확대하지 않는다', async () => {
     // 글꼴마다 크기를 보정하므로 화면의 글자는 설정한 크기에 비례한다.
     const look = () =>

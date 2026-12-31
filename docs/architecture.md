@@ -231,6 +231,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | 명령 | 입력 | 출력 | 오류 | ID |
 |---|---|---|---|---|
 | `library_list` | `sort: "recent" \| "title" \| "added"` | `LibraryView { continue: ContinueCard \| null, items: LibraryItem[] }`. 책과 작품을 섞은 목록. 제목, 진행률(6.2절. 1은 다 읽은 책뿐이다), 마지막 읽은 때, 파일 상태(있음·없음). 작품은 한 칸이고 `work: WorkItem`이 있다(6.2절). 다른 책을 모두 빼서 한 권만 보이는 작품의 책은 보통 책이고 `hidden_work: HiddenWork { title, removed }`가 있다. `removed`는 서재에서 뺐지만 자리를 지키는 책의 수다. 다른 값은 이어 읽을 책의 것이다 | `db_*` | LIB-01~03, LIB-08, LIB-11 |
+| `library_book_chapter` | `book` | `string \| null`. 서재에 있는 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다. 서재에서 고른 책에만 묻는다. 책마다 색인을 읽어야 해 목록에 넣지 않는다(NF-PERF-11) | `invalid_input`(서재에 없는 책), `db_*` | LIB-01 |
 | `library_pick_files` | 없음(Rust가 파일 열기 대화상자를 띄운다) | 없음. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 온다(3.4절) | `cancelled` | OPEN-03, LIB-04 |
 | `library_add_folder` | `progress: Channel<FolderProgress>` | `FolderResult { added, skipped_existing, skipped_unreadable, limit_reached: "depth" \| "count" \| null, cancelled: boolean }`. `limit_reached`는 깊이 8단계보다 깊은 폴더를 건너뛰었거나(`depth`) 10,000개에서 멈췄을 때(`count`) 값이 있다. 둘 다면 `count`. 웹뷰는 이 값으로 "거기까지 넣었다"를 알린다(7.4절). 넣는 도중 멈추면 오류가 아니라 `cancelled`가 참인 결과가 온다. 그때까지 넣은 책은 남는다 | `cancelled`(폴더를 고르지 않았다) | LIB-04, LIB-12, NF-PERF-14 |
 | `library_cancel_folder` | 없음 | 없음. 돌고 있는 폴더 추가를 멈춘다. 결과는 `library_add_folder`가 돌려준다 | — | LIB-04, NF-PERF-14 |
@@ -716,7 +717,7 @@ flowchart TD
   3. 꼭 필요한 동작(다음 쪽, 이전 쪽, 도구 막대, 파일 위로, 아래로)에 키가 하나도 없으면 기본 키를 가져간 동작에서 돌려받는다.
 - 다른 키를 바꿀 때 `keys.custom`의 모르는 동작은 지우지 않는다. 더 새 버전에서 고른 키일 수 있다(`src/lib/state/keys.svelte.ts`).
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
-- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
+- 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `library.details`(고른 책의 정보를 넓은 창에 둘지. 기본값 켬), `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
 
 ### 6.4 마이그레이션 규칙
 
@@ -1240,3 +1241,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-29: #216 반영. 4.2에 목차나 검색으로 옮기거나 막대와 패널을 닫은 뒤 읽는 곳을 옮기는 방법을 적음.
 - 2026-12-30: #228 반영. 6.5의 `upgrade_from_released`를 실제 시험 이름으로 고치고, 판 2의 시험 DB를 적음.
 - 2026-12-30: #227 반영. 2.4에 바꾼 단축키를 합치는 곳, 6.3에 `keys.custom`의 모양과 Rust가 보는 것, 합치는 순서를 적음.
+- 2026-12-30: #238 반영. 3.3에 `library_book_chapter`를, 6.3에 `library.details`를 적음.

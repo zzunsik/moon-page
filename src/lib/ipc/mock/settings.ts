@@ -23,6 +23,7 @@ export const mockSettings: Settings = {
   'theme.light_pair': 'light',
   'theme.dark_pair': 'dark',
   'library.sort': 'recent',
+  'library.details': true,
   'update.enabled': true,
   'keys.custom': {},
 };
@@ -57,6 +58,7 @@ const accepts: Partial<Record<keyof Settings, (value: unknown) => boolean>> = {
   'typo.max_line': whole(30, 50),
   'typo.align': oneOf('left', 'justify'),
   'typo.indent': oneOf(true, false),
+  'library.details': oneOf(true, false),
   'keys.custom': customKeys,
 };
 

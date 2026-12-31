@@ -155,7 +155,7 @@ for (const [name, width, settings] of views) {
     test('9 다 읽은 책을 다시 열면 보던 쪽이 나온다', async ({ page }) => {
       const reopen = async () => {
         await toLibrary(page);
-        await button(page, `${TITLE} 다 읽음`).click();
+        await button(page, `${TITLE} 다 읽음`).dblclick();
         await expect(page.locator('[data-seg]').first()).toBeAttached();
       };
       await open(page, 'short', lastChapter, settings);
@@ -480,7 +480,7 @@ test('4 스크롤 모드에서 마지막 줄이 가려 있으면 99%를 넘지 �
   await toLibrary(page);
   await expectUnfinished(page, 99);
 
-  await button(page, new RegExp(`^${TITLE} 99%`)).click();
+  await button(page, new RegExp(`^${TITLE} 99%`)).dblclick();
   await expect(page.locator('[data-seg]').first()).toBeAttached();
   await readToEnd(page, 'full', scroll);
   await expect.poll(() => percent(page)).toBe(100);
@@ -552,7 +552,7 @@ test('16 작품의 마지막 파일을 다 읽으면 작품도 "다 읽음"이�
   await button(page, `${WORK} 작품 정보`).click();
   await expect(volume(page, 9)).toContainText(third);
   await expect(volume(page, 9)).toContainText('다 읽음');
-  await button(page, `${first} 열기`).click();
+  await button(page, `${first} 열기`).dblclick();
   await expect(page.locator('[data-seg]').first()).toBeAttached();
   await page.keyboard.press('Control+Home');
   await expect.poll(() => percent(page)).toBe(0);

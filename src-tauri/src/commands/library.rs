@@ -21,6 +21,12 @@ pub async fn library_list(app: AppHandle, sort: LibrarySort) -> Result<LibraryVi
     view
 }
 
+/// 서재에서 고른 책의 읽던 장. 읽은 적이 없거나 장 색인이 없으면 `null`이다.
+#[tauri::command]
+pub async fn library_book_chapter(app: AppHandle, book: i64) -> Result<Option<String>, AppError> {
+    with_books(app, move |books, _| chapter(books, BookId(book))).await
+}
+
 /// 파일 열기 대화상자를 띄운다. 고른 파일의 결과는 끌어다 놓은 파일과 같이 `AppEvent`로 알린다.
 #[tauri::command]
 pub async fn library_pick_files(app: AppHandle) -> Result<(), AppError> {
@@ -125,6 +131,13 @@ fn list(books: &Books, sort: LibrarySort) -> Result<LibraryView, AppError> {
         .map_err(|error| log_failure("서재를 읽지 못했다", error.into()))
 }
 
+fn chapter(books: &Books, book: BookId) -> Result<Option<String>, AppError> {
+    books
+        .book_chapter(book)
+        .map(|chapter| chapter.map(|chapter| chapter.expose().clone()))
+        .map_err(|error| log_failure("읽던 장을 찾지 못했다", error.into()))
+}
+
 fn add(
     library: &Arc<Library>,
     jobs: &JobRunner,
@@ -162,15 +175,16 @@ fn relocate(books: &Arc<Books>, book: BookId, path: &Path) -> Result<(), AppErro
 mod tests {
     use std::fs;
     use std::sync::{Arc, mpsc};
+    use std::time::Duration;
 
     use moon_library::jobs::JobRunner;
-    use moon_library::open::{Opened, Reader};
+    use moon_library::open::{Event, Opened, Reader};
     use moon_library::store::{BookId, LibrarySort, WorkId};
     use rusqlite::{Connection, params};
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
 
-    use super::{FolderJob, add, list, relocate};
+    use super::{FolderJob, add, chapter, list, relocate};
     use crate::ipc::{AppError, ErrorCode, NextFile};
     use crate::library::{Library, SharedLibrary};
 
@@ -222,6 +236,44 @@ mod tests {
         ] {
             assert_eq!(update(&title), Err(AppError::from(code)));
         }
+    }
+
+    #[test]
+    fn chapter_of_a_chosen_book_reaches_the_webview() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::new(dir.path()));
+        library.with(|_| Ok(())).unwrap();
+        let books = Arc::new(Reader::new(SharedLibrary(Arc::clone(&library))));
+        let path = dir.path().join("달.txt");
+        let lines = "바람이 불었다.\n\n".repeat(40);
+        fs::write(&path, format!("제1화 언덕\n\n{lines}제2화 등대\n\n{lines}")).unwrap();
+        let conn = Connection::open(dir.path().join("library.db")).unwrap();
+        conn.execute(
+            "INSERT INTO book (id, title, title_source, added_at) VALUES (1, '달', 'user', 1)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(chapter(&books, BookId(1)), Ok(None));
+        assert_eq!(
+            chapter(&books, BookId(2)),
+            Err(ErrorCode::InvalidInput.into())
+        );
+        relocate(&books, BookId(1), &path).unwrap();
+        let (sender, indexed) = mpsc::channel();
+        let jobs = JobRunner::new().unwrap();
+        let opened = books.open(&jobs, BookId(1), move |event| match event {
+            Event::IndexReady(_) => sender.send(Ok(())).unwrap(),
+            Event::JobFailed(error) => sender.send(Err(format!("{error:?}"))).unwrap(),
+            _ => {}
+        });
+        assert!(matches!(opened, Ok(Opened::Ready(_))));
+        let ready = indexed.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(ready, Ok(()));
+        // 색인하는 동안 다른 연결로 쓰면 그 작업의 쓰기가 실패한다.
+        conn.execute("UPDATE reading_position SET byte = 1100", [])
+            .unwrap();
+        let found = chapter(&books, BookId(1)).unwrap();
+        assert_eq!(found.as_deref(), Some("제2화 등대"));
     }
 
     #[test]

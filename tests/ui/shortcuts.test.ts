@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
-import { sections, type Action } from '../../src/lib/keys/key-map';
+import { sections, shelfKeys, type Action } from '../../src/lib/keys/key-map';
 import { text } from '../../src/lib/strings/ko';
 import { openBook, shows, spot } from './reading';
 import { scaledTest } from './scaled';
@@ -283,15 +283,22 @@ test.describe('단축키 목록', () => {
           ]),
         ]),
       );
-    expect(shown).toEqual(
-      sections.map(({ section, rows }) => [
+    expect(shown).toEqual([
+      ...sections.map(({ section, rows }) => [
         text(`keys.section.${section}`),
         ...rows.map((row) => [
           row.map(({ action }) => text(`keys.${action}`)).join(' · '),
           row.flatMap(({ keys }) => keys),
         ]),
       ]),
-    );
+      [
+        '서재',
+        ...shelfKeys.map((row) => [
+          row.map(({ name }) => text(`keys.shelf.${name}`)).join(' · '),
+          row.flatMap(({ keys }) => [...keys]),
+        ]),
+      ],
+    ]);
     await expect(list(page)).toContainText('한 글자 단축키는 쓰지 않습니다.');
     await page.keyboard.press('Escape');
     await expect(list(page)).toHaveCount(0);
