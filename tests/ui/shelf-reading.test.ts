@@ -1,6 +1,6 @@
 // 서재에서 책을 열고, 읽고, 돌아오기까지.
 import type { Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { answer, expect, test, waitsFor } from './screens';
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
@@ -100,23 +100,24 @@ test('읽던 책을 빼면 앞서 읽던 책이 카드에 오고, 다른 책을 
   await expect(button(page, '이어 읽기')).toBeFocused();
 });
 
-for (const [how, query] of [
-  ['여는 중', 'open_ms=400'],
-  ['고른 책을 여는 중', 'choose&choose_ms=400'],
+for (const [how, late, query] of [
+  ['여는 중', 'open_ms', ''],
+  ['고른 책을 여는 중', 'choose_ms', '&choose'],
 ] as const) {
   test(`책이 다 열리기 전에 나가도 서재가 새 목록을 보인다: ${how}`, async ({ page }) => {
-    await page.goto(`/app.html?library=6&shape=short&${query}`);
+    await page.goto(`/app.html?library=6&shape=short&${late}=go${query}`);
     await button(page, '별을 세는 밤 새 책').dblclick();
     if (how === '고른 책을 여는 중') {
       await page.getByRole('radio', { name: /새 책/ }).check();
       await button(page, '이어 읽기').click();
     }
-    await page.waitForTimeout(100);
+    await waitsFor(page, late);
     await page.keyboard.press('Control+w');
     // 기다리지 않고 서재를 먼저 보인다.
     await expect(card(page, '달빛 정류장')).toBeVisible();
     await expect(button(page, '별을 세는 밤 새 책')).toBeFocused();
 
+    await answer(page, late);
     // 책이 열려 가장 최근에 읽은 책이 된다. 초점은 잃지 않는다.
     await expect(card(page, '별을 세는 밤')).toBeVisible();
     await expect(page.locator(':focus')).toHaveAccessibleName(/^(이어 읽기|별을 세는 밤 .*)$/);

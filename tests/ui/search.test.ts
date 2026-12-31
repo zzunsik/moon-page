@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { mockBook } from '../../src/lib/ipc/mock/reader';
 import { focusReturned } from './reading';
-import { expect, test } from './screens';
+import { answer, expect, test } from './screens';
 
 // 서랍이 본문을 덮지 않고 비키는 너비다.
 test.use({ viewport: { width: 1200, height: 640 } });
@@ -129,7 +129,7 @@ for (const mode of ['page', 'scroll'] as const) {
     });
 
     test(`결과로 옮기는 중이면 그만둔다: ${name}, ${mode}`, async ({ page }) => {
-      await openBook(page, 'short&save_ms=700', mode);
+      await openBook(page, 'short&save_ms=go', mode);
       await find(page, '붉은 실');
       await expect(rows(page).first()).toBeVisible();
       // 화면에 없는 결과라 위치를 저장한 뒤에 옮긴다. 저장이 늦은 동안 지운다.
@@ -142,7 +142,8 @@ for (const mode of ['page', 'scroll'] as const) {
       await page.keyboard.press('Shift+F3');
       await expect(picked(page)).toHaveCount(1);
       await clear(page);
-      await page.waitForTimeout(1700);
+      await answer(page, 'save_ms');
+      await page.waitForTimeout(1000);
       expect(await highlighted(page)).toEqual([]);
       // 글꼴이 늦게 오면 스크롤을 줄에 다시 맞춘다. 결과로 옮겼으면 몇 화면이 달라진다.
       if (typeof seen === 'number') {

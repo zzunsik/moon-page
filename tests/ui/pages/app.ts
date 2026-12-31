@@ -54,7 +54,8 @@ import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
 import { themeFromUrl } from './theme-param';
 
-// 주소로 상태를 고른다.
+// 주소로 상태를 고른다. 이름이 `_ms`로 끝나는 것에 밀리초 대신 `go`를 적으면, 시험이 screens.ts의 `answer`로 보낼
+// 때까지 답을 붙잡는다. 답보다 먼저 끝나야 하는 조작을 볼 때 쓴다. 붙잡은 답의 이름은 <html data-held>에 있다.
 // ?recovered           지난 실행이 비정상 종료됐다
 // ?error=<코드>        오류 대화 상자를 띄운다. 주 단추를 누르면 <html data-ran>에 단추 이름을 적는다
 // &background          대화 상자 대신 띠로 띄운다
@@ -262,8 +263,23 @@ const sendEarly = () => {
   const early = params.get('book_event');
   if (early) sendBookEvent(JSON.parse(early) as BookEvent);
 };
-const wait = (name: string) =>
-  new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
+let held: { name: string; go: (value?: unknown) => void }[] = [];
+const showHeld = () =>
+  (document.documentElement.dataset.held = held.map(({ name }) => name).join(' '));
+/** `time`밀리초 뒤나, `go`면 시험이 보내라고 할 때 끝난다. */
+const delay = (name: string, time: string | number) =>
+  new Promise((resolve) => {
+    if (time !== 'go') return void setTimeout(resolve, Number(time));
+    held.push({ name, go: resolve });
+    showHeld();
+  });
+const wait = (name: string) => delay(name, params.get(name) ?? 0);
+addEventListener('go', (event) => {
+  const { detail } = event as CustomEvent<string>;
+  for (const { name, go } of held) if (name === detail) go();
+  held = held.filter(({ name }) => name !== detail);
+  showHeld();
+});
 const reads: unknown[] = [];
 const recordRead = (...read: unknown[]) => {
   reads.push(read);
@@ -512,8 +528,8 @@ mockIPC(async (cmd, args) => {
       const { book } = args as { book: number };
       const root = document.documentElement;
       root.dataset.chapters = JSON.stringify([...JSON.parse(root.dataset.chapters ?? '[]'), book]);
-      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number>;
-      await new Promise((resolve) => setTimeout(resolve, late[book] ?? 0));
+      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number | 'go'>;
+      await delay('chapter_ms', late[book] ?? 0);
       failOnce(cmd);
       return mockBookChapter(shelved(), book);
     }

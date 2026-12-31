@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './screens';
+import { answer, expect, test } from './screens';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const calls = async (page: Page) =>
@@ -591,13 +591,14 @@ test.describe('작품 정보', () => {
   });
 
   test('읽던 장이 늦게 와도 잡으려던 파일 줄이 움직이지 않는다', async ({ page }) => {
-    await page.goto('/app.html?library=6&works&chapter_ms={"8":500}');
+    await page.goto('/app.html?library=6&works&chapter_ms={"8":"go"}');
     await button(page, '소금바람 연대기 작품 정보').click();
     const top = async () => (await button(page, file).boundingBox())!.y;
     await expect.poll(() => chapters(page)).toEqual([8]);
     const chapter = page.getByText('제8화 8번째 밤');
     await expect(chapter).toBeHidden();
     const before = await top();
+    await answer(page, 'chapter_ms');
     await expect(chapter).toBeVisible();
     expect(await top()).toBe(before);
   });
