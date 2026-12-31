@@ -25,7 +25,7 @@ mod works;
 
 pub use bookmarks::{Bookmark, BookmarkId};
 pub(crate) use folders::{key_of as folder_key, name_of as folder_name};
-pub(crate) use moved::{FolderMove, FolderRow, MovedRows, ShelfFile, relative};
+pub(crate) use moved::{FolderMove, FolderRow, MovedRows, Overlap, SameFiles, ShelfFile, relative};
 pub(crate) use overrides::Overrides;
 pub(crate) use shelf::{LastRead, ShelfRow};
 pub(crate) use works::WorkRow;

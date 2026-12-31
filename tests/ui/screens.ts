@@ -278,7 +278,7 @@ export const screens = [
   },
   {
     name: 'folder-found-loose',
-    path: `/app.html?library=6${folders}&gone=${encodeURIComponent('[["소설","장편 소설","서고"]]')}&loose=${encodeURIComponent('{"linked":4,"total":6}')}`,
+    path: `/app.html?library=6${folders}&gone=${encodeURIComponent('[["소설","장편 소설","서고"]]')}&joined&loose=${encodeURIComponent('{"linked":4,"total":6}')}`,
     ready: '폴더를 찾을 수 없음',
     press: '소설 묶음 정보',
     opens: '묶음 정보',

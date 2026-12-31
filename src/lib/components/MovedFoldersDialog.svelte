@@ -48,6 +48,7 @@
     {#each folders as folder, at (folder.change)}
       <div class="folder" role="group" aria-labelledby="{id}-{at}">
         <p class="names" id="{id}-{at}">{movedText(folder)}</p>
+        {#if folder.joined}<p>{text('folder.moved.joined')}</p>{/if}
         {#if folder.loose}<p>{text('folder.moved.loose', { ...folder.loose })}</p>{/if}
         <Segments label={text('folder.moved.choice')} bind:value={answers[at]} {options} />
       </div>

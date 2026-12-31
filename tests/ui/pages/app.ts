@@ -138,6 +138,7 @@ import { themeFromUrl } from './theme-param';
 // &moved=[["폴더","새 이름","옮겨진 곳"],…]  그 폴더의 이름이 바뀌었다(JSON). 옮겨진 곳을 적으면 그 안으로 옮겨졌다
 // &gone=[…]           같은 모양이고, 앱이 새 자리를 알아내지 못한다. 폴더 다시 찾기로 고르면 안다
 // &loose={…}          폴더 다시 찾기에서 고른 폴더의 파일이 전과 다르다(LooseBooks의 JSON)
+// &joined             바뀐 폴더의 새 자리가 이미 서재에 있는 폴더다
 // 시험이 창에 move-folder 이벤트를 보내면(detail이 ["폴더","새 이름","옮겨진 곳"]) 그때 바뀐다
 // &check_ms=<밀리초>   바뀐 폴더를 늦게 찾는다. 찾은 횟수는 <html data-checks>에 적는다
 // &resolve_ms=<밀리초>  답을 늦게 적는다
@@ -367,7 +368,8 @@ type MockMove = [title: string, name: string, into?: string];
 let changes = 0;
 const move = ([title, name, into]: MockMove): MovedFolder => {
   const { group } = shelves.groups.find((each) => each.folder && each.title === title)!;
-  return { change: changes++, group, title, name, ...(into !== undefined && { into }) };
+  const joined = params.has('joined') && { joined: true };
+  return { change: changes++, group, title, name, ...(into !== undefined && { into }), ...joined };
 };
 const movesOf = (name: string) => (JSON.parse(params.get(name) ?? '[]') as MockMove[]).map(move);
 /** 새 자리를 알아낸 폴더와, 알아내지 못한 폴더. 답하면 빠진다. */

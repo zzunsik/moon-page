@@ -156,13 +156,30 @@ test('찾지 못한 폴더는 알리지 않고, 고른 폴더가 다르면 이�
   expect(await calls(page)).toEqual([['library_find_folder', { group: 1 }]]);
 });
 
+test('새 폴더가 이미 서재에 있으면 두 묶음이 하나가 된다고 미리 알린다', async ({ page }) => {
+  const joined = '이미 서재에 있는 폴더라 두 묶음이 하나가 됩니다.';
+  await openLibrary(page, `${renamed}&joined`);
+  await expect(band(page)).toContainText(joined);
+
+  await openLibrary(page, `${gone}&joined`);
+  await button(page, '소설 묶음 정보').click();
+  await button(page, '폴더 다시 찾기').click();
+  await expect(dialog(page)).toContainText(joined);
+
+  await openLibrary(page, gone);
+  await button(page, '소설 묶음 정보').click();
+  await button(page, '폴더 다시 찾기').click();
+  await expect(dialog(page)).toContainText('바뀐 폴더를 서재에 반영할까요?');
+  await expect(dialog(page)).not.toContainText(joined);
+});
+
 test('책이 없는 폴더를 고르면 까닭을 알리고, 고르지 않으면 아무것도 알리지 않는다', async ({
   page,
 }) => {
   await openLibrary(page, `${gone}&library_find_folder=folder_without_books`);
   await button(page, '소설 묶음 정보').click();
   await button(page, '폴더 다시 찾기').click();
-  await expect(page.getByText('고른 폴더에 이 묶음의 책이 없습니다.')).toBeVisible();
+  await expect(page.getByText('고른 폴더에서 이 묶음의 책을 찾지 못했습니다.')).toBeVisible();
 
   await openLibrary(page, `${gone}&library_find_folder=cancelled`);
   await button(page, '소설 묶음 정보').click();

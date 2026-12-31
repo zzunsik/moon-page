@@ -280,6 +280,7 @@ export const ko = {
   'folder.moved.apply': '반영하기',
   'folder.moved.loose':
     '파일의 크기나 수정 시각이 전과 달라, {total}권 가운데 {linked}권만 파일 이름으로 이었습니다.',
+  'folder.moved.joined': '이미 서재에 있는 폴더라 두 묶음이 하나가 됩니다.',
   'folder.moved.late': '그사이 폴더가 또 바뀌어 {count}개는 서재에 반영하지 못했습니다.',
 
   'settings.title': '보기 설정',
@@ -487,7 +488,7 @@ export const ko = {
   'error.not_text.action': 'TXT 파일인지 확인하세요.',
   'error.file_in_library.title': '이미 서재에 있는 다른 책의 파일입니다.',
   'error.file_in_library.action': '다른 파일을 고르세요.',
-  'error.folder_without_books.title': '고른 폴더에 이 묶음의 책이 없습니다.',
+  'error.folder_without_books.title': '고른 폴더에서 이 묶음의 책을 찾지 못했습니다.',
   'error.folder_without_books.action': '책이 들어 있는 폴더를 고르세요.',
   'error.file_changed.title': '읽는 동안 파일이 바뀌었습니다.',
   'error.file_changed.action': '"다시 열기"를 누르세요.',

@@ -26,6 +26,7 @@ pub(crate) struct FolderRow {
 
 /// 서재에 보이는 책의 경로 하나.
 pub(crate) struct ShelfFile {
+    pub id: PathId,
     pub book: BookId,
     pub path: PathBuf,
     /// 마지막으로 확인한 파일의 크기와 수정 시각.
@@ -40,9 +41,28 @@ pub(crate) struct FolderMove<'a> {
     pub to: &'a Path,
     /// [유지]를 골랐다. 서재에 보이는 이름과 자리는 그대로 둔다.
     pub keep: bool,
-    /// 새 자리에 있는 책과 크기나 수정 시각이 달라도 이름이 같으면 같은 파일로 본다.
-    pub by_name: bool,
 }
+
+/// 옮긴 책의 새 자리에 이미 있는 다른 책. 두 책이 같은 파일인지는 `intake/moved_folder.rs`가 정한다.
+pub(crate) struct Overlap {
+    pub file: PathId,
+    pub there: PathId,
+    /// 새 자리.
+    pub to: PathBuf,
+    /// 옮긴 책의 파일을 마지막으로 확인한 크기와 수정 시각.
+    pub stamp: Option<Stamp>,
+    /// 새 자리의 책의 것.
+    pub other: Option<Stamp>,
+    /// 옮긴 책의 전체 해시. 끝까지 확인한 적이 없으면 `None`이다.
+    pub file_id: Option<Vec<u8>>,
+    /// 옮긴 책을 열어 본 적이 있다.
+    pub read: bool,
+    /// 같은 파일이면 하나로 합칠 수 있다. 둘 다 열어 봤거나 둘 다 작품에 들었으면 아니다.
+    pub can_join: bool,
+}
+
+/// 같은 파일로 확인한 [`Overlap`]의 `file`과 `there`.
+pub(crate) type SameFiles = HashSet<(PathId, PathId)>;
 
 /// [`Store::move_folders`]가 바꾼 것.
 #[derive(Default)]
@@ -67,7 +87,6 @@ struct MovingFile {
     id: PathId,
     from: String,
     to: PathBuf,
-    by_name: bool,
 }
 
 impl Store {
@@ -78,13 +97,14 @@ impl Store {
     /// 서재에 보이는 책의 모든 경로.
     pub(crate) fn shelf_files(&self) -> Result<Vec<ShelfFile>, StoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT book_id, path, size, mtime_ns FROM book_path
+            "SELECT book_id, path, size, mtime_ns, book_path.id FROM book_path
              JOIN book ON book.id = book_id
              WHERE removed_at IS NULL ORDER BY path_key",
         )?;
         let rows = statement.query_map([], |row| {
             let size: Option<i64> = row.get(2)?;
             Ok(ShelfFile {
+                id: PathId(row.get(4)?),
                 book: BookId(row.get(0)?),
                 path: row.get::<_, String>(1)?.into(),
                 stamp: size
@@ -95,16 +115,50 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// `from` 아래의 책 가운데 `to`의 같은 자리에 다른 책이 있는 것.
+    pub(crate) fn overlaps(&self, from: &Path, to: &Path) -> Result<Vec<Overlap>, StoreError> {
+        let conn = &self.conn;
+        let mut same_place = conn.prepare("SELECT id FROM book_path WHERE path_key = ?1")?;
+        let files = moving_files(conn, |path| Some(new_path(to, &relative(from, path)?)))?;
+        let mut overlaps = Vec::new();
+        for file in files {
+            let there = same_place
+                .query_row([key_of(&file.to)?], |row| row.get(0).map(PathId))
+                .optional()?;
+            let Some(there) = there else { continue };
+            let (Some((book, stamp)), Some((owner, other))) =
+                (find_file(conn, file.id)?, find_file(conn, there)?)
+            else {
+                continue;
+            };
+            if owner == book {
+                continue;
+            }
+            overlaps.push(Overlap {
+                file: file.id,
+                there,
+                to: file.to,
+                stamp,
+                other,
+                file_id: find_book(conn, book)?.and_then(|row| row.file_id),
+                read: is_read(conn, book)?,
+                can_join: can_join(conn, book, owner)?,
+            });
+        }
+        Ok(overlaps)
+    }
+
     /// 폴더와 그 아래의 묶음, 책의 경로를 새 자리로 바꾼다. 서재에서 뺀 책도 바꾼다.
     ///
     /// 크기와 수정 시각을 남겨, 다음에 열 때 어느 책인지 묻지 않는다. 책이 든 묶음은 바꾸지 않는다.
-    /// 모두 한 트랜잭션이라 반만 바뀌지 않는다.
+    /// 새 자리에 다른 책이 있으면 `same`에 있는 것만 합친다. 모두 한 트랜잭션이라 반만 바뀌지 않는다.
     pub(crate) fn move_folders(
         &mut self,
         moves: &[FolderMove<'_>],
+        same: &SameFiles,
     ) -> Result<MovedRows, StoreError> {
         let tx = self.conn.transaction()?;
-        let rows = move_folders(&tx, moves)?;
+        let rows = move_folders(&tx, moves, same)?;
         tx.commit()?;
         Ok(rows)
     }
@@ -146,7 +200,20 @@ fn folders(conn: &Connection) -> Result<Vec<FolderRow>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn move_folders(tx: &Connection, moves: &[FolderMove<'_>]) -> Result<MovedRows, StoreError> {
+/// `folder` 아래의 `inside`.
+fn new_path(folder: &Path, inside: &Path) -> PathBuf {
+    if inside.as_os_str().is_empty() {
+        folder.to_owned()
+    } else {
+        folder.join(inside)
+    }
+}
+
+fn move_folders(
+    tx: &Connection,
+    moves: &[FolderMove<'_>],
+    same: &SameFiles,
+) -> Result<MovedRows, StoreError> {
     let folders = folders(tx)?;
     let mut valid = Vec::new();
     for each in moves {
@@ -163,18 +230,11 @@ fn move_folders(tx: &Connection, moves: &[FolderMove<'_>]) -> Result<MovedRows, 
             .iter()
             .filter_map(|each| Some((each, relative(each.from, path)?)))
             .min_by_key(|(_, inside)| inside.components().count())
-            .map(|(each, inside)| {
-                let to = if inside.as_os_str().is_empty() {
-                    each.to.to_owned()
-                } else {
-                    each.to.join(inside)
-                };
-                (to, each.by_name)
-            })
+            .map(|(each, inside)| new_path(each.to, &inside))
     };
     let moving: Vec<(GroupId, PathBuf)> = folders
         .iter()
-        .filter_map(|row| Some((row.group, new_place(&row.path)?.0)))
+        .filter_map(|row| Some((row.group, new_place(&row.path)?)))
         .collect();
     let files = moving_files(tx, new_place)?;
 
@@ -216,26 +276,25 @@ fn move_folders(tx: &Connection, moves: &[FolderMove<'_>]) -> Result<MovedRows, 
         groups: valid.iter().map(|each| each.group).collect(),
         ..MovedRows::default()
     };
-    write_files(tx, files, &mut rows)?;
+    write_files(tx, files, same, &mut rows)?;
     Ok(rows)
 }
 
 /// 옛 자리 아래에 있는 경로 줄과 새 자리.
 fn moving_files(
     tx: &Connection,
-    new_place: impl Fn(&Path) -> Option<(PathBuf, bool)>,
+    new_place: impl Fn(&Path) -> Option<PathBuf>,
 ) -> Result<Vec<MovingFile>, StoreError> {
     let mut statement = tx.prepare("SELECT id, path FROM book_path ORDER BY id")?;
     let mut rows = statement.query([])?;
     let mut files = Vec::new();
     while let Some(row) = rows.next()? {
         let from: String = row.get(1)?;
-        if let Some((to, by_name)) = new_place(Path::new(&from)) {
+        if let Some(to) = new_place(Path::new(&from)) {
             files.push(MovingFile {
                 id: PathId(row.get(0)?),
                 from,
                 to,
-                by_name,
             });
         }
     }
@@ -327,12 +386,13 @@ fn upward(group: i64, parents: &HashMap<i64, Option<i64>>) -> impl Iterator<Item
 fn write_files(
     tx: &Connection,
     files: Vec<MovingFile>,
+    same: &SameFiles,
     rows: &mut MovedRows,
 ) -> Result<(), StoreError> {
     let mut blocked = Vec::new();
     for file in files {
         // 앞에서 겹쳐 지운 책의 줄이다.
-        let Some((book, stamp)) = find_file(tx, file.id)? else {
+        let Some((book, _)) = find_file(tx, file.id)? else {
             continue;
         };
         let key = key_of(&file.to)?;
@@ -342,12 +402,7 @@ fn write_files(
             |row| row.get(0).map(PathId),
         );
         if let Some(there) = there.optional()?
-            && !make_room(
-                tx,
-                (file.id, book, stamp.filter(|_| !file.by_name)),
-                there,
-                rows,
-            )?
+            && !make_room(tx, (file.id, book), there, same, rows)?
         {
             blocked.push(file);
             continue;
@@ -383,11 +438,12 @@ fn write_files(
 /// 건드리지 않는다. 옮긴 책이 읽은 적 없고 새 자리의 책을 읽었으면 옮긴 책을 합친다.
 fn make_room(
     tx: &Connection,
-    (file, book, stamp): (PathId, BookId, Option<Stamp>),
+    (file, book): (PathId, BookId),
     there: PathId,
+    same: &SameFiles,
     rows: &mut MovedRows,
 ) -> Result<bool, StoreError> {
-    let Some((owner, other)) = find_file(tx, there)? else {
+    let Some((owner, _)) = find_file(tx, there)? else {
         return Ok(true);
     };
     if owner == book {
@@ -403,14 +459,12 @@ fn make_room(
         }
         return Ok(true);
     }
-    // 크기나 수정 시각이 다르면 같은 파일을 적은 것이 아니다. 이름으로 이은 책이면 견주지 않는다.
-    if stamp
-        .zip(other)
-        .is_some_and(|(stamp, other)| stamp != other)
-    {
+    // 같은 파일인지 모르면 둘 다 남긴다. 합치면 새 자리의 글을 여는 책이 서재에서 사라질 수 있다.
+    if !same.contains(&(file, there)) || !can_join(tx, book, owner)? {
         return Ok(false);
     }
     let shown = is_shown(tx, owner)?;
+    let place = groups::of_book(tx, owner)?;
     match take_file(tx, there, owner, book) {
         Ok(absorbed) => {
             drop_file(tx, there)?;
@@ -424,17 +478,15 @@ fn make_room(
                 if shown {
                     // 서재에서 뺀 책의 파일을 다시 넣은 것이다. 합쳐도 서재에 보여야 한다.
                     tx.execute("UPDATE book SET removed_at = NULL WHERE id = ?1", [book.0])?;
+                    groups::hand_over_by_user(tx, place, book)?;
                 }
             }
             Ok(true)
         }
         Err(StoreError::FileInLibrary) => {
-            let read = find_book(tx, book)?.is_some_and(|row| row.file_id.is_some());
-            let both_in_works = work_of(tx, book)?.is_some() && work_of(tx, owner)?.is_some();
-            if has_record(tx, book, read)? || both_in_works || !is_shown(tx, book)? {
-                return Ok(false);
-            }
-            groups::hand_over(tx, groups::of_book(tx, book)?, owner)?;
+            let place = groups::of_book(tx, book)?;
+            groups::hand_over(tx, place, owner)?;
+            groups::hand_over_by_user(tx, place, owner)?;
             hand_over_work(tx, book, owner)?;
             delete_book(tx, book)?;
             rows.merged.push(MergedBook {
@@ -447,6 +499,20 @@ fn make_room(
         }
         Err(error) => Err(error),
     }
+}
+
+/// 옮긴 `book`과 새 자리의 `owner`를 하나로 합칠 수 있는지. [`take_file`]이 `owner`를 남기는 때에는 `book`을
+/// 지워야 하므로 더 본다.
+fn can_join(conn: &Connection, book: BookId, owner: BookId) -> Result<bool, StoreError> {
+    let owner_in_work = work_of(conn, owner)?.is_some();
+    let owner_stays = is_shown(conn, owner)? && (is_read(conn, owner)? || owner_in_work);
+    let both_in_works = owner_in_work && work_of(conn, book)?.is_some();
+    Ok(!owner_stays || !(is_read(conn, book)? || both_in_works || !is_shown(conn, book)?))
+}
+
+fn is_read(conn: &Connection, book: BookId) -> Result<bool, StoreError> {
+    let has_id = find_book(conn, book)?.is_some_and(|row| row.file_id.is_some());
+    has_record(conn, book, has_id)
 }
 
 fn drop_file(tx: &Connection, file: PathId) -> Result<(), StoreError> {

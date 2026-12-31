@@ -9,10 +9,10 @@ use moon_text::ident::aux_hash;
 use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::intake::MovedFolder;
-use crate::intake::moved_folder::{is_added_again, same_drive, still_moved};
+use crate::intake::moved_folder::{joins, same_drive, still_moved};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
-use crate::store::{BookId, FolderMove, GroupId, LastRead, LibrarySort, ShelfRow};
+use crate::store::{BookId, FolderMove, GroupId, LastRead, LibrarySort, SameFiles, ShelfRow};
 
 /// 서재 화면이 보이는 것.
 #[derive(Debug)]
@@ -174,22 +174,26 @@ impl<D: Databases> Reader<D> {
     ) -> Result<Vec<GroupId>, OpenError<D::Error>> {
         let (folders, files) =
             self.with_store(|store| Ok((store.folders()?, store.shelf_files()?)))?;
-        let moves: Vec<FolderMove<'_>> = answers
-            .iter()
-            .filter(|(moved, _)| still_moved(moved, &folders, &files, same_drive))
-            .map(|(moved, keep)| FolderMove {
-                group: moved.group,
-                from: moved.from.expose(),
-                to: moved.to.expose(),
-                keep: *keep,
-                by_name: is_added_again(moved, &files),
-            })
-            .collect();
+        let mut moves = Vec::new();
+        let mut same = SameFiles::new();
+        for (moved, keep) in answers {
+            let (from, to) = (moved.from.expose(), moved.to.expose());
+            let joins = joins(&self.dbs, from, to).map_err(OpenError::Store)?;
+            if still_moved(moved, &folders, &files, &joins, same_drive) {
+                same.extend(joins.same);
+                moves.push(FolderMove {
+                    group: moved.group,
+                    from,
+                    to,
+                    keep: *keep,
+                });
+            }
+        }
         if moves.is_empty() {
             return Ok(Vec::new());
         }
         self.with_store(|store| {
-            let rows = store.move_folders(&moves)?;
+            let rows = store.move_folders(&moves, &same)?;
             self.sessions().follow_folders(&rows);
             Ok(rows.groups)
         })

@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::super::{Gap, World, byte_of, finish_jobs, shown, story};
-use super::{TEXT, add, book, edit, group, item, make_work, tree, write_all};
-use crate::intake::moved_folder::{Limits, check_within, same_drive, still_moved};
+use super::{TEXT, add, book, edit, group, item, make_work, title_of, tree, write_all};
+use crate::intake::moved_folder::{Joins, Limits, check_within, same_drive, still_moved};
 use crate::intake::{FolderCheck, Loose, MovedFolder, PickedFolder, check_folders, find_folder};
 use crate::jobs::Cancel;
 use crate::open::Direction;
-use crate::store::{BookId, FolderMove, GroupId, LibrarySort, Stamp, StoreError, folder_key};
+use crate::store::{
+    BookId, FolderMove, GroupId, LibrarySort, SameFiles, Stamp, StoreError, folder_key,
+};
 
 const CHANGE: bool = false;
 const KEEP: bool = true;
@@ -584,14 +586,16 @@ fn swapped_folders_and_books_with_the_same_names_change_places_together() {
         from,
         to,
         keep: false,
-        by_name: false,
     };
     rename(&world, "가", "잠깐");
     rename(&world, "나", "가");
     rename(&world, "잠깐", "나");
 
     let moves = [one(a, &from_a, &from_b), one(b, &from_b, &from_a)];
-    edit(&world, |store| store.move_folders(&moves)).unwrap();
+    edit(&world, |store| {
+        store.move_folders(&moves, &SameFiles::new())
+    })
+    .unwrap();
 
     let view = world.reader.library(LibrarySort::Added).unwrap();
     let names: Vec<_> = view
@@ -999,7 +1003,13 @@ fn folder_added_on_another_drive_is_followed_only_when_it_is_picked() {
     let moved = picked(&world, "소설", "장편");
     let (folders, files) =
         edit(&world, |store| Ok((store.folders()?, store.shelf_files()?))).unwrap();
-    assert!(still_moved(&moved, &folders, &files, another_drive));
+    assert!(still_moved(
+        &moved,
+        &folders,
+        &files,
+        &Joins::default(),
+        another_drive
+    ));
     assert_eq!(apply(&world, &[(moved, CHANGE)]), 1);
 
     assert_eq!(tree(&world), ["밤: 별", "장편: 달, 달, 해", "-: "]);
@@ -1083,49 +1093,147 @@ fn picked_folder_can_be_the_one_above_or_below() {
     }
 }
 
-/// 수정 시각이 바뀌는 방법으로 옮기고 거기서 이미 추가했어도, 알린 만큼 이름으로 잇는다.
+/// 수정 시각이 바뀌는 방법으로 옮기고 거기서 이미 추가했으면, 글이 같은 책만 합치고 그 수만 알린다.
 #[test]
-fn books_linked_by_name_take_the_place_of_the_ones_added_there() {
+fn only_books_with_the_same_text_join_the_ones_added_there() {
     let world = World::new();
-    write_all(&world, &["소설/달.txt", "소설/별.txt"]);
+    let names = ["달", "별", "해", "강"];
+    let files = names.map(|name| format!("소설/{name}.txt"));
+    write_all(&world, &files.each_ref().map(String::as_str));
     add(&world, "소설");
-    let old = ["달", "별"].map(|title| book(&world, title));
-    world.save_position(old[0], 3);
-    fs::remove_dir_all(world.path("소설")).unwrap();
-    for name in ["달", "별"] {
-        write_all(&world, &[&format!("장편/{name}.txt")]);
+    let [moon, star, sun, river] = names.map(|title| book(&world, title));
+    for each in [moon, star, sun] {
+        read(&world, each, 3);
     }
+    let texts = names.map(|name| fs::read(world.path(&format!("소설/{name}.txt"))).unwrap());
+    fs::remove_dir_all(world.path("소설")).unwrap();
+    fs::create_dir(world.path("장편")).unwrap();
+    for (name, text) in names.iter().zip(texts) {
+        world.write(
+            &format!("장편/{name}.txt"),
+            std::str::from_utf8(&text).unwrap(),
+        );
+    }
+    world.write("장편/별.txt", "다른 글이다.");
     add(&world, "장편");
-    let moved = picked(&world, "소설", "장편");
-    let all = Loose {
-        linked: 2,
-        total: 2,
-    };
-    assert_eq!(moved.loose, Some(all));
+    // 추가한 뒤에 바뀐 파일은 무엇인지 모른다.
+    let sun_text = fs::read_to_string(world.path("장편/해.txt")).unwrap();
+    world.write("장편/해.txt", &sun_text);
 
+    let moved = picked(&world, "소설", "장편");
+    let one = Loose {
+        linked: 1,
+        total: 4,
+    };
+    assert_eq!((moved.loose, moved.joined), (Some(one), true));
     assert_eq!(apply(&world, &[(moved, CHANGE)]), 1);
 
-    assert_eq!(positions(&world), [(old[0], Some(3)), (old[1], None)]);
-    assert_eq!(tree(&world), ["장편: 달, 별", "-: "]);
-    assert_eq!(missing(&world), Vec::<String>::new());
+    // 연 적 없는 강은 견줄 것이 없어 둘 다 남는다.
+    assert_eq!(missing(&world), ["강", "별", "해"]);
+    let shelf = ["장편: 강, 강, 달, 별, 별, 해, 해", "-: "];
+    assert_eq!(tree(&world), shelf);
+    assert_eq!(paths(&world, moon), [(world.path("장편/달.txt"), true)]);
+    assert_eq!(world.marks(moon), [3]);
+    assert_eq!(paths(&world, river), [(world.path("소설/강.txt"), true)]);
 }
 
-/// 이름으로 이을 때도, 그 자리의 이름을 쓰던 다른 폴더의 책은 지우지 않는다.
+/// 앞부분만 같은 글도 다른 글이다.
 #[test]
-fn books_linked_by_name_do_not_replace_books_of_another_folder() {
+fn texts_that_differ_only_near_the_end_stay_apart() {
+    let world = World::new();
+    let long = "긴 이야기가 이어진다. ".repeat(5_000);
+    for (folder, end) in [("가", "끝 하나."), ("나", "끝 둘은.")] {
+        fs::create_dir(world.path(folder)).unwrap();
+        world.write(&format!("{folder}/1.txt"), &format!("{long}{end}"));
+    }
+    same_time(&world, "가/1.txt", "나/1.txt");
+    add(&world, "가");
+    let first = book(&world, "1");
+    read(&world, first, 3);
+    add(&world, "나");
+    fs::create_dir_all(world.path("먼/곳/아주")).unwrap();
+    rename(&world, "가", "먼/곳/아주/가");
+
+    let moved = picked(&world, "가", "나");
+    assert_eq!(apply(&world, &[(moved, CHANGE)]), 1);
+
+    assert_eq!(tree(&world), ["나: 1, 1", "-: "]);
+    assert_eq!(paths(&world, first), [(world.path("가/1.txt"), true)]);
+}
+
+/// 겹친 책을 합쳐도 사용자가 넣거나 뺀 자리가 남는다. 둘 다 정했으면 남는 책의 것이다.
+#[test]
+fn place_the_user_chose_outlives_the_merge() {
+    for read_new in [false, true] {
+        let world = World::new();
+        write_all(
+            &world,
+            &["소설/달.txt", "소설/별.txt", "소설/해.txt", "소설/강.txt"],
+        );
+        add(&world, "소설");
+        let old = ["강", "달", "별", "해"].map(|title| book(&world, title));
+        if !read_new {
+            for each in old {
+                read(&world, each, 3);
+            }
+        }
+        rename(&world, "소설", "장편");
+        add(&world, "장편");
+        let new = [BookId(5), BookId(6), BookId(7), BookId(8)];
+        let (gone, left) = if read_new { (old, new) } else { (new, old) };
+        if read_new {
+            for each in new {
+                read(&world, each, 3);
+            }
+        }
+        edit(&world, |store| store.create_group("밤", &[gone[1]])).unwrap();
+        edit(&world, |store| store.take_out_of_group(&[gone[2]])).unwrap();
+        edit(&world, |store| store.create_group("낮", &[left[3]])).unwrap();
+        edit(&world, |store| store.take_out_of_group(&[gone[3]])).unwrap();
+
+        assert_eq!(answer(&world, CHANGE), 1);
+
+        assert_eq!(tree(&world), ["낮: 해", "밤: 달", "장편: 강", "-: 별"]);
+        assert_eq!(
+            ["강", "달", "별", "해"].map(|title| book(&world, title)),
+            left
+        );
+        add(&world, "장편");
+        assert_eq!(tree(&world), ["낮: 해", "밤: 달", "장편: 강", "-: 별"]);
+    }
+}
+
+#[test]
+fn folder_that_is_already_on_the_shelf_is_told() {
+    let world = World::new();
+    write_all(&world, &["소설/달.txt"]);
+    add(&world, "소설");
+    rename(&world, "소설", "장편");
+    assert!(!check(&world).moved[0].joined);
+    assert!(!picked(&world, "소설", "장편").joined);
+    add(&world, "장편");
+    assert!(check(&world).moved[0].joined);
+    assert!(picked(&world, "소설", "장편").joined);
+}
+
+/// 글이 같아도, 그 자리의 이름을 쓰던 다른 폴더의 책은 지우지 않는다. 그 책의 파일은 다른 곳에 있다.
+#[test]
+fn books_of_the_folder_that_had_the_name_stay() {
     let world = World::new();
     write_all(&world, &["가/1.txt", "나/1.txt"]);
     add(&world, "가");
+    let first = book(&world, "1");
     add(&world, "나");
+    let second = BookId(2);
+    read(&world, second, 3);
     rename(&world, "가", "옛 가");
     rename(&world, "나", "가");
-    world.write("가/1.txt", "다시 저장했다.");
-    let moved = picked(&world, "나", "가");
-    assert!(moved.loose.is_some());
 
-    assert_eq!(apply(&world, &[(moved, CHANGE)]), 1);
+    assert_eq!(apply(&world, &[(picked(&world, "나", "가"), CHANGE)]), 1);
 
     assert_eq!(tree(&world), ["가: 1, 1", "-: "]);
+    assert_eq!(paths(&world, first), [(world.path("가/1.txt"), true)]);
+    assert_eq!(world.marks(second), [3]);
 }
 
 /// 두 폴더의 책이 모두 한 곳에 있으면 어느 것이 옮겨졌는지 모른다.
@@ -1196,7 +1304,7 @@ fn removed_book_comes_back_when_its_file_was_added_again() {
     write_all(&world, &["소설/달.txt", "소설/별.txt"]);
     add(&world, "소설");
     let moon = book(&world, "달");
-    world.save_position(moon, 3);
+    read(&world, moon, 3);
     edit(&world, |store| store.remove(moon, false)).unwrap();
     rename(&world, "소설", "장편");
     assert_eq!(add(&world, "장편").added, 2);
@@ -1276,4 +1384,123 @@ fn kept_folder_that_got_its_old_name_back_is_asked_with_equal_names() {
     assert_eq!(answer(&world, CHANGE), 1);
     assert_eq!(tree(&world), ["소설: 달", "-: "]);
     assert_eq!(missing(&world), Vec::<String>::new());
+}
+
+/// 책을 열고 끝까지 확인한 뒤 `byte`까지 읽고 북마크를 남긴다.
+fn read(world: &World, book: BookId, byte: u64) {
+    world.open(book);
+    finish_jobs(&world.jobs);
+    world.save_position(book, byte);
+    world.mark(book, i64::try_from(byte).unwrap());
+}
+
+/// 두 파일의 수정 시각을 같게 한다.
+fn same_time(world: &World, one: &str, other: &str) {
+    let time = fs::metadata(world.path(one)).unwrap().modified().unwrap();
+    let file = fs::File::options().write(true).open(world.path(other));
+    file.unwrap().set_modified(time).unwrap();
+}
+
+/// 이름만 같은 다른 폴더를 잘못 골라도, 거기 있던 책이 서재에서 사라지지 않는다.
+#[test]
+fn wrong_folder_never_hides_the_books_that_were_there() {
+    let mut hidden = Vec::new();
+    for (keep, same_size, equal_time) in [
+        (CHANGE, true, false),
+        (CHANGE, false, false),
+        (KEEP, true, false),
+        (KEEP, false, false),
+        // 크기와 수정 시각까지 같은 다른 글.
+        (CHANGE, true, true),
+        (KEEP, true, true),
+    ] {
+        let world = World::new();
+        for name in ["가", "나"] {
+            fs::create_dir(world.path(name)).unwrap();
+            for number in 1..=2 {
+                let tail = if same_size { "" } else { name };
+                let line = if same_size || name == "가" {
+                    ""
+                } else {
+                    "더 긴 글이다. "
+                };
+                let text = format!("{name} {number}: {line}{TEXT}{tail}");
+                world.write(&format!("{name}/{number}.txt"), &text);
+            }
+        }
+        if equal_time {
+            for number in 1..=2 {
+                let [one, other] = ["가", "나"].map(|name| format!("{name}/{number}.txt"));
+                same_time(&world, &one, &other);
+            }
+        } else {
+            world.write("나/3.txt", TEXT);
+        }
+        add(&world, "가");
+        let first = book(&world, "1");
+        read(&world, first, 3);
+        add(&world, "나");
+        fs::create_dir_all(world.path("먼/곳/아주")).unwrap();
+        rename(&world, "가", "먼/곳/아주/가");
+        // 알리는 것이 없으면 적을 것도 없다.
+        if let PickedFolder::Found(moved) = pick(&world, "가", "나") {
+            apply(&world, &[(moved, keep)]);
+        }
+
+        add(&world, "먼/곳/아주/가");
+        let titled = |title: &str| -> Vec<BookId> {
+            let view = world.reader.library(LibrarySort::Added).unwrap();
+            let items = view.items.iter().filter(|item| title_of(item) == title);
+            items.map(|item| item.book).collect()
+        };
+        for each in titled("1") {
+            world.open(each);
+            finish_jobs(&world.jobs);
+        }
+        add(&world, "나");
+        let shown: Vec<PathBuf> = edit(&world, |store| store.shelf_files())
+            .unwrap()
+            .into_iter()
+            .filter(|file| paths(&world, file.book).contains(&(file.path.clone(), true)))
+            .map(|file| file.path)
+            .collect();
+        for file in [
+            "나/1.txt",
+            "나/2.txt",
+            "먼/곳/아주/가/1.txt",
+            "먼/곳/아주/가/2.txt",
+        ] {
+            if !shown.contains(&world.path(file)) {
+                hidden.push((file, keep, same_size, equal_time));
+            }
+        }
+        assert_eq!(world.marks(first), [3]);
+        assert_eq!(
+            paths(&world, first)[..]
+                .iter()
+                .filter(|(_, primary)| *primary)
+                .count(),
+            1
+        );
+    }
+    assert_eq!(hidden, [], "여는 책이 없는 파일");
+}
+
+/// 글이 같아도 둘 다 읽던 책이면 어느 쪽 기록도 지우지 않는다. 새 자리의 책은 확인이 끝나기 전에 닫았다.
+#[test]
+fn two_read_books_with_the_same_text_both_keep_their_records() {
+    let world = World::new();
+    write_all(&world, &["소설/달.txt"]);
+    add(&world, "소설");
+    let old = book(&world, "달");
+    read(&world, old, 3);
+    rename(&world, "소설", "장편");
+    add(&world, "장편");
+    let new = BookId(2);
+    world.save_position(new, 6);
+
+    assert_eq!(answer(&world, CHANGE), 1);
+
+    assert_eq!(positions(&world), [(old, Some(3)), (new, Some(6))]);
+    assert_eq!(world.marks(old), [3]);
 }

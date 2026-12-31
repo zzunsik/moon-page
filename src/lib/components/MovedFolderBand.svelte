@@ -35,6 +35,7 @@
     {/if}
     {#if only}
       <p class="names">{movedText(only)}</p>
+      {#if only.joined}<p>{text('folder.moved.joined')}</p>{/if}
       <p>{text('folder.moved.note')}</p>
     {:else if asked.length > 1}
       <p>{text('folder.moved.many', { count: asked.length })}</p>

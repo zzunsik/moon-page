@@ -241,6 +241,20 @@ pub(super) fn hand_over(tx: &Connection, from: Placement, to: BookId) -> Result<
     Ok(true)
 }
 
+/// 지운 책을 사용자가 넣거나 뺐으면 폴더를 따라 놓인 `to`가 그 칸을 잇는다.
+///
+/// `to`가 작품에 있거나 `to`도 사용자가 정한 책이면 그대로 둔다.
+pub(super) fn hand_over_by_user(
+    tx: &Connection,
+    from: Placement,
+    to: BookId,
+) -> Result<(), StoreError> {
+    if from.by_user && work_of(tx, to)?.is_none() && !of_book(tx, to)?.by_user {
+        from.give_to_book(tx, to)?;
+    }
+    Ok(())
+}
+
 /// 직접 만든 묶음인지 본다.
 fn made_by_user(conn: &Connection, group: GroupId) -> Result<(), StoreError> {
     let folder: Option<bool> = conn

@@ -24,4 +24,8 @@ into?: string,
 /**
  * 고른 폴더의 크기나 수정 시각이 전과 달라 파일 이름으로만 이은 책의 수.
  */
-loose?: LooseBooks, };
+loose?: LooseBooks, 
+/**
+ * 새 폴더가 이미 서재에 있어 두 묶음이 하나가 되면 `true`다. 아니면 없다.
+ */
+joined?: boolean, };

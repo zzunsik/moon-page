@@ -5,20 +5,28 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use moon_text::ident::{Digest, FileHasher};
 
 use super::folder::is_hidden;
 use crate::jobs::Cancel;
 use crate::open::Databases;
 use crate::redact::Redacted;
-use crate::store::{FolderRow, GroupId, ShelfFile, Stamp, folder_key, folder_name, relative};
+use crate::store::{
+    FolderRow, GroupId, Overlap, PathId, SameFiles, ShelfFile, Stamp, folder_key, folder_name,
+    relative,
+};
 
 /// 남아 있는 가까운 위 폴더와 등록한 폴더의 아래로 이만큼 찾는다.
 const DEPTH: usize = 2;
 const MAX_FOLDERS: usize = 2_000;
 const MAX_TIME: Duration = Duration::from_secs(5);
+
+/// 파일의 해시를 구할 때 한 번에 읽는 크기.
+const READ_SIZE: usize = 64 * 1024;
 
 /// 폴더마다 견주는 책의 상한.
 const MAX_SAMPLES: usize = 20;
@@ -44,6 +52,8 @@ pub struct MovedFolder {
     pub into: Option<Redacted<String>>,
     /// 크기나 수정 시각이 맞지 않아 상대 경로로만 이은 책의 수. 사용자가 고른 폴더에만 있다.
     pub loose: Option<Loose>,
+    /// 새 폴더가 이미 서재에 있어 그 묶음과 하나가 된다.
+    pub joined: bool,
     /// 사용자가 직접 고른 폴더다.
     pub(crate) picked: bool,
     pub(crate) from: Redacted<PathBuf>,
@@ -151,7 +161,8 @@ pub fn find_folder<D: Databases>(
     let loose = if !samples.is_empty() && matches(&samples, &to) {
         None
     } else {
-        let loose = link_by_name(&row.path, &to, &files);
+        let joins = joins(dbs, &row.path, &to)?;
+        let loose = link_by_name(&row.path, &to, &files, &joins);
         if loose.linked == 0 {
             return Ok(PickedFolder::NoBooks);
         }
@@ -160,7 +171,7 @@ pub fn find_folder<D: Databases>(
     Ok(PickedFolder::Found(MovedFolder {
         loose,
         picked: true,
-        ..moved(row, to)
+        ..moved(row, to, &folders)
     }))
 }
 
@@ -171,6 +182,7 @@ pub(crate) fn still_moved(
     moved: &MovedFolder,
     folders: &[FolderRow],
     files: &[ShelfFile],
+    joins: &Joins,
     same_drive: SameDrive,
 ) -> bool {
     let (from, to) = (moved.from.expose(), moved.to.expose());
@@ -178,7 +190,7 @@ pub(crate) fn still_moved(
         return false;
     }
     match moved.loose {
-        Some(shown) => link_by_name(from, to, files) == shown,
+        Some(shown) => link_by_name(from, to, files, joins) == shown,
         None => {
             let samples = samples(from, files);
             !samples.is_empty()
@@ -188,13 +200,62 @@ pub(crate) fn still_moved(
     }
 }
 
-/// 새 자리에 이미 있는 책이 크기와 수정 시각이 달라도 같은 파일인지. 이름으로 이은 폴더에만 묻는다.
+/// 옮긴 책의 새 자리에 이미 다른 책이 있을 때, 어느 것을 합칠지.
+#[derive(Default)]
+pub(crate) struct Joins {
+    /// 같은 파일이라 합칠 것.
+    pub same: SameFiles,
+    /// 합치지 않아 "파일 없음"으로 남을 경로.
+    apart: HashSet<PathId>,
+}
+
+/// 새 자리에서 겹치는 책이 같은 파일인지 견준다. 읽던 책과 겹친 파일만 끝까지 읽는다.
 ///
-/// 서재에 있는 책이 거기에 그대로 있으면 옮긴 뒤에 다시 추가한 것이다. 아니면 그 자리를 쓰던 다른 폴더의
-/// 책이라, 합치면 서재에서 사라진다.
-pub(crate) fn is_added_again(moved: &MovedFolder, files: &[ShelfFile]) -> bool {
-    let to = moved.to.expose();
-    moved.loose.is_some() && matches(&samples(to, files), to)
+/// # Errors
+///
+/// 저장소를 읽지 못하면 오류다. 파일을 읽지 못하면 다른 파일로 본다.
+pub(crate) fn joins<D: Databases>(dbs: &D, from: &Path, to: &Path) -> Result<Joins, D::Error> {
+    let mut joins = Joins::default();
+    for overlap in dbs.with_store(|store| store.overlaps(from, to))? {
+        if overlap.can_join && is_same_file(&overlap) {
+            joins.same.insert((overlap.file, overlap.there));
+        } else {
+            joins.apart.insert(overlap.file);
+        }
+    }
+    Ok(joins)
+}
+
+/// 읽던 책은 전체 해시가 같아야 한다. 다른 글과 합치면 그 글을 여는 책이 서재에서 사라진다. 크기와 수정 시각이
+/// 같아도 다른 글일 수 있다.
+///
+/// 연 적 없는 옮긴 책은 해시가 없어 크기와 수정 시각으로 본다. 틀려도 새 자리의 글은 남은 책이 열고, 옮긴 책은
+/// 그 폴더를 추가하면 돌아온다.
+fn is_same_file(overlap: &Overlap) -> bool {
+    if !overlap.read {
+        return overlap.stamp.is_some() && overlap.stamp == overlap.other;
+    }
+    // 새 자리의 책이 적힌 뒤에 파일이 바뀌었으면 그 책의 파일이 아니다.
+    let unchanged = || overlap.other.is_some() && Stamp::read(&overlap.to).ok() == overlap.other;
+    overlap.file_id.as_ref().is_some_and(|file_id| {
+        unchanged()
+            && file_hash(&overlap.to).is_ok_and(|now| now.as_bytes() == file_id)
+            && unchanged()
+    })
+}
+
+fn file_hash(path: &Path) -> io::Result<Digest> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = FileHasher::default();
+    let mut buffer = vec![0; READ_SIZE];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(hasher.finish()),
+            Ok(count) => hasher.update(&buffer[..count]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// 제자리에 없는 폴더와 있는 폴더. 있는지 알 수 없는 것은 어느 쪽에도 없다.
@@ -320,7 +381,7 @@ fn find(
         if let [to] = same[..]
             && can_take_over(&row.path, to, (folders, files), same_drive)
         {
-            found.push(moved(row, to.clone()));
+            found.push(moved(row, to.clone(), folders));
         }
     }
     // 두 폴더가 한 곳으로 갈 수는 없다. 어느 것이 갔는지 모른다.
@@ -362,23 +423,30 @@ fn can_take_over(
     (folders, files): (&[FolderRow], &[ShelfFile]),
     same_drive: SameDrive,
 ) -> bool {
-    let is_there = |row: &&FolderRow| folder_key(&row.path).ok() == folder_key(to).ok();
-    folders
-        .iter()
-        .find(is_there)
+    folder_at(to, folders)
         .is_none_or(|row| same_drive(from, to) && matches(&samples(&row.path, files), to))
 }
 
-/// `from`에 있던 책 가운데 `to`의 같은 자리에 파일이 있는 것.
-fn link_by_name(from: &Path, to: &Path, files: &[ShelfFile]) -> Loose {
+/// `path`에 등록한 폴더.
+fn folder_at<'a>(path: &Path, folders: &'a [FolderRow]) -> Option<&'a FolderRow> {
+    let key = folder_key(path).ok();
+    folders
+        .iter()
+        .find(|row| key.is_some() && folder_key(&row.path).ok() == key)
+}
+
+/// `from`에 있던 책 가운데 `to`의 같은 자리의 파일로 열 수 있는 것.
+///
+/// 거기에 이미 다른 책이 있고 합치지 않으면 열 수 없으므로 세지 않는다.
+fn link_by_name(from: &Path, to: &Path, files: &[ShelfFile], joins: &Joins) -> Loose {
     let inside = files
         .iter()
-        .filter_map(|file| Some((file.book, relative(from, &file.path)?)));
+        .filter_map(|file| Some((file, relative(from, &file.path)?)));
     let (mut linked, mut total) = (HashSet::new(), HashSet::new());
-    for (book, path) in inside {
-        total.insert(book);
-        if to.join(path).is_file() {
-            linked.insert(book);
+    for (file, path) in inside {
+        total.insert(file.book);
+        if !joins.apart.contains(&file.id) && to.join(path).is_file() {
+            linked.insert(file.book);
         }
     }
     Loose {
@@ -387,7 +455,7 @@ fn link_by_name(from: &Path, to: &Path, files: &[ShelfFile]) -> Loose {
     }
 }
 
-fn moved(row: &FolderRow, to: PathBuf) -> MovedFolder {
+fn moved(row: &FolderRow, to: PathBuf, folders: &[FolderRow]) -> MovedFolder {
     let upper = |path: &Path| path.parent().and_then(|upper| folder_key(upper).ok());
     let renamed = upper(&row.path) == upper(&to);
     MovedFolder {
@@ -399,6 +467,7 @@ fn moved(row: &FolderRow, to: PathBuf) -> MovedFolder {
             .filter(|_| !renamed)
             .map(|upper| Redacted::new(folder_name(upper))),
         loose: None,
+        joined: folder_at(&to, folders).is_some(),
         picked: false,
         from: Redacted::new(row.path.clone()),
         to: Redacted::new(to),
