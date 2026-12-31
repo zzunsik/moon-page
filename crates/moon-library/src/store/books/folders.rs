@@ -10,6 +10,7 @@ use std::path::{Path, is_separator};
 use rusqlite::{Connection, params};
 
 use super::groups::Placement;
+use super::moved::untangle;
 use super::{BookId, GroupId, NOW, WorkId};
 use crate::store::path_key::path_key;
 use crate::store::{Store, StoreError};
@@ -54,6 +55,7 @@ impl Store {
             }
         }
         join_to_upper_folders(&tx)?;
+        untangle(&tx)?;
         place_books(&tx, files.iter().map(|(_, book)| *book).collect())?;
         tx.commit()?;
         Ok(())
@@ -109,7 +111,7 @@ fn insert(tx: &Connection, folder: &Path, parent: Option<i64>) -> Result<i64, St
 /// 맨 위에 있는 폴더 가운데 등록한 다른 폴더의 아래에 있는 것을 그 안으로 옮긴다. 사이의 폴더도 등록한다.
 ///
 /// 위 폴더와 아래 폴더를 어느 것부터 추가해도 결과가 같다.
-fn join_to_upper_folders(tx: &Connection) -> Result<(), StoreError> {
+pub(super) fn join_to_upper_folders(tx: &Connection) -> Result<(), StoreError> {
     let mut statement = tx.prepare(
         "SELECT id, path FROM shelf_group
          WHERE path IS NOT NULL AND parent_id IS NULL AND kept = 0",
@@ -248,24 +250,24 @@ fn groups_by_key(conn: &Connection) -> Result<HashMap<String, i64>, StoreError> 
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn pairs(conn: &Connection, sql: &str) -> Result<HashMap<i64, Option<i64>>, StoreError> {
+pub(super) fn pairs(conn: &Connection, sql: &str) -> Result<HashMap<i64, Option<i64>>, StoreError> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// 같은 폴더인지 볼 때 쓰는 값.
-fn key_of(folder: &Path) -> Result<String, StoreError> {
+pub(crate) fn key_of(folder: &Path) -> Result<String, StoreError> {
     Ok(path_key(text_of(folder)?))
 }
 
-fn text_of(folder: &Path) -> Result<&str, StoreError> {
+pub(super) fn text_of(folder: &Path) -> Result<&str, StoreError> {
     let text = folder.to_str();
     Ok(text.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?)
 }
 
 /// 묶음의 이름. 드라이브나 공유 폴더의 맨 위는 폴더 이름이 없어 경로의 마지막 부분(`C:`)을 쓴다.
-fn name_of(folder: &Path) -> String {
+pub(crate) fn name_of(folder: &Path) -> String {
     if let Some(name) = folder.file_name() {
         return name.to_string_lossy().into_owned();
     }

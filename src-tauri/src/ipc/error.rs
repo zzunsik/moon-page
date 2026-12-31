@@ -24,6 +24,8 @@ pub enum ErrorCode {
     NotText,
     /// 다시 찾기에서 고른 파일을 서재의 다른 책이 쓰고 있다.
     FileInLibrary,
+    /// 폴더 다시 찾기에서 고른 폴더에 묶음의 책이 하나도 없다.
+    FolderWithoutBooks,
     /// 읽는 중 원본이 바뀌었다.
     FileChanged,
     /// 그 밖의 읽기 오류.

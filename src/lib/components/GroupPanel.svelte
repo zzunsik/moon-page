@@ -2,11 +2,13 @@
   묶음은 풀기만 한다. -->
 <script lang="ts">
   import { library } from '../state/library.svelte';
+  import { movedFolders } from '../state/moved-folders.svelte';
   import { text } from '../strings/ko';
   import { groupStatus, type GroupEntry } from '../work-entries';
   import Button from './Button.svelte';
   import DissolveDialog from './DissolveDialog.svelte';
   import Icon from './Icon.svelte';
+  import LostFolder from './LostFolder.svelte';
   import SidePanel from './SidePanel.svelte';
   import TextField from './TextField.svelte';
 
@@ -20,6 +22,8 @@
   }
 
   let { group, covering, onclose, onadd, ondissolved }: Props = $props();
+
+  const id = $props.id();
 
   // 고치는 동안 목록을 다시 받아도 쓰던 글을 덮지 않게 처음 값만 가져온다.
   // svelte-ignore state_referenced_locally
@@ -53,6 +57,10 @@
 <SidePanel title={text('group.info')} width={400} {covering} {onclose}>
   <h3>{group.title}</h3>
   <p>{groupStatus(group)}</p>
+  {#if movedFolders.lostIn(group) !== undefined}
+    <p class="warning">{text('group.lost')}</p>
+  {/if}
+  <LostFolder {group} ongone={() => document.getElementById(`${id}-dissolve`)?.focus()} />
 
   {#if group.shelf.folder}
     <p class="note">{text('group.folder.note')}</p>
@@ -73,7 +81,11 @@
     {#if !group.shelf.folder}
       <Button onclick={onadd}><Icon name="plus" />{text('group.add')}</Button>
     {/if}
-    <Button kind={group.shelf.folder ? 'normal' : 'ghost'} onclick={() => (asking = true)}>
+    <Button
+      id="{id}-dissolve"
+      kind={group.shelf.folder ? 'normal' : 'ghost'}
+      onclick={() => (asking = true)}
+    >
       {text('group.dissolve')}
     </Button>
   </div>
@@ -111,6 +123,10 @@
     margin: var(--space-4) 0 0;
     color: var(--muted);
     font-size: var(--ui-sm);
+  }
+
+  .warning {
+    color: var(--accent);
   }
 
   .note {

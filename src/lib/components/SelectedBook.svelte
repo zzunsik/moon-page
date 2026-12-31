@@ -4,12 +4,14 @@
 -->
 <script lang="ts">
   import { percentOf } from '../reading-status';
+  import { movedFolders } from '../state/moved-folders.svelte';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import { entryTitle, groupStatus, isGroup, type Entry } from '../work-entries';
   import Cover from './Cover.svelte';
   import GroupCover from './GroupCover.svelte';
   import Icon from './Icon.svelte';
+  import LostFolder from './LostFolder.svelte';
   import ReadingInfo from './ReadingInfo.svelte';
 
   interface Props {
@@ -29,6 +31,7 @@
   const REST_MS = 150;
 
   const id = $props.id();
+  let closing = $state<HTMLElement>();
   const title = $derived(item && entryTitle(item));
   const percent = $derived(item ? percentOf(item.work ?? item) : null);
   const place = $derived(
@@ -49,7 +52,12 @@
   <div class="content">
     <header>
       <h2 id="{id}-label">{text('library.details')}</h2>
-      <button type="button" aria-label={text('library.details.close')} onclick={onclose}>
+      <button
+        bind:this={closing}
+        type="button"
+        aria-label={text('library.details.close')}
+        onclick={onclose}
+      >
         <Icon name="close" size={18} />
       </button>
     </header>
@@ -61,6 +69,10 @@
           <p>{groupStatus(group)}</p>
         </div>
       </div>
+      {#if movedFolders.lostIn(group) !== undefined}
+        <p class="status missing">{text('group.lost')}</p>
+      {/if}
+      <LostFolder {group} ongone={() => closing?.focus()} />
       <p class="status">{text('group.details')}</p>
     {:else if item && title !== undefined}
       <div class="book">

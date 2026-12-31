@@ -6,6 +6,7 @@ pub mod bookmark;
 pub mod font;
 pub mod group;
 pub mod library;
+pub mod moved_folder;
 pub mod reader;
 pub mod search;
 pub mod settings;

@@ -96,7 +96,7 @@ test('폴더의 묶음은 이름을 고치거나 책을 더할 수 없고, 넣�
   await openLibrary(page, `${withFolders(novels)}&groups=${json([['밤', [6]]])}`);
   await button(page, '소설 묶음 정보').click();
   await expect(panel(page, '묶음 정보')).toContainText('폴더 · 3권');
-  await expect(panel(page, '묶음 정보')).toContainText('이름은 폴더 이름과 같습니다.');
+  await expect(panel(page, '묶음 정보')).toContainText('이름을 직접 바꿀 수 없습니다.');
   await expect(page.getByLabel('묶음 이름')).toHaveCount(0);
   await expect(button(page, '책 더하기')).toHaveCount(0);
   await button(page, '닫기').click();

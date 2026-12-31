@@ -16,7 +16,9 @@ mod settings;
 pub use app::{AppEvent, AppInfo, ExternalPage, ProblemReport, UpdateStatus};
 pub use error::{AppError, ErrorCode, UiErrorCode};
 pub use font::FontInfo;
-pub use library::{FolderProgress, FolderResult, LibraryView};
+pub use library::{
+    FolderAnswer, FolderCheck, FolderProgress, FolderResult, LibraryView, MovedFolder,
+};
 pub use reader::{
     BookEvent, Bookmark, Direction, EncodingPreview, NextFile, OpenResult, ReadyBook, SeekTo,
     Segment, SegmentAt, Toc, ViewPos,

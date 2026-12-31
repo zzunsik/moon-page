@@ -244,6 +244,48 @@ export const screens = [
     opens: '책 정보',
     height: 2000,
   },
+  // 바뀐 폴더(#228). 띠, 고르는 대화 상자, 찾지 못한 폴더의 묶음.
+  {
+    name: 'folder-moved',
+    path: `/app.html?library=6${folders}&moved=${encodeURIComponent('[["소설","장편 소설"]]')}`,
+    ready: '새 이름은 "장편 소설"입니다.',
+    height: 1100,
+  },
+  {
+    name: 'folder-moved-many',
+    path: `/app.html?library=6${folders}&moved=${encodeURIComponent('[["소설","장편 소설"],["여행","여행","서고"]]')}`,
+    ready: '폴더 2개의 이름이나 자리가 바뀌었습니다.',
+    clicks: [['button', '살펴보기']],
+    until: '바뀐 폴더를 서재에 반영할까요?',
+    height: 1400,
+  },
+  {
+    name: 'folder-lost',
+    path: `/app.html?library=6${folders}&gone=${encodeURIComponent('[["소설","장편 소설"]]')}`,
+    ready: '폴더를 찾을 수 없음',
+    press: '소설 묶음 정보',
+    opens: '묶음 정보',
+    height: 1100,
+  },
+  {
+    name: 'folder-lost-selected',
+    path: `/app.html?library=6${folders}&gone=${encodeURIComponent('[["소설","장편 소설"]]')}`,
+    ready: '폴더를 찾을 수 없음',
+    clicks: [['button', '소설 폴더를 찾을 수 없음']],
+    until: '이름을 바꾸거나 옮겼다면',
+    width: 960,
+    height: 1100,
+  },
+  {
+    name: 'folder-found-loose',
+    path: `/app.html?library=6${folders}&gone=${encodeURIComponent('[["소설","장편 소설","서고"]]')}&joined&loose=${encodeURIComponent('{"linked":4,"total":6}')}`,
+    ready: '폴더를 찾을 수 없음',
+    press: '소설 묶음 정보',
+    opens: '묶음 정보',
+    clicks: [['button', '폴더 다시 찾기']],
+    until: '6권 가운데 4권만 파일 이름으로 이었습니다.',
+    height: 1100,
+  },
   {
     name: 'next-file-page',
     path: '/app.html?book=short&open=7&works&at=999999',
@@ -509,6 +551,7 @@ const contrastScreens: readonly Screen['name'][] = [
   'shortcuts-waiting',
   'shortcuts-taken',
   'folder-adding',
+  'folder-moved-many',
 ];
 
 /** 밝은 대비 테마와 어두운 대비 테마. 브라우저가 흉내 내는 시스템 색을 쓴다. */

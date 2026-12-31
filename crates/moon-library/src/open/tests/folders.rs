@@ -1,5 +1,7 @@
 //! 추가한 폴더대로 나뉜 묶음(LIB-04, LIB-13). 실제 폴더를 `add_folder`로 넣는다.
 
+mod moved;
+
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};

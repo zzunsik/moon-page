@@ -242,6 +242,9 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `work_add` | `work: WorkId, books: BookId[]` | 없음. 작품의 끝에 파일 이름 자연 정렬로 붙인다. 다른 작품에 든 책은 옮겨 온다 | `invalid_input`(없는 작품, 이미 든 책, 서재에 없는 책) | LIB-11 |
 | `work_reorder` | `work: WorkId, books: BookId[]`(서재에 보이는 책 전부) | 없음 | `invalid_input`(없는 작품, 빠지거나 되풀이된 책) | LIB-11 |
 | `work_dissolve` | `work: WorkId` | 없음. 책과 위치, 북마크, 제목은 그대로다 | `invalid_input`(없는 작품) | LIB-11 |
+| `library_check_folders` | 없음 | `FolderCheck { moved: MovedFolder[], lost: GroupId[] } \| null`. 등록한 폴더 가운데 제자리에 없는 것을 찾는다(6.2절). `MovedFolder { change, group, title, name, into?, loose?, joined? }`의 `change`는 Rust가 매긴 번호, `name`은 새 폴더 이름, `into`는 옮겨 간 위 폴더의 이름이다. 새 폴더가 이미 서재에 있어 두 묶음이 하나가 되면 `joined`가 `true`다. 경로는 없다. 다른 찾기가 돌고 있거나 도중에 멈췄으면 `null`이다 | `db_*` | LIB-13 |
+| `library_resolve_folders` | `answers: FolderAnswer[]`(`{ change, keep }`) | 서재에 적은 수. 적기 직전에 폴더를 다시 견주어, 그사이 또 바뀐 것은 적지 않는다 | `invalid_input`(모르는 번호, 같은 묶음이 두 번), `db_*` | LIB-13 |
+| `library_find_folder` | `group: GroupId`(Rust가 대화상자) | `MovedFolder \| null`. 서재에는 아직 적지 않는다. 크기나 수정 시각이 다르면 `loose: { linked, total }`에 상대 경로로 이어 열 수 있는 권수가 있다. 폴더가 제자리로 돌아와 있거나 폴더의 묶음이 아니면 `null`이다 | `cancelled`, `folder_without_books`, `db_*` | LIB-13 |
 | `group_create` | `title: string, books: BookId[]` | `GroupId`. 묶음을 만들어 책을 넣는다. 다른 묶음에 있던 책은 옮기고, 작품에 든 책이면 작품이 통째로 들어간다 | `input_too_long`(500자 넘음), `invalid_input`(빈 이름, 책이 없거나 되풀이됨, 서재에 없는 책) | LIB-13 |
 | `group_put` | `group: GroupId, books: BookId[]` | 없음. 위와 같이 넣는다 | `invalid_input`(없는 묶음, 폴더에서 온 묶음, 잘못된 책) | LIB-13 |
 | `group_take_out` | `books: BookId[]` | 없음. 묶음에 없는 책은 그대로 둔다 | `invalid_input`(잘못된 책) | LIB-13 |
@@ -336,6 +339,7 @@ Rust `AppError`는 `{ code: ErrorCode, retry: boolean }`로 직렬화한다. 경
 | `file_locked` | 다른 프로그램이 배타적으로 잠갔다 | 다른 프로그램이 파일을 쓰고 있습니다. | 그 프로그램을 닫고 다시 시도하세요. | OPEN-12 |
 | `empty_file` | 0바이트 | 빈 파일입니다. | 내용이 있는 파일을 여세요. | OPEN-12 |
 | `file_in_library` | 다시 찾기에서 고른 파일을 서재의 다른 책이 쓰고 있다(6.2) | 이미 서재에 있는 다른 책의 파일입니다. | 다른 파일을 고르세요. | LIB-08 |
+| `folder_without_books` | 폴더 다시 찾기에서 고른 폴더에 그 묶음의 책으로 이을 파일이 하나도 없다(6.2) | 고른 폴더에서 이 묶음의 책을 찾지 못했습니다. | 책이 들어 있는 폴더를 고르세요. | LIB-13 |
 | `not_text` | 앞 64KB에 NUL이 있는데 UTF-16 휴리스틱도 맞지 않는다 | 텍스트 파일이 아닌 것 같습니다. | TXT 파일인지 확인하세요. | OPEN-12 |
 | `file_changed` | 읽는 중 크기나 수정 시각이 바뀌었다 | 읽는 동안 파일이 바뀌었습니다. | "다시 열기"를 누르세요. | 5.4절 |
 | `io` | 그 밖의 읽기 오류 | 파일을 읽지 못했습니다. | 다시 시도하고, 계속되면 문제 보고서를 보내 주세요. | APP-03 |
@@ -673,7 +677,7 @@ flowchart TD
 | `book` | `id` INTEGER PK AUTOINCREMENT, `file_id` BLOB NULL UNIQUE, `aux_hash` BLOB NULL(색인), `title` TEXT, `author` TEXT NULL, `title_source` TEXT(`file_name` \| `user`), `encoding_override` TEXT NULL, `unwrap_override` INTEGER NULL, `work_id` INTEGER NULL FK, `work_order` INTEGER NULL, `added_at` INTEGER, `last_opened_at` INTEGER NULL(색인), `removed_at` INTEGER NULL, `finished_at` INTEGER NULL(`0002_finished.sql`. 처음 다 읽은 때), `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 책 하나. 파일 ID와 보조 해시는 처음 열기 전에는 NULL(LIB-04). 인코딩·하드 랩은 책(=그 파일)에 속한 설정이다(TYPO-08, OPEN-07) | LIB-01~08, OPEN-07, OPEN-10 |
 | `book_path` | `id` PK AUTOINCREMENT, `book_id` FK, `path` TEXT, `path_key` TEXT UNIQUE, `size` INTEGER, `mtime_ns` INTEGER, `is_primary` INTEGER | 경로와 캐시 키. 책 하나에 경로 여럿(대체 경로, LIB-12). `path`는 받은 그대로(파일 열기용), `path_key`는 아래 규칙으로 정규화한 값(같은 경로 판정용). 시각은 `SystemTime`의 나노초 | LIB-04, LIB-08, LIB-12, OPEN-10 |
 | `work` | `id` PK AUTOINCREMENT, `title` TEXT, `last_book_id` INTEGER NULL, `created_at`, `group_id` INTEGER NULL FK, `group_by_user` INTEGER(`0003_groups.sql`) | 직접 묶은 작품. 이어 읽기는 작품 단위 | LIB-11, LIB-13 |
-| `shelf_group` | `id` PK AUTOINCREMENT, `title` TEXT, `parent_id` INTEGER NULL FK(지우면 함께 지움), `path` TEXT NULL, `path_key` TEXT NULL UNIQUE, `kept` INTEGER, `created_at`(`0003_groups.sql`) | 서재의 묶음. 직접 만든 것은 `path`가 NULL이다. 폴더에서 온 것은 `path`가 있고 `parent_id`가 바로 위 폴더다. `kept`는 폴더가 바뀐 것을 알아채는 PR(#228)이 쓴다 | LIB-13 |
+| `shelf_group` | `id` PK AUTOINCREMENT, `title` TEXT, `parent_id` INTEGER NULL FK(지우면 함께 지움), `path` TEXT NULL, `path_key` TEXT NULL UNIQUE, `kept` INTEGER, `created_at`(`0003_groups.sql`) | 서재의 묶음. 직접 만든 것은 `path`가 NULL이다. 폴더에서 온 것은 `path`가 있고 `parent_id`가 바로 위 폴더다. `kept`는 폴더가 바뀌었을 때 [유지]를 골랐다는 표시다 | LIB-13 |
 | `reading_position` | `book_id` PK FK, `byte` INTEGER, `anchor` TEXT, `updated_at` INTEGER | 책마다 한 줄, 자주 갱신. `updated_at`은 위치를 적은 때이고, 책을 닫거나 앱을 끝낼 때도 적는다(#225) | READ-01, DATA-02 |
 | `bookmark` | `id` PK AUTOINCREMENT, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
@@ -714,6 +718,19 @@ flowchart TD
     - 등록한 폴더의 위나 아래를 따로 추가하면 하나로 잇는다. 사이의 폴더도 적는다. 어느 것을 먼저 추가해도 결과가 같다.
     - 책이 들 곳은 주 경로의 폴더다. 등록한 폴더가 아니면 다른 경로의 폴더를 본다. 작품은 보이는 파일이 모두 등록한 폴더에 있어야 한다. 폴더가 여럿이면 모두를 담은 가장 가까운 폴더고, 이미 그 가운데 하나에 있으면 그대로 둔다.
     - 빈 폴더 숨기기와 "가 / 나"로 줄이기는 저장하지 않고 웹뷰가 목록을 보일 때 한다. 책은 나중에 생기거나 빠질 수 있다.
+  - 폴더의 이름이 바뀌거나 옮겨진 것 찾기(`intake/moved_folder.rs`). 서재를 보일 때와 창으로 돌아올 때(30초에 한 번까지) 뒤 작업 하나가 한다. 책을 열거나 앱을 닫으면 그만둔다.
+    - 먼저 등록한 폴더가 있는지만 본다. 모두 있으면 책은 보지 않고 끝난다. 폴더가 없으면 그 안의 책도 모두 없으므로 폴더만 보고 정한다.
+    - "없음"이 아닌 오류거나 드라이브·공유의 맨 위가 없으면 빠졌거나 끊긴 것으로 보고 아무것도 하지 않는다. 모르는 오류도 같다.
+    - 남아 있는 가장 가까운 위 폴더와 등록한 다른 폴더의 아래 2단계를 본다. 폴더 2,000개나 5초에서 멈춘다. 멈췄으면 후보가 더 있을 수 있어 알리지 않는다.
+    - 책 20권까지 상대 경로, 크기, 수정 시각을 견줘 80%를 넘게 맞는 폴더가 하나뿐일 때만 그 폴더로 본다. 책이 3권 미만이면 모두 맞아야 한다. 이미 등록한 폴더가 후보면 같은 드라이브이고 그 묶음의 책도 거기 있을 때만 받는다.
+    - [폴더 다시 찾기]로 사용자가 고른 폴더는 이미 등록한 것이어도 받고 책만 견준다. 적기 직전에도 같다. 맞는 책이 모자라면 파일 이름으로만 잇고 몇 권을 이었는지 알린다.
+    - 하위 폴더도 함께 사라졌으면 맨 위 폴더 하나만 묻는다. 위아래는 등록한 경로로 가린다. [유지]로 남은 폴더는 `parent_id`가 실제 자리와 다르다.
+  - 새 자리 적기(`store/books/moved.rs`). 적기 직전에 폴더를 다시 견주고, 트랜잭션 하나로 그 아래의 책과 폴더의 경로를 모두 바꾼다. 이름을 맞바꾼 폴더가 `UNIQUE`에 걸리지 않게 먼저 비우고 쓴다. 크기와 수정 시각은 그대로 두어, 내용이 다르면 열 때 5.2절의 흐름이 알아챈다.
+    - [변경]은 이름과 자리도 새 폴더를 따른다. [유지]는 경로만 바꾸고 `kept`를 적는다. 사용자가 넣거나 뺀 책의 자리는 어느 쪽이든 그대로다.
+    - 새 자리의 폴더나 책이 이미 서재에 있으면 하나로 합친다. 책은 다시 찾기와 같은 규칙이고, 둘 다 열어 본 책이면 둘 다 남긴다. 사용자가 넣거나 뺀 책을 지우면 그 자리를 남는 책이 잇는다. 둘 다 사용자가 정했으면 남는 책의 것이다.
+    - 겹친 책은 같은 파일일 때만 합친다. 옮긴 책을 읽었으면 새 자리의 파일을 끝까지 읽어 전체 해시가 그 책의 파일 ID와 같아야 한다. 다른 글과 합치면 그 글을 여는 책이 서재에서 사라진다. 새 자리의 책은 연 적이 없어 견줄 해시가 저장소에 없으므로 이 파일만 읽는다. 저장소를 잠그지 않고 읽고, 그 책이 적힌 뒤에 파일이 바뀌었거나 읽지 못하면 다른 파일로 본다.
+    - 옮긴 책을 읽은 적이 없으면 해시가 없어 크기와 수정 시각이 모두 같아야 합친다. 이때는 틀려도 새 자리의 글을 여는 책이 남고, 옮긴 책은 그 폴더를 추가하면 돌아온다.
+    - 합치지 않으면 두 책이 모두 남고 옮긴 책은 "파일 없음"이 된다. 파일 이름으로 이었다고 알리는 권수에서도 뺀다. 이을 책이 하나도 없으면 `folder_without_books`다.
 - 제목과 작가의 처음 값(LIB-06): `moon-library`의 `file_name::title_and_author`가 파일 이름에서 뽑는다. `[작가] 제목`, `제목 - 작가`, `제목 @작가`만 나눈다. 작가인지 분명하지 않으면 이름 전체를 제목으로 둔다. 잘못 나누면 상·하권의 제목이 같아지지만, 나누지 않으면 잃는 것이 없고 책 정보에서 고칠 수 있다. 책을 넣는 명령은 모두 이 함수를 쓴다.
   - `[X] 제목`과 `제목 - X`의 X 자리에는 권·회차·부속편·갈래·상태·연재처·시기도 온다. 그런 낱말을 모두 적어 둘 수 없으므로 X가 사람 이름처럼 생겼을 때만 나눈다. 흔한 성으로 시작하는 한글 세 글자이고, 권·화·편·판·물처럼 단위나 갈래를 나타내는 글자로 끝나지 않아야 한다. `상권`, `에필로그`, `로판`, `SF`는 여기서 걸러진다. 두 글자나 네 글자 필명, 영문 이름도 나누지 않는다.
   - `제목 @작가`의 `@`는 작가라는 표시라 모양을 보지 않는다. 글자, 빈칸, 마침표로 된 20자까지 받는다.
@@ -877,6 +894,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
   - 파일 100개마다 트랜잭션 하나로 넣는다. 그사이에는 저장소를 잠그지 않아 책 열기와 위치 저장이 기다리지 않는다.
   - 다 훑으면 폴더를 묶음으로 등록한다(6.2절). 폴더의 경로는 DB에만 있고 웹뷰와 로그로 보내지 않는다. 웹뷰는 번호와 폴더 이름만 받는다.
   - 이미 있는 책의 주 경로는 바꾸지 않는다. 사용자가 그 파일을 고른 것이 아니다.
+- 예외: 등록한 폴더가 사라졌을 때 가까운 폴더의 이름, 크기, 수정 시각만 본다(6.2절). 사용자가 고르지 않은 폴더를 보는 것은 이때뿐이다. 파일을 열지 않고, 숨김 폴더와 링크에 들어가지 않는다. 찾은 경로는 Rust의 메모리와 DB에만 있고, 로그에는 폴더 이름도 남기지 않는다. 웹뷰가 돌려준 번호는 Rust가 매긴 것인지 다시 확인한다.
 - 원본은 `File::open`(읽기 전용)으로만 연다. 원본 경로에 쓰기·만들기·이름 바꾸기를 하는 코드가 없어야 한다. `moon-library`의 시험이 열기·색인·검색 흐름 뒤 시험 파일의 바이트와 수정 시각이 그대로인지 본다(NF-SEC-04, NF-TEST-01과 같은 검사).
 
 ### 7.5 네트워크
@@ -1266,3 +1284,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-31: #225 반영. 3.3에 `reader_open`이 돌려주는 `last_opened_at`과 `resumed`를, 6.2에 책을 닫거나 앱을 끝낼 때도 `updated_at`을 적는 것을 적음.
 - 2026-12-31: #228 반영. 3.3에 `group_*`와 `library_list`의 `groups`를, 6.2에 `shelf_group`과 묶음의 규칙을, 6.3에 `library.view`를 적음.
 - 2026-12-31: #228 반영. 3.3에 `group_put_back`과 폴더 묶음의 값을, 6.2와 7.4에 폴더를 등록하는 방법을 적음.
+- 2026-12-31: #228 반영. 3.3에 `library_check_folders`, `library_resolve_folders`, `library_find_folder`를, 3.5에 `folder_without_books`를, 6.2와 7.4에 폴더의 이름이 바뀌거나 옮겨진 것을 찾는 방법을 적음.

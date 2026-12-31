@@ -135,6 +135,12 @@ const onShelf: Record<string, Case> = {
     },
     title: '묶음을 풀까요?',
   },
+  '바뀐 폴더': {
+    path: `${shelf}&folders=${encodeURIComponent('[["소설",[1]],["여행",[4]]]')}&moved=${encodeURIComponent('[["소설","장편"],["여행","길"]]')}`,
+    ready: '폴더 2개의 이름이나 자리가 바뀌었습니다.',
+    open: (page) => button(page, '살펴보기').click(),
+    title: '바뀐 폴더를 서재에 반영할까요?',
+  },
 };
 
 const onReader: Record<string, Case> = {

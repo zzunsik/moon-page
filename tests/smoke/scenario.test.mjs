@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -336,6 +337,89 @@ describe('앞 버전의 서재를 이어받은 실제 앱', () => {
     await waitForTitles(app.driver, ['밤에 읽을 책', '달빛 정류장', '연작', '해']);
     await press(app.driver, named('group.put_back'));
     await waitForTitles(app.driver, ['밤에 읽을 책', '소설', '달빛 정류장', '연작']);
+  });
+});
+
+// 폴더를 고르는 창은 누르지 못해, 연 책의 폴더를 추가한 뒤의 DB를 만들어 켠다. 폴더는 실제로 바꾼다(#228).
+describe('추가한 폴더의 이름이 바뀐 실제 앱', { skip: !windows }, () => {
+  let dataDir;
+  let shelf;
+  let app;
+  before(async () => {
+    dataDir = makeDataDir();
+    shelf = makeDataDir();
+    mkdirSync(join(shelf, '소설'));
+    writeFileSync(join(shelf, '소설', '첫 책.txt'), '제1화 등대\n\n바람이 등대를 지나갔다.\n');
+    app = await launchApp(dataDir);
+    await find(app.driver, By.css('h1'));
+    await openFile(dataDir, join(shelf, '소설', '첫 책.txt'));
+    await waitForText(app.driver, '바람이 등대를 지나갔다.');
+    await quit();
+    const db = new DatabaseSync(join(dataDir, 'library.db'));
+    const folder = win32.dirname(db.prepare('SELECT path FROM book_path').get().path);
+    db.prepare(
+      `INSERT INTO shelf_group (title, path, path_key, created_at) VALUES ('소설', ?, ?, 1)`,
+    ).run(folder, folder.replaceAll('/', '\\').toLowerCase());
+    db.exec('UPDATE book SET group_id = (SELECT id FROM shelf_group)');
+    db.close();
+  });
+  after(async () => {
+    await app?.close().catch(() => {});
+    removeDataDir(dataDir);
+    removeDataDir(shelf);
+  });
+
+  const quit = async () => {
+    await closeWindow();
+    await app.close().catch(() => {});
+  };
+  /** 묶음 칸의 이름과 상태를 기다린다. */
+  const waitForGroup = async (title, status) => {
+    let now;
+    const same = async () => {
+      now = await app.driver.executeScript(
+        `const cell = document.querySelector('main li .open');
+         return cell && ['.title', '.status'].map((each) => cell.querySelector(':scope > ' + each)?.textContent.trim());`,
+      );
+      return isDeepStrictEqual(now, [title, status]);
+    };
+    await app.driver.wait(same, 15_000).catch(() => assert.deepEqual(now, [title, status]));
+  };
+  const counted = text('group.status.folder', { count: 1 });
+
+  test('변경을 누르면 묶음이 새 이름을 따르고 책이 다시 열린다', async () => {
+    const original = fingerprint(join(shelf, '소설'));
+    renameSync(join(shelf, '소설'), join(shelf, '장편'));
+    app = await launchApp(dataDir);
+    await waitForText(app.driver, '새 이름은 "장편"입니다.');
+    await waitForGroup('소설', text('group.lost'));
+    await app.capture('folder-moved');
+    await (await find(app.driver, button('folder.moved.change'))).click();
+    await waitForGroup('장편', counted);
+    await (await find(app.driver, button('library.continue'))).click();
+    await waitForText(app.driver, '바람이 등대를 지나갔다.');
+    assert.deepEqual(fingerprint(join(shelf, '장편')), original);
+    await quit();
+  });
+
+  test('유지를 누르면 다시 켜도 옛 이름이고, 떠 있는 동안 또 바뀌면 다시 묻는다', async () => {
+    renameSync(join(shelf, '장편'), join(shelf, '단편'));
+    app = await launchApp(dataDir);
+    await (await find(app.driver, button('folder.moved.keep'))).click();
+    await waitForGroup('장편', counted);
+    await quit();
+
+    app = await launchApp(dataDir);
+    await waitForGroup('장편', counted);
+    inWindow('$null = $native::ShowWindow($window, 6)');
+    renameSync(join(shelf, '단편'), join(shelf, '소품집'));
+    inWindow('$null = $native::ShowWindow($window, 9)');
+    // 앞에 본 지 30초가 지나야 다시 본다.
+    await app.driver.wait(
+      until.elementLocated(By.xpath(`//*[contains(text(), '새 이름은 "소품집"입니다.')]`)),
+      60_000,
+      '창으로 돌아와도 바뀐 폴더를 묻지 않는다',
+    );
   });
 });
 

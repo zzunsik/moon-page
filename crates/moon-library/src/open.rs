@@ -34,7 +34,7 @@ use crate::jobs::{Cancel, JobGroup, JobRunner};
 use crate::redact::Redacted;
 use crate::store::{
     Before, BookFile, BookId, Cache, Candidate, Hashed, Identified, IndexKey, LastVisit, LeftWork,
-    Opening, Overrides, PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
+    MovedRows, Opening, Overrides, PathId, Pick, Position, Seat, Settled, Stamp, Store, StoreError,
 };
 
 pub use format::EncodingPreview;
@@ -371,6 +371,25 @@ impl<E> Sessions<E> {
         }
         if deleted {
             self.replaced.insert(book, into);
+        }
+    }
+
+    /// 폴더의 새 자리를 적은 뒤, 거기 있는 책을 읽는 세션이 새 자리에서 읽게 한다.
+    fn follow_folders(&mut self, rows: &MovedRows) {
+        for each in &rows.merged {
+            self.redirect(each.book, each.file, each.into, true);
+        }
+        for slot in self.slots.values_mut() {
+            let (file, path) = match slot {
+                Slot::Reading(session) => (&mut session.file, &mut session.path),
+                Slot::Choosing(source, _) => (&mut source.file, &mut source.path),
+            };
+            if let Some(merged) = rows.merged.iter().find(|each| each.file == *file) {
+                *file = merged.kept;
+            }
+            if let Some(to) = rows.files.get(file) {
+                path.clone_from(to);
+            }
         }
     }
 }

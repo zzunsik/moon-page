@@ -7,11 +7,14 @@ import type { Bookmark } from './types/Bookmark';
 import type { Direction } from './types/Direction';
 import type { EncodingPreview } from './types/EncodingPreview';
 import type { ExternalPage } from './types/ExternalPage';
+import type { FolderAnswer } from './types/FolderAnswer';
+import type { FolderCheck } from './types/FolderCheck';
 import type { FolderProgress } from './types/FolderProgress';
 import type { FolderResult } from './types/FolderResult';
 import type { FontInfo } from './types/FontInfo';
 import type { LibrarySort } from './types/LibrarySort';
 import type { LibraryView } from './types/LibraryView';
+import type { MovedFolder } from './types/MovedFolder';
 import type { NextFile } from './types/NextFile';
 import type { OpenResult } from './types/OpenResult';
 import type { ProblemReport } from './types/ProblemReport';
@@ -127,6 +130,27 @@ export function libraryAddFolder(progress: Channel<FolderProgress>): Promise<Fol
 /** 폴더 추가를 멈춘다. 결과는 `libraryAddFolder`로 온다. 돌고 있지 않으면 아무 일도 없다. */
 export function libraryCancelFolder(): Promise<void> {
   return invoke('library_cancel_folder');
+}
+
+/**
+ * 등록한 폴더가 제자리에 있는지 보고, 없으면 가까운 곳에서 찾는다. 오래 걸릴 수 있다. 이미 찾는 중이거나 그사이 책을
+ * 열어 그만두었으면 `null`이다.
+ */
+export function libraryCheckFolders(): Promise<FolderCheck | null> {
+  return invoke<FolderCheck | null>('library_check_folders');
+}
+
+/** 바뀐 폴더마다 고른 답을 서재에 적고, 적은 폴더의 수를 받는다. 그사이 또 바뀐 폴더는 적지 않는다. */
+export function libraryResolveFolders(answers: FolderAnswer[]): Promise<number> {
+  return invoke<number>('library_resolve_folders', { answers });
+}
+
+/**
+ * 묶음의 폴더를 고르는 창을 띄우고, 고른 폴더가 맞는지 견준다. 서재는 `libraryResolveFolders`를 불러야 바뀐다.
+ * 고르지 않고 닫으면 `cancelled`로 거절된다. 폴더가 제자리에 돌아와 있으면 `null`이다.
+ */
+export function libraryFindFolder(group: number): Promise<MovedFolder | null> {
+  return invoke<MovedFolder | null>('library_find_folder', { group });
 }
 
 /** 책 두 권 이상을 작품으로 묶고 작품 번호를 받는다. 처음 순서는 파일 이름 순이다. 원본은 그대로다. */

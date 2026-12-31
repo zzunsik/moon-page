@@ -3,13 +3,16 @@ import type { Channel, SettingsPatch } from '../../../src/lib/ipc/commands';
 import { mockAppInfo, mockNotices } from '../../../src/lib/ipc/mock/app';
 import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
+  mockCheckFolders,
   mockCreateGroup,
   mockDissolveGroup,
   mockFollowWorks,
+  mockLostBooks,
   mockPutBack,
   mockPutInGroup,
   mockRegisterFolder,
   mockRenameGroup,
+  mockResolveFolders,
   mockTakeOut,
   noGroups,
   type MockGroups,
@@ -52,7 +55,10 @@ import type { BookEvent } from '../../../src/lib/ipc/types/BookEvent';
 import type { Direction } from '../../../src/lib/ipc/types/Direction';
 import type { SearchEvent } from '../../../src/lib/ipc/types/SearchEvent';
 import type { SeekTo } from '../../../src/lib/ipc/types/SeekTo';
+import type { FolderAnswer } from '../../../src/lib/ipc/types/FolderAnswer';
 import type { FolderProgress } from '../../../src/lib/ipc/types/FolderProgress';
+import type { LooseBooks } from '../../../src/lib/ipc/types/LooseBooks';
+import type { MovedFolder } from '../../../src/lib/ipc/types/MovedFolder';
 import type { LibrarySort } from '../../../src/lib/ipc/types/LibrarySort';
 import type { Settings } from '../../../src/lib/ipc/types/Settings';
 import type { ViewPos } from '../../../src/lib/ipc/types/ViewPos';
@@ -129,6 +135,15 @@ import { themeFromUrl } from './theme-param';
 // &groups=[["이름",[책…]],…]  그 책을 넣은 묶음이 차례대로 있다(JSON). 작품에 든 책이면 작품이 든다
 // &folders=[["폴더",[책…],[하위 폴더…]],…]  그 폴더를 추가한 서재다(JSON). 하위 폴더도 같은 모양이다
 // &folder_count=<개수>  폴더 하나에 하위 폴더가 그만큼 있고 책을 고루 나눠 넣었다
+// &moved=[["폴더","새 이름","옮겨진 곳"],…]  그 폴더의 이름이 바뀌었다(JSON). 옮겨진 곳을 적으면 그 안으로 옮겨졌다
+// &gone=[…]           같은 모양이고, 앱이 새 자리를 알아내지 못한다. 폴더 다시 찾기로 고르면 안다
+// &loose={…}          폴더 다시 찾기에서 고른 폴더의 파일이 전과 다르다(LooseBooks의 JSON)
+// &joined             바뀐 폴더의 새 자리가 이미 서재에 있는 폴더다
+// 시험이 창에 move-folder 이벤트를 보내면(detail이 ["폴더","새 이름","옮겨진 곳"]) 그때 바뀐다
+// &check_ms=<밀리초>   바뀐 폴더를 늦게 찾는다. 찾은 횟수는 <html data-checks>에 적는다
+// &resolve_ms=<밀리초>  답을 늦게 적는다
+// &late_answer         처음 한 번은 답하는 사이 폴더가 또 바뀌어 서재에 적지 못한다
+// &library_check_folders=<코드>, &library_resolve_folders=<코드>, &library_find_folder=<코드>  처음 한 번 실패한다
 // &taken=<번호>        그 책을 묶음에서 뺐다
 // &group_count=<개수>  책을 고루 나눠 넣은 묶음이 그만큼 있다. 열 권에 한 권은 묶음 밖에 둔다
 // &group_ms=<밀리초>   묶음을 바꾸는 명령이 늦게 끝난다
@@ -349,6 +364,20 @@ for (let at = 0; at < groupCount; at += 1) {
   const numbers = inside.map(({ book }) => book);
   shelves = mockCreateGroup(shelves, works, books, `지어낸 묶음 ${at + 1}`, numbers);
 }
+type MockMove = [title: string, name: string, into?: string];
+let changes = 0;
+const move = ([title, name, into]: MockMove): MovedFolder => {
+  const { group } = shelves.groups.find((each) => each.folder && each.title === title)!;
+  const joined = params.has('joined') && { joined: true };
+  return { change: changes++, group, title, name, ...(into !== undefined && { into }), ...joined };
+};
+const movesOf = (name: string) => (JSON.parse(params.get(name) ?? '[]') as MockMove[]).map(move);
+/** 새 자리를 알아낸 폴더와, 알아내지 못한 폴더. 답하면 빠진다. */
+let movedFolders = movesOf('moved');
+let goneFolders = movesOf('gone');
+addEventListener('move-folder', (event) => {
+  movedFolders = [...movedFolders, move((event as CustomEvent<MockMove>).detail)];
+});
 /** 작품에 관한 명령을 받아 적고 하나씩 처리한다. `first`는 새 작품에서 처음 고른 책이다. */
 async function changeWorks(cmd: string, args: unknown, change: () => MockWork[], first?: number) {
   record(cmd, args);
@@ -388,10 +417,14 @@ const readNow = (book: number) => {
 /** Rust처럼 다 읽은 책만 1이다. */
 const progressOf = (book: number) =>
   reader.finished.has(book) ? 1 : Math.min(0.99, (reader.positions.get(book) ?? 0) / reader.size);
-const shelved = () =>
-  books.map((each) =>
-    opened.has(each.book) ? { ...each, progress: progressOf(each.book) } : each,
-  );
+const shelved = () => {
+  const lost = mockLostBooks(shelves, [...movedFolders, ...goneFolders]);
+  return books.map((each) => ({
+    ...each,
+    ...(opened.has(each.book) && { progress: progressOf(each.book) }),
+    ...(lost.includes(each.book) && { missing: true }),
+  }));
+};
 
 /** 검색 묶음을 보내기 전에 기다린다. */
 const pauseSearch = () => {
@@ -490,6 +523,40 @@ mockIPC(async (cmd, args) => {
       record(cmd);
       cancelFolder();
       return null;
+    case 'library_check_folders': {
+      // 서재를 그릴 때마다 온다. 명령의 차례를 보는 시험에 끼지 않게 따로 센다.
+      const root = document.documentElement;
+      root.dataset.checks = String(Number(root.dataset.checks ?? 0) + 1);
+      const found = mockCheckFolders(shelves, movedFolders, goneFolders);
+      if (params.has('check_ms')) await wait('check_ms');
+      failOnce(cmd);
+      return found;
+    }
+    case 'library_resolve_folders': {
+      record(cmd, args);
+      if (params.has('resolve_ms')) await wait('resolve_ms');
+      failOnce(cmd);
+      const { answers } = args as { answers: FolderAnswer[] };
+      if (params.has('late_answer')) {
+        params.delete('late_answer');
+        return 0;
+      }
+      shelves = mockResolveFolders(shelves, [...movedFolders, ...goneFolders], answers);
+      const left = ({ change }: MovedFolder) => !answers.some((each) => each.change === change);
+      movedFolders = movedFolders.filter(left);
+      goneFolders = goneFolders.filter(left);
+      return answers.length;
+    }
+    case 'library_find_folder': {
+      record(cmd, args);
+      failOnce(cmd);
+      const { group } = args as { group: number };
+      const found = [...movedFolders, ...goneFolders].find((each) => each.group === group);
+      const loose = params.get('loose');
+      return found
+        ? { ...found, ...(loose !== null && { loose: JSON.parse(loose) as LooseBooks }) }
+        : null;
+    }
     case 'app_update_check_now':
       record(cmd);
       await wait('update_ms');
@@ -666,7 +733,7 @@ mockIPC(async (cmd, args) => {
       record(cmd, book);
       if (params.has('open_ms')) await wait('open_ms');
       failOnce(cmd);
-      if (books.some((each) => each.book === book && each.missing)) {
+      if (shelved().some((each) => each.book === book && each.missing)) {
         throw { code: 'file_not_found', retry: false };
       }
       bookEvents = events;

@@ -6,6 +6,8 @@
   import FilesBand from './lib/components/FilesBand.svelte';
   import FolderBand from './lib/components/FolderBand.svelte';
   import Library from './lib/components/Library.svelte';
+  import MovedFolderBand from './lib/components/MovedFolderBand.svelte';
+  import MovedFoldersDialog from './lib/components/MovedFoldersDialog.svelte';
   import Reader from './lib/components/Reader.svelte';
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
@@ -24,6 +26,7 @@
   import { fonts } from './lib/state/fonts.svelte';
   import { fullscreen } from './lib/state/fullscreen.svelte';
   import { keys } from './lib/state/keys.svelte';
+  import { movedFolders } from './lib/state/moved-folders.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view, type View } from './lib/state/view.svelte';
@@ -51,6 +54,12 @@
   $effect(() => {
     const id = userFont;
     untrack(() => void fonts.use(id));
+  });
+
+  // 책이 열려 화면이 바뀌면 바뀐 폴더를 고르던 것도 닫혀 책을 가리지 않는다. 띠는 남는다.
+  $effect(() => {
+    void view.current;
+    movedFolders.choosing = null;
   });
 
   const composedKey = new ComposedKey();
@@ -119,6 +128,7 @@
   ondblclickcapture={leftoverPress.stop}
   onmouseupcapture={endPress}
   onblur={composedKey.release}
+  onfocus={movedFolders.returned}
   onkeydown={(event) => {
     followTab(event);
     onkeydown(event);
@@ -135,6 +145,7 @@
     {/each}
     <FilesBand />
     <FolderBand />
+    <MovedFolderBand ongone={() => void library?.keepFocus()} />
     <UpdateBands />
   </div>
 </div>
@@ -155,6 +166,16 @@
   {/each}
   {#if shortcutsOver === view.current}
     <ShortcutsDialog onclose={() => (shortcutsOver = null)} />
+  {/if}
+  {#if movedFolders.choosing}
+    <MovedFoldersDialog
+      folders={movedFolders.choosing}
+      onconfirm={async (answers) => {
+        await movedFolders.resolve(answers);
+        await library?.keepFocus();
+      }}
+      onclose={() => (movedFolders.choosing = null)}
+    />
   {/if}
   {#if files.dragging}<DropTarget />{/if}
 </div>
