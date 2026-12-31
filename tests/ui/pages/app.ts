@@ -61,6 +61,7 @@ import { themeFromUrl } from './theme-param';
 // &font_bytes=<코드>   글꼴 파일을 처음 한 번 그 오류로 주지 못한다
 // &font_garbage       웹뷰가 받지 않는 글꼴 파일을 준다
 // &font_ms=<밀리초>    글꼴 파일을 늦게 준다
+// &font_waits         시험이 창에 font-go 이벤트를 보낼 때까지 글꼴 파일을 주지 않는다
 // ?pairs               OS를 따르고, 밝을 때 ?theme=의 테마를, 어두울 때 사용자 색을 쓴다
 // ?settings_get=<코드>, ?settings_set=<코드>  그 명령이 실패한다
 // ?ask_update          업데이트 확인을 할지 아직 답하지 않았다
@@ -250,6 +251,7 @@ const sendEarly = () => {
 };
 const wait = (name: string) =>
   new Promise((resolve) => setTimeout(resolve, Number(params.get(name) ?? 0)));
+const fontGo = new Promise((resolve) => addEventListener('font-go', resolve, { once: true }));
 const reads: unknown[] = [];
 const recordRead = (...read: unknown[]) => {
   reads.push(read);
@@ -461,6 +463,7 @@ mockIPC(async (cmd, args) => {
     }
     case 'font_bytes': {
       await wait('font_ms');
+      if (params.has('font_waits')) await fontGo;
       failOnce(cmd);
       if (params.has('font_garbage')) return new TextEncoder().encode('글꼴이 아니다').buffer;
       // CSP가 fetch를 막아 스크립트에 넣어 둔다.

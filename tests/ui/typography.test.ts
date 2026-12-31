@@ -348,7 +348,7 @@ test.describe('사용자 글꼴', () => {
   test('결과가 오기 전에 시트를 닫아도 다시 열면 거절한 까닭이 보이고, 본 뒤에는 지운다', async ({
     page,
   }) => {
-    await openSheet(page, {}, { font_garbage: '', font_ms: '300' });
+    await openSheet(page, {}, { font_garbage: '', font_waits: '' });
     const reason = page.getByText('이 글꼴 파일은 쓸 수 없습니다.');
     const opener = page.getByRole('button', { name: '설정', exact: true });
     await importButton(page).click();
@@ -358,6 +358,9 @@ test.describe('사용자 글꼴', () => {
     await opener.click();
     await expect(importButton(page)).toHaveAttribute('aria-disabled', 'true');
     await page.keyboard.press('Escape');
+    // 시트가 닫힌 뒤에 결과가 온다. 열려 있을 때 오면 본 것으로 친다.
+    await expect(importButton(page)).toHaveCount(0);
+    await page.evaluate(() => dispatchEvent(new Event('font-go')));
     await expect(page.locator('html')).toHaveAttribute('data-calls', /font_remove/);
 
     await opener.click();
