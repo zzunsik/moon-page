@@ -130,7 +130,7 @@ export const ko = {
   'group.folder.of': '파일은 "{title}" 폴더에 있습니다.',
   'group.put_back': '폴더 묶음으로 되돌리기',
   'group.folder.note':
-    '폴더를 추가해 생긴 묶음입니다. 이름은 폴더 이름과 같습니다. 새로 생긴 파일은 폴더를 다시 추가하면 들어옵니다.',
+    '폴더를 추가해 생긴 묶음이라 이름을 직접 바꿀 수 없습니다. 새로 생긴 파일은 폴더를 다시 추가하면 들어옵니다.',
   'group.lost': '폴더를 찾을 수 없음',
   'group.lost.note':
     '폴더가 제자리에 없어 책을 열 수 없습니다. 이름을 바꾸거나 옮겼다면 그 폴더를 고르세요.',
@@ -265,6 +265,7 @@ export const ko = {
   'folder.limit.depth': '8단계보다 깊은 폴더는 건너뛰었습니다.',
   'folder.limit.count': '폴더가 커서 10,000권까지만 넣었습니다.',
   'folder.moved.renamed': '"{title}" 폴더의 이름이 바뀌었습니다. 새 이름은 "{name}"입니다.',
+  'folder.moved.same': '"{title}" 폴더의 이름이 또 바뀌어 서재의 묶음 이름과 같아졌습니다.',
   'folder.moved.into': '"{title}" 폴더가 옮겨졌습니다. 지금은 "{into}" 안에 있습니다.',
   'folder.moved.into.renamed':
     '"{title}" 폴더가 옮겨졌습니다. 지금은 "{into}" 안에 있고 이름은 "{name}"입니다.',

@@ -75,6 +75,13 @@ test('[유지]를 누르면 이름은 그대로고 다시 묻지 않지만, 또 
   await expect(band(page)).toContainText('새 이름은 "단편"입니다.');
 });
 
+test('유지한 뒤 폴더의 이름을 되돌리면 서재의 이름과 같아졌다고 알린다', async ({ page }) => {
+  await openLibrary(page, `&moved=${json([['소설', '소설']])}`);
+  await expect(band(page)).toContainText(
+    '"소설" 폴더의 이름이 또 바뀌어 서재의 묶음 이름과 같아졌습니다.',
+  );
+});
+
 test('다른 폴더 안으로 옮겨진 폴더는 [변경]이면 그 안으로 들어간다', async ({ page }) => {
   await openLibrary(page, `&moved=${json([['여행', '여행', '서고']])}`);
   await expect(band(page)).toContainText(

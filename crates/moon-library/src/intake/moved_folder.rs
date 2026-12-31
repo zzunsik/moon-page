@@ -44,6 +44,8 @@ pub struct MovedFolder {
     pub into: Option<Redacted<String>>,
     /// 크기나 수정 시각이 맞지 않아 상대 경로로만 이은 책의 수. 사용자가 고른 폴더에만 있다.
     pub loose: Option<Loose>,
+    /// 사용자가 직접 고른 폴더다.
+    pub(crate) picked: bool,
     pub(crate) from: Redacted<PathBuf>,
     pub(crate) to: Redacted<PathBuf>,
 }
@@ -69,6 +71,14 @@ pub enum PickedFolder {
 pub(crate) struct Limits<'a> {
     pub folders: usize,
     pub time_is_up: &'a dyn Fn() -> bool,
+    pub same_drive: SameDrive,
+}
+
+/// 두 폴더가 한 드라이브에 있는지.
+pub(crate) type SameDrive = fn(&Path, &Path) -> bool;
+
+pub(crate) fn same_drive(one: &Path, other: &Path) -> bool {
+    one.ancestors().last() == other.ancestors().last()
 }
 
 /// 등록한 폴더가 제자리에 있는지 보고, 없으면 가까운 곳에서 찾는다. 취소하면 `None`이다.
@@ -87,6 +97,7 @@ pub fn check_folders<D: Databases>(
     let limits = Limits {
         folders: MAX_FOLDERS,
         time_is_up: &|| started.elapsed() >= MAX_TIME,
+        same_drive,
     };
     check_within(dbs, cancel, &limits)
 }
@@ -111,7 +122,7 @@ pub(crate) fn check_within<D: Databases>(
             .filter_map(|row| nearest_upper(&row.path))
             .chain(existing.iter().map(|row| row.path.clone()));
         if let Some(near) = folders_near(starts, limits.folders, stopped) {
-            check.moved = find(&tops, &near, &folders, &files, stopped);
+            check.moved = find(&tops, &near, (&folders, &files), limits.same_drive, stopped);
         }
     }
     Ok((!cancel.is_cancelled()).then_some(check))
@@ -146,11 +157,22 @@ pub fn find_folder<D: Databases>(
         }
         Some(loose)
     };
-    Ok(PickedFolder::Found(moved(row, to, loose)))
+    Ok(PickedFolder::Found(MovedFolder {
+        loose,
+        picked: true,
+        ..moved(row, to)
+    }))
 }
 
 /// 적용하기 직전에 다시 견준다. 묻는 동안 폴더가 돌아왔거나 또 바뀌었으면 `false`다.
-pub(crate) fn still_moved(moved: &MovedFolder, folders: &[FolderRow], files: &[ShelfFile]) -> bool {
+///
+/// 사용자가 고른 폴더는 이미 등록한 것이어도 책만 맞으면 따른다. 어느 폴더인지 사용자가 정했다.
+pub(crate) fn still_moved(
+    moved: &MovedFolder,
+    folders: &[FolderRow],
+    files: &[ShelfFile],
+    same_drive: SameDrive,
+) -> bool {
     let (from, to) = (moved.from.expose(), moved.to.expose());
     if !is_missing(from) {
         return false;
@@ -159,9 +181,20 @@ pub(crate) fn still_moved(moved: &MovedFolder, folders: &[FolderRow], files: &[S
         Some(shown) => link_by_name(from, to, files) == shown,
         None => {
             let samples = samples(from, files);
-            !samples.is_empty() && matches(&samples, to) && can_take_over(from, to, folders, files)
+            !samples.is_empty()
+                && matches(&samples, to)
+                && (moved.picked || can_take_over(from, to, (folders, files), same_drive))
         }
     }
+}
+
+/// 새 자리에 이미 있는 책이 크기와 수정 시각이 달라도 같은 파일인지. 이름으로 이은 폴더에만 묻는다.
+///
+/// 서재에 있는 책이 거기에 그대로 있으면 옮긴 뒤에 다시 추가한 것이다. 아니면 그 자리를 쓰던 다른 폴더의
+/// 책이라, 합치면 서재에서 사라진다.
+pub(crate) fn is_added_again(moved: &MovedFolder, files: &[ShelfFile]) -> bool {
+    let to = moved.to.expose();
+    moved.loose.is_some() && matches(&samples(to, files), to)
 }
 
 /// 제자리에 없는 폴더와 있는 폴더. 있는지 알 수 없는 것은 어느 쪽에도 없다.
@@ -265,8 +298,8 @@ fn folders_near(
 fn find(
     tops: &[&FolderRow],
     near: &[PathBuf],
-    folders: &[FolderRow],
-    files: &[ShelfFile],
+    (folders, files): (&[FolderRow], &[ShelfFile]),
+    same_drive: SameDrive,
     stopped: impl Fn() -> bool,
 ) -> Vec<MovedFolder> {
     let mut found = Vec::new();
@@ -285,9 +318,9 @@ fn find(
             }
         }
         if let [to] = same[..]
-            && can_take_over(&row.path, to, folders, files)
+            && can_take_over(&row.path, to, (folders, files), same_drive)
         {
-            found.push(moved(row, to.clone(), None));
+            found.push(moved(row, to.clone()));
         }
     }
     // 두 폴더가 한 곳으로 갈 수는 없다. 어느 것이 갔는지 모른다.
@@ -323,11 +356,17 @@ fn matches(samples: &[(PathBuf, Stamp)], folder: &Path) -> bool {
 /// `to`가 이미 등록한 폴더일 때, 옮긴 뒤에 다시 추가한 것으로 볼 수 있는지.
 ///
 /// 그 묶음의 책이 거기에 없으면 폴더의 이름을 돌려 쓴 것이다. 다른 드라이브면 전부터 있던 사본일 수 있다.
-fn can_take_over(from: &Path, to: &Path, folders: &[FolderRow], files: &[ShelfFile]) -> bool {
+fn can_take_over(
+    from: &Path,
+    to: &Path,
+    (folders, files): (&[FolderRow], &[ShelfFile]),
+    same_drive: SameDrive,
+) -> bool {
     let is_there = |row: &&FolderRow| folder_key(&row.path).ok() == folder_key(to).ok();
-    folders.iter().find(is_there).is_none_or(|row| {
-        from.ancestors().last() == to.ancestors().last() && matches(&samples(&row.path, files), to)
-    })
+    folders
+        .iter()
+        .find(is_there)
+        .is_none_or(|row| same_drive(from, to) && matches(&samples(&row.path, files), to))
 }
 
 /// `from`에 있던 책 가운데 `to`의 같은 자리에 파일이 있는 것.
@@ -348,7 +387,7 @@ fn link_by_name(from: &Path, to: &Path, files: &[ShelfFile]) -> Loose {
     }
 }
 
-fn moved(row: &FolderRow, to: PathBuf, loose: Option<Loose>) -> MovedFolder {
+fn moved(row: &FolderRow, to: PathBuf) -> MovedFolder {
     let upper = |path: &Path| path.parent().and_then(|upper| folder_key(upper).ok());
     let renamed = upper(&row.path) == upper(&to);
     MovedFolder {
@@ -359,7 +398,8 @@ fn moved(row: &FolderRow, to: PathBuf, loose: Option<Loose>) -> MovedFolder {
             .parent()
             .filter(|_| !renamed)
             .map(|upper| Redacted::new(folder_name(upper))),
-        loose,
+        loose: None,
+        picked: false,
         from: Redacted::new(row.path.clone()),
         to: Redacted::new(to),
     }

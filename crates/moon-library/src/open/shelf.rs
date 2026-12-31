@@ -9,7 +9,7 @@ use moon_text::ident::aux_hash;
 use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::intake::MovedFolder;
-use crate::intake::moved_folder::still_moved;
+use crate::intake::moved_folder::{is_added_again, same_drive, still_moved};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
 use crate::store::{BookId, FolderMove, GroupId, LastRead, LibrarySort, ShelfRow};
@@ -32,7 +32,7 @@ pub struct ShelfGroup {
     pub title: Redacted<String>,
     /// 바로 위 폴더의 묶음.
     pub parent: Option<GroupId>,
-    /// 폴더를 추가해 생긴 묶음이다. 이름은 폴더의 이름이다.
+    /// 폴더를 추가해 생긴 묶음이다. 이름은 폴더를 따르고 직접 고치지 못한다.
     pub folder: bool,
 }
 
@@ -176,12 +176,13 @@ impl<D: Databases> Reader<D> {
             self.with_store(|store| Ok((store.folders()?, store.shelf_files()?)))?;
         let moves: Vec<FolderMove<'_>> = answers
             .iter()
-            .filter(|(moved, _)| still_moved(moved, &folders, &files))
+            .filter(|(moved, _)| still_moved(moved, &folders, &files, same_drive))
             .map(|(moved, keep)| FolderMove {
                 group: moved.group,
                 from: moved.from.expose(),
                 to: moved.to.expose(),
                 keep: *keep,
+                by_name: is_added_again(moved, &files),
             })
             .collect();
         if moves.is_empty() {

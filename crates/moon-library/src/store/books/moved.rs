@@ -40,6 +40,8 @@ pub(crate) struct FolderMove<'a> {
     pub to: &'a Path,
     /// [유지]를 골랐다. 서재에 보이는 이름과 자리는 그대로 둔다.
     pub keep: bool,
+    /// 새 자리에 있는 책과 크기나 수정 시각이 달라도 이름이 같으면 같은 파일로 본다.
+    pub by_name: bool,
 }
 
 /// [`Store::move_folders`]가 바꾼 것.
@@ -65,6 +67,7 @@ struct MovingFile {
     id: PathId,
     from: String,
     to: PathBuf,
+    by_name: bool,
 }
 
 impl Store {
@@ -161,16 +164,17 @@ fn move_folders(tx: &Connection, moves: &[FolderMove<'_>]) -> Result<MovedRows, 
             .filter_map(|each| Some((each, relative(each.from, path)?)))
             .min_by_key(|(_, inside)| inside.components().count())
             .map(|(each, inside)| {
-                if inside.as_os_str().is_empty() {
+                let to = if inside.as_os_str().is_empty() {
                     each.to.to_owned()
                 } else {
                     each.to.join(inside)
-                }
+                };
+                (to, each.by_name)
             })
     };
     let moving: Vec<(GroupId, PathBuf)> = folders
         .iter()
-        .filter_map(|row| Some((row.group, new_place(&row.path)?)))
+        .filter_map(|row| Some((row.group, new_place(&row.path)?.0)))
         .collect();
     let files = moving_files(tx, new_place)?;
 
@@ -219,18 +223,19 @@ fn move_folders(tx: &Connection, moves: &[FolderMove<'_>]) -> Result<MovedRows, 
 /// 옛 자리 아래에 있는 경로 줄과 새 자리.
 fn moving_files(
     tx: &Connection,
-    new_place: impl Fn(&Path) -> Option<PathBuf>,
+    new_place: impl Fn(&Path) -> Option<(PathBuf, bool)>,
 ) -> Result<Vec<MovingFile>, StoreError> {
     let mut statement = tx.prepare("SELECT id, path FROM book_path ORDER BY id")?;
     let mut rows = statement.query([])?;
     let mut files = Vec::new();
     while let Some(row) = rows.next()? {
         let from: String = row.get(1)?;
-        if let Some(to) = new_place(Path::new(&from)) {
+        if let Some((to, by_name)) = new_place(Path::new(&from)) {
             files.push(MovingFile {
                 id: PathId(row.get(0)?),
                 from,
                 to,
+                by_name,
             });
         }
     }
@@ -337,7 +342,12 @@ fn write_files(
             |row| row.get(0).map(PathId),
         );
         if let Some(there) = there.optional()?
-            && !make_room(tx, (file.id, book, stamp), there, rows)?
+            && !make_room(
+                tx,
+                (file.id, book, stamp.filter(|_| !file.by_name)),
+                there,
+                rows,
+            )?
         {
             blocked.push(file);
             continue;
@@ -393,7 +403,7 @@ fn make_room(
         }
         return Ok(true);
     }
-    // 크기나 수정 시각이 다르면 같은 파일을 적은 것이 아니다.
+    // 크기나 수정 시각이 다르면 같은 파일을 적은 것이 아니다. 이름으로 이은 책이면 견주지 않는다.
     if stamp
         .zip(other)
         .is_some_and(|(stamp, other)| stamp != other)
