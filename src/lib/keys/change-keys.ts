@@ -105,7 +105,8 @@ export const changeBy = (map: KeyMap, action: Action, edit: Edit): Change =>
 
 /**
  * 사용자가 고른 일을 `map`에서 한다. 고른 뒤에 앞의 저장이 실패해 키가 달라졌을 수 있다(#268). 뺄 키가 없거나,
- * 옮기겠다고 답한 것(`agreed`) 말고 다른 동작의 키를 빼앗거나, 꼭 필요한 동작의 키가 비면 `null`이다.
+ * 옮기겠다고 답한 것(`agreed`) 말고 다른 동작의 키를 빼앗거나, 꼭 필요한 동작의 키가 비거나, 키가 여덟 개를
+ * 넘으면 `null`이다.
  */
 export function redo(
   map: KeyMap,
