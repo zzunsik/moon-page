@@ -51,6 +51,25 @@ pub struct ReadyBook {
     /// 원본의 크기(바이트). 진행률은 `byte / size`고, 책의 마지막 글이 보이면 1이다.
     #[ts(type = "number")]
     pub size: u64,
+    /// 이번에 열기 전에 마지막으로 연 때(유닉스 밀리초). 처음 여는 책이면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub last_opened_at: Option<i64>,
+    /// 읽던 책을 이어서 열었을 때만 있다. 책의 첫 글자에서 열었으면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resumed: Option<Resumed>,
+}
+
+/// 이어서 연 책을 앞서 언제까지 읽었는지. 이번에 열면서 덮이기 전의 값이다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Resumed {
+    /// 책을 닫은 때(유닉스 밀리초). 앱이 갑자기 꺼졌으면 마지막으로 넘긴 때다.
+    #[ts(type = "number")]
+    pub left_at: i64,
+    /// 다 읽은 적이 있다.
+    pub finished: bool,
 }
 
 /// 고를 수 있는 인코딩 하나와, 그것으로 읽은 첫 몇 줄.
@@ -323,6 +342,11 @@ impl From<Ready> for ReadyBook {
             start: (ready.segment, ready.place).into(),
             byte: ready.byte,
             size: ready.size,
+            last_opened_at: ready.last_opened_at,
+            resumed: ready.resumed.map(|last| Resumed {
+                left_at: last.left_at,
+                finished: last.finished,
+            }),
         }
     }
 }

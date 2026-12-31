@@ -129,7 +129,9 @@ pub fn save_position_then(books: &Books, save_rest: impl FnOnce()) {
 /// 앱을 끝낼 때 읽던 위치를 쓰고 저장소를 닫는다.
 pub fn close(books: &Books) {
     // 쓰지 못한 것은 저장소가 로그에 남겼다.
-    let _ = books.flush();
+    if books.flush().is_ok() {
+        books.leave_all();
+    }
     books.databases().0.close();
 }
 
