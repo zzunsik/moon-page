@@ -156,6 +156,7 @@
   - Dependabot은 이 폴더를 보지 않는다. 사람이 올린다.
   - Guidepup은 한글을 누르지 못한다. 한글은 WebDriver로 넣는다.
   - NVDA는 "제1화"를 "제 1화"처럼 띄어 말한다. 빈칸을 빼고 견준다.
+  - NVDA를 켠 직후에는 초점이 아직 웹 문서 밖에 있을 때가 많다. 그때는 두 줄로 보이는 장 제목을 두 번에 나눠 읽고, 문서 안에서는 한 번에 읽는다. 그래서 `before`가 서랍을 여닫아 문서 안의 요소를 읽는 것을 확인한 뒤에 시험을 시작한다(#273).
 - 대비 테마, 화면 배율, 텍스트 크기를 바꾸는 시험도 `CI`가 있을 때만 돈다(`display.mjs`). 끝나면 되돌린다. CI의 화면은 1920×1080까지만 커져서 배율은 175%까지만 본다.
 - 실제 키보드와 마우스는 `input.mjs`로 넣는다(`SendInput`). WebDriver의 키는 웹뷰로 바로 가서 Windows의 입력기와 웹뷰가 스스로 쓰는 단축키(F1, Ctrl++)를 거치지 않는다. 대화 상자의 끝에서 누른 Tab도 다르다. 실제 키보드로 누르면 초점이 곧바로 대화 상자로 돌아오지만, WebDriver의 키로는 문서 밖에 머문다(#203). 이런 것을 보는 시험(`input.test.mjs`, `ime.test.mjs`, 대화 상자의 Tab, 스크롤하는 키, 휠을 보는 `dialogs.test.mjs`, 웹뷰의 찾기·인쇄·새로 고침과 본문의 복사, Ctrl+휠, Alt+F4를 보는 `browser-keys.test.mjs`)과 배율을 바꾸거나 Windows를 끝낼 때의 메시지를 보내는 시험(`session.test.mjs`)은 `npm run test:smoke:input`으로 돌린다(#66).
   - 시험만 2분 가까이 걸려 `smoke`에 넣지 않고 `.github/workflows/windows-input.yml`에서 돌린다. 앱이나 `tests/smoke/`를 고친 PR에서 돌고, 손으로도 돌릴 수 있다.
