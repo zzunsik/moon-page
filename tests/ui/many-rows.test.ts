@@ -139,3 +139,28 @@ test('책이 1,000권인 서재를 열고 스크롤하고 Tab으로 옮길 때 �
   await pressEach(browser, page, [...Array<string>(12).fill('Tab'), 'Shift+Tab']);
   expect(await cells.count(), 'Tab으로 옮긴 뒤에 만든 칸').toBeLessThan(100);
 });
+
+test('묶음 50개로 나눈 1,000권의 서재를 열고 옮겨 다닐 때 책마다 일하지 않는다', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(slowTest);
+  const cells = page.locator('main li');
+  const opened = await costOf(browser, page, async () => {
+    await page.goto('/app.html?library=1000&varied&group_count=50');
+    await expect(page.getByText('1,000권')).toBeVisible(ready);
+    await page.evaluate(() => document.fonts.ready);
+  });
+  // 묶음 한 칸에 작은 표지가 네 장이라 책만 있을 때보다 요소가 많다. 책마다 일하면 수만 개가 된다.
+  expectWithin('열기', opened, { layouts: 40, restyled: 5000 });
+  // 묶음 50개와, 열 권에 한 권씩 밖에 둔 100권.
+  await expect(cells.first()).toHaveAttribute('aria-setsize', '150');
+
+  await page.locator('[data-entry="group-1"] .open').focus();
+  await pressEach(browser, page, ['ArrowRight', 'ArrowDown', 'End', 'ArrowUp', 'Home']);
+  await expect(page.locator('li :focus')).toHaveCount(1);
+  const entered = await costOf(browser, page, () => page.keyboard.press('Enter'));
+  expectWithin('들어가기', entered, { layouts: 40, restyled: 2000 });
+  const left = await costOf(browser, page, () => page.keyboard.press('Backspace'));
+  expectWithin('나오기', left, { layouts: 40, restyled: 5000 });
+});

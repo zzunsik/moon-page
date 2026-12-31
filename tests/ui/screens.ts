@@ -1,5 +1,8 @@
 import { test as base, expect, type Page } from '@playwright/test';
 
+/** 작품(7, 8, 9)이 든 묶음과 책만 든 묶음. */
+const groups = `&works&groups=${encodeURIComponent('[["밤에 읽을 책",[4,6]],["바다 이야기",[8,3]]]')}`;
+
 /** 화면 시험을 도는 화면. 화면을 새로 만들면 여기에 더한다. */
 export const screens = [
   { name: 'start', path: '/app.html', ready: '아직 서재에 책이 없습니다' },
@@ -147,6 +150,48 @@ export const screens = [
       ['button', '묶기'],
     ],
     until: '이미 다른 작품에 든 책이 있습니다.',
+  },
+  // 묶음(#228). 맨 앞에 작은 표지 네 장을 담은 칸이 있고 머리에서 모든 책으로 바꾼다.
+  {
+    name: 'group-card',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    clicks: [['button', '밤에 읽을 책 묶음 · 2권']],
+    until: '묶음 안으로 들어갑니다.',
+    // 글자 200%까지 다 담는 높이다.
+    width: 960,
+    height: 1600,
+  },
+  {
+    name: 'group-inside',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    clicks: [['button', '바다 이야기 묶음 · 4권']],
+    turn: 'Enter',
+    until: '읽던 장',
+    width: 960,
+    height: 1200,
+  },
+  {
+    name: 'group-info',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    press: '밤에 읽을 책 묶음 정보',
+    opens: '묶음 정보',
+    height: 1200,
+  },
+  {
+    name: 'group-put',
+    path: `/app.html?library=6${groups}`,
+    ready: '묶음 · 4권',
+    press: '달빛 정류장 책 정보',
+    opens: '책 정보',
+    clicks: [
+      ['button', '묶음에 넣기'],
+      ['checkbox', /별을 세는 밤/],
+      ['button', '묶음에 넣기'],
+    ],
+    until: '"밤에 읽을 책" 묶음에서 1권이 옮겨 옵니다.',
   },
   {
     name: 'next-file-page',
@@ -398,6 +443,8 @@ const contrastScreens: readonly Screen['name'][] = [
   'library-selected',
   'book-info',
   'work-inside',
+  'group-card',
+  'group-info',
   'work-info',
   'work-pick',
   'next-file-page',

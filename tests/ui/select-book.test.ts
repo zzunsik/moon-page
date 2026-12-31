@@ -706,10 +706,7 @@ test('단축키 목록에 서재의 키가 있고 바꿀 수 없다', async ({ p
   await expect(button(page, '이어 읽기')).toBeFocused();
   await page.keyboard.press('F1');
   const shelf = page.getByRole('region', { name: '서재' });
-  await expect(shelf.locator('dt')).toHaveText([
-    '책 옮기기',
-    '책 열기 · 책 정보 · 작품에서 나가기',
-  ]);
+  await expect(shelf.locator('dt')).toHaveText(['책 옮기기', '책 열기 · 책 정보 · 밖으로 나가기']);
   await expect(shelf.locator('kbd')).toHaveText([
     '←',
     '→',

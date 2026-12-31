@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  copyFileSync,
   existsSync,
   readdirSync,
   readFileSync,
@@ -15,8 +16,9 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
 import { text } from '../../src/lib/strings/ko.ts';
 import { inWindow } from './app-window.mjs';
@@ -224,6 +226,80 @@ describe('끝까지 읽은 책을 다시 켠 실제 앱', { skip: !windows }, ()
     const status = await find(app.driver, By.css('li .status'), '서재에 책이 없다');
     assert.equal(await status.getText(), text('library.status.done'));
     await app.capture('library-finished');
+  });
+});
+
+// v0.1.0이 만든 서재(판 2)를 실제 앱으로 올리고, 묶음을 만들어 다시 켠다(#228).
+describe('앞 버전의 서재를 이어받은 실제 앱', () => {
+  const released = new URL('../fixtures/db/library-v2.db', import.meta.url);
+  let dataDir;
+  let app;
+  before(() => {
+    dataDir = makeDataDir();
+    copyFileSync(released, join(dataDir, 'library.db'));
+  });
+  after(async () => {
+    await app?.close();
+    removeDataDir(dataDir);
+  });
+
+  const titles = (driver) =>
+    driver.executeScript(
+      `return [...document.querySelectorAll('main li .open > .title')].map((each) => each.textContent);`,
+    );
+  const waitForTitles = async (driver, expected) => {
+    let now;
+    const same = async () => isDeepStrictEqual((now = await titles(driver)), expected);
+    await driver.wait(same, 15_000).catch(() => assert.deepEqual(now, expected));
+  };
+  /** 다른 띠나 패널이 덮어도 누르게 화면 안에서 누른다. */
+  const press = async (driver, locator) =>
+    driver.executeScript('arguments[0].click()', await find(driver, locator));
+  /** 앱이 저장한 값을 읽는다. 파일을 잡고 있지 않게 바로 닫는다. */
+  const read = (sql) => {
+    const db = new DatabaseSync(join(dataDir, 'library.db'), { readOnly: true });
+    try {
+      return db.prepare(sql).get();
+    } finally {
+      db.close();
+    }
+  };
+  const labelled = (key, values) => By.css(`button[aria-label="${text(key, values)}"]`);
+
+  test('책을 잃지 않고, 만든 묶음과 고른 보기가 다시 켜도 남는다', async () => {
+    app = await launchApp(dataDir);
+    await waitForTitles(app.driver, ['달빛 정류장', '별', '연작', '해']);
+    const { version } = read('SELECT user_version AS version FROM pragma_user_version');
+    const copies = readdirSync(join(dataDir, 'backups'));
+    assert.ok(
+      copies.some((name) => name.startsWith(`library-before-v${version}-`)),
+      `올리기 전의 사본이 없다: ${copies}`,
+    );
+
+    await press(app.driver, labelled('book.info.of', { title: '별' }));
+    const put = By.xpath(`//button[normalize-space()='${text('group.put')}']`);
+    await press(app.driver, put);
+    await find(app.driver, By.css('main [role="checkbox"][aria-checked="true"]'));
+    await press(app.driver, put);
+    await (
+      await find(app.driver, By.css('dialog[open] input'))
+    ).sendKeys('밤에 읽을 책', Key.ENTER);
+    await waitForTitles(app.driver, ['밤에 읽을 책', '달빛 정류장', '연작', '해']);
+    await app.capture('group-made');
+    await app.close();
+
+    app = await launchApp(dataDir);
+    await waitForTitles(app.driver, ['밤에 읽을 책', '달빛 정류장', '연작', '해']);
+    await press(app.driver, By.css('header input[value="all"]'));
+    await waitForTitles(app.driver, ['달빛 정류장', '별', '연작', '해']);
+    const saved = `SELECT value FROM setting WHERE key = 'library.view'`;
+    await app.driver.wait(() => read(saved)?.value === '"all"', 15_000, '보기를 저장하지 않았다');
+    await app.close();
+
+    app = await launchApp(dataDir);
+    await waitForTitles(app.driver, ['달빛 정류장', '별', '연작', '해']);
+    const all = await find(app.driver, By.css('header input[value="all"]'));
+    assert.equal(await all.isSelected(), true);
   });
 });
 

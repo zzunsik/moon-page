@@ -4,24 +4,23 @@
 -->
 <script lang="ts">
   import { flushSync, onMount, tick, untrack, type Snippet } from 'svelte';
-  import type { LibraryItem } from '../ipc/types/LibraryItem';
   import { cellKey, CellHeights, cellsOf, rowsBetween, rowTops, type Place } from '../library-grid';
   import { isAtBottom } from '../reader/scroll-end';
-  import { entryKey, isReading } from '../work-entries';
+  import { entryKey, isGroup, isReading, type Entry } from '../work-entries';
 
   interface Props {
-    items: readonly LibraryItem[];
+    items: readonly Entry[];
     /** 격자의 이름이 되는 제목의 id. */
     labelledby: string;
     /** 묶을 책을 고르는 중인지. 칸의 모양이 달라진다. */
     picking: boolean;
     /** 정보 패널을 연 책의 칸. 패널을 닫으면 초점이 돌아가므로 멀리 스크롤해도 그려 둔다. */
-    opened: LibraryItem | undefined;
+    opened: Entry | undefined;
     /** 고른 칸의 이름(`entryKey`). Tab으로 들어오면 이 칸에 멈춘다. */
     selected: string | null;
     /** 칸이 초점을 받았다. */
-    onreach: (item: LibraryItem) => void;
-    card: Snippet<[LibraryItem, Place]>;
+    onreach: (item: Entry) => void;
+    card: Snippet<[Entry, Place]>;
   }
 
   let { items, labelledby, picking, opened, selected, onreach, card }: Props = $props();
@@ -50,14 +49,16 @@
   /** 화면에 그려져 있는 열의 수. `columns`를 바꾸고 다시 그리기 전에는 서로 다르다. */
   let drawnColumns = 1;
   /** 마지막으로 맞춘 목록. */
-  let settled: readonly LibraryItem[] | undefined;
+  let settled: readonly Entry[] | undefined;
 
   const indexes = $derived(new Map(items.map((item, index) => [entryKey(item), index])));
   /** Tab으로 멈추는 칸. 묶을 책을 고르는 동안에는 선택 대신 마지막으로 있던 칸이다. */
   const stop = $derived((picking ? indexes.get(focused ?? '') : indexes.get(selected ?? '')) ?? 0);
   /** 높이가 같은 칸끼리 같은 값. */
-  const shapeOf = (item: LibraryItem) =>
-    `${picking} ${item.missing} ${item.work !== undefined} ${isReading(item)}`;
+  const shapeOf = (item: Entry) =>
+    isGroup(item)
+      ? 'group'
+      : `${picking} ${item.missing} ${item.work !== undefined} ${isReading(item)}`;
   const tops = $derived.by(() => {
     void measured;
     const all = items.map((item) => heights.of(entryKey(item), shapeOf(item)));
@@ -216,13 +217,13 @@
   });
 
   /** 칸을 그린다. 화면에서 멀면 그리지 않은 상태라 초점을 줄 수 없다. */
-  export async function draw(item: LibraryItem): Promise<void> {
+  export async function draw(item: Entry): Promise<void> {
     focused = entryKey(item);
     await tick();
   }
 
   /** 그려 둔 칸을 창의 위쪽에서 `top`(px)에 둔다. 스크롤한 곳의 줄을 그려 재면 자리가 달라져 되풀이한다. */
-  export async function place(item: LibraryItem, top: number): Promise<void> {
+  export async function place(item: Entry, top: number): Promise<void> {
     const key = entryKey(item);
     for (let i = 0; i < 5; i += 1) {
       const cell = list && cells().find((each) => each.dataset.entry === key);

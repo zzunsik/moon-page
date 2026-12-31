@@ -1,12 +1,16 @@
-<!-- 작품으로 묶을 책을 고르는 동안 격자 위에 붙는 막대(docs/DESIGN.md 7.6절). -->
+<!-- 작품으로 묶거나 묶음에 넣을 책을 고르는 동안 격자 위에 붙는 막대(docs/DESIGN.md 7.6절). -->
 <script lang="ts">
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Button from './Button.svelte';
 
   interface Props {
-    /** 더할 작품의 제목. 새로 묶을 때는 `null`이다. */
-    target: string | null;
+    /** 막대의 이름. */
+    label: string;
+    /** 무엇을 고르는지. */
+    message: string;
+    /** 고른 뒤에 누를 단추의 글. */
+    confirm: string;
     /** 고른 권수. */
     count: number;
     /** 묶을 만큼 골랐는지. */
@@ -15,7 +19,7 @@
     oncancel: () => void;
   }
 
-  let { target, count, enough, onconfirm, oncancel }: Props = $props();
+  let { label, message, confirm, count, enough, onconfirm, oncancel }: Props = $props();
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
@@ -27,14 +31,14 @@
 
 <svelte:window {onkeydown} />
 
-<div class="bar" role="group" aria-label={text('work.group')} data-theme={activeTheme.base}>
+<div class="bar" role="group" aria-label={label} data-theme={activeTheme.base}>
   <p>
-    {target === null ? text('work.pick') : text('work.pick.add', { title: target })}
+    {message}
     <span role="status">{text('work.picked', { count })}</span>
   </p>
   <Button kind="ghost" onclick={oncancel}>{text('action.cancel')}</Button>
   <Button kind="primary" disabled={!enough} onclick={onconfirm}>
-    {text(target === null ? 'work.pick.group' : 'work.pick.add.confirm')}
+    {confirm}
   </Button>
 </div>
 

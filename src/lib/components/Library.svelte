@@ -1,7 +1,8 @@
 <!-- 서재 화면(docs/DESIGN.md 7.6절). -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { tick, untrack, type ComponentProps } from 'svelte';
   import type { LibraryItem } from '../ipc/types/LibraryItem';
+  import type { LibraryShelves } from '../ipc/types/LibraryShelves';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { markLibrary } from '../perf';
   import { lastBookOpenedLate, lastBookWritten } from '../reader/book.svelte';
@@ -17,8 +18,16 @@
     entryContents,
     entryKey,
     entryTitle,
+    groupedShelf,
+    groupKey,
+    groupsOf,
+    isGroup,
     moveNotice,
     suggestTitle,
+    workKey,
+    workPlaceNotice,
+    type Entry,
+    type GroupEntry,
   } from '../work-entries';
   import BookCard from './BookCard.svelte';
   import BookGrid from './BookGrid.svelte';
@@ -26,8 +35,11 @@
   import Button from './Button.svelte';
   import ContinueCard from './ContinueCard.svelte';
   import GroupDialog from './GroupDialog.svelte';
+  import GroupPanel from './GroupPanel.svelte';
   import Icon from './Icon.svelte';
   import PickBar from './PickBar.svelte';
+  import PutInGroupDialog from './PutInGroupDialog.svelte';
+  import Segments from './Segments.svelte';
   import Select from './Select.svelte';
   import SelectedBook from './SelectedBook.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
@@ -39,7 +51,7 @@
     covering: boolean;
     /** 오른쪽 패널이 열려 있는지. */
     panelOpen: boolean;
-    /** 작품으로 묶을 책을 고르는 중인지. */
+    /** 작품으로 묶거나 묶음에 넣을 책을 고르는 중인지. */
     pickingBooks: boolean;
   }
 
@@ -51,44 +63,79 @@
     label: text(`library.sort.${value}`),
   }));
 
-  /** 열린 패널. `book`과 `work`는 정보를 보는 책과 작품이다. `from`은 작품 정보에서 책 정보를 열었을 때 그 작품이다. */
-  let panel = $state.raw<'settings' | { book: number; from?: number } | { work: number } | null>(
-    null,
-  );
-  /** 작품으로 묶을 책을 고르는 중. `target`은 책을 더할 작품이고, 새로 묶으면 `null`이다. */
-  let picking = $state.raw<{ target: number | null; picked: string[] } | null>(null);
+  const views = (['groups', 'all'] as const).map((value) => ({
+    value,
+    label: text(`library.view.${value}`),
+  }));
+
+  /**
+   * 열린 패널. `book`, `work`, `group`은 정보를 보는 책, 작품, 묶음이다. `from`은 작품 정보에서 책 정보를 열었을 때
+   * 그 작품이다.
+   */
+  let panel = $state.raw<
+    'settings' | { book: number; from?: number } | { work: number } | { group: number } | null
+  >(null);
+  /**
+   * 작품으로 묶거나(`work`) 묶음에 넣을(`group`) 책을 고르는 중. `target`은 책을 더할 작품이나 묶음이고, 새로 만들거나
+   * 아직 고르지 않았으면 `null`이다. `picked`는 고른 차례다.
+   */
+  let picking = $state.raw<{
+    kind: 'work' | 'group';
+    target: number | null;
+    picked: string[];
+  } | null>(null);
   /** 고른 책을 묶기 전에 묻는 중. 묶는 동안 목록이 바뀌어도 물을 때의 값을 보인다. */
-  let grouping = $state.raw<{ suggested: string | null; moving: string[] } | null>(null);
+  let grouping = $state.raw<{
+    suggested: string | null;
+    moving: string[];
+    place: string | null;
+  } | null>(null);
+  /** 고른 책을 묶음에 넣기 전에 묻는 중. */
+  let putting = $state.raw<Pick<
+    ComponentProps<typeof PutInGroupDialog>,
+    'groups' | 'target' | 'moving'
+  > | null>(null);
   /** 고른 칸의 이름(`entryKey`). 칸이 초점을 받으면 골라진다. 읽다가 돌아왔으면 읽던 책이다. */
   let selected = $state<string | null>(null);
   let heading: HTMLHeadingElement;
   let body: HTMLDivElement | null;
   let grid = $state<BookGrid>();
 
-  /** 서재의 모든 칸. */
+  /** 서재의 모든 책과 작품. */
   const all = $derived(library.current?.items ?? []);
+  const groups = $derived(all.length > 0 ? (library.current?.groups ?? []) : []);
+  const shelves = $derived(settings.current?.['library.view'] ?? 'groups');
+  /** 묶음마다 모은 서재. 묶음이 없거나 모든 책을 보기로 했으면 `all`이다. */
+  const shelf = $derived<Entry[]>(
+    library.current && groups.length > 0 && shelves === 'groups'
+      ? groupedShelf(library.current)
+      : all,
+  );
   const path = $derived(view.current.name === 'library' ? view.current.path : []);
   const entered = $derived(
     enteredEntries(
-      all,
+      shelf,
       path.map(({ key }) => key),
     ),
   );
   /** 들어가 있는 칸. 묶을 책은 서재 전체에서 고르므로 고르는 동안에는 밖에 있는 것으로 본다. */
   const inside = $derived(picking ? undefined : entered.at(-1));
   /** 지금 보이는 칸. */
-  const items = $derived((inside && entryContents(inside)) ?? all);
+  const items = $derived<Entry[]>(picking ? all : ((inside && entryContents(inside)) ?? shelf));
+  const insideGroup = $derived(inside && isGroup(inside) ? inside : undefined);
+  const insideWork = $derived(inside && !isGroup(inside) ? inside : undefined);
   const count = $derived(all.reduce((count, item) => count + entryBooks(item).length, 0));
   const infoBook = $derived(
     typeof panel === 'object' && panel && 'book' in panel ? panel.book : null,
   );
   /** 정보를 보는 책이 있는 칸. 작품에 든 책이면 작품의 칸이다. */
   const infoEntry = $derived(all.find((item) => infoBook && entryBooks(item).includes(infoBook)));
-  /** 정보를 보는 책이나 작품의 칸 가운데 지금 보이는 것. */
+  /** 정보를 보는 책, 작품, 묶음의 칸 가운데 지금 보이는 것. */
   const infoCell = $derived(
-    items.find((item) =>
-      infoBook === null ? item === workItem : entryBooks(item).includes(infoBook),
-    ),
+    items.find((item) => {
+      if (infoBook === null) return item === workItem || item === groupItem;
+      return !isGroup(item) && entryBooks(item).includes(infoBook);
+    }),
   );
   const infoItem = $derived(
     infoEntry?.work?.volumes.find(({ item }) => item.book === infoBook)?.item ?? infoEntry,
@@ -96,10 +143,52 @@
   const workItem = $derived(
     typeof panel === 'object' && panel && 'work' in panel ? findWork(panel.work) : undefined,
   );
-  const target = $derived(picking?.target == null ? undefined : findWork(picking.target));
-  /** 고를 수 있는 칸. 책을 더할 작품은 뺀다. */
-  const choices = $derived(picking ? items.filter((item) => item !== target) : items);
-  const picked = $derived(choices.filter((item) => picking?.picked.includes(entryKey(item))));
+  const infoGroup = $derived(
+    typeof panel === 'object' && panel && 'group' in panel ? panel.group : null,
+  );
+  /** 정보를 보는 묶음. 모든 책을 보고 있어도 있다. */
+  const groupItem = $derived.by(() => {
+    if (infoGroup === null) return undefined;
+    return (
+      shelf.filter(isGroup).find(({ shelf }) => shelf.group === infoGroup) ?? findGroup(infoGroup)
+    );
+  });
+  /** 책을 더할 작품. */
+  const target = $derived(
+    picking?.kind === 'work' && picking.target !== null ? findWork(picking.target) : undefined,
+  );
+  /** 책을 더할 묶음. */
+  const targetGroup = $derived(
+    picking?.kind === 'group' ? groups.find(({ group }) => group === picking?.target) : undefined,
+  );
+  /** 고를 수 있는 것. 책을 더할 작품과, 더할 묶음에 이미 든 것은 뺀다. */
+  const candidates = $derived(
+    all.filter((item) => item !== target && !(targetGroup && item.group === targetGroup.group)),
+  );
+  const choices = $derived(picking ? candidates : items);
+  /** 고르는 동안 격자 위에 붙는 막대의 글. */
+  const pickTexts = $derived.by(() => {
+    if (picking?.kind === 'group') {
+      const message = targetGroup
+        ? text('group.pick.add', { title: targetGroup.title })
+        : text('group.pick');
+      return { label: text('group.put'), message, confirm: text('group.put') };
+    }
+    return {
+      label: text('work.group'),
+      message: target ? text('work.pick.add', { title: entryTitle(target) }) : text('work.pick'),
+      confirm: text(target ? 'work.pick.add.confirm' : 'work.pick.group'),
+    };
+  });
+  /** 격자의 제목. 묶음별로 보고 있으면 "모든 책"이 아니다. */
+  const listLabel = $derived.by(() => {
+    if (insideGroup) return 'group.inside';
+    if (inside) return 'library.inside';
+    return picking || shelf === all ? 'library.all' : 'library.grouped';
+  });
+  /** 묶음 안의 작품에서 나가면 서재가 아니라 묶음이다. */
+  const leaveLabel = $derived(text(entered.length > 1 ? 'library.leave.group' : 'library.leave'));
+  const picked = $derived(candidates.filter((item) => picking?.picked.includes(entryKey(item))));
   const covered = $derived(panelOpen && covering);
   const selectedItem = $derived(items.find((item) => entryKey(item) === selected));
   /** 고른 책을 보일 자리가 있는 화면인지. 좁은 창에서는 ⋯로 본다. */
@@ -110,6 +199,7 @@
       panel !== 'settings' &&
       !infoItem &&
       !workItem &&
+      !groupItem &&
       (settings.current?.['library.details'] ?? true),
   );
   // 설정을 읽지 못했으면 기본 정렬로 보인다. 읽기 전에는 정렬을 몰라 기다린다.
@@ -121,16 +211,19 @@
     if (sort) void load(sort);
   });
 
-  // 읽는 동안 작품에 없는 책을 열었으면 돌아올 자리가 그 작품 안이 아니다.
+  // 읽는 동안 작품이나 묶음에 없는 책을 열었으면 돌아올 자리가 그 안이 아니다. 책이 있는 데까지만 나온다.
   untrack(() => {
     const opened = view.lastBook;
-    if (inside && opened !== null && !entryBooks(inside).includes(opened)) view.leaveTo(0);
+    if (inside && opened !== null) {
+      const depth = entered.filter((entry) => entryBooks(entry).includes(opened)).length;
+      if (depth < entered.length) view.leaveTo(depth);
+    }
     selected = lastRead();
   });
 
   /** 처음 받은 목록에서 초점을 정했는지. */
   let arrived = false;
-  // 들어가 있던 작품이 풀리거나 파일이 하나만 남았으면 밖으로 나온다. 고른 파일은 밖에서도 고른 채로 둔다.
+  // 들어가 있던 작품이나 묶음이 풀리거나 작품에 파일이 하나만 남았으면 밖으로 나온다. 고른 파일은 밖에서도 고른 채로 둔다.
   $effect(() => {
     if (entered.length === path.length) return;
     view.leaveTo(entered.length);
@@ -160,7 +253,7 @@
     return entry ? entryKey(entry) : null;
   }
 
-  function lastEntry(): LibraryItem | undefined {
+  function lastEntry(): Entry | undefined {
     const opened = view.lastBook;
     return opened === null ? undefined : items.find((item) => entryBooks(item).includes(opened));
   }
@@ -169,10 +262,20 @@
     return all.find((item) => item.work?.work === work);
   }
 
-  const elementId = (item: LibraryItem) => `${id}-${entryKey(item)}`;
+  /** 묶음별로 보고 있지 않을 때의 묶음 한 칸. */
+  function findGroup(group: number): GroupEntry | undefined {
+    const shelf = groups.find((each) => each.group === group);
+    return shelf && { shelf, items: all.filter((item) => item.group === group) };
+  }
+
+  const elementId = (item: Entry) => `${id}-${entryKey(item)}`;
 
   $effect(() => {
-    panelOpen = panel === 'settings' || infoItem !== undefined || workItem !== undefined;
+    panelOpen =
+      panel === 'settings' ||
+      infoItem !== undefined ||
+      workItem !== undefined ||
+      groupItem !== undefined;
     return () => (panelOpen = false);
   });
 
@@ -225,7 +328,9 @@
     // 작품 안에는 이어 읽기 카드가 없다.
     const last = inside ? undefined : library.current?.continue?.item;
     const entry = lastEntry();
-    const other = entry && (!last || entryKey(entry) !== entryKey(last)) ? entry : null;
+    // 이어 읽기 카드의 책이면 묶음 안에 있어도 카드에 둔다.
+    const onCard = last && view.lastBook !== null && entryBooks(last).includes(view.lastBook);
+    const other = entry && !onCard ? entry : null;
     if (other) await grid?.draw(other);
     const button =
       (other && document.getElementById(elementId(other))) ??
@@ -243,34 +348,55 @@
     document.getElementById(element)?.focus();
   }
 
-  async function focusEntry(item: LibraryItem) {
-    await grid?.draw(item);
-    focus(elementId(item));
+  /** 지금 보이는 칸 가운데 `item`이거나 그것이 통째로 든 칸. */
+  function cellOf(item: Entry): Entry | undefined {
+    const books = entryBooks(item);
+    return (
+      items.find((each) => entryKey(each) === entryKey(item)) ??
+      items.find(
+        (each) => books.length > 0 && books.every((book) => entryBooks(each).includes(book)),
+      )
+    );
+  }
+
+  async function focusEntry(item: Entry) {
+    const cell = cellOf(item);
+    if (!cell) return;
+    await grid?.draw(cell);
+    focus(elementId(cell));
   }
 
   function setSort(value: LibrarySort) {
     void settings.save({ 'library.sort': value });
   }
 
+  function setShelves(value: LibraryShelves) {
+    void settings.save({ 'library.view': value });
+  }
+
   function openBook(book: number) {
     view.openBook(book);
   }
 
-  /** 책이면 열고, 작품이면 안으로 들어가 읽던 파일을 고른다. */
-  function openEntry(item: LibraryItem) {
-    if (entryContents(item)) void enter(item);
+  /** 책이면 열고, 작품이나 묶음이면 안으로 들어간다. */
+  function openEntry(item: Entry) {
+    if (isGroup(item) || item.work) void enter(item);
     else openBook(item.book);
   }
 
-  async function enter(item: LibraryItem) {
+  /** 작품이면 읽던 파일을, 묶음이면 첫 칸을 고른다. */
+  async function enter(item: Entry) {
     const cell = document.getElementById(elementId(item))?.closest('li');
     view.enter({ key: entryKey(item), top: cell?.getBoundingClientRect().top ?? 0 });
     closeEntryPanel();
-    const last = items.find(({ book }) => book === item.book);
-    selected = last ? entryKey(last) : null;
+    const first = isGroup(item)
+      ? items[0]
+      : items.find((each) => !isGroup(each) && each.book === item.book);
+    selected = first ? entryKey(first) : null;
     await tick();
     window.scrollTo(0, 0);
-    if (last) await focusEntry(last);
+    if (first) await focusEntry(first);
+    else heading.focus();
   }
 
   /** 들어가 있던 칸으로 나온다. 들어가 있지 않으면 `false`다. */
@@ -317,9 +443,13 @@
     focus(`${id}-details`);
   }
 
-  async function toggleInfo(item: LibraryItem) {
-    const open = item === infoCell;
-    panel = open ? null : item.work ? { work: item.work.work } : { book: item.book };
+  function infoOf(item: Entry) {
+    if (isGroup(item)) return { group: item.shelf.group };
+    return item.work ? { work: item.work.work } : { book: item.book };
+  }
+
+  async function toggleInfo(item: Entry) {
+    panel = item === infoCell ? null : infoOf(item);
     // 패널이 자리를 차지하면 격자의 열이 줄어 보던 책이 화면 밖으로 밀린다.
     await tick();
     document.getElementById(elementId(item))?.scrollIntoView({ block: 'nearest' });
@@ -331,25 +461,25 @@
     panel = from !== undefined && findWork(from) ? { work: from } : null;
   }
 
-  async function closeWork(item: LibraryItem) {
-    panel = null;
+  /** 패널을 닫는다. 연 단추가 이제 없으면 초점을 `item`의 칸에, 그 칸도 없으면 고른 칸에 둔다. */
+  async function closePanel(item: Entry, close: () => void = () => (panel = null)) {
+    close();
     await tick();
-    // 패널을 연 단추가 이제 없을 수 있다.
     await tick();
     if (document.activeElement !== document.body) return;
-    // 작품 안에는 작품의 칸이 없다.
-    await (inside ? keepFocus() : focusEntry(item));
+    if (cellOf(item)) await focusEntry(item);
+    if (document.activeElement === document.body) await keepFocus();
   }
 
-  async function startPicking(target: number | null, first: string[]) {
+  async function startPicking(kind: 'work' | 'group', target: number | null, first: string[]) {
     panel = null;
-    picking = { target, picked: first };
+    picking = { kind, target, picked: first };
     await tick();
     const [item] = picked.length > 0 ? picked : choices;
     if (item) await focusEntry(item);
   }
 
-  function togglePick(item: LibraryItem) {
+  function togglePick(item: Entry) {
     if (!picking) return;
     const key = entryKey(item);
     const rest = picking.picked.filter((each) => each !== key);
@@ -358,24 +488,61 @@
   }
 
   async function stopPicking() {
-    const first = target ?? picked[0] ?? items[0];
+    const first = target ?? (targetGroup && findGroup(targetGroup.group)) ?? picked[0] ?? items[0];
     picking = null;
     await tick();
     const item = inside ? (selectedItem ?? items[0]) : first;
     if (item) await focusEntry(item);
+    // 묶음이 비었거나, 모든 책을 보고 있어 묶음의 칸이 없다.
+    if (document.activeElement === document.body) await keepFocus();
   }
+
+  /** 고른 차례대로 놓은 칸. 작품은 처음 고른 책의 묶음에 들어간다. */
+  const inPickedOrder = () =>
+    (picking?.picked ?? []).flatMap((key) => picked.find((item) => entryKey(item) === key) ?? []);
 
   /** 정할 것이나 알릴 것이 없으면 묻지 않고 더한다. */
   function confirmPicking() {
+    if (picking?.kind === 'group') return confirmPutting();
     const moving = picked.flatMap((item) => moveNotice(item) ?? []);
     const suggested = target ? null : suggestTitle(picked.map(entryTitle));
-    if (target && moving.length === 0) void group('');
-    else grouping = { suggested, moving };
+    const place = workPlaceNotice(picked, groups, (target ?? inPickedOrder()[0])?.group);
+    if (target && moving.length === 0 && !place) void group('');
+    else grouping = { suggested, moving, place };
+  }
+
+  /** 넣을 묶음을 정했고 다른 묶음에서 옮겨 올 책이 없으면 묻지 않고 넣는다. */
+  function confirmPutting() {
+    const moving = groupsOf(picked, groups);
+    if (targetGroup && moving.length === 0) return void put(targetGroup.group);
+    // 고른 책이 모두 이미 든 묶음은 고를 것이 없다.
+    const others = groups.filter(({ group }) => !picked.every((item) => item.group === group));
+    putting = { groups: others, target: targetGroup?.group ?? null, moving };
+  }
+
+  async function put(to: number | string): Promise<'done' | 'too_long'> {
+    if (!picking) return 'done';
+    const books = inPickedOrder().flatMap(entryBooks);
+    let group = to;
+    if (typeof group === 'string') {
+      const created = await library.createGroup(group, books);
+      if (created === 'too_long') return created;
+      if (created === 'failed') return 'done';
+      group = created;
+    } else if (!(await library.putInGroup(group, books))) {
+      return 'done';
+    }
+    const [first] = picking.picked;
+    picking = null;
+    if (!inside) selected = shelves === 'groups' ? groupKey(group) : first;
+    // 어느 묶음에 몇 권이 들었는지 바로 보인다. 모든 책을 보고 있으면 묶음의 칸이 없다.
+    panel = { group };
+    return 'done';
   }
 
   async function group(title: string): Promise<'done' | 'too_long'> {
     if (!picking) return 'done';
-    const books = picked.flatMap(entryBooks);
+    const books = inPickedOrder().flatMap(entryBooks);
     let work = picking.target;
     if (work === null) {
       const created = await library.createWork(title, books);
@@ -386,7 +553,8 @@
       return 'done';
     }
     picking = null;
-    if (!inside) selected = `work-${work}`;
+    const made = findWork(work);
+    if (!inside) selected = made ? entryKey(cellOf(made) ?? made) : workKey(work);
     // 순서를 바로 확인하고 고칠 수 있게 한다.
     panel = { work };
     return 'done';
@@ -405,7 +573,7 @@
     if (!panel) await leavePanel();
   }
 
-  /** 작품 안에서 풀었으면 고른 파일이 서재에 남아 있다. */
+  /** 작품이나 묶음 안에서 풀었으면 고른 책이 서재에 남아 있다. */
   async function dissolved() {
     await leavePanel();
     if (selectedItem) await focusEntry(selectedItem);
@@ -423,8 +591,8 @@
   <div class="place">
     {#if inside}
       <ToolbarButton
-        label={text('library.leave')}
-        title={text('library.leave.tip')}
+        label={leaveLabel}
+        title={text('library.leave.tip', { name: leaveLabel })}
         aria-keyshortcuts="Backspace"
         onclick={leave}
       >
@@ -437,23 +605,29 @@
   </div>
   {#if all.length > 0}
     <span class="count">
-      {inside
+      {insideWork
         ? text('work.files', { count: items.length })
-        : text('library.count', { count: count.toLocaleString('ko') })}
+        : text('library.count', {
+            count: (insideGroup ? entryBooks(insideGroup).length : count).toLocaleString('ko'),
+          })}
     </span>
   {/if}
   <div class="tools">
-    {#if all.length > 0 && sort && !inside}
+    {#if groups.length > 0 && !inside && !picking}
+      <Segments
+        label={text('library.view')}
+        bind:value={() => shelves, setShelves}
+        options={views}
+      />
+    {/if}
+    {#if all.length > 0 && sort && !insideWork}
       <Select label={text('library.sort')} bind:value={() => sort, setSort} options={sorts} />
     {/if}
     <div class="buttons">
-      {#if inside?.work}
-        {const work = $derived(inside.work.work)}
-        <Button
-          aria-expanded={workItem === inside}
-          onclick={() => (panel = workItem === inside ? null : { work })}
-        >
-          {text('work.info')}
+      {#if inside}
+        {const open = $derived(workItem === inside || groupItem === inside)}
+        <Button aria-expanded={open} onclick={() => (panel = open ? null : infoOf(inside))}>
+          {text(insideGroup ? 'group.info' : 'work.info')}
         </Button>
       {:else if all.length > 0 && sort}
         <Button onclick={files.pick}>{text('files.open')}</Button>
@@ -490,13 +664,16 @@
       <BookPanel
         item={infoItem}
         {covering}
-        onclose={closeInfo}
+        onclose={() => void closePanel(infoItem, closeInfo)}
         onremoved={() => void removed()}
         onopen={openBook}
         onrelocate={(book) => void library.relocate(book)}
         ongroup={infoEntry?.work || all.length < 2
           ? undefined
-          : () => void startPicking(null, [entryKey(infoItem)])}
+          : () => void startPicking('work', null, [entryKey(infoItem)])}
+        onput={infoEntry?.work
+          ? undefined
+          : () => void startPicking('group', null, [entryKey(infoItem)])}
       />
     {/key}
   {:else if workItem?.work}
@@ -506,11 +683,23 @@
         item={workItem}
         {work}
         {covering}
-        onclose={() => void closeWork(workItem)}
+        onclose={() => void closePanel(workItem)}
         onopen={openBook}
         onrelocate={(book) => void library.relocate(book)}
         oninfo={(book) => (panel = { book, from: work.work })}
-        onadd={() => void startPicking(work.work, [])}
+        onadd={() => void startPicking('work', work.work, [])}
+        ondissolved={() => void dissolved()}
+        onput={() => void startPicking('group', null, [entryKey(workItem)])}
+      />
+    {/key}
+  {:else if groupItem}
+    {const group = $derived(groupItem.shelf.group)}
+    {#key group}
+      <GroupPanel
+        group={groupItem}
+        {covering}
+        onclose={() => void closePanel(groupItem)}
+        onadd={() => void startPicking('group', group, [])}
         ondissolved={() => void dissolved()}
       />
     {/key}
@@ -530,9 +719,9 @@
     {:else if library.current}
       {#if picking}
         <PickBar
-          target={target ? entryTitle(target) : null}
+          {...pickTexts}
           count={picked.flatMap(entryBooks).length}
-          enough={picked.length > (target ? 0 : 1)}
+          enough={picked.length > (picking.kind === 'group' || target ? 0 : 1)}
           onconfirm={confirmPicking}
           oncancel={() => void stopPicking()}
         />
@@ -545,8 +734,9 @@
         />
       {/if}
       <h2 class={['all', { inside }]} id="{id}-all">
-        {text(inside ? 'library.inside' : 'library.all')}
+        {text(listLabel)}
       </h2>
+      {#if insideGroup && items.length === 0}<p>{text('group.empty')}</p>{/if}
       <!-- 다른 칸 안의 것은 새 격자다. 앞의 격자에서 맞춘 자리와 초점을 이어 쓰지 않는다. -->
       {#key inside && entryKey(inside)}
         <BookGrid
@@ -569,9 +759,9 @@
               selected={!picking && entryKey(item) === selected}
               onselect={() => (selected = entryKey(item))}
               onopen={() => openEntry(item)}
-              onrelocate={() => void relocate(item.book, elementId(item))}
+              onrelocate={() => !isGroup(item) && void relocate(item.book, elementId(item))}
               oninfo={() => void toggleInfo(item)}
-              picked={picking ? picked.includes(item) : undefined}
+              picked={picking ? picking.picked.includes(entryKey(item)) : undefined}
               onpick={() => togglePick(item)}
             />
           {/snippet}
@@ -599,6 +789,9 @@
 
 {#if grouping}
   <GroupDialog {...grouping} onconfirm={group} onclose={() => (grouping = null)} />
+{/if}
+{#if putting}
+  <PutInGroupDialog {...putting} onconfirm={put} onclose={() => (putting = null)} />
 {/if}
 
 <style>
@@ -673,7 +866,7 @@
     white-space: nowrap;
   }
 
-  .tools :global(label) {
+  .tools :global(.row > :first-child) {
     flex: none;
     color: var(--muted);
   }
