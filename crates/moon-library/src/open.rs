@@ -41,7 +41,7 @@ pub use format::EncodingPreview;
 use format::TextSource;
 pub use resume::position_at;
 pub use search::{MAX_HITS, SearchEvent, SearchId};
-pub use shelf::{ContinueCard, LibraryItem, LibraryView};
+pub use shelf::{ContinueCard, LibraryItem, LibraryView, ShelfGroup};
 pub use works::{HiddenWork, NextFile, Volume, WorkItem};
 
 /// 여는 사이에 다른 열기가 책이나 위치를 바꾸면 다시 찾는다. 그 횟수의 상한이다.

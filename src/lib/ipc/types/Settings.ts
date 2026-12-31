@@ -3,6 +3,7 @@ import type { Align } from "./Align";
 import type { Columns } from "./Columns";
 import type { CustomTheme } from "./CustomTheme";
 import type { Font } from "./Font";
+import type { LibraryShelves } from "./LibraryShelves";
 import type { LibrarySort } from "./LibrarySort";
 import type { Margin } from "./Margin";
 import type { ReaderMode } from "./ReaderMode";
@@ -27,7 +28,7 @@ export type Settings = { "reader.mode": ReaderMode, "reader.columns": Columns,
 /**
  * 글자 수(em)
  */
-"typo.max_line": number, "typo.align": Align, "typo.indent": boolean, "theme.name": Theme, "theme.custom": CustomTheme | null, "theme.follow_os": boolean, "theme.light_pair": Theme, "theme.dark_pair": Theme, "library.sort": LibrarySort, 
+"typo.max_line": number, "typo.align": Align, "typo.indent": boolean, "theme.name": Theme, "theme.custom": CustomTheme | null, "theme.follow_os": boolean, "theme.light_pair": Theme, "theme.dark_pair": Theme, "library.sort": LibrarySort, "library.view": LibraryShelves, 
 /**
  * 넓은 창의 서재에서 고른 책의 정보를 오른쪽에 둘지.
  */

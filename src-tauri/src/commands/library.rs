@@ -179,7 +179,7 @@ mod tests {
 
     use moon_library::jobs::JobRunner;
     use moon_library::open::{Event, Opened, Reader};
-    use moon_library::store::{BookId, LibrarySort, WorkId};
+    use moon_library::store::{BookId, GroupId, LibrarySort, WorkId};
     use rusqlite::{Connection, params};
     use serde_json::{Value, json, to_value};
     use tauri::ipc::{Channel, InvokeResponseBody};
@@ -351,6 +351,56 @@ mod tests {
                 "hidden_work": { "title": "연작", "removed": 1 },
             }] })
         );
+    }
+
+    #[test]
+    fn groups_and_what_is_in_them_reach_the_webview() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::new(dir.path()));
+        library.with(|_| Ok(())).unwrap();
+        let books = Arc::new(Reader::new(SharedLibrary(Arc::clone(&library))));
+        let conn = Connection::open(dir.path().join("library.db")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO book (id, title, title_source, added_at) VALUES
+                 (1, '달', 'user', 4), (2, '별', 'user', 3), (3, '해', 'user', 2), (4, '강', 'user', 1);",
+        )
+        .unwrap();
+
+        library
+            .with(|store| {
+                store.create_work("연작", &[BookId(2), BookId(3)])?;
+                store.create_group("밤", &[BookId(3)])?;
+                store.create_group("낮", &[BookId(4)])
+            })
+            .unwrap();
+        library
+            .with(|store| store.take_out_of_group(&[BookId(4)]))
+            .unwrap();
+
+        let view = to_value(list(&books, LibrarySort::Added).unwrap()).unwrap();
+        assert_eq!(
+            view["groups"],
+            json!([{ "group": 2, "title": "낮" }, { "group": 1, "title": "밤" }])
+        );
+        let inside: Vec<_> = view["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| (&item["book"], item.get("group")))
+            .collect();
+        assert_eq!(
+            inside,
+            [
+                (&json!(1), None),
+                (&json!(2), Some(&json!(1))),
+                (&json!(4), None)
+            ]
+        );
+        for volume in view["items"][1]["work"]["volumes"].as_array().unwrap() {
+            assert_eq!(volume["item"].get("group"), None, "작품의 파일에는 없다");
+        }
+        let error = library.with(|store| store.rename_group(GroupId(9), "밤"));
+        assert_eq!(error, Err(AppError::from(ErrorCode::InvalidInput)));
     }
 
     #[test]

@@ -9,8 +9,21 @@ pub struct LibraryView {
     /// 이어 읽기 카드. 읽은 책이 없으면 `null`이다.
     #[serde(rename = "continue")]
     pub last_read: Option<ContinueCard>,
-    /// 부탁한 순서다. 작품은 한 칸이다.
+    /// 부탁한 순서다. 작품은 한 칸이다. 묶음에 든 것도 모두 있다.
     pub items: Vec<LibraryItem>,
+    /// 묶음. 이름 순이고 빈 것도 있다. 하나도 없으면 없다.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ShelfGroup>>", optional)]
+    pub groups: Vec<ShelfGroup>,
+}
+
+/// 서재에서 책을 나눠 보는 묶음. 든 것은 `LibraryItem`의 `group`이 가리킨다.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct ShelfGroup {
+    #[ts(type = "number")]
+    pub group: i64,
+    pub title: String,
 }
 
 /// 마지막으로 읽은 책.
@@ -46,6 +59,10 @@ pub struct LibraryItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hidden_work: Option<HiddenWork>,
+    /// 든 묶음의 번호. 묶음에 들었을 때만 있다. 작품이면 작품이 든 묶음이고, 작품의 파일에는 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub group: Option<i64>,
 }
 
 /// 보이는 책이 한 권뿐이라 칸으로 보이지 않는 작품.
@@ -160,6 +177,16 @@ impl From<open::LibraryView> for LibraryView {
                 chapter: card.chapter.map(|chapter| chapter.expose().clone()),
             }),
             items: view.items.into_iter().map(Into::into).collect(),
+            groups: view.groups.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<open::ShelfGroup> for ShelfGroup {
+    fn from(group: open::ShelfGroup) -> Self {
+        Self {
+            group: group.group.0,
+            title: group.title.expose().clone(),
         }
     }
 }
@@ -175,6 +202,7 @@ impl From<open::LibraryItem> for LibraryItem {
             missing: item.missing,
             work: item.work.map(Into::into),
             hidden_work: item.hidden_work.map(Into::into),
+            group: item.group.map(|group| group.0),
         }
     }
 }

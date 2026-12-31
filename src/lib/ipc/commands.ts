@@ -149,6 +149,31 @@ export function workDissolve(work: number): Promise<void> {
   return invoke('work_dissolve', { work });
 }
 
+/** 서재에 묶음을 만들어 책을 넣고 묶음 번호를 받는다. 다른 묶음에 있던 책은 옮겨 온다. */
+export function groupCreate(title: string, books: number[]): Promise<number> {
+  return invoke<number>('group_create', { title, books });
+}
+
+/** 묶음에 책을 넣는다. 다른 묶음에 있던 책은 옮겨 온다. 작품에 든 책이면 작품이 통째로 들어간다. */
+export function groupPut(group: number, books: number[]): Promise<void> {
+  return invoke('group_put', { group, books });
+}
+
+/** 책을 묶음에서 뺀다. 책은 서재에 남는다. */
+export function groupTakeOut(books: number[]): Promise<void> {
+  return invoke('group_take_out', { books });
+}
+
+/** 묶음의 이름을 고친다. 500자를 넘으면 `input_too_long`으로 거절된다. */
+export function groupRename(group: number, title: string): Promise<void> {
+  return invoke('group_rename', { group, title });
+}
+
+/** 묶음을 푼다. 책과 읽기 기록은 그대로 남는다. */
+export function groupDissolve(group: number): Promise<void> {
+  return invoke('group_dissolve', { group });
+}
+
 /**
  * 책을 읽던 곳에서 연다. 같은 파일을 읽던 다른 책이 있으면 그 책으로 열린다. 어느 책인지 모르면
  * `choose`가 오고, `readerChoose`로 고를 때까지 서재는 그대로다.

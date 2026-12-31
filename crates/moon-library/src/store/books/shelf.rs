@@ -7,8 +7,8 @@ use moon_text::ident::Digest;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    BookId, NOW, PathId, WorkId, delete_book, find_book, find_position, make_primary, move_file,
-    promote_if_needed, work_of, works,
+    BookId, GroupId, NOW, PathId, WorkId, delete_book, find_book, find_position, groups,
+    make_primary, move_file, promote_if_needed, work_of, works,
 };
 use crate::redact::Redacted;
 use crate::store::path_key::path_key;
@@ -37,6 +37,8 @@ pub(crate) struct ShelfRow {
     pub paths: Vec<PathBuf>,
     /// 든 작품과 그 안의 차례.
     pub seat: Option<(WorkId, i64)>,
+    /// 든 묶음. 작품에 든 책이면 `None`이고 작품의 것을 쓴다.
+    pub group: Option<GroupId>,
 }
 
 /// 읽던 곳과 읽는 방법.
@@ -60,7 +62,7 @@ impl Store {
         let mut statement = self.conn.prepare(&format!(
             "SELECT book.id, title, author, file_id, last_opened_at, byte, size, path,
                     work_id, work_order, encoding_override, unwrap_override,
-                    finished_at IS NOT NULL
+                    finished_at IS NOT NULL, group_id
              FROM book
              LEFT JOIN reading_position ON reading_position.book_id = book.id
              LEFT JOIN book_path ON book_path.book_id = book.id
@@ -90,6 +92,7 @@ impl Store {
                 size: row.get(6)?,
                 paths: path.into_iter().collect(),
                 seat: row.get::<_, Option<i64>>(8)?.map(WorkId).zip(row.get(9)?),
+                group: row.get::<_, Option<i64>>(13)?.map(GroupId),
             });
         }
         Ok(books)
@@ -277,6 +280,7 @@ fn take_file(
         promote_if_needed(tx, owner, &[])?;
     } else {
         let work = work_of(tx, owner)?;
+        groups::hand_over(tx, groups::of_book(tx, owner)?, book)?;
         delete_book(tx, owner)?;
         if let Some((work, _)) = work {
             works::dissolve_if_too_small(tx, work)?;
