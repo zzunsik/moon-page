@@ -12,6 +12,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "app_notices",
     "app_take_reader_guide",
     "library_list",
+    "library_book_chapter",
     "library_remove",
     "library_relocate",
     "library_update_meta",

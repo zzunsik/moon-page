@@ -10,6 +10,7 @@
   import Cover from './Cover.svelte';
   import DissolveDialog from './DissolveDialog.svelte';
   import Icon from './Icon.svelte';
+  import ReadingInfo from './ReadingInfo.svelte';
   import SidePanel from './SidePanel.svelte';
   import VolumeList from './VolumeList.svelte';
 
@@ -19,6 +20,8 @@
     covering: boolean;
     onclose: () => void;
     onopen: (book: number) => void;
+    /** 이어 읽을 파일을 다시 찾는다. */
+    onrelocate: (book: number) => void;
     /** 책 한 권의 정보를 본다. */
     oninfo: (book: number) => void;
     onadd: () => void;
@@ -26,7 +29,8 @@
     ondissolved: () => void;
   }
 
-  let { item, work, covering, onclose, onopen, oninfo, onadd, ondissolved }: Props = $props();
+  let { item, work, covering, onclose, onopen, onrelocate, oninfo, onadd, ondissolved }: Props =
+    $props();
 
   const id = $props.id();
   let asking = $state(false);
@@ -60,6 +64,8 @@
       <p>{note}</p>
     </div>
   </div>
+
+  <div class="reading"><ReadingInfo {item} title={work.title} {onopen} {onrelocate} /></div>
 
   <h4 id="{id}-order">{text('work.order')}</h4>
   <VolumeList
@@ -104,6 +110,10 @@
     line-clamp: 3;
     overflow-wrap: anywhere;
     word-break: keep-all;
+  }
+
+  .reading {
+    margin-top: var(--space-16);
   }
 
   h4 {

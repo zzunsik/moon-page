@@ -1,6 +1,6 @@
 <!-- 서재 화면(docs/DESIGN.md 7.6절). -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
   import { markLibrary } from '../perf';
@@ -21,6 +21,7 @@
   import Icon from './Icon.svelte';
   import PickBar from './PickBar.svelte';
   import Select from './Select.svelte';
+  import SelectedBook from './SelectedBook.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
   import ToolbarButton from './ToolbarButton.svelte';
   import WorkPanel from './WorkPanel.svelte';
@@ -48,7 +49,10 @@
   let picking = $state.raw<{ target: number | null; picked: string[] } | null>(null);
   /** 고른 책을 묶기 전에 묻는 중. 묶는 동안 목록이 바뀌어도 물을 때의 값을 보인다. */
   let grouping = $state.raw<{ suggested: string | null; moving: string[] } | null>(null);
+  /** 고른 칸의 이름(`entryKey`). 칸이 초점을 받으면 골라진다. 읽다가 돌아왔으면 읽던 책이다. */
+  let selected = $state(lastRead());
   let heading: HTMLHeadingElement;
+  let body: HTMLDivElement;
   let grid = $state<BookGrid>();
 
   const items = $derived(library.current?.items ?? []);
@@ -74,6 +78,17 @@
   const choices = $derived(picking ? items.filter((item) => item !== target) : items);
   const picked = $derived(choices.filter((item) => picking?.picked.includes(entryKey(item))));
   const covered = $derived(panelOpen && covering);
+  const selectedItem = $derived(items.find((item) => entryKey(item) === selected));
+  /** 고른 책을 보일 자리가 있는 화면인지. 좁은 창에서는 ⋯로 본다. */
+  const hasDetails = $derived(!covering && !picking && items.length > 0);
+  /** 고른 책을 보이는지. 다른 패널이 열려 있으면 그 패널이 자리를 쓴다. */
+  const details = $derived(
+    hasDetails &&
+      panel !== 'settings' &&
+      !infoItem &&
+      !workItem &&
+      (settings.current?.['library.details'] ?? true),
+  );
   // 설정을 읽지 못했으면 기본 정렬로 보인다. 읽기 전에는 정렬을 몰라 기다린다.
   const sort = $derived(
     settings.current?.['library.sort'] ?? (settings.failed ? 'recent' : undefined),
@@ -99,6 +114,16 @@
     await focusBook();
   }
 
+  /** 읽기 화면에서 마지막으로 연 책의 칸. */
+  function lastRead(): string | null {
+    const opened = view.lastBook;
+    const entry =
+      opened === null
+        ? undefined
+        : library.current?.items.find((item) => entryBooks(item).includes(opened));
+    return entry ? entryKey(entry) : null;
+  }
+
   function findWork(work: number): LibraryItem | undefined {
     return items.find((item) => item.work?.work === work);
   }
@@ -112,9 +137,34 @@
 
   // 패널이 열리고 닫히면 격자의 너비가 바뀐다. 그려지기 전에 맞춘다.
   $effect(() => {
-    void panel;
+    void [panel, details];
     grid?.settle();
   });
+
+  // 창이 좁아지면 고른 책 칸과 그 칸을 여는 단추가 사라진다. 거기에 있던 초점을 고른 책으로 옮긴다.
+  // 다른 패널이 열려 있으면 그 패널이 서재를 덮으므로 패널로 옮긴다.
+  let wide = false;
+  $effect.pre(() => {
+    const narrowed = wide && covering;
+    wide = !covering;
+    if (narrowed && document.activeElement !== document.body) void untrack(keepFocus);
+  });
+
+  async function keepFocus() {
+    await tick();
+    // 떠 있는 대화 상자는 닫힐 때 원래 자리로 초점을 돌려준다. 그 자리가 사라졌는지는 닫힌 뒤에 본다.
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog) {
+      dialog.addEventListener('close', () => void keepFocus(), { once: true });
+      return;
+    }
+    const focused = document.activeElement;
+    if (focused !== document.body && !focused?.closest('[inert]')) return;
+    if (covered) body.querySelector<HTMLElement>('aside button')?.focus();
+    else if (selectedItem) await focusEntry(selectedItem);
+    // 칸은 초점을 받으면 골라진다. 고른 책이 없으면 고르지 않는 곳에 둔다.
+    else (document.getElementById(`${id}-continue`) ?? heading)?.focus();
+  }
 
   $effect(() => {
     pickingBooks = picking !== null;
@@ -127,6 +177,7 @@
   async function focusBook() {
     if (focused) return;
     focused = true;
+    selected ??= lastRead();
     await tick();
     const opened = view.lastBook;
     const last = library.current?.continue?.item;
@@ -161,6 +212,22 @@
 
   function openBook(book: number) {
     view.openBook(book);
+  }
+
+  function toggleDetails() {
+    // 다른 패널이 자리를 쓰고 있으면 그 패널을 닫고 보인다.
+    const show = !details;
+    panel = null;
+    if (settings.current?.['library.details'] !== show) {
+      void settings.save({ 'library.details': show });
+    }
+  }
+
+  /** 누른 닫기 단추가 사라지므로 다시 여는 단추로 초점을 옮긴다. */
+  async function closeDetails() {
+    toggleDetails();
+    await tick();
+    focus(`${id}-details`);
   }
 
   async function toggleInfo(item: LibraryItem) {
@@ -228,6 +295,7 @@
       return 'done';
     }
     picking = null;
+    selected = `work-${work}`;
     // 순서를 바로 확인하고 고칠 수 있게 한다.
     panel = { work };
     return 'done';
@@ -273,6 +341,16 @@
         <Button onclick={files.pick}>{text('files.open')}</Button>
         <Button onclick={folder.add}>{text('folder.add')}</Button>
       {/if}
+      {#if hasDetails}
+        <ToolbarButton
+          id="{id}-details"
+          label={text('library.details.toggle')}
+          open={details}
+          onclick={toggleDetails}
+        >
+          {#snippet icon()}<Icon name="panel" size={20} />{/snippet}
+        </ToolbarButton>
+      {/if}
       <ToolbarButton
         label={text('settings.open')}
         open={panel === 'settings'}
@@ -285,7 +363,7 @@
 </header>
 
 <!-- 초점 순서가 머리, 패널, 본문이라 패널이 본문보다 앞에 있다(docs/DESIGN.md 11.1절). -->
-<div class={['body', { covering }]}>
+<div bind:this={body} class={['body', { covering }]}>
   {#if covered}<div class="scrim"></div>{/if}
   {#if panel === 'settings'}
     <SettingsSheet {covering} onclose={() => (panel = null)} />
@@ -296,6 +374,8 @@
         {covering}
         onclose={closeInfo}
         onremoved={() => void removed()}
+        onopen={openBook}
+        onrelocate={(book) => void library.relocate(book)}
         ongroup={infoEntry?.work || items.length < 2
           ? undefined
           : () => void startPicking(null, [entryKey(infoItem)])}
@@ -310,6 +390,7 @@
         {covering}
         onclose={() => void closeWork(workItem)}
         onopen={openBook}
+        onrelocate={(book) => void library.relocate(book)}
         oninfo={(book) => (panel = { book })}
         onadd={() => void startPicking(work.work, [])}
         ondissolved={() => void leavePanel()}
@@ -352,6 +433,10 @@
         labelledby="{id}-all"
         picking={picking !== null}
         opened={infoEntry ?? workItem}
+        {selected}
+        onreach={(item) => {
+          if (!picking) selected = entryKey(item);
+        }}
       >
         {#snippet card(item, place)}
           <BookCard
@@ -359,6 +444,8 @@
             {place}
             buttonId={elementId(item)}
             infoOpen={item === infoEntry || item === workItem}
+            selected={!picking && entryKey(item) === selected}
+            onselect={() => (selected = entryKey(item))}
             onopen={() => openBook(item.book)}
             onrelocate={() => void relocate(item.book, elementId(item))}
             oninfo={() => void toggleInfo(item)}
@@ -376,6 +463,15 @@
       <div class="empty"><p>{text('library.loading')}</p></div>
     {/if}
   </main>
+  <!-- 격자에서 고른 것을 보이므로 격자 다음이다. 초점을 가져가지 않아 화살표로 옮기는 동안에도 그대로 있다. -->
+  {#if details}
+    <SelectedBook
+      item={selectedItem}
+      onopen={openBook}
+      onrelocate={(book) => void library.relocate(book)}
+      onclose={() => void closeDetails()}
+    />
+  {/if}
 </div>
 
 {#if grouping}

@@ -67,6 +67,25 @@ export const screens = [
     height: 300,
   },
   { name: 'library-480', path: '/app.html?library=6', ready: '모든 책', width: 480, height: 360 },
+  // 고른 책. 넓은 창은 오른쪽에 정보를 보이고, 좁은 창은 칸에만 표시한다(#238).
+  {
+    name: 'library-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    until: '읽던 장',
+    // 창보다 긴 화면을 찍으면 창 너비가 잠깐 줄어 정보 칸이 다시 뜬다. 장 이름이 오기 전이 찍히지 않게 다 담는다.
+    width: 960,
+    height: 1500,
+  },
+  {
+    name: 'library-narrow-selected',
+    path: '/app.html?library=6',
+    ready: '모든 책',
+    clicks: [['button', '달빛 정류장 42% · 어제']],
+    width: 800,
+    height: 600,
+  },
   {
     name: 'book-info',
     path: '/app.html?library=6',
@@ -91,6 +110,7 @@ export const screens = [
     ready: '모든 책',
     press: '소금바람 연대기 작품 정보',
     opens: '작품 정보',
+    until: '읽던 장',
   },
   {
     name: 'work-pick',
@@ -144,8 +164,9 @@ export const screens = [
     path: '/app.html?library=6',
     ready: '모든 책',
     dialog: 'F1',
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 720,
+    height: 1200,
   },
   {
     name: 'shortcuts-small',
@@ -162,8 +183,9 @@ export const screens = [
     ready: '모든 책',
     dialog: 'F1',
     clicks: [['button', '키 바꾸기']],
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
     width: 1280,
-    height: 860,
+    height: 1200,
   },
   {
     name: 'shortcuts-waiting',
@@ -355,6 +377,7 @@ const contrastScreens: readonly Screen['name'][] = [
   'error-dialog',
   'settings',
   'library',
+  'library-selected',
   'book-info',
   'work-info',
   'work-pick',

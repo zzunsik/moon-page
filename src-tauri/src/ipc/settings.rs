@@ -134,6 +134,9 @@ pub struct Settings {
     pub theme_dark_pair: Theme,
     #[serde(rename = "library.sort")]
     pub library_sort: LibrarySort,
+    /// 넓은 창의 서재에서 고른 책의 정보를 오른쪽에 둘지.
+    #[serde(rename = "library.details")]
+    pub library_details: bool,
     #[serde(rename = "update.enabled")]
     pub update_enabled: bool,
     /// 바꾼 단축키. 동작 이름과 그 키이고, 바꾼 동작만 있다.
@@ -162,6 +165,7 @@ impl From<store::Settings> for Settings {
             theme_light_pair,
             theme_dark_pair,
             library_sort,
+            library_details,
             update_enabled,
             keys_custom,
         } = from;
@@ -183,6 +187,7 @@ impl From<store::Settings> for Settings {
             theme_light_pair: theme_light_pair.into(),
             theme_dark_pair: theme_dark_pair.into(),
             library_sort: library_sort.into(),
+            library_details,
             update_enabled,
             keys_custom,
         }

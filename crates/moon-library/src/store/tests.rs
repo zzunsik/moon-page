@@ -948,6 +948,26 @@ fn page_turn_animation_is_off_until_turned_on() {
 }
 
 #[test]
+fn library_details_are_shown_until_closed() {
+    let dir = temp_dir();
+    let details = |store: &Store| {
+        let settings = store.settings().expect("설정을 읽지 못했다").settings;
+        serde_json::to_value(settings).expect("JSON이 아니다")["library.details"].clone()
+    };
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(details(&store), json!(true), "저장한 적 없는 설정");
+
+    store
+        .update_settings(&patch(json!({ "library.details": false })))
+        .expect("설정을 바꾸지 못했다");
+    drop(store);
+    let mut store = open(dir.path(), "2026-01-01");
+    assert_eq!(details(&store), json!(false), "닫고 다시 연 설정");
+    let wrong = store.update_settings(&patch(json!({ "library.details": 0 })));
+    assert!(wrong.is_err(), "참·거짓만 받는다: {wrong:?}");
+}
+
+#[test]
 fn text_is_left_aligned_until_justify_is_chosen() {
     let dir = temp_dir();
     let align = |store: &Store| {

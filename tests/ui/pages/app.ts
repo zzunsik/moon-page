@@ -5,6 +5,7 @@ import { MockFonts } from '../../../src/lib/ipc/mock/fonts';
 import {
   manyBooks,
   mockAddFolder,
+  mockBookChapter,
   mockLibrary,
   mockRelocate,
   mockRemove,
@@ -116,6 +117,9 @@ import { themeFromUrl } from './theme-param';
 // &reader_next_file=<코드>  그 명령이 처음 두 번 실패한다. 책의 끝을 펴고 미리 묻는 것과 끝을 넘겨 묻는 것이다
 // &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
 // &library_list=<코드>, &library_relocate=<코드>  그 명령이 처음 한 번 실패한다
+// &chapter_ms={…}     책마다 읽던 장을 몇 밀리초 늦게 알려 줄지(JSON, `{"2":500}`)
+// &library_book_chapter=<코드>  읽던 장을 처음 한 번 알려 주지 못한다
+// 읽던 장을 물은 책은 부른 차례대로 <html data-chapters>에 적는다
 // ?event={…}           시작할 때 온 AppEvent(JSON). 뒤에 올 것은 시험이 창에 app-event 이벤트로 보낸다
 // ?pick=<코드>         파일 열기 대화상자가 그 오류로 끝난다
 // &pick_waits         시험이 창에 pick-go 이벤트를 보낼 때까지 파일 열기 대화상자가 떠 있다
@@ -452,6 +456,15 @@ mockIPC(async (cmd, args) => {
       }
       failOnce(cmd);
       return mockLibrary(shelved(), (args as { sort: LibrarySort }).sort, works);
+    case 'library_book_chapter': {
+      const { book } = args as { book: number };
+      const root = document.documentElement;
+      root.dataset.chapters = JSON.stringify([...JSON.parse(root.dataset.chapters ?? '[]'), book]);
+      const late = JSON.parse(params.get('chapter_ms') ?? '{}') as Record<number, number>;
+      await new Promise((resolve) => setTimeout(resolve, late[book] ?? 0));
+      failOnce(cmd);
+      return mockBookChapter(shelved(), book);
+    }
     case 'library_relocate': {
       record(cmd, args);
       failOnce(cmd);

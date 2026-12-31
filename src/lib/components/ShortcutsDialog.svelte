@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { isChanged } from '../keys/change-keys';
-  import type { Action } from '../keys/key-map';
+  import { shelfKeys, type Action } from '../keys/key-map';
   import { showModal } from '../modal';
   import { keys } from '../state/keys.svelte';
   import { settings } from '../state/settings.svelte';
@@ -66,7 +66,7 @@
   </header>
   <div class="sections">
     {#each keys.current.sections as { section, rows } (section)}
-      <section aria-labelledby="{id}-{section}">
+      <section class={section} aria-labelledby="{id}-{section}">
         <h3 id="{id}-{section}">{text(`keys.section.${section}`)}</h3>
         <dl class={{ editing }}>
           {#if editing}
@@ -106,6 +106,29 @@
         </dl>
       </section>
     {/each}
+    <section class="shelf" aria-labelledby="{id}-shelf">
+      <h3 id="{id}-shelf">{text('keys.section.shelf')}</h3>
+      <dl class={{ editing }}>
+        {#if editing}
+          {#each shelfKeys.flat() as { name, keys: combos } (name)}
+            <div>
+              <dt>{text(`keys.shelf.${name}`)}</dt>
+              <dd>{@render combosOf(combos)}</dd>
+              <dd class="change"><span class="none">{text('change_keys.fixed')}</span></dd>
+            </div>
+          {/each}
+        {:else}
+          {#each shelfKeys as row, i (i)}
+            <div>
+              <dt>{row.map(({ name }) => text(`keys.shelf.${name}`)).join(' · ')}</dt>
+              <dd>
+                {#each row as { name, keys: combos } (name)}{@render combosOf(combos)}{/each}
+              </dd>
+            </div>
+          {/each}
+        {/if}
+      </dl>
+    </section>
   </div>
   <footer>
     {#if editing}
@@ -133,6 +156,7 @@
 <style>
   dialog {
     box-sizing: border-box;
+    container-type: inline-size;
     width: 800px;
     max-width: calc(100vw - 2 * var(--space-24));
     max-height: calc(100vh - 2 * var(--space-24));
@@ -184,6 +208,25 @@
     margin-top: var(--space-16);
     gap: var(--space-16) 36px;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 1fr));
+  }
+
+  /* 두 열이면 서재를 찾기의 빈자리로 올린다. 줄을 더 쓰면 기본 창에서 목록이 스크롤된다. */
+  @container (min-width: calc(43rem + 36px)) {
+    .find {
+      grid-area: 2 / 1;
+    }
+
+    .window {
+      grid-area: 2 / 2 / span 2;
+    }
+
+    .shelf {
+      grid-area: 3 / 1 / span 2;
+    }
+
+    .work {
+      grid-area: 4 / 2;
+    }
   }
 
   h3 {

@@ -74,6 +74,17 @@ export function mockLibrary(
   };
 }
 
+/**
+ * `library_book_chapter` 명령의 목 응답. 28장인 책으로 보고 저장된 진행률이 있는 장을 준다. 책 3은 장 색인이 없다.
+ * 서재에 없는 책이면 거절한다.
+ */
+export function mockBookChapter(books: LibraryItem[], book: number): string | null {
+  const { last_opened_at, progress } = find(books, book);
+  if (last_opened_at === null || book === 3) return null;
+  const chapter = Math.min(28, Math.floor((progress ?? 0) * 28) + 1);
+  return chapter === 12 ? '제12화 막차가 떠난 뒤' : `제${chapter}화 ${chapter}번째 밤`;
+}
+
 /** Rust의 `Reader::library`가 제목을 견주는 값. */
 const titleKey = ({ title, work }: LibraryItem) =>
   (work?.title ?? title).normalize('NFC').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
