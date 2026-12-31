@@ -523,20 +523,28 @@ for (const answer of ['옮기기', '그만두기']) {
   });
 }
 
-for (const [where, keys, action] of [
-  ['다른', ['Escape', 'Tab', 'Enter'], '북마크 목록'],
-  ['같은', ['Escape', 'Enter'], '북마크 추가'],
-] as const) {
-  test(`Esc와 ${where} [바꾸기]의 Enter를 한꺼번에 보내도 새 창이 열린다`, async ({ page }) => {
-    await open(page, '북마크 추가');
-    await Promise.all(keys.map((key) => page.keyboard.press(key)));
+for (const [first, next, title] of [
+  ['북마크 추가 키 바꾸기', '북마크 목록 키 바꾸기', '북마크 목록 키 바꾸기'],
+  ['북마크 추가 키 바꾸기', '북마크 추가 키 바꾸기', '북마크 추가 키 바꾸기'],
+  ['모두 기본값으로', '모두 기본값으로', '단축키를 모두 기본값으로 되돌릴까요?'],
+]) {
+  test(`[${first}] 창을 닫자마자 [${next}]를 눌러도 새 창이 열린다`, async ({ page }) => {
+    await openList(page);
+    await button(page, first).press('Enter');
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    // close 이벤트는 이 함수가 끝난 뒤에 온다. 키를 몰아 보내면 이벤트가 먼저 올 때도 있다.
+    await button(page, next).evaluate((next: HTMLElement) => {
+      [...document.querySelectorAll('dialog')].at(-1)!.close();
+      next.focus();
+      next.click();
+    });
     await settled(page);
-    await expect(dialog(page, action)).toBeVisible();
+    await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
     await expect(page.locator('dialog')).toHaveCount(2);
     // 새 창의 닫기도 듣고, 누른 단추로 돌아온다.
     await closeKeys(page);
     await expect(list(page)).toBeVisible();
-    await expect(button(page, `${action} 키 바꾸기`)).toBeFocused();
+    await expect(button(page, next)).toBeFocused();
   });
 }
 
