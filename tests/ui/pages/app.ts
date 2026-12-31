@@ -137,7 +137,8 @@ import { themeFromUrl } from './theme-param';
 // &work_ms=<밀리초>    작품을 바꾸는 명령이 늦게 끝난다
 // &next_ms=<밀리초>    다음 파일을 늦게 알려 준다
 // &next_first={…}     다음 파일을 처음 물은 답만 물은 때의 것을 `ms`만큼 늦게 주거나 `code`로 실패한다(JSON)
-// &next_late={…}      다음 파일을 몇 번째로 물은 답을, 물은 때의 것으로 몇 밀리초 늦게 줄지(JSON, `{"2":500}`)
+// &next_late={…}      다음 파일을 몇 번째로 물은 답을, 물은 때의 것으로 몇 밀리초 늦게 줄지(JSON, `{"2":500}`).
+//                      go를 적으면 `next_late_2`처럼 차례를 붙인 이름으로 붙잡는다
 // &work_reorder=<코드>  그 명령이 처음 한 번 실패한다
 // &reader_next_file=<코드>  그 명령이 처음 두 번 실패한다. 책의 끝을 펴고 미리 묻는 것과 끝을 넘겨 묻는 것이다
 // &library_waits       시험이 창에 library-go 이벤트를 보낼 때까지 서재를 주지 않는다
@@ -637,10 +638,8 @@ mockIPC(async (cmd, args) => {
         const first = JSON.parse(params.get('next_first') ?? 'null') as MockLateNext | null;
         params.delete('next_first');
         nextAsks += 1;
-        const late = (JSON.parse(params.get('next_late') ?? '{}') as Record<number, number>)[
-          nextAsks
-        ];
-        if (late) await new Promise((done) => setTimeout(done, late));
+        const late = JSON.parse(params.get('next_late') ?? '{}') as Record<number, number | 'go'>;
+        if (late[nextAsks]) await delay(`next_late_${nextAsks}`, late[nextAsks]);
         if (first) await new Promise((done) => setTimeout(done, first.ms));
         if (first?.code) throw { code: first.code, retry: retryable.includes(first.code) };
         return next;
