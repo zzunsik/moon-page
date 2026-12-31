@@ -30,4 +30,8 @@ hidden_work?: HiddenWork,
 /**
  * 든 묶음의 번호. 묶음에 들었을 때만 있다. 작품이면 작품이 든 묶음이고, 작품의 파일에는 없다.
  */
-group?: number, };
+group?: number, 
+/**
+ * 파일이 있는 폴더의 묶음. 그 묶음에 들어 있지 않을 때만 있다. 묶음에서 뺀 책을 되돌릴 곳이다.
+ */
+folder_group?: number, };

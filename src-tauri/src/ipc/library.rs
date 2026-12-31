@@ -24,6 +24,14 @@ pub struct ShelfGroup {
     #[ts(type = "number")]
     pub group: i64,
     pub title: String,
+    /// 바로 위 폴더의 묶음. 폴더의 묶음에만 있을 수 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub parent: Option<i64>,
+    /// 폴더를 추가해 생긴 묶음이면 `true`다. 직접 만든 묶음이면 없다.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub folder: bool,
 }
 
 /// 마지막으로 읽은 책.
@@ -63,6 +71,10 @@ pub struct LibraryItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub group: Option<i64>,
+    /// 파일이 있는 폴더의 묶음. 그 묶음에 들어 있지 않을 때만 있다. 묶음에서 뺀 책을 되돌릴 곳이다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub folder_group: Option<i64>,
 }
 
 /// 보이는 책이 한 권뿐이라 칸으로 보이지 않는 작품.
@@ -187,6 +199,8 @@ impl From<open::ShelfGroup> for ShelfGroup {
         Self {
             group: group.group.0,
             title: group.title.expose().clone(),
+            parent: group.parent.map(|parent| parent.0),
+            folder: group.folder,
         }
     }
 }
@@ -203,6 +217,7 @@ impl From<open::LibraryItem> for LibraryItem {
             work: item.work.map(Into::into),
             hidden_work: item.hidden_work.map(Into::into),
             group: item.group.map(|group| group.0),
+            folder_group: item.folder_group.map(|group| group.0),
         }
     }
 }

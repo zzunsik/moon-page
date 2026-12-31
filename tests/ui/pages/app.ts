@@ -6,11 +6,14 @@ import {
   mockCreateGroup,
   mockDissolveGroup,
   mockFollowWorks,
+  mockPutBack,
   mockPutInGroup,
+  mockRegisterFolder,
   mockRenameGroup,
   mockTakeOut,
   noGroups,
   type MockGroups,
+  type MockTree,
 } from '../../../src/lib/ipc/mock/groups';
 import {
   manyBooks,
@@ -21,6 +24,7 @@ import {
   mockRemove,
   mockUpdateMeta,
   variedBooks,
+  type MockFolder,
 } from '../../../src/lib/ipc/mock/library';
 import {
   finishedCandidates,
@@ -123,6 +127,9 @@ import { themeFromUrl } from './theme-param';
 // &works               책 7, 8, 9를 묶은 작품도 있다
 // &works_missing=<번호>  그 책의 파일이 없다
 // &groups=[["이름",[책…]],…]  그 책을 넣은 묶음이 차례대로 있다(JSON). 작품에 든 책이면 작품이 든다
+// &folders=[["폴더",[책…],[하위 폴더…]],…]  그 폴더를 추가한 서재다(JSON). 하위 폴더도 같은 모양이다
+// &folder_count=<개수>  폴더 하나에 하위 폴더가 그만큼 있고 책을 고루 나눠 넣었다
+// &taken=<번호>        그 책을 묶음에서 뺐다
 // &group_count=<개수>  책을 고루 나눠 넣은 묶음이 그만큼 있다. 열 권에 한 권은 묶음 밖에 둔다
 // &group_ms=<밀리초>   묶음을 바꾸는 명령이 늦게 끝난다
 // &group_create=<코드>, &group_put=<코드>, …  그 명령이 처음 한 번 실패한다
@@ -320,6 +327,20 @@ let shelves: MockGroups = noGroups;
 for (const [title, inside] of JSON.parse(params.get('groups') ?? '[]') as [string, number[]][]) {
   shelves = mockCreateGroup(shelves, works, books, title, inside);
 }
+for (const tree of JSON.parse(params.get('folders') ?? '[]') as MockTree[]) {
+  shelves = mockRegisterFolder(shelves, works, books, tree);
+}
+const folderCount = Number(params.get('folder_count') ?? 0);
+if (folderCount > 0) {
+  const inside = Array.from({ length: folderCount }, (_, at): MockTree => {
+    const own = books.filter((_, i) => i % folderCount === at);
+    return [`지어낸 폴더 ${at + 1}`, own.map(({ book }) => book)];
+  });
+  shelves = mockRegisterFolder(shelves, works, books, ['소설', [], inside]);
+}
+if (params.has('taken')) {
+  shelves = mockTakeOut(shelves, works, books, [Number(params.get('taken'))]);
+}
 const groupCount = Number(params.get('group_count') ?? 0);
 const spread = books.filter((_, i) => i % 10 > 0);
 for (let at = 0; at < groupCount; at += 1) {
@@ -386,7 +407,8 @@ const pauseSearch = () => {
 let cancelFolder = () => {};
 async function addFolder(progress: Channel<FolderProgress>) {
   const waits = Number(params.get('folder_waits') ?? Infinity);
-  const walk = mockAddFolder(JSON.parse(params.get('folder') ?? '{}'));
+  const folder = JSON.parse(params.get('folder') ?? '{}') as MockFolder;
+  const walk = mockAddFolder(folder);
   let step = walk.next();
   for (let count = 0; !step.done; count++) {
     progress.onmessage(step.value);
@@ -403,7 +425,11 @@ async function addFolder(progress: Channel<FolderProgress>) {
     }
     step = walk.next(cancelled);
   }
-  books = shelve(books.length + step.value.added);
+  const { added, cancelled } = step.value;
+  if (added > 0) books = shelve(books.length + added);
+  if (folder.tree && !cancelled) {
+    shelves = mockRegisterFolder(shelves, works, books, folder.tree);
+  }
   return step.value;
 }
 
@@ -583,6 +609,10 @@ mockIPC(async (cmd, args) => {
     case 'group_take_out': {
       const { books: picked } = args as { books: number[] };
       return changeGroups(cmd, args, () => mockTakeOut(shelves, works, books, picked));
+    }
+    case 'group_put_back': {
+      const { books: picked } = args as { books: number[] };
+      return changeGroups(cmd, args, () => mockPutBack(shelves, works, books, picked));
     }
     case 'group_rename': {
       const { group, title } = args as { group: number; title: string };

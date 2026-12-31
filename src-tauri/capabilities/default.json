@@ -29,6 +29,7 @@
     "allow-group-create",
     "allow-group-put",
     "allow-group-take-out",
+    "allow-group-put-back",
     "allow-group-rename",
     "allow-group-dissolve",
     "allow-bookmark-add",

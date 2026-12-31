@@ -19,6 +19,13 @@
   const id = $props.id();
   const group = $derived(library.current?.groups?.find(({ group }) => group === item.group));
 
+  const home = $derived(library.current?.groups?.find(({ group }) => group === item.folder_group));
+
+  async function putBack() {
+    if (await library.putBackInFolder(entryBooks(item)))
+      document.getElementById(`${id}-put`)?.focus();
+  }
+
   async function takeOut() {
     // 누른 단추가 사라지므로 옆의 단추로 초점을 옮긴다.
     if (await library.takeOutOfGroup(entryBooks(item)))
@@ -37,6 +44,11 @@
     {/if}
   </div>
   {#if !group}<p>{text('group.put.note')}</p>{/if}
+  {#if home}
+    <!-- 묶음에서 빼거나 다른 묶음에 넣은 책은 폴더를 다시 추가해도 옮기지 않는다. 되돌리는 길은 여기뿐이다. -->
+    <p class="in">{text('group.folder.of', { title: home.title })}</p>
+    <Button onclick={() => void putBack()}>{text('group.put_back')}</Button>
+  {/if}
 </div>
 
 <style>

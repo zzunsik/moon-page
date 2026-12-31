@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::shelf::checked_title;
-use super::{BookId, GroupId, NOW, WorkId, work_of};
+use super::{BookId, GroupId, NOW, WorkId, folders, work_of};
 use crate::redact::Redacted;
 use crate::store::{Store, StoreError};
 
@@ -15,6 +15,10 @@ use crate::store::{Store, StoreError};
 pub(crate) struct GroupRow {
     pub group: GroupId,
     pub title: Redacted<String>,
+    /// 바로 위 폴더의 묶음.
+    pub parent: Option<GroupId>,
+    /// 폴더를 추가해 생긴 묶음이다.
+    pub folder: bool,
 }
 
 /// 책이나 작품이 든 묶음 칸.
@@ -78,6 +82,33 @@ impl Store {
         Ok(())
     }
 
+    /// 책을 파일이 있는 폴더의 묶음에 넣는다. 사용자가 정한 표시를 지워, 폴더에서 온 책과 같아진다.
+    ///
+    /// 작품에 든 책이면 작품이 통째로 들어간다.
+    ///
+    /// # Errors
+    ///
+    /// - [`StoreError::NoSuchGroup`]: 책의 폴더가 묶음이 아니다.
+    /// - [`StoreError::InvalidMembers`], [`StoreError::NoSuchBook`]: [`Store::create_group`]과 같다.
+    ///
+    /// 오류면 아무것도 바꾸지 않는다.
+    pub fn put_in_folder_group(&mut self, books: &[BookId]) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        check_members(&tx, books)?;
+        let homes = folders::homes(&tx)?;
+        for book in books {
+            let work = work_of(&tx, *book)?.map(|(work, _)| work);
+            let home = homes.of(*book, work).ok_or(StoreError::NoSuchGroup)?;
+            let to = Placement::by_folder(home);
+            match work {
+                Some(work) => to.give_to_work(&tx, work)?,
+                None => to.give_to_book(&tx, *book)?,
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 직접 만든 묶음의 이름을 고친다.
     ///
     /// # Errors
@@ -113,13 +144,15 @@ impl Store {
 
     /// 모든 묶음. 만든 차례다.
     pub(crate) fn groups(&self) -> Result<Vec<GroupRow>, StoreError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT id, title FROM shelf_group ORDER BY id")?;
+        let mut statement = self.conn.prepare(
+            "SELECT id, title, parent_id, path IS NOT NULL FROM shelf_group ORDER BY id",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(GroupRow {
                 group: GroupId(row.get(0)?),
                 title: Redacted::new(row.get(1)?),
+                parent: row.get::<_, Option<i64>>(2)?.map(GroupId),
+                folder: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -127,6 +160,14 @@ impl Store {
 }
 
 impl Placement {
+    /// 폴더를 따라 든 칸.
+    pub(super) fn by_folder(group: GroupId) -> Self {
+        Self {
+            group: Some(group.0),
+            by_user: false,
+        }
+    }
+
     /// `at`번째 열이 `group_id`, 그다음이 `group_by_user`인 줄에서 읽는다.
     pub(super) fn from_row(row: &Row<'_>, at: usize) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -218,13 +259,29 @@ fn made_by_user(conn: &Connection, group: GroupId) -> Result<(), StoreError> {
 
 /// 사용자가 고른 책을 `group`에 넣거나, `None`이면 묶음에서 뺀다. 작품은 통째로 옮긴다.
 fn place(tx: &Connection, books: &[BookId], group: Option<GroupId>) -> Result<(), StoreError> {
-    if books.is_empty() || books.iter().collect::<HashSet<_>>().len() != books.len() {
-        return Err(StoreError::InvalidMembers);
-    }
+    check_members(tx, books)?;
     let to = Placement {
         group: group.map(|group| group.0),
         by_user: true,
     };
+    for book in books {
+        // 묶음에 없는 책을 빼면 할 일이 없다. 표시하면 폴더를 다시 추가해도 묶음에 들어가지 않는다.
+        if group.is_none() && shown_in(tx, *book)?.group.is_none() {
+            continue;
+        }
+        match work_of(tx, *book)? {
+            Some((work, _)) => to.give_to_work(tx, work)?,
+            None => to.give_to_book(tx, *book)?,
+        }
+    }
+    Ok(())
+}
+
+/// 고른 책이 겹치지 않고 모두 서재에 보이는지 본다.
+fn check_members(tx: &Connection, books: &[BookId]) -> Result<(), StoreError> {
+    if books.is_empty() || books.iter().collect::<HashSet<_>>().len() != books.len() {
+        return Err(StoreError::InvalidMembers);
+    }
     for book in books {
         let shown: Option<bool> = tx
             .query_row(
@@ -235,14 +292,6 @@ fn place(tx: &Connection, books: &[BookId], group: Option<GroupId>) -> Result<()
             .optional()?;
         if shown != Some(true) {
             return Err(StoreError::NoSuchBook);
-        }
-        // 묶음에 없는 책을 빼면 할 일이 없다. 표시하면 폴더를 다시 추가해도 묶음에 들어가지 않는다.
-        if group.is_none() && shown_in(tx, *book)?.group.is_none() {
-            continue;
-        }
-        match work_of(tx, *book)? {
-            Some((work, _)) => to.give_to_work(tx, work)?,
-            None => to.give_to_book(tx, *book)?,
         }
     }
     Ok(())

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-group-put-back"
+description = "Enables the group_put_back command without any pre-configured scope."
+commands.allow = ["group_put_back"]
+
+[[permission]]
+identifier = "deny-group-put-back"
+description = "Denies the group_put_back command without any pre-configured scope."
+commands.deny = ["group_put_back"]

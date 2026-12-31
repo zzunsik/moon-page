@@ -4,11 +4,14 @@ import {
   mockCreateGroup,
   mockDissolveGroup,
   mockFollowWorks,
+  mockPutBack,
   mockPutInGroup,
+  mockRegisterFolder,
   mockRenameGroup,
   mockTakeOut,
   noGroups,
   type MockGroups,
+  type MockTree,
 } from './groups';
 import { mockBooks, mockLibrary, mockRemove } from './library';
 import {
@@ -101,4 +104,78 @@ it('Rust가 거절하는 값이면 같은 코드를 던진다', () => {
   expect(() => mockRenameGroup(both, 1, '가'.repeat(501))).toThrow(
     expect.objectContaining({ code: 'input_too_long' }),
   );
+});
+
+// 폴더의 묶음. Rust의 open/tests/folders.rs와 같은 경우를 본다.
+const novels: MockTree = [
+  '소설',
+  [1],
+  [
+    ['판타지', [2]],
+    ['빈 폴더', []],
+  ],
+];
+const placed = (state: MockGroups, all: MockWork[] = []) =>
+  mockLibrary(mockBooks, 'added', all, state).items.map((item) => [
+    item.work ? `work-${item.work.work}` : item.book,
+    item.group,
+    item.folder_group,
+  ]);
+const none = undefined;
+
+it('폴더를 추가하면 책이 있는 폴더마다 묶음이 생기고, 다시 추가해도 그대로다', () => {
+  const added = mockRegisterFolder(noGroups, [], mockBooks, novels);
+  expect(added.groups).toEqual([
+    { group: 1, title: '소설', folder: true },
+    { group: 2, title: '판타지', parent: 1, folder: true },
+  ]);
+  expect(placed(added).slice(-2)).toEqual([
+    [2, 2, none],
+    [1, 1, none],
+  ]);
+  expect(mockRegisterFolder(added, [], mockBooks, novels)).toEqual(added);
+});
+
+it('사용자가 넣거나 뺀 책은 폴더를 다시 추가해도 그대로고, 되돌릴 수 있다', () => {
+  const added = mockRegisterFolder(noGroups, [], mockBooks, novels);
+  const night = mockCreateGroup(added, [], mockBooks, '밤', [1]);
+  const out = mockTakeOut(night, [], mockBooks, [2, 3]);
+  const expected = [
+    [3, none, none],
+    [2, none, 2],
+    [1, 3, 1],
+  ];
+  expect(placed(out).slice(-3)).toEqual(expected);
+  const again = mockRegisterFolder(out, [], mockBooks, novels);
+  expect(placed(again).slice(-3)).toEqual(expected);
+  const back = mockPutBack(again, [], mockBooks, [1, 2]);
+  expect(placed(back)).toEqual(placed(added));
+  expect(back.byUser).toEqual([]);
+  expect(() => mockPutBack(again, [], mockBooks, [1, 3])).toThrow(
+    expect.objectContaining({ code: 'invalid_input' }),
+  );
+});
+
+it('여러 폴더에 걸친 작품은 모두를 담은 폴더로 가고, 폴더 하나를 모르면 가지 않는다', () => {
+  const inside = mockCreateWork([], mockBooks, '연작', [1, 2]);
+  const added = mockRegisterFolder(noGroups, inside, mockBooks, novels);
+  expect(placed(added, inside)).toContainEqual(['work-1', 1, none]);
+  const across = mockCreateWork([], mockBooks, '연작', [2, 3]);
+  const partly = mockRegisterFolder(noGroups, across, mockBooks, novels);
+  expect(placed(partly, across)).toContainEqual(['work-1', none, none]);
+});
+
+it('위 폴더의 묶음을 풀면 하위 폴더의 묶음도 없어지고, 폴더의 묶음은 고칠 수 없다', () => {
+  const added = mockRegisterFolder(noGroups, [], mockBooks, novels);
+  expect(placed(mockDissolveGroup(added, 1)).slice(-2)).toEqual([
+    [2, none, none],
+    [1, none, none],
+  ]);
+  expect(mockDissolveGroup(added, 1).groups).toEqual([]);
+  for (const run of [
+    () => mockRenameGroup(added, 1, '새 이름'),
+    () => mockPutInGroup(added, [], mockBooks, 1, [3]),
+  ]) {
+    expect(run).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+  }
 });

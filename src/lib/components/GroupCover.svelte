@@ -1,13 +1,13 @@
 <!-- 묶음의 표지. 든 책의 작은 표지 네 장을 담은 판이다(docs/DESIGN.md 7.6절). 그림이라 숨긴다. -->
 <script lang="ts">
-  import { entryTitle, type GroupEntry } from '../work-entries';
+  import { entryTitle, itemsIn, type GroupEntry } from '../work-entries';
   import Cover from './Cover.svelte';
 
   let { group }: { group: GroupEntry } = $props();
 </script>
 
 <div class="plate cover" aria-hidden="true">
-  {#each group.items.slice(0, 4) as item (item.book)}
+  {#each itemsIn(group).slice(0, 4) as item (item.book)}
     <Cover
       book={item.work?.work ?? item.book}
       title={entryTitle(item)}

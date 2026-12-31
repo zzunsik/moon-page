@@ -10,7 +10,7 @@ use super::works::{HiddenWork, WorkItem, gather};
 use super::{Databases, OpenError, Reader, Start};
 use crate::nfc::nfc;
 use crate::redact::Redacted;
-use crate::store::{BookId, GroupId, GroupRow, LastRead, LibrarySort, ShelfRow};
+use crate::store::{BookId, GroupId, LastRead, LibrarySort, ShelfRow};
 
 /// 서재 화면이 보이는 것.
 #[derive(Debug)]
@@ -28,6 +28,10 @@ pub struct LibraryView {
 pub struct ShelfGroup {
     pub group: GroupId,
     pub title: Redacted<String>,
+    /// 바로 위 폴더의 묶음.
+    pub parent: Option<GroupId>,
+    /// 폴더를 추가해 생긴 묶음이다. 이름은 폴더의 이름이다.
+    pub folder: bool,
 }
 
 /// 이어 읽기 카드.
@@ -57,6 +61,8 @@ pub struct LibraryItem {
     pub hidden_work: Option<HiddenWork>,
     /// 든 묶음. 작품이면 작품이 든 묶음이고, 작품의 파일 하나하나에는 없다.
     pub group: Option<GroupId>,
+    /// 파일이 있는 폴더의 묶음. 그 묶음에 들어 있지 않을 때만 있다. 묶음에서 뺀 책을 되돌릴 곳이다.
+    pub folder_group: Option<GroupId>,
 }
 
 impl<D: Databases> Reader<D> {
@@ -66,16 +72,32 @@ impl<D: Databases> Reader<D> {
     ///
     /// 저장소를 읽지 못하면 오류다.
     pub fn library(&self, sort: LibrarySort) -> Result<LibraryView, OpenError<D::Error>> {
-        let (rows, works, groups) =
-            self.with_store(|store| Ok((store.shelf(sort)?, store.works()?, store.groups()?)))?;
+        let (rows, works, groups, homes) = self.with_store(|store| {
+            Ok((
+                store.shelf(sort)?,
+                store.works()?,
+                store.groups()?,
+                store.homes()?,
+            ))
+        })?;
         // 파일은 저장소를 놓은 뒤에 본다. 네트워크 드라이브는 오래 걸릴 수 있다.
         let mut entries = gather(rows, works);
+        for entry in &mut entries {
+            entry.item.folder_group = homes
+                .of(entry.item.book, entry.work)
+                .filter(|home| entry.item.group != Some(*home));
+        }
         if sort == LibrarySort::Title {
             entries.sort_by_cached_key(|entry| by_title(entry.item.shown_title()));
         }
         let mut groups: Vec<ShelfGroup> = groups
             .into_iter()
-            .map(|GroupRow { group, title }| ShelfGroup { group, title })
+            .map(|row| ShelfGroup {
+                group: row.group,
+                title: row.title,
+                parent: row.parent,
+                folder: row.folder,
+            })
             .collect();
         groups.sort_by_cached_key(|group| by_title(&group.title));
         let last = entries
@@ -177,6 +199,7 @@ pub(super) fn item_of(row: ShelfRow) -> (LibraryItem, Option<u64>) {
         work: None,
         hidden_work: None,
         group: row.group,
+        folder_group: None,
     };
     (item, size)
 }

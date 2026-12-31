@@ -18,6 +18,7 @@
     entryContents,
     entryKey,
     entryTitle,
+    findGroup,
     groupedShelf,
     groupKey,
     groupsOf,
@@ -27,7 +28,6 @@
     workKey,
     workPlaceNotice,
     type Entry,
-    type GroupEntry,
   } from '../work-entries';
   import BookCard from './BookCard.svelte';
   import BookGrid from './BookGrid.svelte';
@@ -104,13 +104,12 @@
   /** 서재의 모든 책과 작품. */
   const all = $derived(library.current?.items ?? []);
   const groups = $derived(all.length > 0 ? (library.current?.groups ?? []) : []);
+  const grouped = $derived<Entry[]>(library.current ? groupedShelf(library.current) : []);
+  /** 보이는 묶음이 있는지. 책이 없는 폴더의 묶음은 숨는다. */
+  const hasGroups = $derived(all.length > 0 && grouped.some(isGroup));
   const shelves = $derived(settings.current?.['library.view'] ?? 'groups');
   /** 묶음마다 모은 서재. 묶음이 없거나 모든 책을 보기로 했으면 `all`이다. */
-  const shelf = $derived<Entry[]>(
-    library.current && groups.length > 0 && shelves === 'groups'
-      ? groupedShelf(library.current)
-      : all,
-  );
+  const shelf = $derived<Entry[]>(hasGroups && shelves === 'groups' ? grouped : all);
   const path = $derived(view.current.name === 'library' ? view.current.path : []);
   const entered = $derived(
     enteredEntries(
@@ -147,12 +146,7 @@
     typeof panel === 'object' && panel && 'group' in panel ? panel.group : null,
   );
   /** 정보를 보는 묶음. 모든 책을 보고 있어도 있다. */
-  const groupItem = $derived.by(() => {
-    if (infoGroup === null) return undefined;
-    return (
-      shelf.filter(isGroup).find(({ shelf }) => shelf.group === infoGroup) ?? findGroup(infoGroup)
-    );
-  });
+  const groupItem = $derived(infoGroup === null ? undefined : findGroup(grouped, infoGroup));
   /** 책을 더할 작품. */
   const target = $derived(
     picking?.kind === 'work' && picking.target !== null ? findWork(picking.target) : undefined,
@@ -172,11 +166,13 @@
       const message = targetGroup
         ? text('group.pick.add', { title: targetGroup.title })
         : text('group.pick');
-      return { label: text('group.put'), message, confirm: text('group.put') };
+      const name = targetGroup?.title;
+      return { label: text('group.put'), message, name, confirm: text('group.put') };
     }
     return {
       label: text('work.group'),
       message: target ? text('work.pick.add', { title: entryTitle(target) }) : text('work.pick'),
+      name: target && entryTitle(target),
       confirm: text(target ? 'work.pick.add.confirm' : 'work.pick.group'),
     };
   });
@@ -230,6 +226,16 @@
     if (arrived) void untrack(keepFocus);
   });
 
+  // 폴더를 추가하면 보던 책이 폴더의 묶음 안으로 들어가 칸이 사라진다. 거기 있던 초점을 그 묶음으로 옮긴다.
+  // 안으로 들어가거나 나올 때는 `enter`와 `leave`가 옮긴다.
+  let shown: { items: Entry[]; place: string } | undefined;
+  $effect.pre(() => {
+    const now = { items, place: `${picking !== null} ${path.map(({ key }) => key).join()}` };
+    const regrouped = shown && shown.items !== now.items && shown.place === now.place;
+    shown = now;
+    if (regrouped && document.activeElement?.closest('main li')) void untrack(keepFocus);
+  });
+
   async function load(sort: LibrarySort) {
     // 방금 읽은 책의 진행률이 나오게 한다.
     await lastBookWritten();
@@ -260,12 +266,6 @@
 
   function findWork(work: number): LibraryItem | undefined {
     return all.find((item) => item.work?.work === work);
-  }
-
-  /** 묶음별로 보고 있지 않을 때의 묶음 한 칸. */
-  function findGroup(group: number): GroupEntry | undefined {
-    const shelf = groups.find((each) => each.group === group);
-    return shelf && { shelf, items: all.filter((item) => item.group === group) };
   }
 
   const elementId = (item: Entry) => `${id}-${entryKey(item)}`;
@@ -306,8 +306,11 @@
     }
     const focused = document.activeElement;
     if (focused !== document.body && !focused?.closest('[inert]')) return;
+    // 고른 책이 묶음 안으로 들어갔으면 그 묶음의 칸으로 간다.
+    const chosen = selectedItem ?? all.find((item) => entryKey(item) === selected);
+    const cell = chosen && cellOf(chosen);
     if (covered) body.querySelector<HTMLElement>('aside button')?.focus();
-    else if (selectedItem) await focusEntry(selectedItem);
+    else if (cell) await focusEntry(cell);
     // 칸은 초점을 받으면 골라진다. 고른 책이 없으면 고르지 않는 곳에 둔다.
     else (document.getElementById(`${id}-continue`) ?? heading)?.focus();
   }
@@ -493,7 +496,8 @@
   }
 
   async function stopPicking() {
-    const first = target ?? (targetGroup && findGroup(targetGroup.group)) ?? picked[0] ?? items[0];
+    const first =
+      target ?? (targetGroup && findGroup(grouped, targetGroup.group)) ?? picked[0] ?? items[0];
     picking = null;
     await tick();
     const item = inside ? (selectedItem ?? items[0]) : first;
@@ -520,8 +524,10 @@
   function confirmPutting() {
     const moving = groupsOf(picked, groups);
     if (targetGroup && moving.length === 0) return void put(targetGroup.group);
-    // 고른 책이 모두 이미 든 묶음은 고를 것이 없다.
-    const others = groups.filter(({ group }) => !picked.every((item) => item.group === group));
+    // 고른 책이 모두 이미 든 묶음은 고를 것이 없다. 폴더의 묶음에는 직접 넣지 못한다.
+    const others = groups.filter(
+      ({ group, folder }) => !folder && !picked.every((item) => item.group === group),
+    );
     putting = { groups: others, target: targetGroup?.group ?? null, moving };
   }
 
@@ -619,7 +625,7 @@
     </span>
   {/if}
   <div class="tools">
-    {#if groups.length > 0 && !inside && !picking}
+    {#if hasGroups && !inside && !picking}
       <Segments
         label={text('library.view')}
         bind:value={() => shelves, setShelves}

@@ -10,9 +10,9 @@
   import { isActivation, notePress } from '../reader/press';
   import { text } from '../strings/ko';
   import {
-    entryBooks,
     entryKey,
     entryTitle,
+    groupStatus,
     isGroup,
     isReading,
     workStatus,
@@ -100,7 +100,7 @@
   </span>
   <span class="title" {title}>{title}</span>
   {#if group}
-    <span class="status">{text('group.status', { count: entryBooks(group).length })}</span>
+    <span class="status">{groupStatus(group)}</span>
   {:else if book?.missing}
     <span class="status warning">
       {#if work}{@render badge()}{/if}{text('library.status.missing')}

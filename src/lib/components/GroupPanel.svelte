@@ -1,8 +1,9 @@
-<!-- 묶음 정보 패널(docs/DESIGN.md 7.6절, LIB-13). 이름을 고치고, 책을 더하고, 묶음을 푼다. -->
+<!-- 묶음 정보 패널(docs/DESIGN.md 7.6절, LIB-13). 이름을 고치고, 책을 더하고, 묶음을 푼다. 폴더의
+  묶음은 풀기만 한다. -->
 <script lang="ts">
   import { library } from '../state/library.svelte';
   import { text } from '../strings/ko';
-  import { entryBooks, type GroupEntry } from '../work-entries';
+  import { groupStatus, type GroupEntry } from '../work-entries';
   import Button from './Button.svelte';
   import DissolveDialog from './DissolveDialog.svelte';
   import Icon from './Icon.svelte';
@@ -26,7 +27,7 @@
   let error = $state<string | null>(null);
   let saving = false;
   let asking = $state(false);
-  let input: TextField;
+  let input = $state<TextField>();
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -41,7 +42,7 @@
 
   function fail(message: string) {
     error = message;
-    input.focus();
+    input?.focus();
   }
 
   async function dissolve() {
@@ -50,30 +51,42 @@
 </script>
 
 <SidePanel title={text('group.info')} width={400} {covering} {onclose}>
-  <h3>{group.shelf.title}</h3>
-  <p>{text('group.status', { count: entryBooks(group).length })}</p>
+  <h3>{group.title}</h3>
+  <p>{groupStatus(group)}</p>
 
-  <form onsubmit={save}>
-    <TextField
-      bind:this={input}
-      bind:value={title}
-      label={text('group.title')}
-      {error}
-      oninput={() => (error = null)}
-    />
-    <div class="save"><Button type="submit" kind="primary">{text('book.save')}</Button></div>
-  </form>
+  {#if group.shelf.folder}
+    <p class="note">{text('group.folder.note')}</p>
+  {:else}
+    <form onsubmit={save}>
+      <TextField
+        bind:this={input}
+        bind:value={title}
+        label={text('group.title')}
+        {error}
+        oninput={() => (error = null)}
+      />
+      <div class="save"><Button type="submit" kind="primary">{text('book.save')}</Button></div>
+    </form>
+  {/if}
 
   <div class="actions">
-    <Button onclick={onadd}><Icon name="plus" />{text('group.add')}</Button>
-    <Button kind="ghost" onclick={() => (asking = true)}>{text('group.dissolve')}</Button>
+    {#if !group.shelf.folder}
+      <Button onclick={onadd}><Icon name="plus" />{text('group.add')}</Button>
+    {/if}
+    <Button kind={group.shelf.folder ? 'normal' : 'ghost'} onclick={() => (asking = true)}>
+      {text('group.dissolve')}
+    </Button>
   </div>
 </SidePanel>
 
 {#if asking}
   <DissolveDialog
     kind="group"
-    title={group.shelf.title}
+    title={group.title}
+    notes={[
+      group.folders > 0 && text('group.dissolve.folders', { count: group.folders }),
+      group.shelf.folder === true && text('group.dissolve.again'),
+    ].filter((note) => note !== false)}
     onconfirm={() => void dissolve()}
     onclose={() => (asking = false)}
   />
@@ -98,6 +111,11 @@
     margin: var(--space-4) 0 0;
     color: var(--muted);
     font-size: var(--ui-sm);
+  }
+
+  .note {
+    margin-top: var(--space-16);
+    word-break: keep-all;
   }
 
   form {

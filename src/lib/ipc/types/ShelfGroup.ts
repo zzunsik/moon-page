@@ -3,4 +3,12 @@
 /**
  * 서재에서 책을 나눠 보는 묶음. 든 것은 `LibraryItem`의 `group`이 가리킨다.
  */
-export type ShelfGroup = { group: number, title: string, };
+export type ShelfGroup = { group: number, title: string, 
+/**
+ * 바로 위 폴더의 묶음. 폴더의 묶음에만 있을 수 있다.
+ */
+parent?: number, 
+/**
+ * 폴더를 추가해 생긴 묶음이면 `true`다. 직접 만든 묶음이면 없다.
+ */
+folder?: boolean, };

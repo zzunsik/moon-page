@@ -74,6 +74,8 @@ impl<D: Databases> Reader<D> {
 /// 서재의 한 칸과, 이어 읽기 카드를 고르는 데 쓰는 값.
 pub(super) struct Entry {
     pub item: LibraryItem,
+    /// 책이 든 작품. 한 권만 보여 보통 책으로 보이는 작품도 있다.
+    pub work: Option<WorkId>,
     /// 칸에 든 책 가운데 마지막으로 읽은 때.
     pub last_opened_at: Option<i64>,
     /// 이어 읽을 책에서 읽던 곳.
@@ -149,6 +151,7 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
         })
         .collect();
     let mut item = volumes[current].item.clone();
+    let id = work.as_ref().map(|work| work.work);
     if let Some(work) = &work {
         item.group = work.group;
     }
@@ -177,6 +180,7 @@ fn entry(rows: Vec<ShelfRow>, work: Option<WorkRow>) -> Entry {
     }
     Entry {
         item,
+        work: id,
         last_opened_at,
         reading,
     }

@@ -8,8 +8,12 @@ import { text } from './strings/ko';
 /** 묶음 한 칸(LIB-13). */
 export interface GroupEntry {
   shelf: ShelfGroup;
-  /** 든 책과 작품. 서재의 정렬을 따른다. */
-  items: LibraryItem[];
+  /** 보이는 이름. 책 없이 하위 폴더 하나만 든 폴더는 "가 / 나"로 줄인다. 이때 `shelf`는 "가"다. */
+  title: string;
+  /** 하위 폴더의 묶음(이름 순)과, 그 뒤의 책과 작품(서재의 정렬). */
+  items: Entry[];
+  /** 함께 풀리는 하위 폴더의 묶음. 책이 없어 보이지 않는 것은 세지 않는다. */
+  folders: number;
 }
 
 /** 서재의 한 칸. 책, 작품, 묶음 가운데 하나다. */
@@ -19,12 +23,49 @@ export function isGroup(entry: Entry): entry is GroupEntry {
   return 'shelf' in entry;
 }
 
-/** 묶음마다 한 칸으로 모은 서재. 묶음이 앞이고, 묶음에 들지 않은 것이 뒤다. */
+/** 묶음마다 한 칸으로 모은 서재. 묶음이 앞이고, 묶음에 들지 않은 것이 뒤다. 책이 없는 폴더의 묶음은 뺀다. */
 export function groupedShelf({ items, groups = [] }: LibraryView): Entry[] {
   const inside = new Map(groups.map(({ group }) => [group, [] as LibraryItem[]]));
   const rest: LibraryItem[] = [];
   for (const item of items) ((item.group && inside.get(item.group)) || rest).push(item);
-  return [...groups.map((shelf) => ({ shelf, items: inside.get(shelf.group)! })), ...rest];
+  const below = new Map<number | undefined, ShelfGroup[]>();
+  for (const shelf of groups) below.set(shelf.parent, [...(below.get(shelf.parent) ?? []), shelf]);
+
+  const gather = (parent?: number): GroupEntry[] =>
+    (below.get(parent) ?? []).flatMap((shelf) => {
+      const folders = gather(shelf.group);
+      const books = inside.get(shelf.group)!;
+      const count = folders.reduce((count, each) => count + 1 + each.folders, 0);
+      if (shelf.folder && books.length === 0) {
+        if (folders.length === 0) return [];
+        const [only] = folders;
+        const title = text('group.nested', { outer: shelf.title, inner: only.title });
+        if (folders.length === 1) return [{ shelf, title, items: only.items, folders: count }];
+      }
+      return [{ shelf, title: shelf.title, items: [...folders, ...books], folders: count }];
+    });
+  return [...gather(), ...rest];
+}
+
+/** 서재에서 번호가 `group`인 묶음의 칸. 다른 묶음 안에 있어도 찾는다. */
+export function findGroup(entries: readonly Entry[], group: number): GroupEntry | undefined {
+  for (const entry of entries) {
+    if (!isGroup(entry)) continue;
+    const found = entry.shelf.group === group ? entry : findGroup(entry.items, group);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** "폴더 · 12권"이나 "묶음 · 12권". */
+export function groupStatus(group: GroupEntry): string {
+  const count = entryBooks(group).length;
+  return text(group.shelf.folder ? 'group.status.folder' : 'group.status', { count });
+}
+
+/** 묶음과 그 하위 폴더에 든 책과 작품. */
+export function itemsIn(group: GroupEntry): LibraryItem[] {
+  return group.items.flatMap((entry) => (isGroup(entry) ? itemsIn(entry) : [entry]));
 }
 
 /** 서재의 칸을 가리키는 이름. 작품은 이어 읽을 책이 바뀌어도 그대로다. */
@@ -37,7 +78,7 @@ export const workKey = (work: number) => `work-${work}`;
 
 /** 칸에 보이는 제목. */
 export function entryTitle(entry: Entry): string {
-  return isGroup(entry) ? entry.shelf.title : (entry.work?.title ?? entry.title);
+  return isGroup(entry) ? entry.title : (entry.work?.title ?? entry.title);
 }
 
 /** 칸에 든 책의 번호. */

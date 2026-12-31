@@ -29,6 +29,12 @@ pub async fn group_take_out(app: AppHandle, books: Vec<i64>) -> Result<(), AppEr
     with_store(app, move |store| store.take_out_of_group(&ids(books))).await
 }
 
+/// 책을 파일이 있는 폴더의 묶음으로 되돌린다. 작품에 든 책이면 작품이 통째로 움직인다.
+#[tauri::command]
+pub async fn group_put_back(app: AppHandle, books: Vec<i64>) -> Result<(), AppError> {
+    with_store(app, move |store| store.put_in_folder_group(&ids(books))).await
+}
+
 /// 묶음의 이름을 고친다.
 #[tauri::command]
 pub async fn group_rename(app: AppHandle, group: i64, title: String) -> Result<(), AppError> {

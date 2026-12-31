@@ -91,6 +91,7 @@ pub fn run() {
             commands::group::group_create,
             commands::group::group_put,
             commands::group::group_take_out,
+            commands::group::group_put_back,
             commands::group::group_rename,
             commands::group::group_dissolve,
             commands::bookmark::bookmark_add,

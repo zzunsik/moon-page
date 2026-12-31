@@ -164,3 +164,25 @@ test('묶음 50개로 나눈 1,000권의 서재를 열고 옮겨 다닐 때 책�
   const left = await costOf(browser, page, () => page.keyboard.press('Backspace'));
   expectWithin('나오기', left, { layouts: 40, restyled: 5000 });
 });
+
+test('폴더 1,000개로 나눈 1,000권의 서재를 열고 들어갈 때 폴더마다 일하지 않는다', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(slowTest);
+  const cells = page.locator('main li');
+  const opened = await costOf(browser, page, async () => {
+    await page.goto('/app.html?library=1000&varied&folder_count=1000');
+    await expect(page.getByText('폴더 · 1000권').first()).toBeVisible(ready);
+    await page.evaluate(() => document.fonts.ready);
+  });
+  expectWithin('열기', opened, { layouts: 40, restyled: 5000 });
+  await page.locator('[data-entry="group-1"] .open').focus();
+  const entered = await costOf(browser, page, () => page.keyboard.press('Enter'));
+  expectWithin('들어가기', entered, { layouts: 40, restyled: 5000 });
+  await expect(cells.first()).toHaveAttribute('aria-setsize', '1000');
+  await pressEach(browser, page, ['ArrowRight', 'ArrowDown', 'End', 'ArrowUp', 'Home']);
+  expect(await cells.count(), '만든 칸').toBeLessThan(100);
+  const left = await costOf(browser, page, () => page.keyboard.press('Backspace'));
+  expectWithin('나오기', left, { layouts: 40, restyled: 5000 });
+});

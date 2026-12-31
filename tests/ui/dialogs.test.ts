@@ -126,6 +126,15 @@ const onShelf: Record<string, Case> = {
     },
     title: '묶음을 풀까요?',
   },
+  '하위 폴더가 있는 폴더의 묶음 풀기': {
+    path: `${shelf}&folders=${encodeURIComponent('[["소설",[1],[["판타지",[4,6]]]]]')}`,
+    ready: '폴더 · 3권',
+    open: async (page) => {
+      await button(page, '소설 묶음 정보').click();
+      await button(page, '묶음 풀기').click();
+    },
+    title: '묶음을 풀까요?',
+  },
 };
 
 const onReader: Record<string, Case> = {
