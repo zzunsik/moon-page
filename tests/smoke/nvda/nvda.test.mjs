@@ -59,6 +59,7 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     assert.equal(bringToFront(), 'True');
     // 켠 직후의 키는 아무 말 없이 지나가기도 한다.
     for (let i = 0; i < 10 && !(await nvda.lastSpokenPhrase()); i++) await nvda.next();
+    await enterDocument();
   });
   after(() =>
     cleanUp(
@@ -74,6 +75,22 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     const locator = By.xpath(`//button[normalize-space()='${text(key)}']`);
     const button = await app.driver.wait(until.elementLocated(locator), 15_000, `없다: ${key}`);
     await button.click();
+  }
+
+  /**
+   * NVDA의 초점을 웹 문서 안에 둔다. 켠 직후에는 초점이 아직 문서 밖에 있을 때가 많고, 그때는 장 제목을 다르게 나눠
+   * 읽는다(#273). 서랍을 열어 문서 안의 요소를 읽는지 보고, 서랍과 막대를 도로 닫는다.
+   */
+  async function enterDocument() {
+    await press('Control+t');
+    const heard = await nvda.lastSpokenPhrase();
+    console.log(`문서에 들어가며 읽은 말: ${heard}`);
+    assert.ok(heard.includes('정류장, dialog'), `서랍을 읽지 않았다: ${heard}`);
+    for (const css of ['aside', '[role="toolbar"]']) {
+      await press('Escape');
+      const gone = () => app.driver.executeScript(`return !document.querySelector('${css}')`);
+      await app.driver.wait(gone, 5_000, `닫히지 않았다: ${css}`);
+    }
   }
 
   /** `action`을 하는 동안 NVDA가 말한 것. NVDA가 숫자 뒤에 넣는 빈칸은 뺀다. */
@@ -105,11 +122,10 @@ describe('NVDA가 읽는 말', { skip: !ci }, () => {
     const phrases = await spoken(t, async () => {
       for (let i = 0; i < 4; i++) await nvda.next();
     });
-    // 장 제목은 "제1화"와 이름이 두 줄이라 남은 한 줄을 먼저 읽는다.
-    const rest = `heading, level 2, ${chapters[0].slice(4)}`;
+    // 제목은 앞에서 한 번에 읽었다.
     assert.deepEqual(
       phrases,
-      [rest, ...paragraphs.slice(0, 3)].map((phrase) => phrase.replace(/\s/g, '')),
+      paragraphs.slice(0, 4).map((phrase) => phrase.replace(/\s/g, '')),
     );
   });
 
