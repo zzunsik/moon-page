@@ -716,6 +716,7 @@ flowchart TD
   3. 꼭 필요한 동작(다음 쪽, 이전 쪽, 도구 막대, 파일 위로, 아래로)에 키가 하나도 없으면 기본 키를 가져간 동작에서 돌려받는다.
 - 다른 키를 바꿀 때 `keys.custom`의 모르는 동작은 지우지 않는다. 더 새 버전에서 고른 키일 수 있다(`src/lib/state/keys.svelte.ts`).
 - 웹뷰는 바꾼 값을 화면에 바로 얹고, 저장은 앞의 응답이 온 뒤에 차례로 보낸다. 응답을 기다리는 값은 계속 얹어 두므로 이어서 바꾸는 동안 옛 값이 보이지 않는다. 저장하지 못한 값만 되돌린다.
+- `keys.custom`은 값 하나에 모든 동작의 키가 들어 있다. 미리 만들어 둔 값을 차례로 보내면 저장하지 못한 앞의 키가 뒤의 저장에 실린다(#268). 그래서 키를 바꿀 때는 값이 아니라 할 일(넣기, 빼기, 바꾸기, 되돌리기)을 줄 세우고, 보낼 차례에 저장된 키에서 새 값을 만든다(`src/lib/keys/change-keys.ts`의 `redo`). 뺄 키가 없거나, 묻지 않은 동작의 키를 빼앗거나, 꼭 필요한 동작의 키가 비거나, 키가 여덟 개를 넘으면 보내지 않고 알린다.
 - 주요 키: `reader.mode`, `reader.columns`(auto·1·2), `reader.turn_animation`(기본값 끔), `typo.font`, `typo.size`, `typo.line_height`, `typo.paragraph_spacing`, `typo.margin`, `typo.max_line`, `typo.align`, `typo.indent`, `theme.name`, `theme.custom`, `theme.follow_os`, `theme.light_pair`, `theme.dark_pair`, `library.sort`, `update.enabled`, `keys.custom`, `window.state`. `window.state`는 사용자가 고르는 설정이 아니다. `settings_get`에 나오지 않고 `settings_set`으로 바꿀 수 없다(6.6절).
 
 ### 6.4 마이그레이션 규칙
@@ -1240,3 +1241,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-29: #216 반영. 4.2에 목차나 검색으로 옮기거나 막대와 패널을 닫은 뒤 읽는 곳을 옮기는 방법을 적음.
 - 2026-12-30: #228 반영. 6.5의 `upgrade_from_released`를 실제 시험 이름으로 고치고, 판 2의 시험 DB를 적음.
 - 2026-12-30: #227 반영. 2.4에 바꾼 단축키를 합치는 곳, 6.3에 `keys.custom`의 모양과 Rust가 보는 것, 합치는 순서를 적음.
+- 2026-12-31: #268 반영. 6.3에 이어서 바꾼 키를 저장하는 방법을 적음.

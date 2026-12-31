@@ -186,6 +186,9 @@ export const ko = {
   'font_unusable.title': '고른 글꼴을 쓸 수 없어 마루 부리로 보입니다.',
   'font_unusable.action': '설정에서 글꼴 파일을 다시 불러오세요.',
 
+  'keys_reverted.title': '앞의 키를 저장하지 못해 이어서 바꾼 키도 되돌렸습니다.',
+  'keys_reverted.action': '지금 키를 확인하고 다시 바꾸세요.',
+
   'files.open': '파일 열기',
   'files.drop': '놓으면 서재에 넣습니다.',
   'files.added': '{count}권을 넣었습니다.',

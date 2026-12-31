@@ -95,6 +95,16 @@ class Alerts {
     return () => this.close(alert);
   }
 
+  /** 앞의 키를 저장하지 못해, 그 키에 기대어 바꾼 것도 되돌렸음을 알린다. */
+  showKeysReverted(): void {
+    this.#add('dialogs', {
+      id: 'keys_reverted',
+      title: text('keys_reverted.title'),
+      action: text('keys_reverted.action'),
+      primary: null,
+    });
+  }
+
   close(alert: Alert): void {
     this.dialogs = this.dialogs.filter((each) => each !== alert);
     this.bands = this.bands.filter((each) => each !== alert);
