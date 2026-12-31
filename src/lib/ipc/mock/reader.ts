@@ -416,8 +416,14 @@ export function mockBook(name: string, { encoding = 'UTF-8', unwrap = true }: Re
     const next = paragraphs.findIndex((each) => endOf(each) > byte);
     const para = next < 0 ? paragraphs.length - 1 : next;
     const { b, t } = paragraphs[para];
+    // 글자마다 앞에서부터 세면 줄이 수천 개인 문단의 끝에서 몇 초가 걸린다(#282). 반씩 좁혀 찾는다.
     let ch = 0;
-    while (ch < t.length && b + startOf(paragraphs[para], ch + 1) <= byte) ch += 1;
+    let end = t.length;
+    while (ch < end) {
+      const middle = Math.ceil((ch + end) / 2);
+      if (b + startOf(paragraphs[para], middle) <= byte) ch = middle;
+      else end = middle - 1;
+    }
     return { segment, para, ch };
   };
   const place = (byte: number): SegmentAt =>
