@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { mockBook, type Reading } from '../../src/lib/ipc/mock/reader';
 import type { Settings } from '../../src/lib/ipc/types/Settings';
 import { focusReturned } from './reading';
-import { expect, test } from './screens';
+import { answer, expect, test } from './screens';
 
 // 이보다 좁은 창에서는 옆 패널이 본문과 배너를 덮어 배너를 누를 수 없다(#31).
 test.use({ viewport: { width: 1200, height: 720 } });
@@ -297,11 +297,12 @@ test('바꾸는 동안 장을 고르면 새 글의 그 장으로 간다', async 
 });
 
 test('바꾸는 동안 넘긴 쪽 때문에 옛 글의 자리를 저장하지 않는다', async ({ page }) => {
-  await openBook(page, 'short&at=5000&detected=GBK&change_ms=400');
+  await openBook(page, 'short&at=5000&detected=GBK&change_ms=go');
   await pick(page, '유니코드(UTF-8)');
   await expect.poll(async () => (await calls(page)).length, '바꾸는 중이다').toBe(2);
   await body(page).focus();
   await page.keyboard.press('PageDown');
+  await answer(page, 'change_ms');
   await expectAt(page, 5000);
   expect(await savedByte(page)).toBe(5000);
 });
@@ -333,9 +334,10 @@ test('미리보기를 읽지 못하면 알리고, 다시 시도할 수 있다', 
 test('미리보기를 기다리는 동안 또 누르거나 서재로 나가도 대화 상자가 따로 뜨지 않는다', async ({
   page,
 }) => {
-  await openBook(page, 'short&detected=GBK&preview_ms=400&library=3&open=1');
+  await openBook(page, 'short&detected=GBK&preview_ms=go&library=3&open=1');
   await change(page).click();
   await change(page).click();
+  await answer(page, 'preview_ms');
   await expect(dialog(page)).toBeVisible();
   expect(await calls(page)).toHaveLength(1);
   await page.keyboard.press('Escape');
@@ -343,7 +345,7 @@ test('미리보기를 기다리는 동안 또 누르거나 서재로 나가도 �
   await change(page).click();
   await page.keyboard.press('Control+w');
   await expect(page.getByRole('heading', { name: '서재' })).toBeVisible();
-  await page.waitForTimeout(600);
+  await answer(page, 'preview_ms');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 });
 
@@ -377,7 +379,7 @@ test('새 판에서도 확인하기 전에 고른 인코딩으로 북마크의 �
 });
 
 test('북마크의 글을 고치는 동안에도 읽고, 다 고치면 목록이 새 글이 된다', async ({ page }) => {
-  await openBook(page, 'short&detected=GBK&marks=1500&rewrite_ms=600');
+  await openBook(page, 'short&detected=GBK&marks=1500&rewrite_ms=go');
   await page.keyboard.press('Control+Shift+B');
   await pick(page, '유니코드(UTF-8)');
   await expectAt(page, 0);
@@ -386,6 +388,7 @@ test('북마크의 글을 고치는 동안에도 읽고, 다 고치면 목록이
   const written = mockBook('short').snippet({ seg: segment.start, para, ch }).slice(0, 20);
   const row = page.locator('aside .go');
   await expect(row).not.toContainText(written, { timeout: 100 });
+  await answer(page, 'rewrite_ms');
   await expect(row).toContainText(written);
 });
 

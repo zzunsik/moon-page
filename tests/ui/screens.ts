@@ -555,6 +555,19 @@ export async function libraryShown(page: Page): Promise<void> {
   await expect(page.getByText('서재를 불러오는 중입니다.')).toHaveCount(0);
 }
 
+/** `<이름>_ms=go`인 답을 앱이 기다리는지 본다. */
+export const waitsFor = (page: Page, name: string) =>
+  expect(page.locator('html')).toHaveAttribute('data-held', new RegExp(`\\b${name}\\b`));
+
+/** `<이름>_ms=go`로 붙잡은 답을 보내고, 앱이 화면에 옮길 틈을 준다. */
+export async function answer(page: Page, name: string): Promise<void> {
+  await waitsFor(page, name);
+  await page.evaluate(async (detail) => {
+    dispatchEvent(new CustomEvent('go', { detail }));
+    for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame);
+  }, name);
+}
+
 /** 시험하는 동안 콘솔 오류(CSP 위반 포함)나 처리하지 않은 예외가 나면 실패한다. */
 export const test = base.extend<{ noErrors: void }>({
   noErrors: [

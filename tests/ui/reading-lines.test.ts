@@ -232,69 +232,72 @@ test.describe('줄이 나뉜 곳을 걸쳐 골라도 나누지 않은 때와 같
       ['줄바꿈', 'lines'],
       ['낱말 가운데', 'long'],
     ]) {
-      test(`${view}, ${name}`, async ({ page }) => {
-        const { start } = mockBook(shape).segments[1];
-        await open(page, view, `${shape}&at=${start}`);
-        if (name === '낱말 가운데') {
-          // 100자 넘게 빈칸이 없으면 NVDA는 낱말 가운데서 줄을 나눈다. 그때처럼 나뉜 곳을 한 낱말로 잇는다.
-          await page.locator('[data-line]').evaluateAll((lines) => {
-            for (const line of lines) line.textContent = line.textContent.replace(/..$/, '밤밤');
-          });
-        }
-        // 누른 곳이 화면의 가장자리여도 쪽을 넘기지 않게 한다.
-        await page.evaluate(() =>
-          addEventListener('click', (event) => event.stopPropagation(), true),
-        );
-        const all = await borders(page, 6);
-        expect(all.length).toBeGreaterThan(0);
-        const box = (await page.locator('.view, .scroller').boundingBox())!;
-        const out = { x: box.x + box.width + 20, y: box.y + box.height / 2 };
+      // 쪽을 나눈 화면에서 한 시험이 모두 누르면 Windows에서 30초를 넘기도 한다(#282).
+      for (const times of view === '스크롤' ? [[1, 2, 3]] : [[1], [2], [3]]) {
+        test(`${view}, ${name}, ${times.join('·')}번 누르기`, async ({ page }) => {
+          const { start } = mockBook(shape).segments[1];
+          await open(page, view, `${shape}&at=${start}`);
+          if (name === '낱말 가운데') {
+            // 100자 넘게 빈칸이 없으면 NVDA는 낱말 가운데서 줄을 나눈다. 그때처럼 나뉜 곳을 한 낱말로 잇는다.
+            await page.locator('[data-line]').evaluateAll((lines) => {
+              for (const line of lines) line.textContent = line.textContent.replace(/..$/, '밤밤');
+            });
+          }
+          // 누른 곳이 화면의 가장자리여도 쪽을 넘기지 않게 한다.
+          await page.evaluate(() =>
+            addEventListener('click', (event) => event.stopPropagation(), true),
+          );
+          const all = await borders(page, 6);
+          expect(all.length).toBeGreaterThan(0);
+          const box = (await page.locator('.view, .scroller').boundingBox())!;
+          const out = { x: box.x + box.width + 20, y: box.y + box.height / 2 };
 
-        /** 누른 횟수와 지나는 자리마다 고른 글. */
-        const choose = async () => {
-          const chosen: Record<string, string> = {};
-          for (const [i, near] of all.slice(0, 3).entries()) {
-            const [from, to] = [near[0], near.at(-1)!];
-            for (const clicks of [1, 2, 3]) {
-              for (const [name, path] of Object.entries({
-                누르기만: [],
-                뒤로: [to],
-                '여백에 나갔다가 뒤로': [out, to],
-                '여백에 나갔다가 바로 앞으로': [out, near[Math.floor(near.length / 2) - 1]],
-                '여백에 나갔다가 바로 뒤로': [out, near[Math.floor(near.length / 2)]],
-              })) {
-                if (view === '스크롤' && path.length > 1) continue;
-                for (const [side, start] of [
-                  ['앞', from],
-                  ['뒤', to],
-                ] as const) {
-                  await page.evaluate(() => getSelection()!.removeAllRanges());
-                  await page.mouse.move(start.x, start.y);
-                  for (let count = 1; count <= clicks; count += 1) {
-                    if (count > 1) await page.mouse.up({ clickCount: count - 1 });
-                    await page.mouse.down({ clickCount: count });
+          /** 누른 횟수와 지나는 자리마다 고른 글. */
+          const choose = async () => {
+            const chosen: Record<string, string> = {};
+            for (const [i, near] of all.slice(0, 3).entries()) {
+              const [from, to] = [near[0], near.at(-1)!];
+              for (const clicks of times) {
+                for (const [name, path] of Object.entries({
+                  누르기만: [],
+                  뒤로: [to],
+                  '여백에 나갔다가 뒤로': [out, to],
+                  '여백에 나갔다가 바로 앞으로': [out, near[Math.floor(near.length / 2) - 1]],
+                  '여백에 나갔다가 바로 뒤로': [out, near[Math.floor(near.length / 2)]],
+                })) {
+                  if (view === '스크롤' && path.length > 1) continue;
+                  for (const [side, start] of [
+                    ['앞', from],
+                    ['뒤', to],
+                  ] as const) {
+                    await page.evaluate(() => getSelection()!.removeAllRanges());
+                    await page.mouse.move(start.x, start.y);
+                    for (let count = 1; count <= clicks; count += 1) {
+                      if (count > 1) await page.mouse.up({ clickCount: count - 1 });
+                      await page.mouse.down({ clickCount: count });
+                    }
+                    for (const { x, y } of path) await page.mouse.move(x, y, { steps: 3 });
+                    await page.mouse.up({ clickCount: clicks });
+                    chosen[`${i} ${side}에서 ${clicks}번 ${name}`] = await page.evaluate(() => {
+                      let copied = '';
+                      const listen = () => (copied = String(getSelection()));
+                      addEventListener('copy', listen, { once: true });
+                      document.execCommand('copy');
+                      return copied;
+                    });
                   }
-                  for (const { x, y } of path) await page.mouse.move(x, y, { steps: 3 });
-                  await page.mouse.up({ clickCount: clicks });
-                  chosen[`${i} ${side}에서 ${clicks}번 ${name}`] = await page.evaluate(() => {
-                    let copied = '';
-                    const listen = () => (copied = String(getSelection()));
-                    addEventListener('copy', listen, { once: true });
-                    document.execCommand('copy');
-                    return copied;
-                  });
                 }
               }
             }
-          }
-          return chosen;
-        };
-        const split = await choose();
-        await join(page);
-        const whole = await choose();
-        expect(Object.values(whole).filter(Boolean).length).toBeGreaterThan(6);
-        expect(split).toEqual(whole);
-      });
+            return chosen;
+          };
+          const split = await choose();
+          await join(page);
+          const whole = await choose();
+          expect(Object.values(whole).filter(Boolean).length).toBeGreaterThan(6);
+          expect(split).toEqual(whole);
+        });
+      }
     }
   }
 });
