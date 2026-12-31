@@ -52,7 +52,7 @@ async function wait(page: Page, name: string) {
 const closeAll = async (page: Page) => {
   while (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
 };
-/** 키 창만 닫는다. close 이벤트가 늦게 와 다음에 연 창까지 닫지 않게 사라질 때까지 기다린다. */
+/** 키 창만 닫고, 화면에서 없어졌는지 본다. */
 const closeKeys = async (page: Page) => {
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog')).toHaveCount(1);
@@ -456,25 +456,44 @@ async function closeAlerts(page: Page, ...names: string[]) {
     await expect(alert).toHaveCount(0);
   }
 }
-/** 북마크 추가에 F8을 더하고 저장을 붙잡아 둔다. 놓으면 실패한다. */
-async function addF8(page: Page) {
-  await open(page, '북마크 추가', {}, failsFirst);
+/** 기능에 F8을 더하고 저장을 붙잡아 둔다. 놓으면 실패한다. */
+async function addF8(page: Page, action = '북마크 추가', custom: Custom = {}) {
+  await open(page, action, custom, failsFirst);
   await wait(page, '키 더하기');
   await page.keyboard.press('F8');
-  await expect.poll(() => shown(page)).toEqual(['Ctrl+B', 'F8']);
+  await expect(button(page, 'F8 바꾸기')).toBeVisible();
 }
 
-test('더한 키를 이어서 바꾸다 앞의 저장이 실패해도 초점이 남은 단추로 간다', async ({ page }) => {
-  await addF8(page);
-  await wait(page, 'F8 바꾸기');
-  await page.keyboard.press('F9');
-  await expect.poll(() => shown(page)).toEqual(['Ctrl+B', 'F9']);
-  await expect(button(page, 'F9 바꾸기')).toBeFocused();
-  await release(page);
-  await closeAlerts(page, internal, chained);
-  expect(await shown(page)).toEqual(['Ctrl+B']);
-  await expect(button(page, 'Ctrl+B 바꾸기')).toBeFocused();
-});
+for (const { having, action, custom, left, focused } of [
+  { having: '하나인', action: '북마크 추가', left: ['Ctrl+B'], focused: 'Ctrl+B 바꾸기' },
+  {
+    having: '여럿인',
+    action: '다음 쪽',
+    left: ['→', '↓', 'PgDn', 'Space'],
+    focused: 'Space 바꾸기',
+  },
+  {
+    having: '없던',
+    action: '북마크 추가',
+    custom: { bookmark: [] },
+    left: [],
+    focused: '키 더하기',
+  },
+]) {
+  test(`키가 ${having} 기능에 더한 키를 이어서 바꾸다 앞의 저장이 실패하면 초점이 [${focused}]로 간다`, async ({
+    page,
+  }) => {
+    await addF8(page, action, custom);
+    await wait(page, 'F8 바꾸기');
+    await page.keyboard.press('F9');
+    await expect.poll(() => shown(page)).toEqual([...left, 'F9']);
+    await expect(button(page, 'F9 바꾸기')).toBeFocused();
+    await release(page);
+    await closeAlerts(page, internal, chained);
+    expect(await shown(page)).toEqual(left);
+    await expect(button(page, focused)).toBeFocused();
+  });
+}
 
 test('오류 창을 주 단추로 닫아도 초점이 남은 단추로 간다', async ({ page }) => {
   // 주 단추를 누르면 close 이벤트가 오기 전에 창이 화면에서 없어진다.
