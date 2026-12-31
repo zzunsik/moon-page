@@ -13,7 +13,7 @@ use crate::intake::moved_folder::{Limits, check_within};
 use crate::intake::{FolderCheck, Loose, MovedFolder, PickedFolder, check_folders, find_folder};
 use crate::jobs::Cancel;
 use crate::open::Direction;
-use crate::store::{BookId, FolderMove, GroupId, LibrarySort, Stamp, StoreError};
+use crate::store::{BookId, FolderMove, GroupId, LibrarySort, Stamp, StoreError, folder_key};
 
 const CHANGE: bool = false;
 const KEEP: bool = true;
@@ -852,6 +852,19 @@ fn folders_never_end_up_inside_each_other() {
     assert_eq!(tree(&world), ["나: 달", "나/가: 별", "-: "]);
 }
 
+/// `World::add`는 경로를 그대로 키로 적는다. 폴더 추가가 같은 파일로 알아보게 앱이 적는 키로 바꾼다.
+fn write_keys(world: &World) {
+    world.sql(|conn| {
+        let mut select = conn.prepare("SELECT path FROM book_path").unwrap();
+        let paths = select.query_map([], |row| row.get(0)).unwrap();
+        for path in paths.collect::<Result<Vec<String>, _>>().unwrap() {
+            let key = folder_key(Path::new(&path)).unwrap();
+            let sql = "UPDATE book_path SET path_key = ?1 WHERE path = ?2";
+            conn.execute(sql, [&key, &path]).unwrap();
+        }
+    });
+}
+
 /// 폴더를 추가하는 상한에 걸려도 넣은 책은 폴더의 묶음에 든다.
 #[test]
 fn books_added_before_the_limit_are_grouped() {
@@ -876,6 +889,7 @@ fn book_with_several_paths_goes_to_the_folder_of_its_primary_path() {
     world.write("가/달.txt", TEXT);
     world.add_path(moon, "가/달.txt", false);
     write_all(&world, &["가/해.txt"]);
+    write_keys(&world);
 
     add(&world, "가");
     assert_eq!(
@@ -894,6 +908,7 @@ fn removed_files_do_not_decide_the_folder_of_a_work() {
     for file in ["가/강 1.txt", "가/강 2.txt", "나/강 3.txt"] {
         world.add(file, TEXT);
     }
+    write_keys(&world);
     make_work(&world, "강", &["강 1", "강 2", "강 3"]);
     let third = world.sql(|conn| {
         let sql = "SELECT id FROM book WHERE title = '강 3'";

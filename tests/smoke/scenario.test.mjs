@@ -379,7 +379,7 @@ describe('추가한 폴더의 이름이 바뀐 실제 앱', { skip: !windows }, 
     const same = async () => {
       now = await app.driver.executeScript(
         `const cell = document.querySelector('main li .open');
-         return cell && ['.title', '.status'].map((each) => cell.querySelector(each)?.textContent.trim());`,
+         return cell && ['.title', '.status'].map((each) => cell.querySelector(':scope > ' + each)?.textContent.trim());`,
       );
       return isDeepStrictEqual(now, [title, status]);
     };
