@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-group-take-out"
+description = "Enables the group_take_out command without any pre-configured scope."
+commands.allow = ["group_take_out"]
+
+[[permission]]
+identifier = "deny-group-take-out"
+description = "Denies the group_take_out command without any pre-configured scope."
+commands.deny = ["group_take_out"]
