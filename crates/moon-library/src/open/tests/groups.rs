@@ -3,6 +3,7 @@
 use std::fs;
 
 use super::{Identity, Pick, World, byte_of, dump, fresh_with_two_candidates, story};
+use crate::store::path_key::path_key;
 use crate::store::{BookId, GroupId, LibrarySort, Store, StoreError, WorkId};
 
 /// 저장소에 한 일.
@@ -30,6 +31,23 @@ fn books<const N: usize>(world: &World) -> [BookId; N] {
         let name = format!("{}.txt", at + 1);
         world.add(&name, &format!("{}권에 바람이 불었다.", at + 1))
     })
+}
+
+/// 경로의 키를 앱이 넣은 것과 같게 한다. `World::add`는 경로를 그대로 적어 Windows에서 다르다.
+fn use_real_keys(world: &World) {
+    world.sql(|conn| {
+        let mut statement = conn.prepare("SELECT id, path FROM book_path").unwrap();
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        for row in rows.collect::<Result<Vec<(i64, String)>, _>>().unwrap() {
+            conn.execute(
+                "UPDATE book_path SET path_key = ?2 WHERE id = ?1",
+                rusqlite::params![row.0, path_key(&row.1)],
+            )
+            .unwrap();
+        }
+    });
 }
 
 /// 폴더를 추가해 생긴 묶음(#228의 다음 PR). 지금은 줄을 직접 넣는다.
@@ -243,6 +261,7 @@ fn added_and_remaining_volumes_follow_the_group_of_the_work() {
 fn removed_books_return_to_their_group() {
     let world = World::new();
     let [one, two, _] = books(&world);
+    use_real_keys(&world);
     let night = create(&world, "밤", &[one, two]);
     let add = |name: &str| {
         let path = world.path(name).to_str().unwrap().to_owned();
@@ -517,6 +536,7 @@ fn relocated_book_takes_the_group_of_the_absorbed_one() {
     let moon = world.known("달.txt", &text, 5);
     fs::remove_file(world.path("달.txt")).unwrap();
     let copy = world.add("옮긴 달.txt", &text);
+    use_real_keys(&world);
     folder(&world, "소설", None, &[copy]);
 
     world
