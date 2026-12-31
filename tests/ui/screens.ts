@@ -178,7 +178,7 @@ export const screens = [
     ready: '묶음 · 4권',
     press: '밤에 읽을 책 묶음 정보',
     opens: '묶음 정보',
-    height: 1200,
+    height: 2000,
   },
   {
     name: 'group-put',
@@ -192,6 +192,7 @@ export const screens = [
       ['button', '묶음에 넣기'],
     ],
     until: '"밤에 읽을 책" 묶음에서 1권이 옮겨 옵니다.',
+    height: 1100,
   },
   {
     name: 'next-file-page',
