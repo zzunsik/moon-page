@@ -7,10 +7,12 @@
   import FolderBand from './lib/components/FolderBand.svelte';
   import Library from './lib/components/Library.svelte';
   import Reader from './lib/components/Reader.svelte';
+  import ReleaseNotesDialog from './lib/components/ReleaseNotesDialog.svelte';
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte';
   import UpdateBands from './lib/components/UpdateBands.svelte';
   import { ComposedKey } from './lib/keys/composed-key';
   import { HeldPress } from './lib/keys/held-press';
+  import { isModalOpen } from './lib/modal';
   import { LeftoverPress } from './lib/reader/press';
   import {
     endPress,
@@ -24,6 +26,7 @@
   import { fonts } from './lib/state/fonts.svelte';
   import { fullscreen } from './lib/state/fullscreen.svelte';
   import { keys } from './lib/state/keys.svelte';
+  import { releaseNotes } from './lib/state/release-notes.svelte';
   import { settings } from './lib/state/settings.svelte';
   import { activeTheme } from './lib/state/theme.svelte';
   import { view, type View } from './lib/state/view.svelte';
@@ -51,6 +54,18 @@
   $effect(() => {
     const id = userFont;
     untrack(() => void fonts.use(id));
+  });
+
+  /** 업데이트한 뒤의 새로워진 점을 띄웠는지. */
+  let notesOpen = $state(false);
+  // 읽기를 막지 않고 서재에서만 띄운다. 이미 뜬 것이나 덮은 패널이 있으면 닫힌 뒤에 띄운다. 띄운 채로 책이 열리거나
+  // 오류를 알리면 확인한 것으로 적지 않고 치웠다가 다시 띄운다. 오류와 겹쳐 두면 웹뷰가 Esc 한 번에 둘 다 닫기도 한다.
+  // 사용자가 누르지 않았는데 뜬 것들은 한 묶음으로 닫기 때문이다(https://html.spec.whatwg.org/#close-watchers).
+  $effect(() => {
+    const { unseen } = releaseNotes;
+    if (unseen.length === 0 || view.current.name !== 'library' || alerts.dialogs.length > 0)
+      notesOpen = false;
+    else if (!isModalOpen() && !(panelOpen && covering)) notesOpen = true;
   });
 
   const composedKey = new ComposedKey();
@@ -155,6 +170,9 @@
   {/each}
   {#if shortcutsOver === view.current}
     <ShortcutsDialog onclose={() => (shortcutsOver = null)} />
+  {/if}
+  {#if notesOpen}
+    <ReleaseNotesDialog releases={releaseNotes.unseen} onclose={releaseNotes.seen} />
   {/if}
   {#if files.dragging}<DropTarget />{/if}
 </div>

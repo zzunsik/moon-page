@@ -79,6 +79,11 @@ export function appTakeReaderGuide(): Promise<boolean> {
   return invoke<boolean>('app_take_reader_guide');
 }
 
+/** 업데이트한 뒤의 새로워진 점을 확인했다고 남긴다. 남기지 못하면 다음에 켤 때 다시 알린다. */
+export function appReleaseNotesSeen(): Promise<void> {
+  return invoke('app_release_notes_seen');
+}
+
 /** 서재의 책을 `sort` 순서로 받는다. 이어 읽기 카드의 책도 목록에 있다. */
 export function libraryList(sort: LibrarySort): Promise<LibraryView> {
   return invoke<LibraryView>('library_list', { sort });

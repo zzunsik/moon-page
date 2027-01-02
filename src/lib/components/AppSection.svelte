@@ -2,10 +2,12 @@
 <script lang="ts">
   import type { Settings } from '../ipc/types/Settings';
   import { alerts } from '../state/alerts.svelte';
+  import { allReleases } from '../state/release-notes.svelte';
   import { updates } from '../state/updates.svelte';
   import { text } from '../strings/ko';
   import AboutDialog from './AboutDialog.svelte';
   import Button from './Button.svelte';
+  import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
   import ShortcutsDialog from './ShortcutsDialog.svelte';
   import Switch from './Switch.svelte';
 
@@ -18,6 +20,7 @@
 
   const id = $props.id();
   let shortcuts = $state(false);
+  let releaseNotes = $state(false);
   let about = $state(false);
 
   // 설정의 기본값은 켬이지만 질문에 답하기 전에는 확인하지 않으므로 꺼진 것으로 보인다.
@@ -39,10 +42,14 @@
     <Button aria-describedby="{id}-copy" onclick={() => void alerts.openDataFolder()}>
       {text('action.open_data_folder')}
     </Button>
+    <Button onclick={() => (releaseNotes = true)}>{text('release_notes.title')}</Button>
     <Button onclick={() => (about = true)}>{text('about.title')}</Button>
   </div>
   <p id="{id}-copy">{text('settings.data_folder.note')}</p>
   {#if shortcuts}<ShortcutsDialog onclose={() => (shortcuts = false)} />{/if}
+  {#if releaseNotes}
+    <ReleaseNotesDialog releases={allReleases} onclose={() => (releaseNotes = false)} />
+  {/if}
   {#if about}<AboutDialog onclose={() => (about = false)} />{/if}
 </section>
 

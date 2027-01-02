@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-release-notes-seen"
+description = "Enables the app_release_notes_seen command without any pre-configured scope."
+commands.allow = ["app_release_notes_seen"]
+
+[[permission]]
+identifier = "deny-app-release-notes-seen"
+description = "Denies the app_release_notes_seen command without any pre-configured scope."
+commands.deny = ["app_release_notes_seen"]

@@ -14,6 +14,12 @@ pub enum AppEvent {
     AskUpdateCheck,
     /// 시작할 때 확인해 보니 새 버전이 있다.
     UpdateAvailable { version: String },
+    /// 업데이트한 뒤 새로워진 점을 아직 확인하지 않았다. `since` 다음부터 `version`까지 보인다.
+    /// `since`가 `null`이면 `version`만 보인다.
+    Updated {
+        version: String,
+        since: Option<String>,
+    },
     /// 대화상자, 끌어다 놓기, 연결 프로그램으로 고른 책이다. 웹뷰가 연다.
     OpenRequested {
         #[ts(type = "number")]

@@ -132,6 +132,7 @@ flowchart TB
 - `closing.rs`: 창을 닫기 전에 웹뷰가 아직 보내지 않은 읽던 위치를 받는다(4.4절)
 - `files.rs`: 대화상자, 끌어다 놓기, 명령줄 인자, 단일 인스턴스로 들어온 파일을 한 줄로 세워 서재에 넣고 결과를 알린다(7.4절)
 - `lifecycle.rs`: 시작(DB 열기·마이그레이션, 실행 표시 파일 8.3절), 닫을 때 위치 저장
+- `release_notes.rs`: 시작할 때 확인하지 않은 업데이트가 있는지 본다(APP-06, 6.2절)
 - `window_state.rs`: 창 상태 저장·복원(APP-05, 6.6절)
 - `backdrop.rs`: 화면이 그려지기 전에 창에 칠해 두는 테마의 바탕색(6.6절)
 - `library.rs`: 앱이 쓰는 저장소(`Library`)와 열린 책(`Books`). `library.db`와 `cache.db`를 시작할 때 뒤 작업으로 열고 종료할 때 닫는다. 명령은 `with_store`로, 장 색인은 `with_cache`로 쓴다(2.5절). 둘은 따로 잠근다
@@ -289,6 +290,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | `app_update_check_now` | 없음 | `UpdateStatus { type: "available", version } \| up_to_date \| rate_limited \| off`. 간격과 상관없이 바로 확인한다. 꺼져 있거나 첫 실행 질문에 답하기 전이면 요청하지 않고 `off`다 | `network_unavailable`, `db_*` | APP-02 |
 | `app_copy_problem_report` | 없음 | `ProblemReport { page_opened }`. Rust가 보고서를 만들어 클립보드에 넣고 새 이슈 쓰기 페이지를 시스템 브라우저로 연다. 복사하지 못하면 페이지를 열지 않고 `internal`을 돌려준다. 페이지만 열지 못했으면 `page_opened`가 `false`다 | `internal` | APP-03 |
 | `app_take_reader_guide` | 없음 | 읽기 화면의 첫 실행 안내를 보일지. 처음 부를 때만 `true`이고, 부른 것을 `app_state`에 남긴다 | `db_*` | READ-07 |
+| `app_release_notes_seen` | 없음 | 없음. 업데이트한 뒤의 새로워진 점을 닫았을 때 부른다. 지금 버전을 `app_state`의 `app.last_version`에 적는다. 더 새 버전이 적혀 있으면 그대로 둔다. 설정에서 다시 본 것은 알리지 않는다 | `db_*` | APP-06 |
 | `app_open_external` | `target: "releases" \| "new_issue" \| "repository"` | 없음. 주소는 Rust에 고정돼 있다. 웹뷰가 주소를 넘기지 않는다 | `internal` | NF-SEC-09 |
 | `app_notices` | 없음 | 라이선스 고지의 글(약 40만 자). 화면이 `fetch`로 읽으려면 CSP `connect-src`를 넓혀야 해서 명령으로 준다. 화면은 `notices_available`이 참일 때만 부르고, HTML로 해석하지 않는다 | `internal` | APP-04 |
 | `app_open_data_folder` | 없음 | 없음. 폴더를 탐색기로 연다. 경로는 웹뷰에 주지 않고 로그에도 남기지 않는다 | `data_folder_missing`, `data_folder_failed` | DATA-06 |
@@ -319,6 +321,7 @@ Tauri v2에서 `async`가 아닌 명령은 메인 스레드에서 돈다([Tauri 
 | | `CloseRequested` | 창을 닫으려 할 때 한 번. 웹뷰는 `app_close_ready`로 답한다(4.4절) |
 | | `AskUpdateCheck` | 업데이트 확인을 할지 아직 답하지 않았을 때(시작할 때마다) |
 | | `UpdateAvailable { version }` | 시작할 때 한 업데이트 확인에서 새 버전을 찾았을 때. 바로 확인한 결과는 `app_update_check_now`가 돌려준다 |
+| | `Updated { version, since }` | 업데이트한 뒤 새로워진 점을 아직 확인하지 않았을 때(시작할 때마다). 웹뷰가 앱에 든 `CHANGELOG.md`에서 `since` 다음부터 `version`까지를 보인다. `since`가 null이면 `version`만이다. 앱을 켤 때 받은 파일의 `OpenRequested`·`FilesAdded`·`OpenFailed`보다 늘 뒤에 온다. 책을 바로 열었을 때 서재에 잠깐 뜨지 않게 한다 |
 | | `RecoveredFromCrash` | 지난 실행이 비정상 종료됐을 때(시작할 때 실행 표시 파일이 남아 있음, 8.3절) |
 
 `BookEvent`는 `reader_open`·`reader_choose`의 응답보다 먼저 올 수 있다. `Identity`가 왔으면 응답의 `book`이 아니라 `Identity.book`이 세션의 책이다. 같은 책을 연 다른 세션이 먼저 합쳤으면 `same`이면서 `book`이 바뀌어 올 수도 있다.
@@ -678,7 +681,7 @@ flowchart TD
 | `bookmark` | `id` PK AUTOINCREMENT, `book_id` FK, `byte` INTEGER, `snippet` TEXT, `created_at` | 바이트와 근처 글 몇 자 | MARK-01, MARK-03 |
 | `setting` | `key` TEXT PK, `value` TEXT(JSON) | 6.3절 | TYPO, THEME, READ-05·08, LIB-03, APP-02·05 |
 | `font` | `id` PK AUTOINCREMENT, `family` TEXT, `file_name` TEXT, `added_at` | 데이터 폴더 `fonts/`에 복사한 사용자 글꼴. 파일 이름은 내용 해시로 짓는다 | TYPO-03 |
-| `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 읽기 화면의 첫 실행 안내를 보였는지(`reader.guide_shown`). 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07 |
+| `app_state` | `key` TEXT PK, `value` TEXT | 업데이트 확인을 할지 답했는지(`update.answered`), 마지막 업데이트 확인 시각(`update.last_check`, 유닉스 초), 읽기 화면의 첫 실행 안내를 보였는지(`reader.guide_shown`), 새로워진 점을 마지막으로 확인한 앱 버전(`app.last_version`, 아래). 비정상 종료 표시는 여기 두지 않는다(8.3절) | APP-02, READ-07, APP-06 |
 
 `cache.db`
 
@@ -691,6 +694,11 @@ flowchart TD
 - 하이라이트·메모(MARK-02)는 이후라 v1 스키마에 표가 없다. 넣을 때는 `bookmark`처럼 `book_id`와 원본 바이트 범위(`start`, `end`)를 갖는 표를 새 마이그레이션으로 더한다. 바이트로 저장하므로 4.4절의 위치 변환을 그대로 쓴다.
 - `path_key` 정규화: Windows 경로는 대소문자를 구분하지 않으므로 `C:\A.txt`와 `c:\a.txt`가 다른 줄로 들어가면 LIB-12의 같은 경로 빼기가 샌다. 저장 전에 (1) `\\?\` 접두사를 떼고 `\\?\UNC\`는 `\\`로 바꾼다, (2) `/`를 `\`로 바꾸고 겹친 구분자와 끝 구분자를 뺀다. 이때 UNC 경로의 앞머리 `\\`는 남긴다(줄이면 `\server\share`가 현재 드라이브 기준 루트 경로와 같은 키가 된다), (3) 유니코드 소문자로 접는다(`str::to_lowercase`). 바로 가기는 풀지 않는다(7.4절). `COLLATE NOCASE`는 ASCII만 접어 버렸다. NTFS의 대소문자 표와 `to_lowercase`가 어긋나는 드문 문자는 같은 경로 빼기를 놓칠 수 있지만, 그 경우도 처음 열 때 전체 해시로 합쳐진다(5.3절).
 - 서재 정렬(LIB-03)은 `setting`의 `library.sort`와 `book.last_opened_at`·`title`·`added_at` 색인으로 한다. 1,000권 목록은 질의 하나다(NF-PERF-11). 제목 순은 질의 뒤에 Rust가 맞춘다. 제목을 NFC로 바꾸고 영문 대소문자를 가리지 않은 값을 유니코드 순서로 견준다. SQLite는 자모가 나뉜 제목(NFD)을 다른 글자로 봐 제자리에 두지 못한다. 저장한 제목과 보이는 제목은 바꾸지 않는다.
+- 새로워진 점을 보일지(APP-06, #289)는 `app.last_version`과 지금 버전을 SemVer로 견줘 정한다.
+  - 새 DB를 만들 때는 표를 만드는 트랜잭션에서 지금 버전을 함께 적는다. 그래서 첫 설치에서는 보이지 않고, 도중에 꺼져도 업데이트로 오해하지 않는다.
+  - DB가 있는데 값이 없거나 읽을 수 없으면 값을 적지 않던 v0.1.x에서 업데이트한 것으로 보고 지금 버전만 보인다.
+  - 적힌 버전이 낮으면 그다음부터 지금까지를 보인다. 같거나 더 새것이면 보이지 않고 값도 그대로 둔다.
+  - 보일 구간이 `CHANGELOG.md`에 없으면(개발 빌드, 시험판) 웹뷰가 아무것도 띄우지 않고, 값도 적지 않는다.
 - 표지(LIB-09)는 이미지 파일을 만들지 않는다. 제목 글자로 웹뷰가 그린다.
 - 진행률은 `finished_at`이 있으면 1이고, 없으면 `reading_position.byte / 파일 크기`이되 0.99를 넘지 않는다. 화면은 1만 "다 읽음"으로 보인다(#221). 파일 크기는 `book_path`의 주 경로 값을 쓴다. 색인이 필요 없으므로 색인 전에도 바로 보인다. 결정(소유자, 2026-12-16): [12.4](#124-progress-before-index--색인-전-진행률) B. READ-03에 반영했다.
 - 파일 다시 찾기(LIB-08): 줄을 바꾸기 전에 고른 파일을 열어 읽을 수 있는 텍스트인지 본다. 통과하면 그 경로를 책의 주 경로로 만들고 캐시 키를 비운다. 사용자가 이 책의 파일이라고 고른 것이므로 열어 본 기록이 있는 책은 `aux_hash`도 이 파일의 값으로 바꾼다. 그래서 다음에 열 때 읽던 위치에서 열리고, 전체 해시가 다르면 새 판으로 알린다(5.2절 F-4). 고른 경로가 이미 다른 책의 것이면 이렇게 한다.
@@ -1051,6 +1059,7 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 | APP-02, APP-03 | [7.5](#75-네트워크), [8.2](#82-로그), [8.3](#83-패닉) |
 | APP-04 | [3.3](#33-명령-표) `app_info`, `app_notices`, [11](#11-세팅-이슈-초안) 라이선스 고지 |
 | APP-05 | [6.6](#66-데이터-폴더와-백업) 창 상태 |
+| APP-06 | [3.3](#33-명령-표) `app_release_notes_seen`, [3.4](#34-채널로-오는-것) `Updated`, [6.2](#62-표) `app.last_version` |
 | NF-TEST-01 | [7.4](#74-파일-접근)(원본 불변 검사), [7.5](#75-네트워크)(연결 기록) |
 
 ## 11. 세팅 이슈 초안
@@ -1266,3 +1275,4 @@ NF-SEC-05의 "사용자가 고른 파일(·폴더)과 앱 데이터 폴더로 �
 - 2026-12-31: #225 반영. 3.3에 `reader_open`이 돌려주는 `last_opened_at`과 `resumed`를, 6.2에 책을 닫거나 앱을 끝낼 때도 `updated_at`을 적는 것을 적음.
 - 2026-12-31: #228 반영. 3.3에 `group_*`와 `library_list`의 `groups`를, 6.2에 `shelf_group`과 묶음의 규칙을, 6.3에 `library.view`를 적음.
 - 2026-12-31: #228 반영. 3.3에 `group_put_back`과 폴더 묶음의 값을, 6.2와 7.4에 폴더를 등록하는 방법을 적음.
+- 2027-01-03: #289 반영. 2.3에 `release_notes.rs`, 3.3에 `app_release_notes_seen`, 3.4에 `Updated`, 6.2에 `app.last_version`과 첫 설치·업데이트를 구별하는 방법을 적음.

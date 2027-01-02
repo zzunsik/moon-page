@@ -67,7 +67,9 @@ impl Library {
         &self,
         work: impl FnOnce(&mut Store) -> Result<T, StoreError>,
     ) -> Result<T, AppError> {
-        let open = || Day::today().and_then(|today| Store::open(&self.data_dir, &today));
+        let version = crate::app_version();
+        let open =
+            || Day::today().and_then(|today| Store::open_in_app(&self.data_dir, &today, version));
         with_slot(&mut self.lock(), "저장소", open, work)
     }
 

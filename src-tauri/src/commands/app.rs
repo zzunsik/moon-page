@@ -12,7 +12,7 @@ use crate::ipc::{
 };
 use crate::library::{Library, with_store};
 use crate::lifecycle::Lifecycle;
-use crate::{closing, files, logging, os, report, update};
+use crate::{closing, files, logging, os, release_notes, report, update};
 
 /// 의존성과 글꼴의 라이선스 고지. 설치 파일을 만들 때만 앱에 넣는다(docs/architecture.md 3.3절).
 const NOTICES: &str = "licenses/third-party.txt";
@@ -73,6 +73,21 @@ pub fn app_subscribe(app: AppHandle, events: Channel<AppEvent>) {
                 log::warn!("업데이트 알림을 보내지 못했다");
             }
         });
+    }
+    tauri::async_runtime::spawn_blocking(move || tell_updated(&app));
+}
+
+/// 업데이트한 뒤 처음 켰으면 알린다. 함께 받은 책이 있으면 웹뷰가 그 책을 먼저 열게, 책을 알린 뒤에 보낸다.
+fn tell_updated(app: &AppHandle) {
+    files::finish_waiting(app);
+    let Some(library) = app.try_state::<Arc<Library>>() else {
+        return;
+    };
+    if let Some(event) = release_notes::at_start(&library, crate::app_version())
+        && let Some(events) = app.state::<files::FileRequests>().webview()
+        && events.send(event).is_err()
+    {
+        log::warn!("새로워진 점을 알리지 못했다");
     }
 }
 
@@ -190,6 +205,12 @@ fn open_folder(path: &Path, open: impl FnOnce(&Path) -> bool) -> Result<(), AppE
 #[tauri::command]
 pub async fn app_take_reader_guide(app: AppHandle) -> Result<bool, AppError> {
     with_store(app, Store::take_reader_guide).await
+}
+
+/// 사용자가 업데이트한 뒤의 새로워진 점을 닫았다.
+#[tauri::command]
+pub async fn app_release_notes_seen(app: AppHandle) -> Result<(), AppError> {
+    with_store(app, |store| store.record_update_seen(crate::app_version())).await
 }
 
 #[cfg(test)]

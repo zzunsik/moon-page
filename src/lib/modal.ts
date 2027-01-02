@@ -1,5 +1,10 @@
+import { SvelteSet } from 'svelte/reactivity';
+
 /** 떠 있는 대화 상자. */
-const shown = new Set<HTMLDialogElement>();
+const shown = new SvelteSet<HTMLDialogElement>();
+
+/** 떠 있는 대화 상자가 있는지. 이펙트에서 읽으면 뜨고 닫힐 때 다시 돈다. */
+export const isModalOpen = (): boolean => shown.size > 0;
 
 /**
  * 대화 상자를 띄우고, 하나라도 떠 있는 동안 뒤의 문서가 키와 휠에 스크롤되지 않게 한다(#234). 모든 대화 상자가 이것으로

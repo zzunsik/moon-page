@@ -11,6 +11,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "app_open_data_folder",
     "app_notices",
     "app_take_reader_guide",
+    "app_release_notes_seen",
     "library_list",
     "library_book_chapter",
     "library_remove",
