@@ -14,6 +14,7 @@
     "allow-app-open-data-folder",
     "allow-app-notices",
     "allow-app-take-reader-guide",
+    "allow-app-release-notes-seen",
     "allow-library-list",
     "allow-library-book-chapter",
     "allow-library-remove",

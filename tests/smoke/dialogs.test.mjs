@@ -118,6 +118,10 @@ describe('실제 앱의 대화 상자', { skip: !ci }, () => {
       await (await find(By.css(`button[aria-label="${text('settings.open')}"]`))).click();
       await reveal(By.xpath(`//button[.='${text('about.title')}']`));
     },
+    '새로워진 점': async () => {
+      await (await find(By.css(`button[aria-label="${text('settings.open')}"]`))).click();
+      await reveal(By.xpath(`//button[.='${text('release_notes.title')}']`));
+    },
     '서재에서 빼기': async () => {
       await (await find(By.css(info))).click();
       await click(app.driver, 'book.remove');

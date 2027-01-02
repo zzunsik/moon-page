@@ -10,6 +10,7 @@ mod lifecycle;
 mod logging;
 mod os;
 mod perf;
+mod release_notes;
 mod report;
 mod update;
 mod window_state;
@@ -76,6 +77,7 @@ pub fn run() {
             commands::app::app_open_data_folder,
             commands::app::app_notices,
             commands::app::app_take_reader_guide,
+            commands::app::app_release_notes_seen,
             commands::library::library_list,
             commands::library::library_book_chapter,
             commands::library::library_remove,

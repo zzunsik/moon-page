@@ -22,7 +22,7 @@ export const screens = [
     path: '/app.html?pairs',
     ready: '아직 서재에 책이 없습니다',
     press: '설정',
-    height: 2220,
+    height: 2320,
   },
   // 사용자 글꼴로 읽다가 다른 글꼴 파일을 거절당했다.
   {
@@ -32,7 +32,7 @@ export const screens = [
     press: '설정',
     then: '글꼴 파일 불러오기(ttf, otf)',
     result: '글꼴 파일이 너무 큽니다.',
-    height: 2120,
+    height: 2230,
   },
   // 앱 정보. 고지가 있는 설치 파일 빌드의 모습이다. 고지가 없는 빌드는 about-dev다.
   {
@@ -60,6 +60,25 @@ export const screens = [
     result: '120.0.0.0',
     clicks: [['button', '라이선스 고지']],
     until: 'Moon Page에 든 다른 프로그램',
+  },
+  // 새로워진 점. 앞의 것은 업데이트한 뒤 서재에 뜬 것이고, 뒤의 것은 설정에서 연 모든 버전이다. 글은
+  // pages/changelog.md에 있다.
+  {
+    name: 'release-notes',
+    path: '/app.html?library=6&updated=9.8.7&since=9.7.0',
+    ready: '모든 책',
+    until: '등대의 불빛을 고쳤습니다.',
+    // 창보다 긴 화면을 찍으면 창의 크기가 바뀌어 대화 상자의 그림자가 가끔 다르게 그려진다. 글자 200%까지 다 담는다.
+    width: 1280,
+    height: 1200,
+  },
+  {
+    name: 'release-notes-all',
+    path: '/app.html',
+    ready: '아직 서재에 책이 없습니다',
+    press: '설정',
+    then: '새로워진 점',
+    result: '등대의 불빛을 고쳤습니다.',
   },
   // 서재. start는 빈 서재다.
   { name: 'library', path: '/app.html?library=6', ready: '모든 책' },
@@ -402,7 +421,7 @@ export const screens = [
     ready: '0%',
     key: 'Control+,',
     width: 1280,
-    height: 2020,
+    height: 2140,
   },
   {
     name: 'encoding-band',

@@ -286,6 +286,8 @@ export const ko = {
   'about.notices': '라이선스 고지',
   'about.notices.none': '라이선스 고지는 설치 파일로 설치한 앱에만 들어 있습니다.',
 
+  'release_notes.title': '새로워진 점',
+
   'notices.loading': '라이선스 고지를 불러오는 중입니다.',
   'notices.failed': '라이선스 고지를 불러오지 못했습니다.',
 

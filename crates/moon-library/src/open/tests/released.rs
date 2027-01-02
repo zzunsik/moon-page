@@ -12,7 +12,7 @@ use rusqlite::types::Value;
 use serde_json::json;
 
 use super::{Cache, Day, Reader, Store, TestDbs, World, byte_of, shown, story};
-use crate::store::{BookId, FontId, LibrarySort, UpdateCheck, UserFont, WindowState};
+use crate::store::{BookId, FontId, LibrarySort, UnseenUpdate, UpdateCheck, UserFont, WindowState};
 
 /// `library-v2.db`를 만든 앱의 스키마 판.
 const RELEASED: i64 = 2;
@@ -293,4 +293,68 @@ fn released_library_v2_leaves_a_copy_only_when_upgraded() {
         ]
     };
     assert_eq!(copies, expected);
+}
+
+/// 새로워진 점을 본 버전을 적지 않던 앱의 서재다. 지금 버전만 보이고, 켜고 닫아도 사용자의 기록은 그대로다(#289).
+#[test]
+fn released_libraries_show_only_the_current_release_notes_and_keep_every_value() {
+    for name in ["library-v1.db", "library-v2.db"] {
+        let dir = tempfile::tempdir().unwrap();
+        let [before, after] = ["before", "after"].map(|folder| dir.path().join(folder));
+        for folder in [&before, &after] {
+            let released = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/db")
+                .join(name);
+            fs::create_dir(folder).unwrap();
+            fs::copy(released, folder.join("library.db")).unwrap();
+        }
+        let today = Day::parse("2027-01-03").unwrap();
+        let open = || Store::open_in_app(&after, &today, "0.2.0").unwrap();
+        let only_current = Some(UnseenUpdate {
+            version: "0.2.0".to_owned(),
+            since: None,
+        });
+
+        assert_eq!(
+            open().unseen_update("0.2.0").unwrap(),
+            only_current,
+            "{name}"
+        );
+        let mut store = open();
+        assert_eq!(
+            store.unseen_update("0.2.0").unwrap(),
+            only_current,
+            "{name}: 닫지 않고 다시 켰다"
+        );
+        store.record_update_seen("0.2.0").unwrap();
+        drop(store);
+        let store = open();
+        assert_eq!(
+            store.unseen_update("0.2.0").unwrap(),
+            None,
+            "{name}: 닫았다"
+        );
+
+        let before = Connection::open(before.join("library.db")).unwrap();
+        let mut rows = 0;
+        for table in texts(
+            &before,
+            "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
+        ) {
+            let columns = texts(
+                &before,
+                &format!("SELECT name FROM pragma_table_info('{table}')"),
+            );
+            let old = values(&before, &table, &columns);
+            let new = values(store.conn(), &table, &columns);
+            let lost: Vec<_> = old.iter().filter(|row| !new.contains(row)).collect();
+            assert!(lost.is_empty(), "{name} {table} {columns:?}: {lost:?}");
+            if ["book", "setting"].contains(&table.as_str()) {
+                assert_eq!(new.len(), old.len(), "{name} {table}");
+                assert!(!old.is_empty(), "{name} {table}에 볼 것이 없다");
+            }
+            rows += old.len();
+        }
+        assert!(rows > 0, "{name}");
+    }
 }

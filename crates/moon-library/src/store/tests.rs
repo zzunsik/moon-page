@@ -1873,3 +1873,130 @@ fn reader_guide_is_taken_once_and_survives_reopen() {
     let mut store = open(dir.path(), "2026-01-02");
     assert!(!store.take_reader_guide().unwrap(), "다시 켰다");
 }
+
+// 새로워진 점(#289)
+
+const LAST_VERSION_SQL: &str =
+    "SELECT coalesce((SELECT value FROM app_state WHERE key = 'app.last_version'), '없음')";
+
+/// 앱을 `version`으로 켠다.
+fn open_app(dir: &Path, version: &str) -> Store {
+    Store::open_in_app(dir, &day("2026-01-01"), version).expect("저장소를 열지 못했다")
+}
+
+/// `last`를 마지막으로 확인한 서재. `None`이면 값을 적지 않던 버전의 서재다.
+fn store_seen_at(dir: &Path, last: Option<&str>) -> Store {
+    let store = open(dir, "2026-01-01");
+    if let Some(last) = last {
+        store
+            .conn
+            .execute(
+                "INSERT INTO app_state (key, value) VALUES ('app.last_version', ?1)",
+                [last],
+            )
+            .expect("버전을 적지 못했다");
+    }
+    store
+}
+
+/// 보일 구간. `since`를 모르면 `?`다.
+fn unseen(store: &Store, current: &str) -> Option<String> {
+    let update = store.unseen_update(current).expect("읽지 못했다")?;
+    let since = update.since.as_deref().unwrap_or("?");
+    Some(format!("{since} → {}", update.version))
+}
+
+#[test]
+fn first_install_shows_no_release_notes_and_remembers_the_version() {
+    let dir = temp_dir();
+    let data = dir.path().join("처음 만드는 폴더");
+
+    for start in ["첫 설치", "다시 켬"] {
+        let store = open_app(&data, "0.2.0");
+        assert_eq!(unseen(&store, "0.2.0"), None, "{start}");
+        assert_eq!(
+            query_text(&store.conn, LAST_VERSION_SQL),
+            "0.2.0",
+            "{start}"
+        );
+    }
+
+    let store = open_app(&data, "0.3.0");
+    assert_eq!(unseen(&store, "0.3.0").as_deref(), Some("0.2.0 → 0.3.0"));
+}
+
+/// 파일만 만들고 꺼진 첫 실행도 다음에 켤 때 첫 설치다.
+#[test]
+fn first_install_that_was_cut_short_is_not_an_update() {
+    let dir = temp_dir();
+    fs::write(dir.path().join(LIBRARY_FILE), "").expect("쓰지 못했다");
+
+    let store = open_app(dir.path(), "0.2.0");
+
+    assert_eq!(unseen(&store, "0.2.0"), None);
+    assert_eq!(query_text(&store.conn, LAST_VERSION_SQL), "0.2.0");
+}
+
+#[test]
+fn release_notes_follow_semver_from_the_last_seen_version() {
+    for (last, current, expected) in [
+        (Some("0.1.0"), "0.2.0", Some("0.1.0 → 0.2.0")),
+        (Some("0.2.0"), "0.2.0", None),
+        (Some("0.3.0"), "0.2.0", None),
+        // 글자 순서로는 거꾸로다.
+        (Some("0.9.0"), "0.10.0", Some("0.9.0 → 0.10.0")),
+        (Some("0.10.0"), "0.9.0", None),
+        // 시험판은 같은 번호의 정식 버전보다 앞이다.
+        (Some("0.2.0-rc.1"), "0.2.0", Some("0.2.0-rc.1 → 0.2.0")),
+        (Some("0.2.0"), "0.2.0-rc.1", None),
+        // 적힌 값이 없거나 읽을 수 없으면 지금 버전만 보인다.
+        (None, "0.2.0", Some("? → 0.2.0")),
+        (Some(""), "0.2.0", Some("? → 0.2.0")),
+        (Some("0.2"), "0.2.0", Some("? → 0.2.0")),
+        (Some("v0.1.0"), "0.2.0", Some("? → 0.2.0")),
+        (Some("달빛'; --"), "0.2.0", Some("? → 0.2.0")),
+    ] {
+        let case = format!("{last:?}에서 {current}");
+        let dir = temp_dir();
+        let written = last.unwrap_or("없음");
+        drop(store_seen_at(dir.path(), last));
+
+        let mut store = open_app(dir.path(), current);
+        assert_eq!(unseen(&store, current).as_deref(), expected, "{case}");
+        assert_eq!(
+            query_text(&store.conn, LAST_VERSION_SQL),
+            written,
+            "{case}: 닫기 전에 바꿨다"
+        );
+
+        store.record_update_seen(current).expect("적지 못했다");
+        let seen = if expected.is_some() { current } else { written };
+        assert_eq!(
+            query_text(&store.conn, LAST_VERSION_SQL),
+            seen,
+            "{case}: 닫은 뒤"
+        );
+        assert_eq!(unseen(&store, current), None, "{case}: 닫은 뒤");
+    }
+}
+
+#[test]
+fn release_notes_come_back_until_they_are_closed() {
+    let dir = temp_dir();
+    drop(store_seen_at(dir.path(), Some("0.1.0")));
+    for start in ["업데이트한 뒤", "닫지 않고 다시 켬"] {
+        let store = open_app(dir.path(), "0.2.0");
+        assert_eq!(
+            unseen(&store, "0.2.0").as_deref(),
+            Some("0.1.0 → 0.2.0"),
+            "{start}"
+        );
+    }
+
+    let mut store = open_app(dir.path(), "0.2.0");
+    store.record_update_seen("0.2.0").expect("적지 못했다");
+    drop(store);
+
+    let store = open_app(dir.path(), "0.2.0");
+    assert_eq!(unseen(&store, "0.2.0"), None, "닫은 뒤 다시 켬");
+}

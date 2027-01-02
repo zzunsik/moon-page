@@ -110,7 +110,11 @@ fn main() {
 
     let today = Day::today().expect("날짜를 알 수 없다");
     let reader = Arc::new(Reader::new(Dbs {
-        store: Mutex::new(Store::open(&data, &today).expect("서재를 만들지 못했다")),
+        store: Mutex::new(
+            // 앱과 같은 버전을 적어 새로워진 점이 뜨지 않게 한다.
+            Store::open_in_app(&data, &today, env!("CARGO_PKG_VERSION"))
+                .expect("서재를 만들지 못했다"),
+        ),
         cache: Mutex::new(Cache::open(&data, RULES_VERSION).expect("색인을 만들지 못했다")),
     }));
     let jobs = JobRunner::new().expect("뒤 작업 스레드를 만들지 못했다");

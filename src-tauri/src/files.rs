@@ -70,15 +70,20 @@ pub fn connect(app: &AppHandle, events: Channel<AppEvent>) {
 /// 창이 멈추지 않게 블로킹 스레드에서 돈다.
 fn handle_waiting(app: &AppHandle) {
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        // 데이터 폴더를 찾지 못한 실행에는 Library가 없다.
-        let library = app.try_state::<Arc<Library>>();
-        app.state::<FileRequests>().handle(|paths| match &library {
-            Some(library) => add(library, paths),
-            None => AppEvent::OpenFailed {
-                error: ErrorCode::Internal.into(),
-            },
-        });
+    tauri::async_runtime::spawn_blocking(move || finish_waiting(&app));
+}
+
+/// 기다리던 파일을 모두 처리하고 알린 뒤에 돌아온다. 다른 스레드가 처리하는 중이면 끝나기를 기다린다.
+///
+/// 메인 스레드에서 부르지 않는다.
+pub fn finish_waiting(app: &AppHandle) {
+    // 데이터 폴더를 찾지 못한 실행에는 Library가 없다.
+    let library = app.try_state::<Arc<Library>>();
+    app.state::<FileRequests>().handle(|paths| match &library {
+        Some(library) => add(library, paths),
+        None => AppEvent::OpenFailed {
+            error: ErrorCode::Internal.into(),
+        },
     });
 }
 

@@ -2307,6 +2307,7 @@ dependencies = [
  "moon-text",
  "rusqlite",
  "rusqlite_migration",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

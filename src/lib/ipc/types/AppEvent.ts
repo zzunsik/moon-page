@@ -4,7 +4,7 @@ import type { AppError } from "./AppError";
 /**
  * 앱이 웹뷰로 보내는 알림. `app_subscribe`의 채널로 보낸다(docs/architecture.md 3.4절).
  */
-export type AppEvent = { "type": "recovered_from_crash" } | { "type": "ask_update_check" } | { "type": "update_available", version: string, } | { "type": "open_requested", book: number, } | { "type": "files_added", 
+export type AppEvent = { "type": "recovered_from_crash" } | { "type": "ask_update_check" } | { "type": "update_available", version: string, } | { "type": "updated", version: string, since: string | null, } | { "type": "open_requested", book: number, } | { "type": "files_added", 
 /**
  * 새로 넣은 책의 수. 서재에서 뺐다가 다시 넣은 책도 센다.
  */

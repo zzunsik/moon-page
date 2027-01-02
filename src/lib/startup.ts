@@ -6,6 +6,7 @@ import { positionsSent } from './reader/book.svelte';
 import { alerts } from './state/alerts.svelte';
 import { files } from './state/files.svelte';
 import { library } from './state/library.svelte';
+import { releaseNotes } from './state/release-notes.svelte';
 import { settings } from './state/settings.svelte';
 import { updates } from './state/updates.svelte';
 import { view } from './state/view.svelte';
@@ -61,6 +62,9 @@ export function listenAppEvents(): void {
         break;
       case 'update_available':
         updates.found(event.version);
+        break;
+      case 'updated':
+        releaseNotes.updated(event.version, event.since);
         break;
       case 'open_requested':
         view.openBook(event.book);

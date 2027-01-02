@@ -21,7 +21,7 @@ use std::{fs, io, path::Path};
 
 use rusqlite::{Connection, config::DbConfig};
 
-pub use app_state::UpdateCheck;
+pub use app_state::{UnseenUpdate, UpdateCheck};
 pub use backup::{DailyBackup, Day};
 pub(crate) use books::{
     Before, BookFile, Hashed, Identified, LastRead, Opening, Overrides, PathId, Seat, Settled,
@@ -68,7 +68,30 @@ impl Store {
         Self::open_with(data_dir, today, migrate::MIGRATIONS)
     }
 
+    /// [`Store::open`]과 같고, 새로 만든 DB에는 `app_version`을 확인한 버전으로 적는다.
+    /// [`Store::unseen_update`]가 첫 설치를 업데이트와 구별하게 한다.
+    ///
+    /// # Errors
+    ///
+    /// [`Store::open`]과 같다.
+    pub fn open_in_app(
+        data_dir: &Path,
+        today: &Day,
+        app_version: &str,
+    ) -> Result<Self, StoreError> {
+        Self::open_or_create(data_dir, today, migrate::MIGRATIONS, Some(app_version))
+    }
+
     fn open_with(data_dir: &Path, today: &Day, migrations: &[&str]) -> Result<Self, StoreError> {
+        Self::open_or_create(data_dir, today, migrations, None)
+    }
+
+    fn open_or_create(
+        data_dir: &Path,
+        today: &Day,
+        migrations: &[&str],
+        app_version: Option<&str>,
+    ) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir)?;
         // SQLite는 없는 파일과 0바이트 파일을 새 DB로 열고 남은 WAL을 지운다. 그래서 열기 전에 본다.
         check_file(data_dir)?;
@@ -87,7 +110,18 @@ impl Store {
 
         set_wal(&conn)?;
         if version < migrations.len() {
-            migrate::run(&mut conn, data_dir, today, migrations)?;
+            let last;
+            let mut steps = migrations.to_vec();
+            if first_run
+                && let Some(app_version) = app_version
+                && let Some(step) = steps.last_mut()
+            {
+                // 표를 만든 뒤 버전을 적기 전에 꺼지면 다음 실행이 업데이트로 오해한다. 그래서 표를 만드는
+                // 트랜잭션에서 함께 적는다.
+                last = format!("{step}\n{}", app_state::insert_last_version(app_version));
+                *step = &last;
+            }
+            migrate::run(&mut conn, data_dir, today, &steps)?;
         }
         if first_run {
             // 첫 스키마를 WAL에만 두면, 전원이 끊겨 WAL을 잃었을 때 본 파일은 비고 하루 사본만 남아
