@@ -49,6 +49,16 @@ const onShelf: Record<string, Case> = {
     },
     title: '라이선스 고지',
   },
+  '새로워진 점': {
+    path: shelf,
+    ready: '모든 책',
+    open: async (page) => {
+      await button(page, '설정').click();
+      await button(page, '새로워진 점').click();
+      await expect(page.getByRole('region', { name: '새로워진 점' })).toBeFocused();
+    },
+    title: '새로워진 점',
+  },
   단축키: {
     path: shelf,
     ready: '모든 책',
@@ -218,6 +228,7 @@ test.describe('내용이 긴 대화 상자는 안이 스크롤된다', () => {
 
   for (const [name, each, scroller] of [
     ['단축키', onShelf['단축키'], 'dialog[open]'],
+    ['새로워진 점', onShelf['새로워진 점'], 'dialog[open] .body'],
     ['이어 읽을 책 고르기', onReader['이어 읽을 책 고르기'], 'dialog[open] .rows'],
     ['인코딩 고르기', onReader['인코딩 고르기'], 'dialog[open] .rows'],
   ] as const) {

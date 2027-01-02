@@ -83,6 +83,9 @@ import { themeFromUrl } from './theme-param';
 // &update_ms=<밀리초>   그 확인이 늦게 끝난다
 // &settings_set_once=<코드>  답을 처음 한 번 저장하지 못한다
 // ?update=<버전>       시작할 때 새 버전을 찾았다
+// ?updated=<버전>      그 버전으로 업데이트한 뒤 새로워진 점을 아직 확인하지 않았다. 글은 changelog.md에 있다
+// &since=<버전>        마지막으로 확인한 버전. 적지 않으면 모르는 것이다
+// &app_release_notes_seen=<코드>  확인한 것을 처음 한 번 적지 못한다
 // ?book=<모양>         지어낸 책을 읽기 화면으로 연다. 모양은 mock/reader.ts에 있다
 // &at=<바이트>         읽던 위치
 // &read_days=<날 수>   그만큼 전의 밤 11:42에 읽은 책이다. &read_minutes=<분>이면 그만큼 전이고, 음수면 앞날이다
@@ -162,7 +165,7 @@ import { themeFromUrl } from './theme-param';
 // &notices_waits      시험이 창에 notices-go 이벤트를 보낼 때마다 기다리던 고지를 준다
 // ?app_open_data_folder=<코드>, ?app_open_external=<코드>  처음 한 번 그 오류로 열지 못한다
 // 첫 화면을 그렸다고 알리면(window_show_page) 그때의 테마를 <html data-page-shown>에 적는다
-// 업데이트, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
+// 업데이트, 새로워진 점, 앱 정보, 파일 열기, 전체 화면에 관한 명령과 인자는 부른 차례대로 <html data-calls>에 적는다
 const params = new URLSearchParams(location.search);
 
 let stored: Settings = {
@@ -465,6 +468,11 @@ mockIPC(async (cmd, args) => {
         const version = params.get('update');
         if (version) events.onmessage({ type: 'update_available', version });
         if (startEvent) events.onmessage(startEvent);
+        // Rust는 함께 받은 책보다 늘 뒤에 알린다.
+        const updated = params.get('updated');
+        if (updated) {
+          events.onmessage({ type: 'updated', version: updated, since: params.get('since') });
+        }
       };
       later.port2.postMessage(null);
       addEventListener('app-event', (sent) => {
@@ -495,6 +503,10 @@ mockIPC(async (cmd, args) => {
       await wait('update_ms');
       failOnce('update_check');
       return mockUpdateStatus;
+    case 'app_release_notes_seen':
+      record(cmd);
+      failOnce(cmd);
+      return null;
     case 'app_open_external':
       record(cmd, args);
       failOnce(cmd);

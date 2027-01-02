@@ -21,11 +21,24 @@ const noIcon: Plugin = {
   },
 };
 
+/**
+ * 새로워진 점의 글을 지어낸 것으로 바꾼다. 실제 CHANGELOG.md를 쓰면 릴리스할 때마다 기준 이미지가 달라진다(#289).
+ * 실제 글은 src/lib/release-notes.test.ts와 연기 시험이 본다.
+ */
+const madeUpChangelog: Plugin = {
+  name: 'made-up-changelog',
+  enforce: 'pre',
+  load(id) {
+    if (!id.endsWith('/CHANGELOG.md?raw')) return null;
+    return `export default ${JSON.stringify(readFileSync(path('./pages/changelog.md'), 'utf8'))};`;
+  },
+};
+
 /** 화면 시험용 페이지를 앱과 같은 설정으로 빌드해 보여 준다. 앱 빌드(dist/)와 섞이지 않는다. */
 export default defineConfig({
   root: path('./pages'),
   publicDir: path('../../public'),
-  plugins: [svelte({ configFile: path('../../svelte.config.js') }), noIcon],
+  plugins: [svelte({ configFile: path('../../svelte.config.js') }), noIcon, madeUpChangelog],
   build: {
     target: 'chrome120',
     outDir: path('../../dist-ui'),

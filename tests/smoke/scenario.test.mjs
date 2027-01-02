@@ -17,9 +17,10 @@ import {
 import { createServer } from 'node:net';
 import { join, win32 } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { By, Key, until } from 'selenium-webdriver';
+import { parseChangelog } from '../../src/lib/release-notes.ts';
 import { text } from '../../src/lib/strings/ko.ts';
 import { inWindow } from './app-window.mjs';
 import { powershell, recordConnections, split } from './connections.mjs';
@@ -58,6 +59,25 @@ async function closeWindow() {
   const closing = Date.now();
   await waitForNoApp();
   return Date.now() - closing;
+}
+
+const { version } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+);
+const releasedVersions = parseChangelog(
+  readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'),
+).map((each) => each.version);
+/** 앞 버전의 서재로 켰을 때 새로워진 점에 보일 버전. 시험판처럼 지금 버전의 글이 없으면 뜨지 않는다. */
+const unseenNotes = releasedVersions.filter((each) => each === version);
+const notesDialog = By.xpath(`//dialog[@open][.//h2[.='${text('release_notes.title')}']]`);
+
+/** 업데이트한 뒤의 새로워진 점이 뜨기를 기다려 거기 보이는 버전을 돌려준다. */
+async function shownNotes(driver) {
+  const dialog = await find(driver, notesDialog, '새로워진 점이 뜨지 않았다');
+  return driver.executeScript(
+    `return [...arguments[0].querySelectorAll('h3')].map((each) => each.firstChild.data.trim());`,
+    dialog,
+  );
 }
 
 /** 지금 쪽에 온전히 보이는 문단의 번호. */
@@ -269,6 +289,12 @@ describe('앞 버전의 서재를 이어받은 실제 앱', () => {
   test('책을 잃지 않고, 만든 묶음과 고른 보기가 다시 켜도 남는다', async () => {
     app = await launchApp(dataDir);
     await waitForTitles(app.driver, ['달빛 정류장', '별', '연작', '해']);
+    // 업데이트한 뒤라 새로워진 점이 서재를 막는다(#289).
+    if (unseenNotes.length > 0) {
+      const notes = await find(app.driver, notesDialog, '새로워진 점이 뜨지 않았다');
+      await app.driver.actions().sendKeys(Key.ESCAPE).perform();
+      await app.driver.wait(until.stalenessOf(notes), 15_000, '새로워진 점이 닫히지 않았다');
+    }
     const { version } = read('SELECT user_version AS version FROM pragma_user_version');
     const copies = readdirSync(join(dataDir, 'backups'));
     assert.ok(
@@ -336,6 +362,80 @@ describe('앞 버전의 서재를 이어받은 실제 앱', () => {
     await waitForTitles(app.driver, ['밤에 읽을 책', '달빛 정류장', '연작', '해']);
     await press(app.driver, named('group.put_back'));
     await waitForTitles(app.driver, ['밤에 읽을 책', '소설', '달빛 정류장', '연작']);
+  });
+});
+
+// 첫 설치와 업데이트를 데이터 폴더에 남은 서재로 구별한다(#289).
+describe('업데이트한 뒤 처음 켠 실제 앱', () => {
+  let dataDir;
+  let app;
+  beforeEach(() => {
+    dataDir = makeDataDir();
+  });
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+    removeDataDir(dataDir);
+  });
+
+  const restart = async () => {
+    await app?.close();
+    app = undefined; // 다시 켜지 못하면 닫은 앱을 또 닫지 않는다
+    app = await launchApp(dataDir);
+    await find(app.driver, By.css('h1'));
+  };
+  const lastVersion = () => {
+    const db = new DatabaseSync(join(dataDir, 'library.db'), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT value FROM app_state WHERE key = 'app.last_version'").get();
+      return row?.value;
+    } finally {
+      db.close();
+    }
+  };
+  /** 알림은 저장소를 연 직후에 온다. 서재가 나온 뒤에 조금 더 기다려 본다. */
+  const expectNoNotes = async (when) => {
+    await app.driver.sleep(2_000);
+    assert.deepEqual(await app.driver.findElements(By.css('dialog[open]')), [], when);
+  };
+
+  test('첫 설치에서는 뜨지 않고 버전을 적어 두며, 다시 켜도 뜨지 않는다', async () => {
+    for (const when of ['첫 설치', '다시 켬']) {
+      await restart();
+      await waitForText(app.driver, text('library.empty.title'));
+      await expectNoNotes(when);
+      assert.equal(lastVersion(), version, when);
+    }
+  });
+
+  test('앞 버전의 서재로 켜면 닫을 때까지 켤 때마다 뜨고, 닫으면 뜨지 않는다', async () => {
+    const library = join(dataDir, 'library.db');
+    copyFileSync(new URL('../fixtures/db/library-v2.db', import.meta.url), library);
+    let expected = unseenNotes;
+    if (expected.length === 0) {
+      // 시험판에는 자기 글이 없다. 오래전에 확인한 것으로 적어 그사이 버전이 뜨는지 본다.
+      const db = new DatabaseSync(library);
+      db.exec("INSERT INTO app_state (key, value) VALUES ('app.last_version', '0.0.1')");
+      db.close();
+      expected = releasedVersions;
+    }
+    const before = lastVersion();
+
+    await restart();
+    assert.deepEqual(await shownNotes(app.driver), expected);
+    await app.capture('release-notes');
+    assert.equal(lastVersion(), before, '닫기 전에 적었다');
+
+    await restart();
+    assert.deepEqual(await shownNotes(app.driver), expected, '닫지 않고 끝냈다');
+    await app.driver.actions().sendKeys(Key.ESCAPE).perform();
+    const closed = async () => (await app.driver.findElements(notesDialog)).length === 0;
+    await app.driver.wait(closed, 15_000, 'Esc에 닫히지 않았다');
+    await app.driver.wait(() => lastVersion() === version, 15_000, '확인한 것을 적지 않았다');
+
+    await restart();
+    await find(app.driver, By.css('main li'), '서재의 책이 없다');
+    await expectNoNotes('닫은 뒤');
   });
 });
 
