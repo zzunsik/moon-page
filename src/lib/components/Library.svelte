@@ -4,6 +4,7 @@
   import type { LibraryItem } from '../ipc/types/LibraryItem';
   import type { LibraryShelves } from '../ipc/types/LibraryShelves';
   import type { LibrarySort } from '../ipc/types/LibrarySort';
+  import { afterModals, isModalOpen, restoreFocus } from '../modal';
   import { markLibrary } from '../perf';
   import { lastBookOpenedLate, lastBookWritten } from '../reader/book.svelte';
   import { files } from '../state/files.svelte';
@@ -299,9 +300,8 @@
     // 기다리는 동안 책이 열려 서재가 사라졌다.
     if (!body) return;
     // 떠 있는 대화 상자는 닫힐 때 원래 자리로 초점을 돌려준다. 그 자리가 사라졌는지는 닫힌 뒤에 본다.
-    const dialog = document.querySelector('dialog[open]');
-    if (dialog) {
-      dialog.addEventListener('close', () => void keepFocus(), { once: true });
+    if (isModalOpen()) {
+      afterModals(() => void keepFocus());
       return;
     }
     const focused = document.activeElement;
@@ -339,13 +339,8 @@
     const button =
       (other && document.getElementById(elementId(other))) ??
       document.getElementById(`${id}-continue`);
-    const take = () => {
-      if (document.activeElement === document.body) button?.focus();
-    };
-    // 책을 열지 못한 까닭을 알리는 대화 상자가 떠 있으면 닫은 뒤에 옮긴다.
-    const dialog = document.querySelector('dialog[open]');
-    if (dialog) dialog.addEventListener('close', take, { once: true });
-    else take();
+    // 책을 열지 못한 까닭을 알리는 대화 상자나 새로워진 점이 떠 있으면 닫은 뒤에 옮긴다.
+    afterModals(() => restoreFocus(button));
   }
 
   function focus(element: string) {

@@ -59,7 +59,7 @@
 - 한글 조합을 끝낸 키는 `src/lib/keys/composed-key.ts`가 뗄 때까지 창에서 한 번에 막는다. 부품은 조합 중의 키(`isComposing`)만 본다. 시험은 `tests/ui/ime.ts`로 입력기의 순서를 그대로 보낸다.
 - 누르고 있는 Enter와 Space는 `src/lib/keys/held-press.ts`가 창에서 한 번에 막는다. 부품에서 `event.repeat`를 따로 막지 않는다. 누르고 있으면 되풀이해야 하는 단추에는 `data-repeats`를 단다(`Stepper.svelte`).
 - 끝까지 스크롤했는지는 `isAtBottom`으로 본다. `scrollTop`만 소수라 1px로 비교하면 화면 배율에 따라 틀린다(`src/lib/reader/scroll-end.ts`).
-- 대화 상자는 `<dialog>`를 `src/lib/modal.ts`의 `showModal`로 띄운다. `dialog.showModal()`을 직접 부르면 뒤 화면이 스크롤된다(#234). 새로 만들면 `tests/ui/dialogs.test.ts`의 목록에도 더한다.
+- 대화 상자는 `<dialog>`를 `src/lib/modal.ts`의 `showModal`로 띄운다. `dialog.showModal()`을 직접 부르면 뒤 화면이 스크롤된다(#234). 새로 만들면 `tests/ui/dialogs.test.ts`의 목록에도 더한다. 대화 상자가 떠 있을 수 있을 때 뒤 화면의 초점을 옮기려면 `afterModals`로 미룬다. 떠 있는 동안에는 뒤 화면이 초점을 받지 못하고, 닫히지 않은 채 치워진 대화 상자에서는 `close` 이벤트가 오지 않는다(#289).
 - 단추, 도구 막대, 슬라이더, 스위치, 고르기 상자는 `src/lib/components/`의 부품을 쓴다.
 - 빌드 대상은 WebView2(Chromium) 기준 `chrome120`(`vite.config.ts`).
 

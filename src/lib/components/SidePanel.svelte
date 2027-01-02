@@ -1,6 +1,7 @@
 <!-- 옆 패널의 틀(docs/DESIGN.md 7.3·7.4절, 8장). 설정 시트, 책 정보, 목차 서랍이 쓴다. -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
+  import { afterModals, restoreFocus } from '../modal';
   import { activeTheme } from '../state/theme.svelte';
   import { text } from '../strings/ko';
   import Icon from './Icon.svelte';
@@ -99,12 +100,10 @@
   onMount(() => {
     // 안의 내용이 스스로 초점을 가져갔으면 그대로 둔다.
     if (!panel.contains(document.activeElement)) close.focus();
-    // 덮인 본문의 inert가 풀린 뒤에야 연 단추가 초점을 받는다. 다른 패널로 바뀌었으면 그 패널에 둔다.
+    // 덮인 본문의 inert가 풀리고, 그사이 뜬 대화 상자도 닫힌 뒤에야 연 단추가 초점을 받는다. 다른 패널로 바뀌었으면 그 패널에 둔다.
     return () => {
       if (!returnsFocus()) return;
-      void tick().then(() => {
-        if (document.activeElement === document.body) opener?.focus();
-      });
+      void tick().then(() => afterModals(() => restoreFocus(opener)));
     };
   });
 

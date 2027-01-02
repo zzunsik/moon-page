@@ -160,7 +160,9 @@
     margin-top: var(--space-8);
   }
 
+  /* 브라우저는 <code>를 고정폭 OS 글꼴로 그린다. */
   code {
+    font-family: var(--font-ui);
     font-size: var(--ui-md);
   }
 
